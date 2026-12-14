@@ -21,3 +21,7 @@ NUMBER | DATE | TITLE | STATUS
 0019 | 2026-12-14 | cross cutting defaults | accepted
 0020 | 2026-12-14 | ui theme primerms | accepted
 0021 | 2026-12-14 | dev tooling | accepted
+0022 | 2026-12-14 | brand outside code | accepted
+0023 | 2026-12-14 | walking skeleton build picks | accepted
+0024 | 2026-12-14 | npm licences named packages | accepted
+0025 | 2026-12-14 | dependencies pre-approved | accepted

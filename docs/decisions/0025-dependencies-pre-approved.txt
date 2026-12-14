@@ -1,0 +1,36 @@
+DECISION 0025: dependencies pre-approved when stable and licensed for commercial use
+DATE: 2026-12-14
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+Adding a library, package, crate or development tool no longer needs the owner's approval
+first (standard 2.3 and 7.3 ASK), when both hold:
+  1. It is the latest stable release, on the LTS line where the project has one. Standard
+     7.2 still applies: no alpha, beta, release candidate or nightly; a new major waits
+     for its first patch release.
+  2. Its licence, and the licences of everything it pulls in, allow commercial use
+     without forcing our own code open (the project is proprietary, decision 0018).
+     Copyleft licences (GPL, AGPL, SSPL and the like), source-available licences (BUSL,
+     Elastic, Commons Clause), non-commercial licences, packages with no licence and
+     licences that cannot be confirmed stay out. A licence from the 7.1 "ASK first" list
+     is allowed only where the way we use the package keeps our code closed: MPL-2.0 or
+     EPL-2.0 unmodified, LGPL only unmodified and dynamically linked, CC-BY-4.0 with the
+     attribution it asks for. When that is unclear, the owner is asked.
+The licence checks enforce it: cargo deny (deny.toml) for Rust, ui/scripts/licences.mjs
+for npm. A new licence that meets point 2 may be added to them, with this decision as the
+reason. The other checks of standard 7.3 still apply (maintained, no known
+vulnerabilities, sensible size), and every added dependency is listed in the feature brief
+and the agent report.
+Still asked first: a new service, process, database or other infrastructure, and replacing
+a part of the agreed stack (decisions 0005-0008, 0019-0021).
+
+WHY / SOURCE:
+Owner instruction 2026-12-14 (build thread): "You can use any dependencies latest lts
+stable for project pre approved by me just ensure commercial used allowed under licence".
+The agent told the owner it reads this as above (copyleft and non-commercial licences
+excluded; services and stack changes still asked).
+
+REVISIT WHEN:
+The owner wants to see dependencies before they are added again, or the project licence
+changes.

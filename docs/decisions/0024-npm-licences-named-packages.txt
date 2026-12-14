@@ -1,0 +1,29 @@
+DECISION 0024: three more licences allowed for named npm packages
+DATE: 2026-12-14
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+These licences, outside the "allowed without asking" list of standard 7.1, are allowed
+for the named npm packages only:
+  OFL-1.1        @fontsource/inter, @fontsource/roboto-mono: the Inter and Roboto Mono
+                 fonts that ship in the app (the PrimeRMS ui-new fonts).
+  CC-BY-4.0      caniuse-lite: browser support data read while building; not shipped.
+  BlueOak-1.0.0  isexe, minimatch: used while building by the shadcn command line tool,
+                 which provides the shadcn/tailwind.css file the UI imports; not shipped.
+The UI licence check (ui/scripts/licences.mjs, run by "just check") holds them as named
+exceptions. It fails if another package uses one of these licences, or if caniuse-lite,
+isexe or minimatch becomes part of the shipped app.
+
+CONSEQUENCES:
+- OFL-1.1 lets the fonts be bundled with commercial software if each copy carries the
+  fonts' copyright notice and licence, and the fonts are not sold on their own. The
+  third-party NOTICE file (KNOWN_ISSUES K-8) must include them before the first installer.
+
+WHY / SOURCE:
+The npm licence check of the walking skeleton (ALG-3) found these five packages (Q-6).
+Owner chose "Allow all five, named packages only" on 2026-12-14.
+
+REVISIT WHEN:
+The fonts change, the shadcn command line tool is dropped, or one of these packages
+changes its licence.

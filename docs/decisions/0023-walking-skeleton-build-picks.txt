@@ -1,0 +1,32 @@
+DECISION 0023: walking skeleton build picks
+DATE: 2026-12-14
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+1. Startup failure shows a startup check screen (settings, log folder, database, alert
+   receiver) with the reason, Retry, Open log folder, Quit and a trace id; the app does
+   not exit on its own.
+2. Database lost while running: the alert receiver answers 503 and writes the alert to the
+   app log with the secret removed; such alerts are never replayed.
+3. "just setup" writes a random DEMO strategy secret and the dev database password into
+   the git-ignored .env file.
+4. Extra dependencies: serde_json, subtle, uuid, tauri-plugin-opener, jiff-sqlx; npm
+   @tauri-apps/api and @tauri-apps/cli.
+5. Dev database: "just db-up" runs PostgreSQL 18 from PATH or PG_BIN with the cluster in
+   .dev/postgres on port 54329.
+6. Runtime files live in the user data folder named after the product (Linux
+   ~/.local/share/<product>, Windows %APPDATA%\<product>); development uses .dev/. The
+   alert receiver listens on 127.0.0.1:8443.
+7. Header connection lights are Data, Broker and TradingView; database health shows on the
+   Dashboard signal row, in the status bar and as a banner when lost.
+8. Every alert request leaves a receipt record (time, outcome, reason, claimed fields,
+   body up to 4 KB with the secret removed, never the secret). Rejected and ignored alerts
+   are kept only as receipts; accepted ones also become alert rows.
+
+WHY / SOURCE:
+Walking skeleton brief (.agent/briefs/ALG-3_WALKING_SKELETON.txt) and its in-chat
+preview, approved by the owner 2026-12-14 13:11 UTC ("Approve all").
+
+REVISIT WHEN:
+The installer brief (data folder, bundled PostgreSQL) or the signals brief (Q-5 payload).

@@ -1,6 +1,8 @@
 FEATURE BRIEF (Standard 2.7, 22.6)
 FEATURE: Walking skeleton | ALG-3
-STATUS: questions Q1-Q3 answered 2026-12-14 (npm, oxlint, project-local dev PostgreSQL via "just db-up"); build NOT started. Owner: build happens in a separate thread; confirm approval there before building.
+STATUS: APPROVED by Smit 2026-12-14 13:11 UTC (brief, in-chat preview of the app shell and
+Dashboard stub, and the 8 build picks at the end of this file). Q1-Q3 answered 2026-12-14
+(npm, oxlint, project-local dev PostgreSQL via "just db-up"). Build in progress on main.
 
 WHY: Standard 22.6: before any feature, one thin end-to-end slice proves the stack,
 structure, config, logging, tests and local checks work together on Windows and Linux.
@@ -96,3 +98,34 @@ QUESTIONS FOR THE OWNER (recommended answer first)
   Q3. Dev PostgreSQL: a project-local cluster started by "just db-up" (recommended,
       matches the later installer) or your existing system PostgreSQL?
   Q4. Approve this brief so I can build it on main?
+
+OWNER APPROVAL AND CHANGES (2026-12-14, build thread)
+  Approved by Smit 2026-12-14 13:11 UTC together with the in-chat preview of the app shell
+  and Dashboard stub (states: alerts arriving, first start, loading, database lost,
+  startup failed, page list, page group, search, app menu, appearance, about). The 8 build
+  picks below replace the brief's text where they differ:
+  P1. Startup failure: instead of exiting, the window shows a startup check screen
+      (Settings, Log folder, Database, Alert receiver) with the reason for each failed
+      check, Retry, Open log folder, Quit and a trace id. Replaces "exits" above.
+  P2. Database lost while running: the receiver answers 503 to alerts and writes each one
+      to the app log (secret removed); they are never replayed. Replaces "alert recorded
+      when back".
+  P3. "just setup" writes a random DEMO secret (and the dev database password) into the
+      git-ignored .env file.
+  P4. Extra crates: serde_json, subtle, uuid, tauri-plugin-opener, jiff-sqlx (sqlx 0.9 has
+      no jiff support); npm: @tauri-apps/api, @tauri-apps/cli.
+  P5. Dev database: "just db-up" runs PostgreSQL 18 found on PATH or in PG_BIN, with the
+      cluster in .dev/postgres on port 54329.
+  P6. Files live in the user data folder named after the product (Linux
+      ~/.local/share/AlgoTrade, Windows %APPDATA%\AlgoTrade); development uses .dev/.
+      The alert receiver listens on 127.0.0.1:8443.
+  P7. Header lights are Data, Broker and TradingView. Database health shows on the
+      Dashboard signal row, in the status bar, and as a banner when it is lost.
+  P8. Ignored and rejected alerts are kept as receipt records: time, outcome, reason,
+      claimed fields, never the secret, body up to 4 KB (malformed JSON is stored as
+      "[not JSON, N bytes]"). Replaces "nothing is stored" for a wrong secret: the
+      rejected alert is not stored as an alert, only as a receipt.
+  Branding (Smit, same message): no brand inside the code. The visible name, logo,
+  company line, window title and About text come from one brand file (brand/); crate,
+  package, database, settings, environment variable and log names stay neutral. Only the
+  install and data folder carries the product name. Recorded as decision 0022.

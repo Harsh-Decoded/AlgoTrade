@@ -1,0 +1,20 @@
+DECISION 0022: brand kept outside the code
+DATE: 2026-12-14
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+The code carries no product brand, so the visible brand can change without code changes.
+The product name, logo, company line, window title and About text come from one brand
+folder (brand/brand.json and brand/mark.svg), read by the UI and the desktop shell.
+Crate, package, module, database, database user, settings file, environment variable
+(APP_*) and log file names stay neutral. Only parts that cannot avoid it carry the
+product name: the install folder, the user data folder and the installer identity.
+
+WHY / SOURCE:
+Owner instruction 2026-12-14 (build thread): "Code would not have internal branding hardly
+only some of its parts may have like installation folder so we can change visualized
+branding anytime without extra efforts."
+
+REVISIT WHEN:
+A second brand or white-label build is needed (then the brand folder becomes a build input).
