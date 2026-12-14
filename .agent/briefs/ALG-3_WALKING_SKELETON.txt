@@ -1,0 +1,98 @@
+FEATURE BRIEF (Standard 2.7, 22.6)
+FEATURE: Walking skeleton | ALG-3
+STATUS: questions Q1-Q3 answered 2026-12-14 (npm, oxlint, project-local dev PostgreSQL via "just db-up"); build NOT started. Owner: build happens in a separate thread; confirm approval there before building.
+
+WHY: Standard 22.6: before any feature, one thin end-to-end slice proves the stack,
+structure, config, logging, tests and local checks work together on Windows and Linux.
+
+WHO USES IT: the operator (sees one screen); developers and agents (structure, commands).
+
+USER FLOW
+  1. Operator runs "just run" (dev) or starts the app.
+  2. Engine starts: loads and validates config, opens logs, connects to PostgreSQL,
+     runs migrations, logs one startup line with the mode (PAPER) and version.
+     Missing/invalid config or DB stops startup with a clear message (14.2, 9.9).
+  3. Desktop window opens on a Dashboard stub: header with PAPER badge, account
+     selector (empty), connection lights (DB green, TradingView receiver green,
+     XTS grey "not configured").
+  4. A test alert is posted to http://127.0.0.1:<port>/hooks/tradingview with a
+     dev script ("just send-alert"): fake strategy "DEMO" on NIFTY, side Long.
+  5. Engine checks the secret (constant time), stores the alert with a decision id,
+     records a "no action: no runs configured" decision, writes the audit and the
+     trading chain rows, and pushes an event to the UI.
+  6. The Dashboard event log shows the alert and decision with its decision id and
+     IST time, within one second. The latency of each step is logged.
+
+SCREENS: one stub Dashboard using the PrimeRMS theme unchanged (decision 0020).
+  No other screens. Full Dashboard comes later with its own brief and preview.
+
+BUSINESS RULES (only what the skeleton needs)
+  - Mode is PAPER and cannot be changed in the skeleton (live switch absent).
+  - Alerts with a wrong secret are rejected (401) and logged without the secret.
+  - Duplicate alert (same strategy + instrument + candle time) is ignored and logged.
+  - No orders, no XTS calls, no strike selection: those are later features.
+
+EDGE CASES AND ERRORS
+  - DB down at start: app shows "Database not reachable" with the log path, exits.
+  - DB lost while running: lights red, alert recorded when back (no trading exists yet).
+  - Malformed alert JSON: 400, logged with reason.
+  - Audit write fails: the alert is NOT acknowledged as processed (fail-safe check).
+
+IN SCOPE
+  - Repo layout per decision 0009: Cargo workspace (crates/domain, crates/engine,
+    src-tauri), ui/ (Vite + React + shadcn base-mira, PrimeRMS ui-new pins), tests/.
+  - Pinned toolchains: rust-toolchain.toml, .nvmrc / engines, Cargo.lock, lockfile.
+  - Config module (typed, validated) + example config file with every key documented.
+  - Logging per decision 0010 (JSON daily IST files, decision_id, redaction test).
+  - PostgreSQL: dev setup script for a local cluster on Windows and Linux (not the
+    installer yet), sqlx migrations: alert, decision, audit_event tables.
+  - TradingView receiver (axum, 127.0.0.1) and the dev alert sender.
+  - One test of each kind: domain unit test, proptest property test, integration test
+    against PostgreSQL, a UI component test (vitest), one end-to-end (tauri-driver).
+  - "just setup / run / test / check" (check = fmt, clippy -D warnings, tests, UI
+    typecheck/lint/test/build, cargo-deny licences + advisories, gitleaks).
+  - README run instructions; .agent memory updated; CHANGELOG.
+OUT OF SCOPE
+  - XTS adapters, instruments, strategies, runs, orders, hedge, roll, reconciliation,
+    paper broker, installers, tunnel setup, Telegram, live mode.
+
+TECHNICAL IMPACT
+  New: everything above. Dependencies (all approved in 0005-0008, 0010, 0019; exact
+  versions pinned at scaffold and listed in the commit): tokio, axum, sqlx (postgres),
+  serde, toml, thiserror, tracing, tracing-subscriber, tracing-appender, jiff,
+  rust_decimal, keyring (wired, unused), tauri 2, tauri-plugin-notification,
+  proptest; UI per PrimeRMS ui-new VERSIONS.md (subset needed for one screen);
+  dev tools: just, cargo-deny, gitleaks.
+  Logging/audit events added: app.start, app.stop, config.loaded, db.migrated,
+  alert.received, alert.rejected, alert.duplicate, decision.recorded.
+
+RISK LEVEL: R2 (new structure, dependencies, schema). No money paths touched.
+
+ACCEPTANCE CRITERIA
+  - Given a fresh clone on Linux, when "just setup" then "just run", the window opens
+    with the PAPER badge and green DB light.
+  - Given the app running, when "just send-alert" posts a valid alert, then the event
+    log shows it with a decision id within 1 s and the DB has alert, decision and
+    audit rows sharing that id.
+  - Given a wrong secret, the receiver answers 401, nothing is stored but a rejection
+    log line without the secret value.
+  - Given the same alert twice, the second is logged as duplicate and not stored twice.
+  - "just check" passes with zero warnings.
+  - The same steps pass on Windows (owner's machine or VM; noted if not verified).
+
+TEST PLAN
+  Unit (secret compare, dedup key), property (dedup key stable), integration
+  (receiver -> DB with a test database), UI (Dashboard stub renders all light states),
+  end-to-end (tauri-driver: start app, send alert, see event row), manual Windows run.
+
+SIZE ESTIMATE: large (first scaffold). Main uncertainty: PostgreSQL dev setup on both
+  OSes and tauri-driver on Linux (WebKitGTK).
+
+QUESTIONS FOR THE OWNER (recommended answer first)
+  Q1. Package manager for the UI: npm (as PrimeRMS ui-new) or pnpm? Recommend npm, to
+      match PrimeRMS so components and lockfile habits carry over.
+  Q2. Linter for the UI: oxlint (as PrimeRMS) or ESLint? Recommend oxlint (PrimeRMS
+      runs TypeScript 7, which ESLint's TS plugin does not support yet).
+  Q3. Dev PostgreSQL: a project-local cluster started by "just db-up" (recommended,
+      matches the later installer) or your existing system PostgreSQL?
+  Q4. Approve this brief so I can build it on main?

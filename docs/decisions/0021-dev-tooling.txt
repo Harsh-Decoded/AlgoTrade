@@ -1,0 +1,16 @@
+DECISION 0021: dev tooling
+DATE: 2026-12-14
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+- UI package manager: npm (as PrimeRMS ui-new), not pnpm. Supersedes "pnpm/npm" in 0007/0019.
+- UI linter: oxlint (as PrimeRMS ui-new; ESLint's TS plugin does not support TypeScript 7).
+- Development PostgreSQL: a project-local cluster started by "just db-up" (matches the
+  later installer's private cluster), not a system-wide PostgreSQL.
+
+WHY / SOURCE:
+Owner answers to the walking skeleton brief (ALG-3) questions, 2026-12-14.
+
+REVISIT WHEN:
+PrimeRMS ui-new changes its package manager or linter.

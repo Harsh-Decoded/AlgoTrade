@@ -22,3 +22,12 @@ NEXT STEP: on approval, scaffold the skeleton on main.
 BLOCKERS / WAITING ON: brief questions (npm/pnpm, oxlint, dev PostgreSQL), Q-1, Q-2.
 DECISIONS MADE: 0020
 NOTES: sd-web is Next.js + Radix; its components need porting to Base UI.
+
+DATE: 2026-12-14   AGENT/PERSON: Claude (with Smit)   TASKS: ALG-3
+DONE: Owner answered the walking skeleton brief questions: npm, oxlint, project-local dev
+  PostgreSQL via "just db-up" (decision 0021). Brief stored in .agent/briefs/.
+IN PROGRESS: none. Kickoff thread closed.
+NEXT STEP: in a new thread, confirm owner approval of the ALG-3 brief, then build it on main.
+BLOCKERS / WAITING ON: brief approval; Q-1, Q-2, Q-3, Q-5 (not needed for the skeleton).
+DECISIONS MADE: 0021
+NOTES: the brief file still says pnpm nowhere; 0007/0019 say "pnpm/npm" and are superseded on this point by 0021.
