@@ -1,0 +1,258 @@
+FEATURE BRIEF (Standard 2.7)
+FEATURE: Trading rules core | ALG-4
+STATUS: APPROVED by Smit 2026-12-14 16:35 UTC ("Build approved"), including PICK 1-5 at the end.
+Questions rechecked against the plan first, after Smit's rule "Rules to be confirmed from
+AlgoTrade doc only if that not satisfied then ask on screen one by one"; the two the plan leaves
+open were answered on 2026-12-14 (decision cards, 16:21 and 16:28 UTC). Decision 0026. Build in
+progress on main.
+SOURCE: "Algo Trading App Final Plan - V2 (Build preview).pdf" (page numbers below), addendum B.1,
+C.2-C.14, E, G.1-G.5. First step of the build order Smit set on 2026-12-14 ("bottom to top").
+
+WHY
+The plan's rules decide every trade: when to open, reverse or close, which strike, which expiry,
+when to roll, when to hedge, in which order orders go out, when to stop. Addendum E says these must
+be pure code (no broker, no database, no clock of their own) with every rule tested, before
+anything is wired to a broker. Building them first means every later feature (Market Data, broker,
+strategy runs, paper trading) plugs into rules that are already checked against the plan.
+
+WHO USES IT
+Nobody directly. It is the engine's rule book. You see the result as a test report: one named
+test per rule and per worked example in the plan, and a rule list that links each rule to its test.
+
+USER FLOW
+None on screen. Nothing in the app changes: alerts still end in "No action" until strategy runs
+exist (step 5 of the build order). How the rules are used later:
+  1. An alert (or a timer such as 15:15) reaches a strategy run.
+  2. The run's rules decide what to do and return a plan (open, reverse, square off, roll, buy or
+     sell hedge, alert, pause) with the reason.
+  3. The engine (later briefs) carries out the plan through the broker and feeds the fills back.
+
+SCREENS: none. (No preview needed: standard 17.0 covers screens.)
+
+BUSINESS RULES
+[plan] comes straight from the plan. [plan, reading] is a rule the plan's words and reasons settle,
+though not in one sentence: the reading is written out, with its page, so you can check it.
+[ASK n] is one of the two questions the plan leaves open (asked on screen, one at a time).
+[PICK n] is a small tie-break the plan does not cover; the list at the end shows them all, and
+approving this brief approves them.
+
+A. Strategy run states and "match the side" (plan p.8-9, decisions 6, 18, 20; addendum C.2, C.3)
+  A1 States, in words: Flat, Entering Long, Long, Entering Short, Short, Squaring off,
+     Reversing, Rolling, Paused, Stopped, Needs attention. Every change has a named reason
+     (alert id, timer, your action) that the engine stores. No yes/no flags stand in for a state.
+  A2 [plan] The table, at every message:
+         Script says ->        Long                 Short                Flat
+         Holds nothing         open Long            open Short           nothing
+         Holds Long            nothing              reverse to Short     square off
+         Holds Short           reverse to Long      nothing              square off
+  A3 [plan] Held only when filled: a run counts Long or Short only after the broker confirms both
+     legs fully filled. While orders are in progress, repeated messages change nothing.
+  A4 [plan, reading] Every message that arrives while orders are in progress is ignored and
+     logged, a different side too; the next candle's message is matched as usual. The plan:
+     "While orders are pending, repeated messages are ignored" (rule 13) and "one lost message
+     fixes itself: the next candle carries the same side" (p.8, decision 18).
+  A5 [plan] A new run holds nothing; its first Long or Short message opens that side at once.
+  A6 [plan] Reverse = square off both legs, wait for the broker to confirm, then open the new side
+     on a freshly chosen strike. If the square-off is not confirmed, nothing new is opened and the
+     run goes to Needs attention.
+  A7 [plan] A leg rejected or not filled: square off the leg that did fill, alert, pause the run;
+     it then holds nothing. If that square-off also fails: Needs attention.
+  A8 [plan] One position per run: no adding, no averaging; the quantity is fixed for the trade.
+  A9 [plan] A message received while the market is closed (for example the 15:29 candle of ADC TF
+     or the 15:25 candle of EMA Band, which close at 15:30) is kept and matched at 09:15 on the
+     next trading day.
+  A10 [plan, reading] Paused: signals are not followed (the button is "Pause signals", p.23) and
+     the missing-signal watch is off. Timed actions are not signals ("A roll is not a new
+     signal", p.18), so an open position keeps its 13:30 roll, its hedge and max loss. On resume
+     the run waits for the next message and matches it, as at start-up (decision 6).
+  A11 [flow 7] Stop new orders: no opening, reversing or rolling into a new position; square-offs
+     that a plan rule demands (max loss, missing signals) still happen; the 15:15 hedge and 13:30
+     roll run or not as you choose in the dialog. [Q-10, answered during the build] A Flat signal
+     still squares off, and an opposite signal only closes the old position. Square off
+     everything = legs and hedge, then Stopped. Stop & square off on one run does the same for
+     that run.
+  A12 Paper and live use these exact rules; only the broker adapter differs (addendum C.11).
+  A13 [plan] Every strategy's side is used as received: no strategy has its own rule in the app
+     (EMA Band's profit-lock Flat is simply Flat, and repeated Flat changes nothing).
+
+B. Strike choice (plan p.15, decision 7, addendum D.4)
+  B1 [plan] ATM = the listed strike nearest to the spot price. [PICK 1] Spot exactly halfway
+     between two strikes: the higher one.
+  B2 [plan] Look only at strikes within 4% of ATM, in the chosen expiry, with both a CE and a PE.
+  B3 [plan] Pick the strike with the smallest |CE LTP - PE LTP|. It is used for both legs and stays
+     fixed until the trade is closed or rolled.
+  B4 [ASK 1, answered] A strike counts only if both its CE and PE traded in the last 60 s (Smit,
+     2026-12-14; the plan only says LTP). [PICK 2] Equal differences: the strike nearer to spot
+     wins; still equal: the lower strike. At 09:15:00 nothing has traded yet: how long the engine
+     waits for first prices belongs to the order placement brief.
+  B5 No strike qualifies: no trade, the run alerts and keeps what it holds (addendum C.13).
+  B6 The choice returns the whole table it looked at (strike, CE LTP, PE LTP, difference, price
+     times, why a strike was left out), so every chosen strike can be explained later.
+
+C. Expiry choice and the expiry-day roll (plan p.16-18, decisions 2, 3)
+  C1 [plan] A new trade uses the instrument's nearest expiry, except on expiry day or the trading
+     day just before it, when it uses the next expiry. Expiry dates come from the instrument list,
+     so an expiry moved by a holiday is followed as it is; "the trading day before" skips holidays.
+  C2 [plan] On expiry day at 13:30 (run setting, default 13:30) a position still in the expiring
+     contract is rolled: both legs squared off, the same side opened in the next expiry on a
+     freshly chosen strike. A roll is not a new signal: direction and entry price stay the same.
+  C3 [plan] Before 13:30 on expiry day, a new signal first squares off the expiring position, then
+     opens in the next expiry.
+  C4 [plan, reading] The roll keeps the quantity (p.18) and quantities are always whole lots
+     (p.16), so it keeps the number of lots. If the next expiry has another lot size, the units
+     follow it and the run alerts you that the units changed.
+  C5 [plan] The 15:15 hedge goes into the same expiry a new trade would use that day.
+
+D. Order plan (plan p.14-16, safety rules 2, 5, 7, 11; addendum C.7)
+  D1 [plan] Long = Buy CE + Sell PE; Short = Sell CE + Buy PE; same strike, expiry and quantity.
+  D2 [plan] Opening: the Buy order goes first, then the Sell order.
+  D3 [plan, reading] Squaring off (an exit, the first half of a reverse or a roll): the Buy order
+     goes first here too: buy back the sold option, then sell the bought one. Decision 5 says
+     "place the Buy leg first" for every order, p.19 says the roll uses "Buy leg first", and the
+     plan's reason (a bought option lowers the margin for the sold one) means a sold option is
+     never left on its own.
+  D4 [plan, reading] Large quantities are split "into several orders below the exchange's freeze
+     quantity" (p.15). Largest child = the instrument list's freeze quantity minus 1, rounded
+     down to whole lots: NIFTY 1,801 gives 1,800, so 27 lots = 1,755. (1,800 is allowed whether
+     XTS's 1,801 means "first frozen quantity" or "largest allowed"; step 2 checks a real list.)
+     [PICK 3] Full-size children first, then the rest: 77 lots of 65 = 27 + 27 + 23 lots.
+  D5 [plan] The whole Buy leg (all its child orders) goes before the Sell leg. Each child carries
+     the run's tag and its child number (tag fields come with the broker brief, Q-1).
+  D6 [plan] Quantity is a whole number of lots; units = lots x the traded contract's lot size; the
+     same quantity goes on both legs and the hedge.
+  Not here: order type (market or limit), timing between legs, retries and the fill check: they
+  need the broker's order rules and come with the order placement brief.
+
+E. Overnight hedge (plan p.17, decision 4)
+  E1 [plan] At 15:15 (run setting) a run holding Long buys a PE 3% below spot; holding Short, a CE
+     3% above spot; same quantity as the position. Hedge on/off and 3% are run settings.
+  E2 [plan] Strike = the listed strike nearest to that 3% level. [PICK 4] Exactly halfway between
+     two strikes: the one further from spot (cheaper).
+  E3 [plan] 09:16 next trading day (run setting): the hedge is sold.
+  E4 [plan] After 15:15 the same day: a reverse swaps the hedge to the new side, a move to Flat
+     sells it, a new entry buys its hedge once its legs are filled. [PICK 5] Swap order: square
+     off old legs, sell old hedge, open new legs, buy new hedge.
+  E5 A change at the 09:15 open does not touch the overnight hedge; it is sold at 09:16 as usual.
+
+F. Missing-signal watch (plan p.10, decision 19, safety rule 14)
+  F1 [plan] Each run expects one message per candle (ADC TF 1 minute, EMA Band 10 minutes).
+  F2 [plan] No message for one candle plus grace (defaults: ADC TF 1 min 30 s, EMA Band 11 min):
+     red light, alert, no new trades, the open position is kept.
+  F3 [plan] Still none after the second limit (defaults: ADC TF 5 min, EMA Band 30 min): square
+     off, pause, alert; the run stays paused until you resume it. The hedge is sold too ("a move
+     to Flat sells the hedge", p.17).
+  F4 [plan] A message before the second limit turns the light green and the side is matched.
+  F5 [plan] The watch runs only in market hours. My reading of the start of the day: it counts
+     from 09:15 until the first message, so ADC TF is late at 09:16:30 if its 09:16 message does
+     not come (the same 30 s after the expected candle close as in the plan's 13:03:30 example).
+
+G. Maximum loss (safety rule 8)
+  G1 [plan] Optional per run, in rupees. When profit/loss since the run started (booked + open,
+     legs and hedge) reaches minus the limit: square off everything including the hedge; Stopped.
+  G2 [ASK 2, answered] Profit/loss before brokerage and taxes, like the broker's MTM (Smit,
+     2026-12-14; the plan does not mention charges).
+  G3 [addendum C.13] If open profit/loss cannot be worked out (a price is missing or the price feed
+     is stale), the run shows "P&L unknown", alerts and opens nothing new, but does not square off
+     on a guess. When the feed counts as stale is set in step 2 (Market Data).
+
+H. Market time (addendum C.8)
+  H1 Times are IST; stored in UTC. NSE and BSE F&O: 09:15:00 to 15:30:00 on trading days.
+  H2 A trading day is a day the trading calendar lists as open (normally Monday to Friday, not an
+     exchange holiday), 09:15 to 15:30. Special sessions (such as Muhurat trading) are decided
+     with the trading calendar in step 2; until then the rules know only normal days.
+  H3 Timed actions (09:15 matching, 09:16, 13:30, 15:15) run only on trading days. The holiday
+     lists themselves come with step 2 (Market Data, instrument list and trading calendar); the
+     tests use fixed calendars.
+
+I. Money
+  I1 Prices and profit/loss are exact decimals, never floating point (decision 0019).
+
+EDGE CASES AND ERRORS
+  - Out-of-order or repeated messages: already handled by alert intake (candle time, duplicates).
+  - Missing price, no strike in the window, no next expiry listed, lot size 0 or freeze below one
+    lot: the rule returns "cannot decide" with the reason; the run alerts and trades nothing new.
+  - Square-off not confirmed, lone leg left: Needs attention; nothing new is opened.
+  - Messages while the market is closed, on holidays or weekends: matched at the next 09:15.
+  - The run is Paused or Stopped, or Stop new orders is on: see A10 and A11.
+
+IN SCOPE
+  - Pure rule modules in crates/domain: market time, run states and match the side, strike choice,
+    expiry choice and roll, order plan with splitting, hedge plan, missing-signal watch, max loss.
+  - Unit tests for every row of every rule table (G.1); the plan's worked examples as named tests
+    (G.2); property tests (a split always adds up to the whole quantity in whole lots, no child
+    above the largest order; a chosen strike is always inside the window; a run never counts a
+    position as held without fills).
+  - A first day-replay test: a trading day and the sample expiry week replayed through the rules
+    with instant pretend fills (the start of the scenario suite, G.4).
+  - docs/rules/trading-rules.txt: every rule, its plan page and the tests that prove it.
+  - A decision record (0026) with the plan readings, your two answers and PICK 1 to 5.
+OUT OF SCOPE (each comes with its own brief)
+  - Anything on screen; the broker, prices, the instrument list and the holiday lists.
+  - Order type, timing between legs, retries, the fill check, the margin check (order placement).
+  - Restart recovery and the every-minute position match ("restart at 11:05 keeps Long" needs
+    the broker's positions, so that worked example is tested in the reconciliation brief).
+
+TECHNICAL IMPACT
+  - crates/domain only: new modules market_time, run, strike, expiry, orders, hedge, watch, risk.
+  - New dependency: rust_decimal (MIT; already named in decision 0019; pre-approved by 0025),
+    plus rust_decimal_macros (MIT) for tests only.
+  - No database, engine, UI, log or audit change. The rules return stable event names (for
+    example run.entering_long, run.held_long, run.message_ignored) that the engine logs later.
+
+RISK LEVEL: R3 (side matching, run states, strike, expiry, roll, hedge, risk: addendum B.1).
+  Addendum B.2 also wants a paper-trading run of the changed path. That is only possible once
+  runs are wired (step 5), so ALG-4 is reported as PASS-WITH-GAPS until that paper run.
+
+ACCEPTANCE CRITERIA (examples; every rule above gets at least one)
+  - Given a run holding nothing, when Long arrives at the 10:00 close with the market open, then
+    the plan is "open Long", the state is Entering Long, and only confirmed fills make it Long.
+  - Given Entering Long, when Long or Short arrives, nothing changes and the message is logged as
+    ignored; once the entry is filled, the next candle's message is matched.
+  - Given Long, when Short arrives at 10:41: square off Long (Buy order first), confirm, then open
+    Short on a freshly chosen strike.
+  - Given NIFTY at 24,238 and the plan's price table, the strike is 24250 (difference 13.25).
+  - Given the sample expiry week (current expiry Tue 1 Dec 2026, next Tue 8 Dec): new trades on
+    Thu 26 and Fri 27 Nov go into 1 Dec; on Mon 30 Nov and Tue 1 Dec into 8 Dec; a 1 Dec position
+    is rolled at 13:30 on 1 Dec.
+  - Given 77 lots of 65 and freeze quantity 1,801, each leg is sent as 27 + 27 + 23 lots.
+  - Given ADC TF Long with messages stopping at 13:02, the light is red at 13:03:30, green again
+    when Long arrives at 13:05, and nothing is traded.
+  - Given a 15:29 ADC TF Short received at 15:30, nothing is sent until 09:15 the next trading day.
+
+TEST PLAN
+  cargo test (unit, property, the day replay); just check passes with zero warnings. No manual
+  check exists for pure rules beyond reading docs/rules/trading-rules.txt against the plan.
+
+SIZE ESTIMATE: medium to large: many small rules and about 150 tests. No outside dependency; the
+  main uncertainty is the day-replay test, the first piece of the scenario suite.
+
+SETTLED FROM THE PLAN (the first draft's 10 questions, rechecked 2026-12-14)
+  1. A different side while orders are in progress: ignored, the next candle is matched (A4:
+     rule 13, p.8, decision 18).
+  2. Square-off order: the Buy order first (D3: decision 5, p.19).
+  3. Strike price age: answered by Smit, question 1 below (60 s). Ties: PICK 2.
+  4. Roll into another lot size: keep the lots (C4: p.16, p.18).
+  5. Paused run with a position: roll, hedge and max loss keep working (A10: p.18, p.23).
+  6. Missing-signal square-off: the hedge is sold too (F3: p.17).
+  7. Hedge strike: nearest to the 3% level (E2: p.17). Tie and swap order: PICK 4 and PICK 5.
+  8. Max loss and charges: answered by Smit, question 2 below (before charges). P&L unknown:
+     addendum C.13 (G3).
+  9. Largest child order: below the freeze quantity (D4: p.15).
+  10. Special sessions: moved to step 2, where the trading calendar is designed (H2).
+
+QUESTIONS FOR THE OWNER (asked on screen, one at a time; recommended answer first)
+  1. Strike choice: how recent must a strike's CE and PE trades be? (a) in the last 60 s; (b) in
+     the last 5 minutes; (c) any trade from today. Recommend (a): an old price on a quiet strike
+     can fake a small difference, and NIFTY strikes near ATM trade every second.
+     ANSWER: (a) in the last 60 s. Smit, 2026-12-14 16:21Z, decision card.
+  2. Max loss: (a) profit/loss before charges, like the broker's MTM; (b) after estimated
+     brokerage, STT, exchange fees, stamp duty and GST. Recommend (a): no charge model is needed
+     and it matches what the broker shows.
+     ANSWER: (a) before charges. Smit, 2026-12-14 16:28Z, decision card.
+
+SMALL PICKS (the plan does not cover these; approving this brief approves them)
+  PICK 1  ATM when spot is exactly halfway between two strikes: the higher strike.
+  PICK 2  Equal CE/PE differences: the strike nearer to spot; still equal: the lower strike.
+  PICK 3  Split orders: full-size children first, then the rest (27 + 27 + 23 lots).
+  PICK 4  Hedge level exactly halfway between two strikes: the strike further from spot.
+  PICK 5  Reverse after 15:15: square off old legs, sell old hedge, open new legs, buy new hedge.

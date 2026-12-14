@@ -1,0 +1,52 @@
+DECISION 0026: trading rules core (ALG-4): plan readings, two owner answers, five tie-breaks
+DATE: 2026-12-14
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+How a trading rule is settled: from the plan (the business source of truth); only where the
+plan does not settle it, the owner is asked on screen, one question at a time.
+
+Readings of the plan (brief ALG-4, rules A4, A10, C4, D3, D4, F3):
+  1. A message that arrives while a run's orders are pending is ignored and logged, a different
+     side too; the next candle's message is matched (rule 13, p.8, decision 18).
+  2. Squaring off sends the Buy order first: buy back the sold option, then sell the bought one
+     (decision 5 "place the Buy leg first", p.19 "Buy leg first" for the roll).
+  3. A roll keeps the number of lots; if the next expiry's lot size differs, the units follow it
+     and the run alerts (p.16 whole lots, p.18 "the quantity stays the same").
+  4. Paused means signals are not followed and the missing-signal watch is off; the 13:30 roll,
+     the hedge and max loss keep working on an open position; on resume the run matches the next
+     message (p.23 "Pause signals", p.18 "A roll is not a new signal", decision 6).
+  5. Child orders stay below the freeze quantity: largest child = the instrument list's freeze
+     quantity minus 1, rounded down to whole lots (p.15).
+  6. A missing-signal square-off also sells the hedge (p.17 "a move to Flat sells the hedge").
+
+Owner answers (decision cards, 2026-12-14):
+  7. Strike choice counts a strike only if its CE and PE both traded in the last 60 seconds
+     (Q-8, 16:21 UTC).
+  8. Max loss uses profit/loss before brokerage and taxes, like the broker's MTM (Q-9, 16:28 UTC).
+  9. While Stop new orders is on, a strategy's Flat signal still squares off (legs, and a hedge
+     bought that day), and an opposite signal only closes the old position; nothing new opens
+     (Q-10, 16:52 UTC; asked during the build, the recommended "wait until resume" was not
+     chosen).
+
+Tie-breaks the plan does not cover (approved with the brief):
+  PICK 1  ATM when spot is exactly halfway between two strikes: the higher strike.
+  PICK 2  Equal CE/PE differences: the strike nearer to spot; still equal: the lower strike.
+  PICK 3  Split orders: full-size children first, then the rest (77 lots = 27 + 27 + 23).
+  PICK 4  Hedge level exactly halfway between two strikes: the strike further from spot.
+  PICK 5  Reverse after 15:15: square off old legs, sell old hedge, open new legs, buy new hedge.
+
+Also recorded: open profit/loss that cannot be worked out means "P&L unknown": alert, nothing
+new, no square-off on a guess (addendum C.13). Special sessions such as Muhurat trading are
+decided with the trading calendar (ALG-5); until then the rules know only normal trading days,
+09:15 to 15:30.
+
+WHY / SOURCE:
+Owner rule 2026-12-14 16:10 UTC: "Rules to be confirmed from AlgoTrade doc only if that not
+satisfied then ask on screen one by one". Brief .agent/briefs/ALG-4_TRADING_RULES_CORE.txt
+approved 2026-12-14 16:35 UTC: "Build approved, Ensure you follow Software engineer standard doc
+which is given in context and follow our AlgoTrade doc." Questions Q-7 to Q-10.
+
+REVISIT WHEN:
+The plan changes, or a paper-trading run shows one of these readings leads to a wrong trade.
