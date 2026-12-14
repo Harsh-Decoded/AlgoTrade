@@ -1,0 +1,26 @@
+DECISION 0020: ui theme primerms
+DATE: 2026-12-14
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+AlgoTrade has no theme of its own. It uses the PrimeRMS ui-new theme unchanged
+(src/themes/primerms.css: light and dark palettes, Inter + Roboto Mono, PrimeRMS
+spacing, radii and contrast rules, light/dark switch as in PrimeRMS). No new colour
+variables. App-specific needs map onto existing PrimeRMS tokens:
+  - LIVE badge (addendum F.1, a colour used for nothing else): `info` (purple). AlgoTrade
+    has no other use of `info`, so it stays exclusive to LIVE.
+  - PAPER badge: `muted` ground with `foreground` text and a dashed `input` edge.
+  - Market data figures (LTP, spot, tick times): normal `foreground`.
+  - Gain/Long `success`, loss/Short `destructive`, late/waiting `warning`, operator
+    actions `primary`, always with a sign or a word.
+This replaces the AlgoTrade style preview's extra tokens and the "dark only" default
+(kickoff item B21). The PrimeRMS theme counts as the approved design system (17.0);
+each new screen still gets its own preview before it is built.
+
+WHY / SOURCE:
+Owner, 2026-12-14: "I dont need Extra theme for AlgoTrade app use primerms's instead".
+
+REVISIT WHEN:
+PrimeRMS changes its theme (follow it), or an AlgoTrade need cannot be met by an
+existing PrimeRMS token (ask before adding one).

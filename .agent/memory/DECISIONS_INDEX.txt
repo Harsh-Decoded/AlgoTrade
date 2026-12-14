@@ -19,3 +19,4 @@ NUMBER | DATE | TITLE | STATUS
 0017 | 2026-12-14 | project memory | accepted
 0018 | 2026-12-14 | project licence | accepted
 0019 | 2026-12-14 | cross cutting defaults | accepted
+0020 | 2026-12-14 | ui theme primerms | accepted

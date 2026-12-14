@@ -14,12 +14,12 @@ WHO
 Owner: Smit (single operator). Client trading accounts: 1 now, several possible.
 
 PHASE
-Kickoff done 2026-12-14 (decisions 0001-0019). Next: style preview page (17.0), then
+Kickoff done 2026-12-14 (decisions 0001-0020; UI theme = PrimeRMS theme, 0020). Next:
 walking skeleton brief (22.6). No code yet.
 
 STACK (decisions 0005-0008, 0019)
 Rust engine (stable 1.100.x, edition 2024) in a Tauri 2 desktop shell; UI Vite + React 19
-+ TypeScript + Tailwind 4 + shadcn/ui (base-mira) + TanStack + dockview, versions matched
++ TypeScript + Tailwind 4 + shadcn/ui (base-mira) + TanStack, versions matched
 to PrimeRMS ui-new; PostgreSQL 18.x bundled by the installer; sqlx; tokio; axum for the
 TradingView receiver; tracing for logs. Windows + Linux.
 

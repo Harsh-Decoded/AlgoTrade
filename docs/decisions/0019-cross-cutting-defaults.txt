@@ -4,7 +4,7 @@ STATUS: accepted
 DECIDED BY: Smit (owner)
 
 DECISION:
-Accepted from the kickoff proposal Part B: REST-style IPC contract versioned by module; RFC 9457-style error bodies with module error codes; own market-time scheduler with injected clock and exchange calendar; prices/money as rust_decimal; times stored UTC, shown IST; INR with Indian digit grouping; English UI; WCAG 2.2 AA; primary 1920x1080, minimum 1366x768; XTS keys in the OS keychain; typed TOML config validated at startup; tests with cargo test, proptest, fake XTS, scenario suite, vitest, tauri-driver; releases SemVer with CHANGELOG.
+Accepted from the kickoff proposal Part B: REST-style IPC contract versioned by module; RFC 9457-style error bodies with module error codes; own market-time scheduler with injected clock and exchange calendar; prices/money as rust_decimal; times stored UTC, shown IST; INR with Indian digit grouping; English UI; WCAG 2.2 AA; theme: see decision 0020; primary 1920x1080, minimum 1366x768; XTS keys in the OS keychain; typed TOML config validated at startup; tests with cargo test, proptest, fake XTS, scenario suite, vitest, tauri-driver; releases SemVer with CHANGELOG.
 
 WHY / SOURCE:
 Kickoff proposal Part B and Update 3, approved by owner.

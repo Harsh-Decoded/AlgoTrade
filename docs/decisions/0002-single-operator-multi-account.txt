@@ -4,7 +4,7 @@ STATUS: accepted
 DECIDED BY: Smit (owner)
 
 DECISION:
-One operator uses the app; no in-app user logins or roles in v1. The app holds one or more client trading accounts (one now), each with its own XTS session. UI: one main window with dockview tabs, one tab per account possible, tabs can float into their own window; an account selector filters every screen; dashboard shows all accounts.
+One operator uses the app; no in-app user logins or roles in v1. The app holds one or more client trading accounts (one now), each with its own XTS session. UI: one main window; an account selector in the header filters every screen; the dashboard shows all accounts. (Corrected 2026-12-14: dockview is not used; PrimeRMS removed it on 2026-11-17. Extra windows, if wanted later, are Tauri windows.)
 
 WHY / SOURCE:
 Owner: single-user app, 1 account now, may add more. XTS allows one session per appKey.

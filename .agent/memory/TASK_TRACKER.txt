@@ -1,5 +1,5 @@
 TASK TRACKER
 ID | TITLE | STATUS | OWNER | CREATED | UPDATED | LINKS | NOTES
 ALG-1 | Kickoff (Section 22) | done | Claude | 2026-12-14 | 2026-12-14 | docs/decisions/0001-0019 | proposal approved by Smit
-ALG-2 | Style preview page (17.0), reusing PrimeRMS ui-new look | todo | Claude | 2026-12-14 | 2026-12-14 | | needs PrimeRMS/sd-web local folders
+ALG-2 | Style preview page (17.0) | done | Claude | 2026-12-14 | 2026-12-14 | docs/decisions/0020 | owner chose the PrimeRMS theme as-is; separate AlgoTrade preview dropped
 ALG-3 | Walking skeleton brief and build (22.6) | todo | Claude | 2026-12-14 | 2026-12-14 | | brief first, then build after approval

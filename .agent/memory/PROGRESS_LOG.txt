@@ -11,3 +11,14 @@ BLOCKERS / WAITING ON: Q-1, Q-2 (broker), Q-4 (component folders).
 DECISIONS MADE: 0001-0019
 NOTES: Repo is public on GitHub. Official XTS SDK unlicensed -> own adapter.
   TradingView webhooks: ports 80/443 only, 3 s timeout, 2FA required.
+
+DATE: 2026-12-14   AGENT/PERSON: Claude (with Smit)   TASKS: ALG-2, ALG-3
+DONE: Read PrimeRMS ui-new and sd-web from the owner's linked folders. Owner chose the
+  PrimeRMS theme unchanged (decision 0020); separate AlgoTrade style preview dropped.
+  Corrected 0002/0007 (dockview not used; PrimeRMS removed it 2026-11-17).
+IN PROGRESS: ALG-3 walking skeleton brief sent for approval
+  (project files kickoff/BRIEF_ALG-3_WALKING_SKELETON.txt).
+NEXT STEP: on approval, scaffold the skeleton on main.
+BLOCKERS / WAITING ON: brief questions (npm/pnpm, oxlint, dev PostgreSQL), Q-1, Q-2.
+DECISIONS MADE: 0020
+NOTES: sd-web is Next.js + Radix; its components need porting to Base UI.

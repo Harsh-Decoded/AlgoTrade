@@ -3,5 +3,5 @@ Q-ID | ASKED | QUESTION | OPTIONS (recommended first) | STATUS | ANSWER | ANSWER
 Q-1 | 2026-12-14 | Has the broker issued an algo ID / algo category for our orders (XTS algoID, algoCategory)? | yes (give values) / not yet | open | | |
 Q-2 | 2026-12-14 | Can the XTS OAuth return URL registered with the broker be http://127.0.0.1:<port>/...? | yes / no (then a hosted redirect page) | open | | |
 Q-3 | 2026-12-14 | Record retention period for trading records and audit logs (addendum D.6) | broker/regulator period to be given | open (delete nothing until answered) | | |
-Q-4 | 2026-12-14 | Local folders of PrimeRMS and sd-web for component reuse | owner links folders later | open | | |
+Q-4 | 2026-12-14 | Local folders of PrimeRMS and sd-web for component reuse | link folders | answered | PrimeRMS: /run/media/harsh/STAR/Projects/prime-projects/PrimeRMS ; sd-web: /run/media/harsh/STAR/Projects/stellar-desk-projects/sd-web | 2026-12-14 | 0007
 Q-5 | 2026-12-14 | Exact TradingView alert payload agreed with the Pine script author | plan page 7 fields as start | open (deferred to signals brief) | | |
