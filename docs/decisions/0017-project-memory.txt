@@ -1,0 +1,13 @@
+DECISION 0017: project memory
+DATE: 2026-12-14
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+Project memory in .agent/ (standard 23.1) with both instruction files; pointer files AGENTS.md and CLAUDE.md; task tracker in .agent/memory/TASK_TRACKER.txt; decisions in docs/decisions; screen previews in docs/design/screens.
+
+WHY / SOURCE:
+Standard 23; owner approved.
+
+REVISIT WHEN:
+Team adopts another AI tool or tracker.

@@ -1,0 +1,13 @@
+DECISION 0003: broker xts own adapter
+DATE: 2026-12-14
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+XTS is the only broker for now, behind a broker port with adapters xts, paper and fake. The XTS client (REST + Socket.IO) is written in-house because the official SDK has no licence and no release since 2021-10, and the only Rust Socket.IO crate has had no release since 2024-04.
+
+WHY / SOURCE:
+Owner; standard 7.1 and 7.3; addendum D.7.
+
+REVISIT WHEN:
+A second broker is named.

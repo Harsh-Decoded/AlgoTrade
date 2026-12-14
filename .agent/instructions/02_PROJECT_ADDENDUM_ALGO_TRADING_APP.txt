@@ -1,0 +1,251 @@
+PROJECT ADDENDUM: ALGO TRADING APP (SYNTHETIC FUTURES ON XTS)
+Version 1.1 | Effective 2026-12-14
+Source of requirements: "Algo Trading App Final Plan - V2 (Build preview).pdf" (27 pages,
+20 decisions closed on 9 Dec 2026). That PDF is the business source of truth. If code and
+the PDF disagree, the PDF wins until a new decision record says otherwise.
+
+This file adds to 01_ENGINEERING_STANDARD_FOR_AI_AGENTS.txt. Read that first. Where this
+file is stricter, this file wins.
+
+==========================================================================================
+A. WHAT THE APP IS (one paragraph for every agent)
+==========================================================================================
+
+The app receives a strategy's current side (Long, Short or Flat) from TradingView alerts at
+every finished candle, compares it with what each strategy run holds, and when they differ
+places a synthetic future (one CE and one PE, same strike, same expiry, same quantity, one
+bought and one sold) through the XTS broker API. It also buys/sells an overnight hedge,
+rolls positions on expiry day, checks margin and fills, reconciles with the broker, and has
+a paper trading mode. It never works out Buy/Sell itself; strategy rules live in
+TradingView Pine scripts. Real client money is at risk: correctness and traceability
+come before speed of delivery and before features.
+
+==========================================================================================
+B. CHANGE VERDICT SYSTEM: PROJECT RULES
+==========================================================================================
+
+B.1 SAFETY-CRITICAL AREAS (every change here is R3 and needs ASK, without exception)
+
+  - Alert intake: secret check, strategy/instrument lookup, candle-time staleness check,
+    deduplication.
+  - The side-matching rule (the "match the side" table on page 8 of the plan).
+  - Strategy run state machine and the "held only when filled" rule.
+  - Order building and placement: leg order (Buy leg first), freeze-quantity splitting,
+    strategy tags on orders, stop-and-reverse sequence.
+  - Strike selection (smallest |CE LTP - PE LTP| within 4% of ATM).
+  - Expiry selection, the expiry-day 13:30 roll, the day-before-expiry rule.
+  - Overnight hedge (3% from spot at 15:15, sell at 09:16, swap/sell on changes).
+  - Risk controls: margin pre-check, lone-leg square-off, fill check, max loss,
+    missing-signal watch and its square-off timer.
+  - Broker reconciliation (every minute) and restart recovery.
+  - Paper/live mode switching and anything that could route a paper order to live.
+  - Daily instrument master download and parsing (lot size, freeze qty, strike gap,
+    expiry dates).
+  - Credentials, client account linking, XTS session handling.
+
+B.2 EXTRA VERDICT RULES FOR THIS PROJECT
+
+  - Any change to a value that the plan lists as a decision (times, percentages,
+    quantities, grace periods, strike window) is a business decision: STOP and ask the
+    owner; never "fix" a number on your own, even if it looks wrong.
+  - Any behaviour the plan does not describe (a new edge case) is ASK. Default proposal
+    in the verdict record must be the fail-safe option: do not trade, keep state
+    consistent, alert a human.
+  - An R3 change is not done until it has passed: unit tests for the rule, the scenario
+    simulation suite (G.4), and a paper-trading run that exercised the changed path.
+  - Going live (or enabling a new instrument for live) is never an agent action; the
+    owner does it after paper trading through at least two expiries.
+  - Never place, modify or cancel a real (live) order from development tooling, tests or
+    scripts. Live trading credentials never appear in the development environment.
+
+B.3 ALWAYS GO (no need to ask)
+
+  Visual fixes that bring a screen back in line with its approved preview (spacing,
+  alignment, typos), log wording, docs, test additions, refactors with no behaviour change
+  in non-critical modules (with tests green before and after). New or changed features
+  and screens always follow the standard's Sections 2.7 and 17.0 (ASK).
+
+==========================================================================================
+C. DOMAIN RULES THE CODE MUST ENFORCE
+==========================================================================================
+
+C.1  Ubiquitous language: use the plan's words in code, database, logs and UI: instrument,
+     underlying/spot, strategy, strategy run, candle, side, signal, synthetic future (SF),
+     leg, strike, ATM, expiry, roll, hedge, lot, freeze quantity, fill, square off,
+     stop-and-reverse, paper/live. Keep the glossary in docs/glossary in sync with the
+     plan's "Key words" table.
+C.2  Strategy run state is a state machine with explicit states, for example:
+       FLAT, ENTERING_LONG, LONG, ENTERING_SHORT, SHORT, EXITING, REVERSING, PAUSED,
+       STOPPED, plus an error/attention state. Every transition is a named event, is
+       logged, and is stored with its trigger (alert id, timer, user action, reconcile).
+     No boolean flags standing in for state.
+C.3  A position counts as held only after the broker confirms both legs fully filled.
+     While a run is ENTERING/EXITING/REVERSING, repeated side messages are ignored (and
+     logged as ignored with the reason).
+C.4  Alerts are idempotent: the key is strategy + instrument + candle time. A duplicate
+     or older candle time is ignored and logged. An alert for an unknown strategy or with
+     a wrong secret is rejected and logged (without the secret value).
+C.5  Secret comparison is constant-time. The alert endpoint accepts only the documented
+     payload; unknown fields are ignored, missing fields reject.
+C.6  One alert fans out to every active run of that strategy on that instrument; each run
+     decides and acts independently and is logged under its own run id.
+C.7  Prices, LTPs and P&L use decimal types; quantities are integers in units and are
+     always whole multiples of the current lot size read from the day's instrument list.
+C.8  Market time rules use the Asia/Kolkata time zone and the exchange trading calendar
+     (holidays, special sessions). Store timestamps in UTC; display IST with the zone
+     shown. Never hard-code dates; expiries come from the instrument list.
+C.9  Unknown order outcome (timeout after sending): never resend blindly. Query order book
+     and positions, reconcile, then act. Alert if still unknown.
+C.10 Positions the app did not place (no strategy tag) are never counted as a strategy's
+     position; they are reported as a reconciliation mismatch.
+C.11 Paper and live share the same code path; only the broker adapter differs (a paper
+     adapter that simulates fills on live prices). There is no "if paper" logic in the
+     domain.
+C.12 Every configurable default from the plan (hedge distance and times, roll time,
+     grace periods, strike window, fill-check interval) lives in run settings or typed
+     config with the plan's value as default, and is shown on the screen. Changing one
+     writes an audit log entry.
+C.13 Fail-safe default: if the app cannot decide safely (data missing, broker unreachable,
+     state mismatch), it does not open new trades, keeps existing positions as they are
+     (unless a plan rule says square off), turns the run's indicator red and alerts.
+C.14 A kill switch exists per run and globally: stop new orders immediately; separate,
+     explicit, confirmed action to square off everything.
+
+==========================================================================================
+D. TRACEABILITY FOR TRADING (stricter than standard Section 8)
+==========================================================================================
+
+D.1  Every trading action is traceable as one chain, each step stored durably with ids
+     linking it to the previous step:
+
+       alert received (alert_id, raw payload with secret removed, received_at,
+         candle_time, strategy, instrument, side)
+       -> decision per run (decision_id, run_id, held_side, requested_side, action or
+          "no action" with reason)
+       -> order intent (intent_id, legs planned, strike chosen with the CE/PE LTP table
+          used, expiry chosen and why, margin check result)
+       -> broker orders (order_id app-side, broker order id, leg, child order number if
+          split, request sent, response received, latency_ms)
+       -> fills (broker trade id, qty, price, time)
+       -> position/state change (run state before/after)
+
+     The chain shares one correlation id (for example the decision id) that appears on
+     every log line, every database row and the screen's event log.
+
+D.2  The same chain exists for timer-driven actions (hedge buy/sell, 13:30 roll,
+     missing-signal square-off, max-loss stop, reconcile corrections), with the timer as
+     the trigger instead of an alert.
+
+D.3  Audit log (append-only) records: run created/modified/paused/stopped, settings
+     changes with before/after, mode changes, kill switch use, manual square-offs, client
+     account link/unlink, login/logout, credential changes (never the values).
+
+D.4  Strike selection logs the full candidate table (strike, CE LTP, PE LTP, difference,
+     price timestamps) so a chosen strike can be explained later.
+
+D.5  Reconciliation results are stored every run, mismatch or not (counts and timestamp),
+     with full detail on mismatch.
+
+D.6  Record retention: trading records and audit logs are kept for the period required by
+     the broker and the applicable exchange/regulator rules. The exact period is NOT yet
+     recorded: ASK the owner before designing retention and deletion; until answered,
+     delete nothing.
+
+D.7  Every order sent carries the identifiers the broker requires (strategy tag, and any
+     algo identifier the broker mandates); confirm the exact fields from the XTS docs the
+     owner provides. Never guess API fields.
+
+==========================================================================================
+E. RECOMMENDED MODULE STRUCTURE (feature modules per standard Section 6)
+==========================================================================================
+
+Names are suggestions; keep the module boundaries. Each module follows the
+domain / application / adapters / api split only where it has content.
+
+  backend/src/modules/
+    signals/           alert endpoint, secret check, payload parsing, dedup, fan-out,
+                       missing-signal watch
+    strategies/        strategy records (name, candle length, secret, script copy ref)
+    runs/              strategy run settings, state machine, side-matching decision
+    instruments/       daily instrument master download, lot/freeze/strike gap/expiry,
+                       trading calendar
+    market_data/       XTS Market Data adapter, LTP/quote cache, spot price, candles for
+                       display
+    strike_selection/  pure function: candidates -> chosen strike (+ explanation)
+    expiry/            pure rules: which expiry for a new trade, roll schedule
+    execution/         order intent -> broker orders: leg order, splitting, tagging,
+                       fill check, lone-leg square-off, stop-and-reverse
+    hedge/             overnight hedge schedule and changes
+    risk/              margin pre-check, max loss, kill switch
+    reconciliation/    every-minute broker position match, restart recovery
+    brokers/           ports + adapters: xts_interactive, xts_market_data, paper
+    accounts/          client accounts, XTS sessions per account
+    notifications/     alerts to humans (channel decided by owner: ASK)
+    audit/             append-only audit log writer and queries
+    reporting/         trade history, P&L, roll log
+  backend/src/platform/  bootstrap, config, scheduler (market-time aware), logging setup
+  frontend/src/features/ dashboard, new-run, running-strategies, positions, orders,
+                         trades, trade-history, accounts, xts-market-data,
+                         xts-interactive, paper-trading, instruments, tradingview-alerts
+  pine/                  dated copies of each TradingView script (record only)
+  docs/                  plan PDF reference, decisions, glossary, runbooks, XTS notes
+
+Pure modules (strike_selection, expiry, runs decision logic, profit-lock math if ever
+moved in-app) MUST have no I/O and full unit test coverage of every rule in the plan.
+
+==========================================================================================
+F. UI RULES FOR THIS APP (in addition to standard Section 17)
+==========================================================================================
+
+F.1  PAPER / LIVE badge on every screen, in the header, large, colour plus text; live
+     uses a distinct colour that is never used for anything else. Live-mode actions show
+     "LIVE" in their confirmation dialog.
+F.2  Each run shows: signal card (side, since when, since price, last message time,
+     green/red freshness light), state machine state in words, position legs and hedge,
+     P&L (open, booked, total), max-loss usage, next scheduled actions, event log with
+     correlation ids.
+F.3  Connection health (XTS Market Data, XTS Interactive per account, TradingView last
+     alert) visible on the dashboard at all times, with last tick / last message times.
+F.4  "Stop & square off" and the kill switch: separated from routine buttons, confirmation
+     that names the run, instrument, quantity and mode.
+F.5  Numbers: Indian digit grouping (12,34,567), rupee symbol, fixed decimals for prices,
+     lots and units shown together (5,005 units = 77 lots).
+F.6  Times shown in IST with the zone label; scheduled actions show the exact time.
+F.7  Never show a position as held while orders are pending; show "Entering Long
+     (waiting for fills)" instead.
+F.8  The UI must not use Myalgomate, OpenAlgo or any third-party brand, name or look;
+     they are not to be mentioned in client-facing material.
+
+==========================================================================================
+G. TESTING REQUIREMENTS FOR THIS APP
+==========================================================================================
+
+G.1  Unit tests for every row of every rule table in the plan: side matching, ADC TF and
+     EMA Band side handling as received, strike selection examples, expiry week table,
+     hedge timing and swaps, missing-signal timers, safety rules 1 to 15.
+G.2  The plan's worked examples become named tests (for example "app starts after the
+     signal: enters Long at 10:00 close", "restart at 11:05 keeps Long, no trade",
+     "signals stop 13:02, red at 13:03:30, green at 13:05, no trade").
+G.3  A fake XTS (market data + interactive) supports: full fill, partial fill, rejection
+     for margin, timeout after send, disconnect, out-of-order updates, duplicate updates.
+G.4  Scenario simulation suite: replays a full trading day and a full expiry week from
+     recorded/synthetic alerts and prices through the real app logic with the fake broker,
+     and asserts the final orders, positions, state and audit trail.
+G.5  Time-based tests use an injected market clock; cover 09:15, 09:16, 13:30, 15:15,
+     15:29/15:30, holidays and a holiday-shifted expiry.
+G.6  Paper trading through at least two expiries before the first live run (plan rule).
+
+==========================================================================================
+H. OPEN ITEMS AGENTS MUST NOT DECIDE ALONE (ASK when reached)
+==========================================================================================
+
+  - Technology stack (languages, frameworks, database, hosting) if not yet chosen.
+  - XTS API specifics: wait for the owner's XTS documents; do not guess endpoints, fields,
+    rate limits or order tags.
+  - Notification channel for human alerts (SMS, email, Telegram, in-app, etc.).
+  - Record retention period and log storage location (D.6).
+  - Number of client accounts and users, roles and permissions for the screens.
+  - Hosting location and uptime needs during market hours; backup schedule.
+  - Exact alert payload format agreed with the Pine script author.
+
+End of addendum.

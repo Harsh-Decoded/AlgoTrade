@@ -1,0 +1,13 @@
+DECISION 0007: ui stack
+DATE: 2026-12-14
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+UI: Node.js 26 LTS + pnpm/npm for tooling, Vite, React 19, TypeScript, Tailwind 4, shadcn/ui (style base-mira on Base UI), TanStack Table/Router/Query/Virtual, dockview, echarts. Versions are matched to PrimeRMS ui-new pins so its components, theme and grid can be reused. Next.js is not used (no server rendering inside a desktop app).
+
+WHY / SOURCE:
+Owner: Vite + React + shadcn, reuse components from PrimeRMS and sd-web.
+
+REVISIT WHEN:
+Reused projects move to new major versions.

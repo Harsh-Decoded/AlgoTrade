@@ -1,0 +1,41 @@
+PROJECT CONTEXT: ALGOTRADE APP
+Updated: 2026-12-14
+
+WHAT IT IS
+A desktop app that receives each strategy's current side (Long/Short/Flat) from
+TradingView alerts and keeps every strategy run's position matched to it by trading
+synthetic futures (CE + PE, same strike and expiry) through the XTS broker API, with an
+overnight hedge, expiry-day roll, margin and fill checks, broker reconciliation and a
+paper trading mode. Real client money: correctness and traceability come first.
+Business source of truth: "Algo Trading App Final Plan - V2 (Build preview).pdf"
+(owner's copy; 20 decisions closed 2026-12-09). Rules: .agent/instructions/.
+
+WHO
+Owner: Smit (single operator). Client trading accounts: 1 now, several possible.
+
+PHASE
+Kickoff done 2026-12-14 (decisions 0001-0019). Next: style preview page (17.0), then
+walking skeleton brief (22.6). No code yet.
+
+STACK (decisions 0005-0008, 0019)
+Rust engine (stable 1.100.x, edition 2024) in a Tauri 2 desktop shell; UI Vite + React 19
++ TypeScript + Tailwind 4 + shadcn/ui (base-mira) + TanStack + dockview, versions matched
+to PrimeRMS ui-new; PostgreSQL 18.x bundled by the installer; sqlx; tokio; axum for the
+TradingView receiver; tracing for logs. Windows + Linux.
+
+ARCHITECTURE (0009)
+Modular monolith. Cargo workspace: crates/domain (pure), crates/engine (modules per
+addendum E + platform), src-tauri, ui/, tests/scenarios.
+
+SCOPE (0001)
+v1 trades NSEFO and BSEFO only; cash segments read for spot; MCX/NSECD later.
+
+HOW TO RUN / TEST
+Not yet: defined by the walking skeleton ("just setup / run / test / check").
+
+WORKING RULES (0013, 0014)
+Work on main. Commit and push only on the owner's word. No hosted CI; checks run locally.
+
+XTS DOCS
+Owner's folder RISHI-STE/XTS-API-Docs (Interactive v2.0, Binary Market Data v2.0).
+Notes go to docs/xts/ when the adapter brief is written.

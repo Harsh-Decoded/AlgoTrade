@@ -1,0 +1,13 @@
+DECISION 0005: engine language rust
+DATE: 2026-12-14
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+The engine is written in Rust (stable toolchain pinned in rust-toolchain.toml, currently 1.100.x, edition 2024). Python was recommended for delivery speed; owner chose Rust for low, predictable latency. Each trade step's latency will be measured and shown.
+
+WHY / SOURCE:
+Owner decision.
+
+REVISIT WHEN:
+None planned.

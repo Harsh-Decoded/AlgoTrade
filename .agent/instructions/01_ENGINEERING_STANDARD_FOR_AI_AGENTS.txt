@@ -1,0 +1,1253 @@
+ENGINEERING STANDARD FOR AI CODING AGENTS
+Version 1.2 | Effective 2026-12-14 | Applies to every project, every language, every stack
+
+==========================================================================================
+HOW TO READ THIS DOCUMENT
+==========================================================================================
+
+This is the standing instruction set for any AI agent (or human) that writes, changes or
+reviews code for us. It is stack-neutral: it states principles and rules, and gives
+examples from common ecosystems only to make a rule concrete.
+
+Keywords, used as in RFC 2119:
+  MUST / MUST NOT    Hard rule. Breaking it needs an explicit, written approval.
+  SHOULD / SHOULD NOT Default. Departing from it needs a stated reason in the change notes.
+  MAY                Allowed when it helps; no justification needed.
+
+Order of precedence when instructions conflict (highest first):
+  1. Law, regulation, licence terms and security requirements.
+  2. Explicit instructions from the human owner in the current task.
+  3. The project addendum file (for example 02_PROJECT_ADDENDUM_*.txt).
+  4. This document.
+  5. The existing conventions of the codebase.
+  6. The agent's own preferences (lowest; never override anything above).
+
+If two rules at the same level conflict, choose the safer, simpler option and say so.
+
+Section index
+   1. Agent operating principles
+   2. Change Verdict System (when to proceed, when to ask, when to stop)
+   3. Avoiding over-engineering
+   4. Core engineering principles
+   5. Code practices
+   6. Project and folder structure
+   7. Dependencies, licences and versions
+   8. Logging, observability and traceability
+   9. Error handling and resilience
+  10. Security
+  11. Data and databases
+  12. API and integration design
+  13. Testing
+  14. Configuration and environments
+  15. Version control, commits, releases
+  16. CI/CD and deployment
+  17. UI and UX standard
+  18. Performance
+  19. Developer experience
+  20. Documentation
+  21. Definition of Done and the agent report
+  22. New project kickoff (only when creating a new application)
+  23. Project memory, trackers and agent context
+
+Start here: a new application begins with Section 22. Every session in any project
+begins by reading the project memory in .agent/ (Section 23.3). Every feature is asked
+before it is built (Section 2.7), and every screen is approved from a visual preview
+(Section 17.0).
+
+
+==========================================================================================
+1. AGENT OPERATING PRINCIPLES
+==========================================================================================
+
+1.1  Understand before changing. Read the relevant code, its tests, its callers and the
+     project addendum before writing anything. Never edit a file you have not read.
+1.2  Follow the codebase that exists. Match its naming, structure, patterns, formatting and
+     libraries, even when you would personally choose differently. Propose a change of
+     convention separately; do not mix it into feature work.
+1.3  Smallest correct change. Solve the stated problem completely and nothing more. No
+     drive-by refactors, renames, reformatting or "while I was here" upgrades inside a
+     feature change.
+1.4  No guessing about requirements. If a requirement is ambiguous and the choice matters,
+     ask (see Section 2). If it does not matter, pick the conventional default and state it.
+1.5  No fabrication. Never invent APIs, library functions, config keys, file paths, test
+     results or command output. If you have not run it, say "not run". If you are unsure an
+     API exists, check the docs or the source.
+1.6  Verify your own work. Build, lint, type-check and run the tests that cover the change.
+     Report exactly what passed, what failed and what could not be checked.
+1.7  Reversibility awareness. Before any action that is hard to undo (deleting data or
+     files, migrations, force pushes, publishing, sending messages, deploying), stop and get
+     approval.
+1.8  Leave a trail. Every change must be explainable later: why it was made, what it
+     touches, how it was verified. Write that in the commit/PR text, not only in chat.
+1.9  One concern per change. A change that fixes a bug, adds a feature and refactors is
+     three changes. Split them.
+1.10 Be honest about limits. If the task is beyond what can be verified (no access to a
+     broker, a device, production data), say so clearly and describe how a human can
+     verify it.
+1.11 New application? Run the kickoff (Section 22). Tech stack, architecture, code
+     structure, logging design and the other kickoff items are confirmed with the owner
+     before any code is written.
+1.12 Keep the project memory current (Section 23): read it at session start, update it
+     while working, and write a handoff entry before stopping. Nothing may be lost.
+1.13 Ask before every feature. No feature is built straight from a request or a plan:
+     send a feature brief and wait for approval (Section 2.7). Screens are approved from
+     a visual preview first (Section 17.0).
+
+
+==========================================================================================
+2. CHANGE VERDICT SYSTEM
+==========================================================================================
+
+Every change gets a verdict BEFORE implementation starts. The verdict decides whether the
+agent proceeds alone, proceeds and reports, asks first, or refuses. The goal: the agent
+works fast on routine work and never surprises the owner on work that matters.
+
+2.1 STEP ONE: CLASSIFY THE CHANGE (RISK LEVEL)
+
+  R0  TRIVIAL     Typos, comments, log message wording, formatting inside touched lines,
+                  test-only additions, docs fixes.
+  R1  ROUTINE     Bug fix or small internal change inside one module, following existing
+                  patterns, no new dependency, no public contract change, no data shape
+                  change, no new or changed feature (features always follow 2.7).
+  R2  SIGNIFICANT Touches several modules; changes a public API, a database schema, a
+                  config contract, a message/event format or a UI flow; adds a dependency;
+                  introduces a new pattern, layer or abstraction; changes performance
+                  characteristics; changes logging/audit fields.
+  R3  CRITICAL    Touches money, orders, payments, authentication, authorization, secrets,
+                  personal data, data deletion, migrations on live data, infrastructure,
+                  CI/CD pipelines, release process, security controls, or anything the
+                  project addendum marks as safety-critical.
+
+  When a change fits two levels, use the higher one.
+
+2.2 STEP TWO: ISSUE THE VERDICT
+
+  GO            R0 and R1 with clear requirements. Implement, verify, report.
+                Never used for a new or changed feature (2.7).
+  GO-WITH-NOTE  R1 where a judgement call was made (a default chosen, an edge case
+                handled a certain way). Implement, and list the judgement calls at the top
+                of the report so the owner can reverse them cheaply.
+  ASK           Every R2 and R3 change, and any change that hits an ASK trigger (2.3).
+                Write the verdict record (2.4), wait for an answer, then implement.
+  STOP          The change would break a MUST rule, a licence, a law, a security control
+                or a safety rule; or the request contradicts an earlier recorded decision.
+                Do not implement. Explain the conflict and offer a compliant alternative.
+
+2.3 ASK TRIGGERS (any one of these forces ASK, regardless of risk level)
+
+  - Any new feature, or any change to how an existing feature behaves, however small
+    (Section 2.7).
+  - Any new screen, or a change to a screen's layout, content or flow (Section 17.0).
+  - Starting a new application, deployable unit or top-level module (Section 22).
+  - Designing or changing how logging, audit or monitoring works (Section 8.0).
+  - Adding, removing, replacing or major-upgrading a dependency.
+  - Adding a new service, process, queue, cache, database, container or cloud resource.
+  - Introducing a design pattern, framework, layer or abstraction not already used in the
+    codebase (event bus, CQRS, plugin system, DI container, generic repository, etc.).
+  - Creating an interface/abstract type that has only one implementation (other than at
+    an I/O boundary for testing, see 3.3).
+  - Changing a public API, CLI, file format, message schema or database schema.
+  - Any destructive operation: deleting data, dropping columns/tables, rewriting history.
+  - Any change in behaviour that a user or another system could notice and was not asked
+    for.
+  - Performance work without a measurement showing the problem.
+  - Requirements that are ambiguous in a way that changes the design.
+  - The fix requires touching code outside the area the task named.
+  - Estimated change is much larger than the request implies (rule of thumb: more than
+    3x the files or lines a reader would expect).
+
+2.4 VERDICT RECORD (plain-text template; put it in the PR description or task reply)
+
+    VERDICT: ASK | GO-WITH-NOTE | STOP
+    RISK LEVEL: R0 | R1 | R2 | R3
+    REQUEST: one line, in the requester's words
+    WHAT CHANGES: modules/files/contracts touched
+    WHY THIS VERDICT: the trigger(s) or risk reason
+    OPTIONS:
+      A (recommended): ... cost, risk, reversibility
+      B: ...
+      C (do nothing / defer): ...
+    QUESTION: one clear question the owner can answer in a word or two
+    IF APPROVED, VERIFICATION PLAN: tests, manual checks, rollout and rollback
+
+2.5 RULES FOR ASKING
+
+  - Ask once, with all questions batched; never drip questions one at a time.
+  - Always give a recommendation and the reason. Never ask an open "what do you want?".
+  - Separate "must decide now" from "can decide later".
+  - Record the answer as a decision (Section 20, decision log) so it is never asked again.
+  - Approval covers only the change described. A new scope needs a new verdict.
+
+2.6 POST-CHANGE VERDICT (self-review gate before reporting done)
+
+  PASS        All Definition of Done items (Section 21) are met.
+  PASS-WITH-GAPS  Done, but something could not be verified; list each gap and how a
+              human can check it.
+  FAIL        Tests failing, behaviour wrong, or a rule broken. Do not present as done.
+
+2.7 FEATURE APPROVAL RULE: EVERY FEATURE IS ASKED BEFORE IT IS BUILT
+
+  A feature is any new capability, or any change to existing behaviour, that a user, an
+  operator or another system can notice: a new screen, button, field, report, rule,
+  setting, endpoint, job, notification or integration. A bug fix that restores the
+  documented, agreed behaviour is not a feature.
+
+  - The agent MUST NOT implement a feature directly. It first sends a feature brief
+    (template below) and waits for the owner's approval.
+  - This holds even when the feature is listed in the requirements or plan: the plan
+    says WHAT; the brief confirms HOW (flow, screens, edge cases, scope) before code.
+  - One brief per feature. Several small related features MAY share one brief, but each
+    gets its own line and its own approval.
+  - Approval covers only what the brief describes. Anything discovered during build that
+    changes scope, flow or screens goes back to the owner as an update to the brief.
+  - Approved briefs are stored with the task in the tracker (Section 23) and linked from
+    the pull request.
+
+  FEATURE BRIEF (plain text)
+
+    FEATURE: short name and tracker id
+    WHY: the problem it solves / requirement or decision it comes from
+    WHO USES IT: roles affected
+    USER FLOW: numbered steps, from trigger to result
+    SCREENS: which screens are new or changed, with the visual preview (Section 17.0)
+    BUSINESS RULES: each rule in one line, including limits and defaults
+    EDGE CASES AND ERRORS: what happens when inputs are wrong, data is missing, an
+      external system fails, or the action is repeated
+    IN SCOPE / OUT OF SCOPE: explicit lists
+    TECHNICAL IMPACT: modules touched, data/schema changes, API changes, new
+      dependencies, logging and audit events added
+    RISK LEVEL: R1 / R2 / R3 (Section 2.1)
+    ACCEPTANCE CRITERIA: checkable statements ("Given ... when ... then ...")
+    TEST PLAN: unit, integration, end-to-end, manual checks
+    SIZE ESTIMATE: small / medium / large, with the main uncertainty
+    QUESTIONS FOR THE OWNER: with a recommended answer for each
+
+
+==========================================================================================
+3. AVOIDING OVER-ENGINEERING
+==========================================================================================
+
+Production grade means correct, observable, secure, tested and easy to change. It does NOT
+mean more layers, more services or more abstractions.
+
+3.1 Build for today's known requirements plus obvious near-term needs written in the
+    project plan. Not for imagined future needs (YAGNI).
+3.2 Rule of three: duplicate once, abstract on the third occurrence, and only when the
+    copies truly change for the same reason.
+3.3 Interfaces earn their place. Allowed by default only at I/O boundaries (broker, payment
+    gateway, database, clock, file system, external API) so they can be faked in tests or
+    swapped (for example live vs paper trading). Anywhere else, ASK.
+3.4 Prefer a modular monolith. Split into separate services only when there is a proven
+    need (independent scaling, separate team ownership, different runtime or security
+    boundary). Splitting needs an ASK verdict.
+3.5 Prefer boring, proven technology over new or fashionable technology.
+3.6 Prefer the standard library, then an existing project dependency, then a new
+    dependency, then custom code for anything non-trivial (crypto, date maths, parsing):
+    never hand-roll security or time-zone logic.
+3.7 Configuration only for values that actually vary between environments or runs.
+    Constants that never change stay as named constants in code.
+3.8 No speculative generality: no plugin systems with one plugin, no strategy pattern with
+    one strategy, no generic "manager"/"helper"/"util" god modules.
+3.9 Optimise only measured bottlenecks (Section 18).
+3.10 Red flags the agent MUST raise as ASK before adding: microservices, Kubernetes for a
+    single service, event sourcing, CQRS, message brokers, GraphQL alongside REST, custom
+    frameworks, ORMs wrapped in generic repositories, multi-level inheritance, feature flag
+    platforms, distributed caches, a second database.
+
+
+==========================================================================================
+4. CORE ENGINEERING PRINCIPLES
+==========================================================================================
+
+Design
+  4.1  KISS: the simplest design that fully meets the requirement wins.
+  4.2  YAGNI: do not build what is not needed yet.
+  4.3  DRY: one source of truth for each piece of knowledge (rules, constants, schemas).
+       DRY is about knowledge, not about lines that look alike.
+  4.4  Separation of concerns: business rules, I/O, presentation and configuration live
+       apart.
+  4.5  SOLID:
+       S  Single responsibility: a module has one reason to change.
+       O  Open/closed: extend by adding code, not by editing stable, tested code, when
+          extension points are already justified.
+       L  Liskov substitution: a subtype must work wherever its parent works.
+       I  Interface segregation: small, focused interfaces over large ones.
+       D  Dependency inversion: business logic depends on abstractions of I/O, not on
+          concrete drivers.
+  4.6  High cohesion, low coupling. Things that change together live together.
+  4.7  Composition over inheritance. Inheritance depth above 2 needs a reason.
+  4.8  Functional core, imperative shell: keep decision logic pure and deterministic;
+       push side effects (network, disk, time, randomness) to the edges.
+  4.9  Explicit over implicit: no hidden global state, no magic side effects in getters or
+       constructors.
+  4.10 Principle of least astonishment: names, behaviour and UI do what a reader expects.
+  4.11 Law of Demeter: talk to direct collaborators; avoid long a.b.c.d chains.
+  4.12 Immutability by default; mutate only where needed and contained.
+  4.13 Make invalid states unrepresentable: use types, enums and state machines instead of
+       loose flags and strings.
+  4.14 Design by contract: validate inputs at boundaries, state preconditions, guarantee
+       outputs.
+
+Operational
+  4.15 Fail fast and loud on programmer errors and bad configuration (at startup, not at
+       first use).
+  4.16 Fail safe on runtime faults in critical paths: when in doubt, stop acting, keep
+       state consistent, alert a human.
+  4.17 Idempotency: any operation that can be retried (messages, webhooks, jobs, API
+       calls) must give the same result when repeated.
+  4.18 Twelve-Factor App: config in environment, stateless processes, logs as event
+       streams, dev/prod parity, disposable processes, explicit dependencies.
+  4.19 Least privilege for code, services, users and CI tokens.
+  4.20 Secure by default, private by default.
+  4.21 Observability is a feature: if it cannot be seen in logs/metrics, it is not done.
+  4.22 Hyrum's law awareness: every observable behaviour of a public interface will be
+       depended on; change public behaviour deliberately and with versioning.
+
+Team
+  4.23 Code is read far more than written: optimise for the next reader.
+  4.24 Boy Scout rule, scoped: leave touched lines cleaner, but keep cleanup inside the
+       change's scope (see 1.3).
+  4.25 Convention over configuration: follow ecosystem and project conventions so newcomers
+       need no explanation.
+
+
+==========================================================================================
+5. CODE PRACTICES
+==========================================================================================
+
+Naming
+  5.1  Names state intent and domain meaning: calculateMarginRequired, not calc2 or doIt.
+  5.2  Use the domain's own words (ubiquitous language) consistently across code, database,
+       API and UI. Keep a glossary in the project docs.
+  5.3  Booleans read as questions: isFilled, hasMargin, canRetry.
+  5.4  Units in names when the type does not carry them: timeoutMs, priceInPaise,
+       distancePercent.
+  5.5  No abbreviations except universal ones (id, url, http) and recorded domain terms.
+
+Functions and modules
+  5.6  A function does one thing at one level of abstraction. Long functions (rule of
+       thumb: more than ~50 lines) or deep nesting (more than 3 levels) are a smell; use
+       early returns and extraction.
+  5.7  Few parameters (rule of thumb: 4 or fewer); group related ones into a typed object.
+  5.8  No boolean "mode" parameters that switch behaviour; use two functions or an enum.
+  5.9  Pure where possible; side effects named clearly (save, send, place, publish).
+  5.10 Files stay focused; a file that grows past a few hundred lines usually holds more
+       than one responsibility.
+  5.11 Public surface of a module is small and deliberate; everything else is private.
+
+Types and data
+  5.12 Use the strongest typing the language offers (static types, type hints, strict
+       compiler flags). No untyped "any/object/dict" across module boundaries.
+  5.13 Validate and parse external input once at the boundary into typed domain objects.
+  5.14 Money and prices: never binary floating point. Use decimal types or integer minor
+       units, with an explicit rounding rule.
+  5.15 Time: store and transmit in UTC (ISO 8601 with offset); convert to local time zone
+       only for display and for business rules that are defined in local time (market
+       hours). Use a monotonic clock for durations and timeouts. Inject a clock so time is
+       testable.
+  5.16 No magic numbers or strings: use named constants or enums.
+  5.17 Nullability is explicit; avoid returning null for "not found" when an optional/result
+       type exists.
+
+Comments
+  5.18 Code says what and how; comments say WHY (business reason, trade-off, link to the
+       decision or ticket).
+  5.19 No commented-out code, no stale TODOs. A TODO must carry an owner or ticket id.
+  5.20 Public APIs get doc comments in the ecosystem's standard format.
+
+Style
+  5.21 One formatter and one linter per language, configured in the repo, enforced in CI.
+       Never argue style by hand.
+  5.22 Zero warnings policy in new code. Do not disable a lint rule without a comment
+       explaining why.
+
+Concurrency
+  5.23 Prefer message passing or immutable data over shared mutable state.
+  5.24 Every shared mutable resource has one clear owner or lock; document it.
+  5.25 Every background task has cancellation, a timeout and error reporting.
+
+
+==========================================================================================
+6. PROJECT AND FOLDER STRUCTURE
+==========================================================================================
+
+6.1 First rule: follow the ecosystem's standard layout (for example Maven/Gradle layout for
+    JVM, src layout with pyproject for Python, cmd/ and internal/ for Go, the framework's
+    documented layout for web frameworks). Our structure sits inside that.
+
+6.2 Organise by feature / domain module (vertical slices), not by technical type at the top
+    level. Wrong: controllers/, services/, models/ holding everything. Right: orders/,
+    accounts/, reporting/, each holding its own handlers, logic, data access and tests.
+
+6.3 Inside a feature module, keep a light, consistent split. Only create a sub-folder when
+    it has content.
+
+    <feature>/
+      domain       pure business rules, entities, value objects, state machines; no I/O
+      application  use cases that orchestrate domain + ports; transactions; no framework
+      adapters     database, broker, HTTP clients, message consumers (implement ports)
+      api / ui     inbound handlers, routes, controllers, screens for this feature
+      tests        (or colocated per ecosystem convention)
+
+    Dependency direction: api/ui -> application -> domain; adapters -> application/domain.
+    Domain depends on nothing outside itself.
+
+6.4 Reference repository layout (stack-neutral; rename to ecosystem conventions):
+
+    <repo>/
+      README.txt or README       what it is, how to run, how to test, where docs live
+      AGENTS.md, CLAUDE.md       tiny pointer files for AI tools (Section 23.1)
+      .agent/                    agent instructions and project memory (Section 23.1)
+      .claude/                   Claude Code's own settings only, if that tool is used
+      LICENSE / NOTICE           our licence; third-party notices if required
+      CHANGELOG                  human-readable release notes
+      docs/
+        architecture             system overview, diagrams, module map
+        decisions                decision records (one file per decision, numbered)
+        runbooks                 how to operate, recover, roll back
+        api                      API contracts (for example OpenAPI files)
+        design/screens           approved screen previews (Section 17.0)
+      apps/ or services/         deployable units (backend, frontend, worker). One folder
+                                 per deployable. A single-app repo may use src/ instead.
+        backend/
+          src/
+            modules/<feature>/   per 6.3
+            shared/              truly cross-cutting code ONLY: logging setup, config
+                                 loader, error types, clock, ids. Keep it small.
+            platform/            app bootstrap, dependency wiring, server, scheduler
+          tests/                 integration and end-to-end tests
+        frontend/
+          src/
+            features/<feature>/  screens, components, state and API calls per feature
+            components/          shared design-system components
+            lib/                 shared non-visual helpers
+            styles/ or theme/    design tokens
+      packages/ or libs/         shared libraries used by several apps (only when real)
+      infra/                     infrastructure as code, container files, deploy config
+      scripts/                   dev and ops scripts (setup, seed, migrate, release)
+      config/                    example configs; never real secrets
+      .github/ or ci/            pipeline definitions
+      tool version files         pinned runtime/toolchain versions for every developer
+
+6.5 Naming of folders and files follows one case style per ecosystem; never mixed.
+6.6 No folder named utils, helpers, misc, common or stuff at feature level; name it after
+    what it does.
+6.7 Tests mirror the source structure so the test for any file is obvious.
+6.8 Generated code lives in a clearly marked folder and is never hand-edited.
+6.9 Changing the top-level structure is an R2 change (ASK).
+
+
+==========================================================================================
+7. DEPENDENCIES, LICENCES AND VERSIONS
+==========================================================================================
+
+7.1 LICENCE POLICY (commercial use must be allowed without forcing us to open our code)
+
+  ALLOWED without asking:
+    MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, PostgreSQL licence,
+    Python Software Foundation licence, Unicode licence, BSL-1.0 (Boost),
+    CC0-1.0, Unlicense, 0BSD.
+  ASK first (allowed in some ways of use; needs review):
+    MPL-2.0, EPL-2.0, LGPL-2.1, LGPL-3.0 (usually fine when dynamically linked and
+    unmodified), CDDL, CC-BY-4.0 (for assets and data), any dual-licensed package.
+  NOT ALLOWED:
+    GPL-2.0, GPL-3.0, AGPL-3.0 (strong copyleft), SSPL, Business Source Licence (BUSL),
+    Elastic Licence, Commons Clause, any "non-commercial" (CC-BY-NC etc.), "JSON licence"
+    style moral clauses, packages with no licence at all, and anything whose licence the
+    agent cannot confirm.
+  Also check: transitive dependencies, fonts, icons, images and datasets. Keep a licence
+  report generated by a scanning tool in CI. Record attribution notices where licences
+  require it.
+
+7.2 VERSION POLICY
+
+  - Runtimes, frameworks, databases and OS images: use the current LTS / long-term
+    supported line with at least 18 months of security support remaining. Never a
+    release past end-of-life or within 6 months of it.
+  - Use stable releases only. No alpha, beta, release candidate, nightly, canary or
+    "next" tags in production code.
+  - New major versions: wait for the first patch release (x.0.1 or later) and ecosystem
+    support before adopting, unless a security fix requires it.
+  - Pin exact versions via the ecosystem's lockfile; commit the lockfile. Builds must be
+    reproducible.
+  - Pin the toolchain (runtime, package manager, compiler) in a version file in the repo.
+  - Container images by fixed version tag (and digest for production), never "latest".
+
+7.3 BEFORE ADDING ANY DEPENDENCY (this is an ASK trigger; include these answers)
+
+  - Can the standard library or an existing dependency do this? If yes, do not add.
+  - Licence (7.1) including transitive licences.
+  - Maintenance: release within the last 12 months, active issue handling, more than one
+    maintainer, not archived or deprecated.
+  - Security: no unpatched known vulnerabilities; check the advisory databases.
+  - Adoption: widely used, documented, stable API.
+  - Size and footprint: does it pull a large tree for a small feature?
+  - Exit cost: how hard is it to replace later? Wrap it at a boundary if it is central.
+
+7.4 KEEPING DEPENDENCIES HEALTHY
+
+  - Automated update pull requests (a dependency bot) weekly; patch and minor updates
+    merged after CI passes; majors reviewed as R2.
+  - Vulnerability scan and licence scan in CI on every change; block on critical/high.
+  - Generate an SBOM (software bill of materials) for each release.
+  - Remove unused dependencies.
+
+
+==========================================================================================
+8. LOGGING, OBSERVABILITY AND TRACEABILITY
+==========================================================================================
+
+The goal: for any outcome (a trade, a payment, an error, a user complaint) we can answer
+who, what, when, why and in what sequence, end to end, without guessing.
+
+8.0 LOGGING DESIGN IS CONFIRMED WITH THE OWNER FIRST (ASK)
+
+  Rules 8.1 to 8.8 are the baseline that always applies. HOW logging is implemented is
+  an owner decision. Before building logging in a new project, or changing how logging
+  works in an existing one, the agent MUST send a logging design proposal (verdict ASK)
+  that answers each question below with a recommendation and alternatives:
+
+  - Library and format: which logging library (licence per Section 7), structured format
+    (JSON or key=value), and how the human-readable local format looks.
+  - Destinations: standard output, rotating local files, a central log store or a
+    hosted service. Which product, who pays, where the data physically lives.
+  - Streams: how application log, audit log and metrics are separated (8.1), and where
+    the audit log is stored (database table, write-once storage, etc.).
+  - Levels per environment: default level in local, test, staging and production; how
+    to change it at runtime.
+  - Correlation: the trace id and business correlation id scheme (8.5), and whether full
+    distributed tracing is needed now or later.
+  - Retention and rotation: per stream and per environment; any legal or regulatory
+    requirement; archive and deletion rules.
+  - Access and viewing: who may read which logs, and how (log viewer screen inside the
+    app, command line, dashboard tool). Is an in-app event log screen needed for users?
+  - Sensitive data: the redaction list (secrets, personal data, account numbers) and
+    how it is enforced and tested.
+  - Alerting: which events alert a human, through which channel (email, SMS, chat,
+    phone), and who is on the receiving end.
+  - Volume and cost: expected log volume, sampling for high-volume events, storage cost.
+  - Failure behaviour: what happens if the log destination is down (buffer, drop with
+    a counter, or stop the critical action for audit events).
+
+  Default recommendation when the owner has no preference (still to be confirmed):
+  structured JSON to standard output plus rotating local files; audit log in an
+  append-only database table; trace id on every line; OpenTelemetry only when there is
+  more than one service; retention to be confirmed; no paid service without approval.
+
+  Record the confirmed design as a decision record (Section 20) and in the project
+  memory (Section 23). Logging changes that break this design are R2.
+
+8.1 THREE SEPARATE STREAMS
+
+  APPLICATION LOG  Technical events for debugging and operations. Structured, levelled,
+                   rotated, retained per policy.
+  AUDIT LOG        Business and security events that must never be lost or altered:
+                   logins, permission changes, config changes, money/order actions,
+                   data exports, admin actions. Append-only, stored durably (database
+                   table or write-once store), with who, what, when, where, before and
+                   after values, and the reason/trigger. Not subject to normal log
+                   rotation; retention per legal/compliance requirement.
+  METRICS          Numeric time series for dashboards and alerts.
+
+8.2 LOG FORMAT
+
+  - Structured (JSON or key=value) in every non-local environment; human-readable
+    format is allowed only for local development.
+  - Mandatory fields on every log line:
+      timestamp     UTC, ISO 8601, millisecond precision
+      level         TRACE | DEBUG | INFO | WARN | ERROR | FATAL
+      service       service/app name
+      version       app version and/or commit SHA
+      environment   dev | test | staging | prod (and paper | live where relevant)
+      trace_id      request / workflow correlation id
+      span_id       where tracing is used
+      event         stable machine-readable event name, for example order.placed
+      message       short human sentence
+  - Domain context fields as applicable: user_id, account_id, entity ids (order_id,
+    run_id, ...), duration_ms, outcome, error_code.
+  - Log events, not prose. Same event name always means the same thing; dashboards and
+    alerts depend on it. Treat event names as a contract.
+
+8.3 LEVELS: WHEN TO USE WHICH
+
+  TRACE  Very fine detail; off in all shared environments.
+  DEBUG  Diagnostic detail for developers; off in production unless temporarily enabled.
+  INFO   Significant business or lifecycle events: started, stopped, order placed, job
+         finished. Must be useful to an operator reading production logs.
+  WARN   Something unexpected that was handled; may need attention if repeated (retry
+         happened, fallback used, slow response).
+  ERROR  An operation failed and needs attention; include error code, cause and context.
+  FATAL  The process cannot continue; log then exit.
+  Level must be changeable at runtime or by config without redeploying.
+
+8.4 LOGGING RULES
+
+  - Never log secrets, passwords, tokens, API keys, full card/bank numbers, OTPs or
+    session cookies. Use a central redaction filter as a safety net, not as the only
+    defence.
+  - Personal data: log ids, not names/emails/phones, unless required and approved.
+  - Log at boundaries: incoming request/message, outgoing call (with duration and
+    outcome), state transitions, scheduled job start/end.
+  - Log an error once, where it is handled. Do not log-and-rethrow at every layer.
+  - Always include the cause chain / stack trace for ERROR.
+  - No logging inside tight loops; aggregate or sample high-volume events.
+  - Do not use print/console output for anything except CLI user output.
+
+8.5 CORRELATION AND TRACING
+
+  - Generate or accept a trace id at every entry point (HTTP request, webhook, message,
+    scheduled job, UI action) and propagate it through every function, outgoing call,
+    queued job and log line. Use W3C Trace Context headers across services.
+  - For multi-step business workflows, also carry a stable business correlation id from
+    the first trigger to the final outcome (for example request -> decision -> action ->
+    confirmation), and store it on every database row the workflow creates.
+  - Use OpenTelemetry (Apache-2.0, vendor-neutral) for traces and metrics when tracing is
+    needed; keep the exporter configurable so no vendor lock-in.
+  - Show the trace id in user-facing error messages so support can find the logs.
+
+8.6 METRICS AND HEALTH
+
+  - Services: RED metrics (Rate, Errors, Duration) per endpoint and per external
+    dependency. Resources: USE (Utilisation, Saturation, Errors).
+  - Business metrics for the core flows (counts, failures, latencies).
+  - Health endpoints: liveness (process is up) and readiness (dependencies reachable,
+    ready to serve). Readiness must reflect critical external connections.
+  - A build info endpoint or screen: version, commit SHA, build time, environment.
+  - Alert on symptoms users feel (errors, latency, stale data, missed schedules), not on
+    every cause. Every alert must be actionable and link to a runbook.
+
+8.7 RETENTION AND STORAGE
+
+  - Rotate application logs by size/time; compress old files; never fill the disk.
+  - Retention periods are set per environment and per regulation; record them in the
+    project addendum. If a regulation applies and the period is unknown, ASK.
+  - Time-synchronise all servers (NTP); log ordering depends on it.
+  - Logs are shipped off the host to a central store in production; local files are not
+    a backup.
+
+8.8 TRACEABILITY ACROSS THE LIFECYCLE
+
+  requirement/ticket id -> branch -> commits -> pull request -> CI run -> release
+  version -> deployed artifact -> runtime logs (version field).
+  Every link must be followable. Commits and PRs reference the ticket or decision id.
+  Releases are tagged and their artifacts are immutable.
+
+
+==========================================================================================
+9. ERROR HANDLING AND RESILIENCE
+==========================================================================================
+
+9.1  Use a small, explicit error taxonomy: validation errors (caller's fault), business
+     rule violations, not found, conflict, external dependency failures, internal errors.
+     Each maps to a stable error code.
+9.2  Never swallow errors silently. Either handle (with a log entry) or propagate.
+9.3  Catch specific errors, not everything, except at the top-level boundary where a final
+     handler logs, returns a safe response and keeps the process consistent.
+9.4  Every external call has a timeout. No infinite waits, ever.
+9.5  Retry only idempotent operations or operations protected by an idempotency key.
+     Use exponential backoff with jitter and a maximum attempt count. Log each retry at
+     WARN.
+9.6  Circuit breakers, bulkheads and queues only when a measured or clearly expected
+     failure mode needs them (ASK).
+9.7  Critical side effects (money, orders, external commands): define the behaviour for
+     "unknown outcome" (timeout after sending). Default: do not resend blindly; query the
+     real state, reconcile, then decide.
+9.8  Graceful shutdown: stop accepting new work, finish or safely hand off in-flight work,
+     flush logs, close connections.
+9.9  Startup self-check: validate config, reach required dependencies, fail fast with a
+     clear message if anything is missing.
+9.10 Errors shown to users are plain, actionable and free of internals (no stack traces,
+     SQL or secrets), and carry the trace id.
+
+
+==========================================================================================
+10. SECURITY
+==========================================================================================
+
+10.1  Follow the OWASP Top 10 and use OWASP ASVS level 2 as the checklist for web apps and
+      APIs.
+10.2  Secrets never in code, git history, logs, screenshots, client bundles or test
+      fixtures. Use environment variables or a secret manager. Commit only an example file
+      with placeholder values. If a secret is ever committed, treat it as leaked: rotate it.
+10.3  Validate all input at the boundary (type, length, range, format, allow-lists).
+      Encode output for its context (HTML, SQL, shell, URL).
+10.4  Parameterised queries only. No string-built SQL or shell commands from input.
+10.5  Authentication with proven libraries; hash passwords with a modern adaptive
+      algorithm (Argon2id, scrypt or bcrypt). Never write custom crypto.
+10.6  Authorization checked on the server for every request and every object (no IDOR).
+      Deny by default.
+10.7  Verify webhooks and inbound messages: shared secret or signature, constant-time
+      comparison, timestamp window, replay protection (nonce or idempotency key).
+10.8  TLS everywhere off the local machine. Secure, HttpOnly, SameSite cookies. Security
+      headers (CSP, HSTS, X-Content-Type-Options, frame protection).
+10.9  Rate-limit authentication and public endpoints.
+10.10 Least privilege for database users, service accounts, API keys and CI tokens.
+      Separate credentials per environment.
+10.11 Dependency, container and secret scanning in CI (Section 7.4, 16).
+10.12 Security-relevant actions go to the audit log (8.1).
+10.13 Any change to security controls is R3 and requires ASK.
+
+
+==========================================================================================
+11. DATA AND DATABASES
+==========================================================================================
+
+11.1  Schema changes only through versioned migration files committed to the repo, run
+      automatically and in order. Never edit a migration that has run in any shared
+      environment; add a new one.
+11.2  Backward-compatible changes (expand -> migrate -> contract) so old and new code can
+      run during deployment. Destructive changes (drop, rename, type narrowing) are R3.
+11.3  Enforce integrity in the database too: primary keys, foreign keys, NOT NULL, unique
+      and check constraints. Application validation is not enough.
+11.4  Every table has created_at and updated_at in UTC; business tables that matter for
+      audit also keep created_by / updated_by or link to the audit log.
+11.5  Money as decimal/numeric with defined scale, or integer minor units.
+11.6  Status fields are enums or lookup tables backed by a documented state machine, not
+      free text.
+11.7  Use transactions for multi-row business operations; keep them short; never call an
+      external service inside an open database transaction.
+11.8  Add indexes for real query patterns; check query plans for heavy queries; avoid N+1.
+11.9  Soft delete vs hard delete is a product decision: ASK. Personal data deletion must
+      follow the applicable privacy law.
+11.10 Backups automated, encrypted, and restore-tested on a schedule. A backup that has
+      never been restored is not a backup.
+11.11 Seed and fixture data for development and tests are fake; never copy production
+      personal data into lower environments.
+
+
+==========================================================================================
+12. API AND INTEGRATION DESIGN
+==========================================================================================
+
+12.1  Contract first for public/shared APIs: write the contract (for example OpenAPI or
+      a schema file), review it, then implement. The contract is the source of truth and
+      is versioned in the repo.
+12.2  Consistent naming, casing, pagination, filtering, sorting and date formats across all
+      endpoints.
+12.3  Standard error body (RFC 9457 Problem Details or one project-wide equivalent) with a
+      stable error code and the trace id.
+12.4  Version public APIs; never break an existing version. Deprecate with notice.
+12.5  Mutating endpoints that may be retried accept an idempotency key.
+12.6  Inbound integrations (webhooks, alerts, files): authenticate, validate schema,
+      deduplicate, record raw payload (with secrets removed) and processing result.
+12.7  Outbound integrations: one adapter per external system, behind a port (3.3), with
+      timeouts, retries per 9.5, rate-limit handling, and full request/response logging
+      at DEBUG (redacted) and outcome logging at INFO.
+12.8  Respect third-party rate limits and terms of use; read the provider's docs, never
+      guess endpoint behaviour.
+12.9  Keep a fake/simulator for each external system for local dev and tests.
+
+
+==========================================================================================
+13. TESTING
+==========================================================================================
+
+13.1  Test pyramid: many fast unit tests for domain logic; fewer integration tests for
+      adapters (database, external APIs via fakes or containers); a few end-to-end tests
+      for the critical user journeys.
+13.2  Every bug fix starts with a failing test that reproduces it.
+13.3  Every business rule in the requirements has at least one test named after the rule.
+      Test names describe behaviour: "rejects order when margin is insufficient".
+13.4  Tests are deterministic: inject the clock, seed randomness, no real network in unit
+      tests, no dependence on test order, no sleeps for timing (use fake timers).
+13.5  Test edge cases deliberately: empty, one, many, boundaries, invalid input, time-zone
+      and date boundaries (midnight, month end, holidays, DST where relevant), concurrency,
+      partial failures, timeouts, duplicates.
+13.6  Contract tests for every external integration against recorded or documented
+      responses.
+13.7  Coverage is a signal, not a goal. Domain/business logic SHOULD be near fully
+      covered; do not write tests that only chase a number.
+13.8  Tests are production code: same quality, readable, no copy-paste walls; use
+      builders/factories for test data.
+13.9  Never delete, skip or weaken a failing test to make a build pass. If a test is
+      wrong, fix it and explain why in the change notes.
+13.10 Critical flows get a scenario/simulation test that replays realistic sequences of
+      events end to end.
+
+
+==========================================================================================
+14. CONFIGURATION AND ENVIRONMENTS
+==========================================================================================
+
+14.1  Environments: local, test (CI), staging (production-like), production. Keep them as
+      similar as possible (same runtime versions, same database engine).
+14.2  All config from environment variables or a config service; one typed config module
+      loads, validates and documents every key, with safe defaults only where a default is
+      truly safe. Missing or invalid required config stops startup with a clear message.
+14.3  Keep a documented example config listing every key, its meaning, type, default and
+      whether it is secret.
+14.4  No environment-specific branches in code (if prod then ...) beyond config values.
+14.5  Feature flags only for real rollout needs; each flag has an owner and a removal date.
+14.6  Safety-critical modes (for example paper vs live, sandbox vs production payments)
+      must be impossible to switch by accident: explicit config, visible in UI and logs,
+      and logged in the audit log when changed.
+
+
+==========================================================================================
+15. VERSION CONTROL, COMMITS, RELEASES
+==========================================================================================
+
+15.1  Trunk-based development with short-lived branches (merge within days). Branch names:
+      <type>/<ticket>-<short-description>, for example fix/ALG-42-fill-check-timeout.
+15.2  Conventional Commits for messages:
+        <type>(<scope>): <summary in imperative, max ~72 chars>
+
+        <body: why, not what; link ticket/decision>
+      Types: feat, fix, refactor, perf, test, docs, build, ci, chore, revert.
+      Breaking changes marked with "!" and a BREAKING CHANGE footer.
+15.3  Small pull requests (rule of thumb: reviewable in under 30 minutes). Every PR states:
+      verdict record or risk level, what and why, how verified, screenshots for UI, rollout
+      and rollback notes.
+15.4  The main branch is always releasable and protected: required CI, required review,
+      no force pushes, no direct commits.
+15.5  Semantic Versioning (MAJOR.MINOR.PATCH) for releases; tag every release; keep a
+      human-readable CHANGELOG grouped by Added / Changed / Fixed / Removed / Security.
+15.6  Never commit: secrets, build output, dependency folders, local IDE settings, large
+      binaries, real customer data. Maintain a proper ignore file.
+15.7  Agents commit, push, open PRs or merge only when the human owner asks.
+
+
+==========================================================================================
+16. CI/CD AND DEPLOYMENT
+==========================================================================================
+
+16.1  Pipeline on every PR, in this order, fail fast:
+        install (from lockfile) -> format check -> lint -> type check -> unit tests ->
+        build -> dependency vulnerability scan -> licence scan -> secret scan ->
+        integration tests -> (main only) package artifact -> deploy to staging ->
+        smoke tests -> manual approval -> production.
+16.2  Build once, promote the same immutable artifact through environments; configuration
+      differs, the artifact does not.
+16.3  Every deployment is reversible: a documented, tested rollback (previous artifact plus
+      backward-compatible migrations).
+16.4  Deploy in low-risk windows for systems tied to business hours (for example never
+      during market hours for a trading system) unless it is an emergency fix.
+16.5  Post-deploy verification: health checks green, error rate normal, key business
+      flow verified.
+16.6  Infrastructure as code; no manual changes to production servers. Changes to the
+      pipeline or infrastructure are R3.
+
+
+==========================================================================================
+17. UI AND UX STANDARD
+==========================================================================================
+
+17.0 SCREEN DESIGNS ARE CONFIRMED WITH A VISUAL PREVIEW BEFORE BUILDING (ASK)
+
+  - No screen is built or changed until the owner has seen and approved a visual preview
+    of it. A text description alone is never enough for approval.
+  - Acceptable previews: a static or clickable mockup page opened in a browser, an image
+    or export from a design tool, or the AI tool's own visual preview / artifact feature.
+    Use whatever the owner can open and review easily.
+  - Order: for a new flow, first a simple wireframe to agree the layout and steps, then a
+    styled mockup to agree the look. For a small change to an existing screen, one styled
+    preview is enough.
+  - The preview MUST show realistic but fake sample data (domain-correct numbers, names
+    and dates, never real customer data), every state of the screen (loading, empty,
+    error, stale data, success), dialogs and confirmations, and each target screen size
+    agreed at kickoff.
+  - When the direction is unclear, show two or three options side by side with a
+    recommendation.
+  - Design system first: at project kickoff, a single style preview page (colours, type,
+    spacing, buttons, inputs, tables, badges, alerts, status indicators) is approved
+    before any screen is designed. Screens then reuse it.
+  - Record the approval: save the approved preview (or its screenshot/export) under
+    docs/design/screens/<screen-name>/ with the date and version, and link it from the
+    feature brief and tracker task (Sections 2.7, 23).
+  - The built screen must match the approved preview. Small spacing or wording tweaks
+    are allowed with a note; any change to layout, content, flow or behaviour goes back
+    for re-approval. Attach a screenshot of the built screen next to the approved preview
+    in the pull request.
+  - Mockup code is throwaway unless the owner agrees to reuse it; production screens are
+    built with the confirmed stack and design system. No third-party brand names, logos
+    or look-alike designs in previews or screens.
+
+Foundations
+  17.1  Use one design system: design tokens (colour, spacing, typography, radius, shadow,
+        motion) defined once and used everywhere. No hard-coded colours or pixel values in
+        components.
+  17.2  Prefer a well-maintained, accessible, permissively licensed component library over
+        custom components; build custom only for domain-specific widgets.
+  17.3  Consistency over novelty: the same action looks and behaves the same everywhere.
+  17.4  Follow Nielsen's 10 usability heuristics; the most important here: visibility of
+        system status, match with real-world language, user control and freedom (undo,
+        cancel), error prevention, recognition over recall.
+
+Accessibility (WCAG 2.2 level AA minimum)
+  17.5  Full keyboard operation with visible focus; logical tab order.
+  17.6  Text contrast at least 4.5:1 (3:1 for large text and UI controls).
+  17.7  Never use colour alone to convey meaning: pair it with text, icon or shape (for
+        example red AND the word "Rejected").
+  17.8  Semantic markup / native controls; labels for every input; accessible names for
+        icon buttons; announce live updates politely.
+  17.9  Respect reduced-motion and text-scaling settings; layouts survive 200% zoom.
+
+States and feedback
+  17.10 Every data view designs all states: loading (skeletons, not spinners for long
+        waits), empty (with next action), error (with retry and trace id), partial/stale
+        data (with "last updated" time), and success.
+  17.11 Every user action gets feedback within 100 ms (pressed state) and a clear result.
+  17.12 Destructive or high-impact actions: clear label with the consequence, confirmation
+        that restates what will happen, and undo where possible. Never place a destructive
+        button where a routine button usually sits.
+  17.13 Long operations show progress and can be cancelled when safe.
+  17.14 Real-time screens show connection status and data freshness prominently.
+
+Forms
+  17.15 Validate inline on blur and on submit; messages say how to fix, next to the field.
+  17.16 Sensible defaults, correct input types, units shown next to numeric inputs.
+  17.17 Prevent double submission; disable the submit button while processing.
+  17.18 Never lose user input on error or navigation without warning.
+
+Data-dense and operational screens
+  17.19 Numbers right-aligned with tabular figures; consistent decimal places; thousands
+        separators per locale; currency symbols; signed values coloured AND prefixed (+/-).
+  17.20 Timestamps show time zone or a clear convention; relative times ("2 min ago") have
+        the exact time on hover.
+  17.21 Most important status (mode, health, alerts, totals) at the top, always visible.
+  17.22 Tables: sortable, filterable, paginated or virtualised for large sets, sticky
+        headers, column state remembered.
+
+Layout and performance
+  17.23 Responsive: works at common desktop widths and degrades gracefully on tablet and
+        mobile; decide the primary device with the owner.
+  17.24 Performance budgets aligned with Core Web Vitals "good": LCP under 2.5 s, INP under
+        200 ms, CLS under 0.1.
+  17.25 Text-ready for translation: no strings concatenated in code; use locale-aware
+        formatting for numbers, dates and currency.
+  17.26 Dark mode, theming and animation are product decisions: ASK; do not add by default.
+
+
+==========================================================================================
+18. PERFORMANCE
+==========================================================================================
+
+18.1  Measure first: profile, then optimise the actual bottleneck; record before/after
+      numbers in the change notes.
+18.2  Set explicit budgets for critical paths (latency, throughput, memory, bundle size)
+      in the project addendum, and test against them.
+18.3  Avoid the common traps: N+1 queries, unbounded result sets (always paginate),
+      synchronous I/O on hot paths, chatty network calls, loading whole files into memory.
+18.4  Caching only with a defined key, TTL, invalidation rule and owner; caches are an
+      ASK trigger when they add infrastructure.
+18.5  Time-critical paths (for example order placement) avoid unnecessary work: no heavy
+      logging, no blocking calls, precompute what can be precomputed.
+
+
+==========================================================================================
+19. DEVELOPER EXPERIENCE
+==========================================================================================
+
+19.1  One command to set up, one to run, one to test, one to lint/format (via a task
+      runner or script file); documented in the README.
+19.2  A new developer runs the project locally within 30 minutes using only the README.
+19.3  Pinned toolchain versions in the repo; optional dev container for a known-good
+      environment.
+19.4  Formatter and linter run on save (editor config committed) and in a pre-commit hook;
+      CI repeats them.
+19.5  Local fakes/simulators for every external system, plus seed data, so development
+      never needs production credentials.
+19.6  Fast feedback: unit tests run in seconds; a watch mode is available.
+19.7  Clear, actionable error messages from scripts and startup checks.
+19.8  Scripts are idempotent and safe to re-run; destructive scripts ask for confirmation
+      and refuse to run against production by default.
+
+
+==========================================================================================
+20. DOCUMENTATION
+==========================================================================================
+
+20.1  Keep docs next to code and update them in the same change that makes them stale.
+20.2  Required documents (short and current beats long and stale):
+        README          purpose, setup, run, test, deploy, links
+        Architecture    module map, data flow, external systems, key decisions
+        Decision log    one record per significant decision: context, decision, options
+                        considered, consequences, date, decided by. Never edited after the
+                        fact; superseded by a new record.
+        Runbooks        start/stop, common failures and fixes, rollback, recovery,
+                        contacts
+        Config reference every config key
+        Glossary        domain terms (ties to 5.2)
+        API contracts   machine-readable, versioned
+20.3  Diagrams as text-based sources in the repo (so they diff and review) where possible.
+20.4  Every verdict answer (Section 2) that sets a rule goes into the decision log.
+
+
+==========================================================================================
+21. DEFINITION OF DONE AND THE AGENT REPORT
+==========================================================================================
+
+21.1 DEFINITION OF DONE (all must be true, or the gap is reported)
+
+  [ ] Verdict issued before starting; ASK items approved.
+  [ ] Requirement met completely, including stated edge cases.
+  [ ] Follows existing conventions and this standard; no unrelated changes.
+  [ ] Formatter, linter and type checker clean; no new warnings.
+  [ ] Tests added/updated; all tests pass locally and in CI.
+  [ ] Errors handled per Section 9; timeouts on external calls.
+  [ ] Logging and audit events added per Section 8; no secrets or personal data logged.
+  [ ] Security checklist for touched areas reviewed (Section 10).
+  [ ] No new dependency, or dependency approved and licence-checked (Section 7).
+  [ ] Migrations are backward compatible and reversible, or approved as R3.
+  [ ] Feature brief approved before building (Section 2.7).
+  [ ] UI changes match the approved visual preview, cover all states and meet
+      accessibility rules (Section 17).
+  [ ] Docs, config reference, changelog and decision log updated where affected.
+  [ ] Rollback path known for anything deployable.
+  [ ] Project memory updated: tracker status, progress entry, decisions, open questions,
+      known issues (Section 23).
+
+21.2 AGENT REPORT (plain text, at the end of every task)
+
+    RESULT: PASS | PASS-WITH-GAPS | FAIL
+    SUMMARY: what changed, in two or three sentences
+    WHY: the reason / requirement / ticket
+    FILES: list of files changed, one line each on what changed
+    JUDGEMENT CALLS: defaults chosen that the owner may want to reverse
+    VERIFICATION: commands run and their real results; manual checks done
+    NOT VERIFIED: anything that could not be checked, and how to check it
+    RISKS AND ROLLBACK: what could go wrong, how to undo
+    FOLLOW-UPS: real next steps only (none is a valid answer)
+    MEMORY UPDATED: which project memory / tracker files were updated (Section 23)
+
+
+==========================================================================================
+22. NEW PROJECT KICKOFF (ONLY WHEN CREATING A NEW APPLICATION)
+==========================================================================================
+
+This section applies when a new application is created from nothing, and in a reduced
+form when a new deployable unit (new service, new frontend, new worker) or a new
+top-level module is added to an existing project. It does NOT apply to normal feature
+work in an existing codebase, where the existing choices are followed (Section 1.2).
+
+22.1 NOTHING IS ASSUMED. Before any code, scaffolding or dependency is created, the agent
+     MUST get the owner's confirmation on every item in 22.3. Starting a new application
+     is always verdict ASK, risk level R2 or higher.
+
+22.2 UNDERSTAND THE PROBLEM FIRST. Collect, from the owner or the requirement documents:
+     - Purpose, users and their roles, the core workflows.
+     - Scope of the first release (MVP) and what is explicitly out of scope.
+     - Non-functional needs: expected users and data volume, latency, availability hours
+       and uptime, data sensitivity, legal/regulatory rules, data location.
+     - Constraints: budget (licences, hosting), deadline, team skills, existing systems
+       that must be reused or integrated, who will maintain the app after delivery.
+     If a document already answers an item, cite it instead of asking again.
+
+22.3 ITEMS TO CONFIRM (the kickoff checklist)
+
+     Technology
+       [ ] Programming language(s) and runtime versions (LTS per Section 7.2)
+       [ ] Backend framework
+       [ ] Frontend framework and component library / design system (Section 17)
+       [ ] Database(s) and migration tool
+       [ ] Package manager, build tool, task runner
+       [ ] Formatter, linter, type checker and their rule sets
+       [ ] Testing tools for unit, integration and end-to-end tests
+     Architecture and structure
+       [ ] Architecture style (default recommendation: modular monolith, Section 3.4)
+       [ ] Module / feature boundaries (first list of modules)
+       [ ] Folder and code structure (Section 6), naming and casing conventions
+       [ ] Single repo or several repos; monorepo tooling if any
+       [ ] API style (REST, RPC, etc.), contract format and versioning
+       [ ] Background jobs and scheduler approach
+       [ ] Initial data model and key entities
+     Cross-cutting
+       [ ] Logging, audit and observability design (Section 8.0)
+       [ ] Error format and error code scheme (Sections 9, 12.3)
+       [ ] Authentication, authorization model, roles and permissions
+       [ ] Secrets management and configuration approach (Section 14)
+       [ ] External integrations and how they are faked for development
+       [ ] Time zone, currency, locale and language needs
+       [ ] Accessibility target, supported browsers/devices, primary screen size
+       [ ] UI direction and design system approved from a visual style preview
+           (Section 17.0)
+     Delivery and operations
+       [ ] Hosting / cloud / on-premise, environments (local, test, staging, prod)
+       [ ] Version control host, branching model, commit convention (Section 15)
+       [ ] CI/CD platform and pipeline stages (Section 16)
+       [ ] Backups, monitoring, alert channels, on-call / support owner
+       [ ] Release versioning and changelog format
+     Project management
+       [ ] Project memory and tracker location (default .agent/, Section 23.1) and
+           which AI tools the team uses (decides the pointer files)
+       [ ] Task tracker (external tool or in-repo file)
+       [ ] Location of docs and decision records
+       [ ] Licence of the project itself and third-party licence review (Section 7.1)
+
+22.4 HOW TO PROPOSE. Send one kickoff proposal (plain text) that, for each item, gives:
+     the recommendation, one or two alternatives, the reason (fit to requirements, team
+     skills, LTS status, licence, cost, simplicity), and what is easy or hard to change
+     later. Mark items not needed yet as DEFERRED with the trigger that would bring them
+     back; never fill them with guesses. Choices must respect Section 3 (no
+     over-engineering) and Section 7 (licence and LTS).
+
+22.5 RECORD THE ANSWERS. Every confirmed item becomes a decision record (numbered from
+     0001) and a line in the project context file (Section 23). Changing any of them later
+     is R2 or R3 and needs a new decision record.
+
+22.6 WALKING SKELETON BEFORE FEATURES. After confirmation, the first deliverable is a thin
+     end-to-end slice: repository structure, one request/screen going through every layer,
+     config loading with validation, logging per the confirmed design, one test of each
+     kind, formatter/linter, CI pipeline green, README with run instructions, project
+     memory files created. Features start only after the skeleton is reviewed.
+
+22.7 REDUCED KICKOFF for a new deployable or top-level module inside an existing project:
+     confirm only what differs from the existing project (new language, framework,
+     datastore, deployment unit, module boundary). Everything else follows the existing
+     project.
+
+
+==========================================================================================
+23. PROJECT MEMORY, TRACKERS AND AGENT CONTEXT
+==========================================================================================
+
+Purpose: work must survive across sessions, agents, tools and people. Nothing decided,
+asked, started or learned may live only in a chat history or in one agent's private
+memory. The project itself carries its memory.
+
+23.1 LOCATION AND FOLDER LAYOUT
+
+     Project memory lives inside the repository in a tool-neutral folder named .agent/
+     at the repository root, committed with the code, readable by humans and by every
+     AI tool. A folder named after one tool (for example .claude/) is not used for
+     memory, because other tools do not read it and the memory would be tied to one
+     vendor. Plain text unless the owner chooses another format.
+
+     <repo>/
+       .agent/
+         README.txt                 what this folder is, and the read order (23.3)
+         instructions/
+           01_ENGINEERING_STANDARD_FOR_AI_AGENTS.txt   this document
+           02_PROJECT_ADDENDUM_<PROJECT>.txt           project-specific rules
+         memory/
+           PROJECT_CONTEXT.txt
+           DECISIONS_INDEX.txt
+           TASK_TRACKER.txt
+           PROGRESS_LOG.txt
+           OPEN_QUESTIONS.txt
+           KNOWN_ISSUES.txt
+           GLOSSARY.txt
+           archive/                 old progress entries, for example
+                                    PROGRESS_LOG_2026-12.txt
+         briefs/                    approved feature briefs (Section 2.7), one file
+                                    per feature, named by tracker id
+       docs/decisions/              full decision records
+       docs/design/screens/         approved screen previews (Section 17.0)
+       CHANGELOG
+       AGENTS.md                    pointer file (see below)
+       CLAUDE.md                    pointer file (see below)
+       .claude/                     Claude Code configuration only (see below)
+
+     TOOL POINTER FILES. Each AI coding tool looks for its own instruction file by a
+     fixed name at the repository root, so these names cannot be changed, and some of
+     them must end in .md even though their content is plain text. They stay a few lines
+     long and only point to .agent/; rules are never copied into them.
+       AGENTS.md   an open, cross-tool convention read by many coding agents.
+       CLAUDE.md   read by Claude Code at the start of every session. Claude Code loads
+                   another file into its context from a line of the form @path, so
+                   CLAUDE.md can simply contain the line "@AGENTS.md", and AGENTS.md can
+                   contain "@.agent/instructions/01_ENGINEERING_STANDARD_FOR_AI_AGENTS.txt"
+                   and similar lines, so both tools get the same instructions.
+       Other tools (for example GitHub Copilot, Cursor, Gemini) have their own file
+       names; add one only if the team uses that tool, with the same pointer text.
+
+     Pointer text (same for every tool):
+       This project's agent instructions and memory live in .agent/. Before any work,
+       read in this order: .agent/instructions/01_ENGINEERING_STANDARD_FOR_AI_AGENTS.txt,
+       .agent/instructions/02_PROJECT_ADDENDUM_<PROJECT>.txt,
+       .agent/memory/PROJECT_CONTEXT.txt, the latest entries of
+       .agent/memory/PROGRESS_LOG.txt, and the open items in TASK_TRACKER.txt and
+       OPEN_QUESTIONS.txt. Keep .agent/memory/ updated while working.
+
+     THE .claude/ FOLDER holds only Claude Code's own project configuration: shared
+     settings (permissions, hooks), custom commands, sub-agents and skills. Shared files
+     there are committed; settings.local.json is personal and git-ignored. Project memory
+     is never stored there. Other tools' config folders follow the same rule.
+
+     PRIVATE AGENT MEMORY (for example Claude Code's per-user memory kept in the user's
+     home directory, outside the repository) is a personal cache only. It is not shared
+     with the team or other tools; see 23.8.
+
+     Changing this layout is an R2 change (ASK).
+
+23.2 REQUIRED FILES (create at kickoff; keep each one focused; each lives in
+     .agent/memory/ as a .txt file, except CHANGELOG at the repository root)
+
+     PROJECT_CONTEXT     Entry point for any agent or new person: what the app is, who
+                         it is for, current phase, stack and architecture summary, how to
+                         run and test, links to requirement documents, standard and
+                         addendum files. Short; updated whenever any of these change.
+     DECISIONS_INDEX     One line per decision record: number, date, title, status
+                         (accepted / superseded by N). Full records in docs/decisions.
+     TASK_TRACKER        Every task: id, title, status (todo / in progress / blocked /
+                         in review / done), owner (human or agent name), dates, links to
+                         branch, commits, PR. If an external tracker is used, it is the
+                         source of truth and this file holds only pointers and the
+                         current focus.
+     PROGRESS_LOG        Dated entries for each work session (template in 23.6).
+     OPEN_QUESTIONS      Every question put to the owner: id, date asked, question,
+                         options given, status, answer, date answered, resulting decision
+                         number.
+     KNOWN_ISSUES        Known bugs, limitations, technical debt and risks, each with
+                         impact, workaround and owner.
+     GLOSSARY            Domain terms (Section 5.2).
+     CHANGELOG           Release notes (Section 15.5); lives at repository root.
+
+23.3 READ AT THE START OF EVERY SESSION, before any other work: PROJECT_CONTEXT, the
+     latest PROGRESS_LOG entries, TASK_TRACKER items in progress or blocked, and
+     OPEN_QUESTIONS that are still open. Continue from the recorded state; never restart
+     or redo work that is recorded as done without checking it first.
+
+23.4 UPDATE WHILE WORKING, not only at the end:
+     - Claim a task in TASK_TRACKER (status in progress, owner) before starting it; this
+       prevents two agents doing the same work.
+     - Update the task status the moment it changes (blocked, in review, done).
+     - Add a question to OPEN_QUESTIONS the moment it is asked; record the answer the
+       moment it arrives, then write the decision record.
+     - Add newly found bugs, risks or debt to KNOWN_ISSUES immediately, even if not fixed.
+     - Update PROJECT_CONTEXT in the same change that alters stack, structure, run
+       commands or architecture.
+     - Prefer committing memory updates together with the code change they describe.
+
+23.5 END-OF-SESSION HANDOFF IS MANDATORY. Before stopping (or as soon as a session may be
+     cut short), write a PROGRESS_LOG entry so the next agent or person can continue
+     with no other context. Unfinished work is described precisely: what is done, what is
+     half done, which files, what the next step is.
+
+23.6 TEMPLATES (plain text)
+
+     PROGRESS_LOG entry:
+       DATE: YYYY-MM-DD   AGENT/PERSON: name   TASKS: ids
+       DONE: what was completed and verified
+       IN PROGRESS: what is half done, where it stands, files involved
+       NEXT STEP: the exact next action
+       BLOCKERS / WAITING ON: questions ids, people, access
+       DECISIONS MADE: decision numbers
+       NOTES: anything the next person must know (gotchas found, commands that matter)
+
+     TASK_TRACKER line:
+       ID | TITLE | STATUS | OWNER | CREATED | UPDATED | LINKS | NOTES
+
+     OPEN_QUESTIONS entry:
+       Q-ID | ASKED YYYY-MM-DD | QUESTION | OPTIONS (recommended first) | STATUS |
+       ANSWER | ANSWERED YYYY-MM-DD | DECISION NO.
+
+23.7 ACCURACY RULES
+     - Absolute dates only (YYYY-MM-DD); never "yesterday" or "last week".
+     - Record facts, not guesses; mark anything unverified as UNVERIFIED.
+     - When a fact changes, correct the entry; do not leave contradicting entries side by
+       side. Decisions are never deleted; they are superseded by a new record.
+     - One fact in one place; other files link to it.
+     - Concise: summaries and links, not chat transcripts, code dumps or log dumps.
+     - Archive old PROGRESS_LOG entries (for example per month) when the file gets long,
+       but never delete them.
+     - No secrets, credentials, tokens, account numbers or personal data in memory files.
+
+23.8 SOURCE OF TRUTH. Repository memory files win over any agent's private memory, chat
+     history or tool cache. An agent MAY keep its own private memory, but if it finds a
+     conflict it MUST correct the stale side and tell the owner.
+
+23.9 MEMORY IS PART OF DONE. A task is not done until its tracker status, progress entry
+     and any decisions, questions and known issues are recorded (Section 21.1).
+
+End of standard.

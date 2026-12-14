@@ -1,0 +1,13 @@
+DECISION 0014: ci local checks
+DATE: 2026-12-14
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+No hosted CI for now (owner override of standard 16.1). 'just check' runs the 16.1 order locally (fmt, clippy -D warnings, tests, UI typecheck/lint/tests/build, cargo-deny licences + advisories, gitleaks). GitHub Actions (free for public repos) may be added later, including Windows installer builds.
+
+WHY / SOURCE:
+Owner.
+
+REVISIT WHEN:
+Owner turns on GitHub Actions.

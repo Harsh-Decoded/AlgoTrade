@@ -1,0 +1,13 @@
+DECISION 0009: modular monolith layout
+DATE: 2026-12-14
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+Modular monolith, one engine process. One Cargo workspace: crates/domain (pure rules, no I/O), crates/engine (addendum E modules + platform), src-tauri (shell), ui/ (front end), tests/scenarios (G.4). Single repository, no monorepo tool.
+
+WHY / SOURCE:
+Standard 3.4, 6; addendum E.
+
+REVISIT WHEN:
+Proven need for a separate process.

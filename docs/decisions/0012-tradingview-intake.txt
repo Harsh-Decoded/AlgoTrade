@@ -1,0 +1,13 @@
+DECISION 0012: tradingview intake
+DATE: 2026-12-14
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+TradingView alerts are received by an axum HTTP server bound to 127.0.0.1; a tunnel forwards only /hooks/tradingview. It replies within milliseconds and processes after replying (TradingView cancels after 3 s, ports 80/443 only). Tunnel: ngrok free fixed address for paper trading (20,000 requests/month cap); before going live or a second instrument, a domain plus Cloudflare Tunnel.
+
+WHY / SOURCE:
+TradingView docs; owner has no domain; owner approved.
+
+REVISIT WHEN:
+Going live or adding a second instrument.

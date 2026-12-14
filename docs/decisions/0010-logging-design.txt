@@ -1,0 +1,13 @@
+DECISION 0010: logging design
+DATE: 2026-12-14
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+tracing + tracing-subscriber + tracing-appender: JSON lines to daily files rolled at IST midnight in the app data folder, readable console format in development. Audit log is an append-only PostgreSQL table. Trading chain (addendum D.1) stored as linked rows with decision_id as correlation id on every line, row and UI event. Levels: DEBUG in development, INFO in paper/live, changeable in settings. Redaction of secrets, tokens and account numbers, covered by a test. If an audit/chain write fails the trading action does not proceed. Retention: delete nothing until the regulatory period is given.
+
+WHY / SOURCE:
+Standard 8.0; addendum D; owner approved Update 3.
+
+REVISIT WHEN:
+Retention period answered (D.6).

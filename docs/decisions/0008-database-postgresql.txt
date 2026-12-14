@@ -1,0 +1,13 @@
+DECISION 0008: database postgresql
+DATE: 2026-12-14
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+PostgreSQL (current 18.x) as the single database, installed by the app's installer as a private cluster and service (own data folder, next free port, never touches another PostgreSQL), following the PrimeRMS pattern. Access via sqlx with versioned migrations. SQLite was recommended for simplicity; owner chose PostgreSQL.
+
+WHY / SOURCE:
+Owner decision card 2026-12-14.
+
+REVISIT WHEN:
+None planned.

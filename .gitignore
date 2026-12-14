@@ -1,0 +1,10 @@
+/target/
+**/node_modules/
+/ui/dist/
+.env
+*.env.local
+.idea/
+.vscode/
+*.log
+.DS_Store
+.claude/settings.local.json

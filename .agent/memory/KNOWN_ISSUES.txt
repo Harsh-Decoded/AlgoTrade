@@ -1,0 +1,5 @@
+KNOWN ISSUES, RISKS AND DEBT
+ID | TYPE | DESCRIPTION | IMPACT | WORKAROUND | OWNER
+R-1 | risk | No maintained Rust Socket.IO client; own client must match XTS's Engine.IO version and binary market-data packets | streaming may fail | contract tests against XTS test server before relying on it | Claude
+R-2 | risk | ngrok free plan caps at 20,000 requests/month | alerts stop if exceeded | move to domain + Cloudflare Tunnel before live / second instrument (0012) | Smit
+R-3 | risk | Repo is public: code and strategy handling are visible | IP exposure | never commit secrets; owner may make it private | Smit

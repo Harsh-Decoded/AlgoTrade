@@ -1,0 +1,13 @@
+DECISION 0018: project licence
+DATE: 2026-12-14
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+Project code is proprietary, all rights reserved. Note: the GitHub repository is public, so code is visible; secrets never go in it.
+
+WHY / SOURCE:
+Owner approved Update 3/Part B.
+
+REVISIT WHEN:
+Owner chooses an open licence.

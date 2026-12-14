@@ -1,0 +1,13 @@
+DECISION 0016: paper first live switch
+DATE: 2026-12-14
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+Paper trading first; live only behind an explicit global config switch plus a confirmed per-run choice, shown on every screen and log line and audited. Going live is the owner's action after paper trading through at least two expiries.
+
+WHY / SOURCE:
+Standard 14.6; addendum B.2, F.1; plan next steps.
+
+REVISIT WHEN:
+None.

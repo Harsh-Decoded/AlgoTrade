@@ -1,0 +1,13 @@
+DECISION 0011: human alerts
+DATE: 2026-12-14
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+Human alerts: in-app alert panel plus OS desktop notifications (tauri-plugin-notification). Telegram or other channels later.
+
+WHY / SOURCE:
+Owner.
+
+REVISIT WHEN:
+Owner asks for another channel.

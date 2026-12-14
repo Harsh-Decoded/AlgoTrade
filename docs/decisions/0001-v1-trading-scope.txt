@@ -1,0 +1,13 @@
+DECISION 0001: v1 trading scope
+DATE: 2026-12-14
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+v1 trades NSEFO and BSEFO options only (synthetic futures). NSECM/BSECM are read for spot/index prices only. NSECD, BSECD and MCX are out of v1; the instrument model is keyed by exchange segment so they can be added later.
+
+WHY / SOURCE:
+Plan decisions 16-17; owner listed NSE/BSE/MCX segments, then agreed to the plan's scope.
+
+REVISIT WHEN:
+Owner asks to trade another segment.

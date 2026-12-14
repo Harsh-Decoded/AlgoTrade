@@ -1,0 +1,13 @@
+PROGRESS LOG
+
+DATE: 2026-12-14   AGENT/PERSON: Claude (with Smit)   TASKS: ALG-1
+DONE: Read standard v1.2, addendum v1.1, plan V1/V2, XTS docs, Pine/signal files, mockup
+  photos. Ran the Section 22 kickoff; owner approved scope, stack (Rust + Tauri + React/
+  shadcn + PostgreSQL), logging, alerts, version control and CI approach. Decisions
+  0001-0019 written.
+IN PROGRESS: none.
+NEXT STEP: ALG-2 style preview page; then ALG-3 walking skeleton brief.
+BLOCKERS / WAITING ON: Q-1, Q-2 (broker), Q-4 (component folders).
+DECISIONS MADE: 0001-0019
+NOTES: Repo is public on GitHub. Official XTS SDK unlicensed -> own adapter.
+  TradingView webhooks: ports 80/443 only, 3 s timeout, 2FA required.

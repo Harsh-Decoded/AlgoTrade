@@ -1,0 +1,13 @@
+DECISION 0013: version control
+DATE: 2026-12-14
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+GitHub repo Harsh-Decoded/AlgoTrade. Work directly on main (owner override of standard 15.1/15.4). Conventional Commits. Agents commit and push only on the owner's word.
+
+WHY / SOURCE:
+Owner.
+
+REVISIT WHEN:
+Owner asks for branches/PRs.

@@ -1,0 +1,13 @@
+DECISION 0006: desktop shell tauri
+DATE: 2026-12-14
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+Tauri 2 desktop shell. UI talks to the engine over Tauri IPC (commands + events), with no local network port for the UI.
+
+WHY / SOURCE:
+Owner approved stack (Update 3).
+
+REVISIT WHEN:
+None planned.

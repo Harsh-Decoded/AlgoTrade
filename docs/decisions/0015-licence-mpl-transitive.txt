@@ -1,0 +1,13 @@
+DECISION 0015: licence mpl transitive
+DATE: 2026-12-14
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+MPL-2.0 is allowed for unmodified transitive dependencies (e.g. those Tauri pulls in). cargo-deny lists them.
+
+WHY / SOURCE:
+Standard 7.1 ASK; owner approved.
+
+REVISIT WHEN:
+A dependency needs modification.

@@ -1,0 +1,13 @@
+DECISION 0004: desktop cross platform
+DATE: 2026-12-14
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+Desktop application on the operator's PC. Windows and Linux supported now; stay cross-platform so macOS/mobile remain possible later (not now).
+
+WHY / SOURCE:
+Owner.
+
+REVISIT WHEN:
+Owner asks for macOS or mobile.

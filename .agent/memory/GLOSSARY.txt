@@ -1,0 +1,5 @@
+GLOSSARY: use the plan's "Key words" table (plan V2 pages 2-5) as the source; copied here
+when the signals/runs briefs are written. Terms: instrument, underlying/spot, instrument
+list, strategy, strategy run, candle, candle close, signal, side, synthetic future (SF),
+leg, strike, strike gap, ATM, OTM, LTP, expiry, roll, hedge, lot, freeze quantity, fill,
+square off, stop-and-reverse, NRML, margin, positional, paper/live.
