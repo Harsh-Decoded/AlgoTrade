@@ -1,0 +1,334 @@
+//! Settings, typed and checked at start-up (standard 14.2): a missing or wrong value stops start-up with a message that
+//! names the key. Plain settings live in `settings.toml` in the data folder; secrets come only from environment
+//! variables, never from the file (standard 10.2). Every key is documented in `config/settings.example.toml`.
+
+use std::fmt;
+use std::net::{IpAddr, SocketAddr};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use domain::code::Code;
+use serde::Deserialize;
+
+/// The database password (secret).
+pub const DB_PASSWORD_VAR: &str = "APP_DB_PASSWORD";
+/// The secret code of the DEMO strategy used to try the alert path in development (decision 0023, pick 3).
+pub const DEMO_SECRET_VAR: &str = "APP_DEMO_SECRET";
+/// The strategy code the DEMO secret belongs to.
+pub const DEMO_STRATEGY: &str = "DEMO";
+/// The shortest strategy secret accepted; `just setup` writes 32 random hexadecimal characters.
+pub const MIN_SECRET_LEN: usize = 16;
+
+/// A secret value from the environment. `Debug` never shows it.
+#[derive(Clone)]
+pub struct Secret(String);
+
+impl Secret {
+    pub fn new(value: impl Into<String>) -> Self {
+        Self(value.into())
+    }
+
+    /// The value itself, for the one place that needs it (a connection or a comparison).
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Secret([redacted])")
+    }
+}
+
+/// Paper or live. Only paper exists in this version; live arrives with its own brief behind the live switch
+/// (decision 0016), so a live order cannot be sent by any setting here (standard 14.6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TradingMode {
+    Paper,
+}
+
+impl TradingMode {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            TradingMode::Paper => "paper",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LogLevel {
+    Trace,
+    Debug,
+    Info,
+    Warn,
+    Error,
+}
+
+impl LogLevel {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            LogLevel::Trace => "trace",
+            LogLevel::Debug => "debug",
+            LogLevel::Info => "info",
+            LogLevel::Warn => "warn",
+            LogLevel::Error => "error",
+        }
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        [LogLevel::Trace, LogLevel::Debug, LogLevel::Info, LogLevel::Warn, LogLevel::Error]
+            .into_iter()
+            .find(|level| level.as_str() == text)
+    }
+}
+
+/// The checked settings.
+#[derive(Debug, Clone)]
+pub struct Settings {
+    pub mode: TradingMode,
+    pub log_level: LogLevel,
+    pub database: DatabaseSettings,
+    pub receiver: ReceiverSettings,
+    /// Strategies whose alerts are accepted, with their secrets. Only DEMO, from the environment, in this version.
+    pub strategies: Vec<StrategySecret>,
+}
+
+#[derive(Debug, Clone)]
+pub struct DatabaseSettings {
+    pub host: String,
+    pub port: u16,
+    pub name: String,
+    pub user: String,
+    pub password: Secret,
+    pub connect_timeout: Duration,
+}
+
+impl DatabaseSettings {
+    /// Such as "127.0.0.1:54329".
+    pub fn address(&self) -> String {
+        format!("{}:{}", self.host, self.port)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReceiverSettings {
+    pub address: SocketAddr,
+}
+
+impl ReceiverSettings {
+    /// The only path the receiver answers.
+    pub const PATH: &'static str = "/hooks/tradingview";
+
+    /// Such as "127.0.0.1:8443/hooks/tradingview".
+    pub fn display(&self) -> String {
+        format!("{}{}", self.address, Self::PATH)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct StrategySecret {
+    pub code: Code,
+    pub secret: Secret,
+}
+
+/// Why the settings cannot be used. Shown on the start-up check screen, so the words are for the person.
+#[derive(Debug, thiserror::Error)]
+pub enum SettingsError {
+    #[error("No settings file at {}.", .0.display())]
+    Missing(PathBuf),
+    #[error("Cannot read {}: {source}.", path.display())]
+    Unreadable { path: PathBuf, source: std::io::Error },
+    #[error("{} has problems: {}.", path.display(), problems.join("; "))]
+    Invalid { path: PathBuf, problems: Vec<String> },
+}
+
+/// Reads and checks the settings file; `env` looks up environment variables (a parameter so tests need not change
+/// the process environment).
+pub fn load(path: &Path, env: &dyn Fn(&str) -> Option<String>) -> Result<Settings, SettingsError> {
+    let text = std::fs::read_to_string(path).map_err(|source| match source.kind() {
+        std::io::ErrorKind::NotFound => SettingsError::Missing(path.to_path_buf()),
+        _ => SettingsError::Unreadable { path: path.to_path_buf(), source },
+    })?;
+    parse(&text, env).map_err(|problems| SettingsError::Invalid { path: path.to_path_buf(), problems })
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SettingsFile {
+    trading: TradingFile,
+    logging: LoggingFile,
+    database: DatabaseFile,
+    alert_receiver: ReceiverFile,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TradingFile {
+    mode: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LoggingFile {
+    level: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DatabaseFile {
+    host: String,
+    port: u16,
+    name: String,
+    user: String,
+    connect_timeout_secs: u64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReceiverFile {
+    host: String,
+    port: u16,
+}
+
+/// Parses and checks settings text; returns every problem found, each naming its key.
+pub fn parse(text: &str, env: &dyn Fn(&str) -> Option<String>) -> Result<Settings, Vec<String>> {
+    let file: SettingsFile = toml::from_str(text).map_err(|e| vec![e.message().to_owned()])?;
+    let mut problems = Vec::new();
+
+    let mode = match file.trading.mode.as_str() {
+        "paper" => Some(TradingMode::Paper),
+        _ => {
+            problems.push("trading.mode must be \"paper\" (live trading is not available in this version)".to_owned());
+            None
+        }
+    };
+    let log_level = LogLevel::parse(&file.logging.level);
+    if log_level.is_none() {
+        problems.push("logging.level must be trace, debug, info, warn or error".to_owned());
+    }
+
+    let db = &file.database;
+    if db.host.trim().is_empty() {
+        problems.push("database.host is empty".to_owned());
+    }
+    if db.port == 0 {
+        problems.push("database.port must be between 1 and 65535".to_owned());
+    }
+    for (key, value) in [("database.name", &db.name), ("database.user", &db.user)] {
+        if !is_identifier(value) {
+            problems.push(format!("{key} must be 1 to 63 lower-case letters, digits or '_', starting with a letter"));
+        }
+    }
+    if !(1..=60).contains(&db.connect_timeout_secs) {
+        problems.push("database.connect_timeout_secs must be between 1 and 60".to_owned());
+    }
+    let password = env(DB_PASSWORD_VAR).filter(|p| !p.is_empty());
+    if password.is_none() {
+        problems.push(format!("the environment variable {DB_PASSWORD_VAR} (database password) is not set"));
+    }
+
+    let receiver_ip = match file.alert_receiver.host.parse::<IpAddr>() {
+        Ok(ip) if ip.is_loopback() => Some(ip),
+        _ => {
+            problems
+                .push("alert_receiver.host must be a loopback address such as 127.0.0.1 in this version".to_owned());
+            None
+        }
+    };
+    if file.alert_receiver.port < 1024 {
+        problems.push("alert_receiver.port must be between 1024 and 65535".to_owned());
+    }
+
+    let mut strategies = Vec::new();
+    if let Some(secret) = env(DEMO_SECRET_VAR).filter(|s| !s.is_empty()) {
+        if secret.chars().count() < MIN_SECRET_LEN {
+            problems.push(format!(
+                "the environment variable {DEMO_SECRET_VAR} must be at least {MIN_SECRET_LEN} characters"
+            ));
+        } else {
+            let code = Code::parse(DEMO_STRATEGY).expect("DEMO is a valid code");
+            strategies.push(StrategySecret { code, secret: Secret::new(secret) });
+        }
+    }
+
+    match (mode, log_level, password, receiver_ip) {
+        (Some(mode), Some(log_level), Some(password), Some(ip)) if problems.is_empty() => Ok(Settings {
+            mode,
+            log_level,
+            database: DatabaseSettings {
+                host: db.host.trim().to_owned(),
+                port: db.port,
+                name: db.name.clone(),
+                user: db.user.clone(),
+                password: Secret::new(password),
+                connect_timeout: Duration::from_secs(db.connect_timeout_secs),
+            },
+            receiver: ReceiverSettings { address: SocketAddr::new(ip, file.alert_receiver.port) },
+            strategies,
+        }),
+        _ => Err(problems),
+    }
+}
+
+/// A PostgreSQL name we create ourselves: lower case, so it never needs quoting.
+fn is_identifier(text: &str) -> bool {
+    let mut chars = text.chars();
+    matches!(chars.next(), Some(c) if c.is_ascii_lowercase())
+        && text.len() <= 63
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const EXAMPLE: &str = include_str!("../../../../config/settings.example.toml");
+
+    fn env_with(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
+        move |key| pairs.iter().find(|(k, _)| *k == key).map(|(_, v)| (*v).to_owned())
+    }
+
+    #[test]
+    fn reads_the_documented_example_settings() {
+        let env = env_with(&[(DB_PASSWORD_VAR, "pw"), (DEMO_SECRET_VAR, "fake-demo-secret-for-tests")]);
+        let settings = parse(EXAMPLE, &env).unwrap();
+        assert_eq!(settings.mode, TradingMode::Paper);
+        assert_eq!(settings.database.address(), "127.0.0.1:54329");
+        assert_eq!(settings.receiver.display(), "127.0.0.1:8443/hooks/tradingview");
+        assert_eq!(settings.strategies.len(), 1);
+        assert_eq!(settings.database.password.expose(), "pw");
+    }
+
+    #[test]
+    fn names_every_wrong_key() {
+        let text = EXAMPLE
+            .replace("mode = \"paper\"", "mode = \"live\"")
+            .replace("host = \"127.0.0.1\"\nport = 8443", "host = \"0.0.0.0\"\nport = 80");
+        let problems = parse(&text, &env_with(&[])).unwrap_err();
+        let joined = problems.join("\n");
+        for key in ["trading.mode", DB_PASSWORD_VAR, "alert_receiver.host", "alert_receiver.port"] {
+            assert!(joined.contains(key), "{key} not named in:\n{joined}");
+        }
+    }
+
+    #[test]
+    fn refuses_unknown_keys_so_typos_are_caught() {
+        let text = EXAMPLE.replace("connect_timeout_secs", "connect_timeout_sec");
+        let problems = parse(&text, &env_with(&[(DB_PASSWORD_VAR, "pw")])).unwrap_err();
+        assert!(problems[0].contains("connect_timeout_sec"), "{problems:?}");
+    }
+
+    #[test]
+    fn refuses_a_short_demo_secret() {
+        let problems = parse(EXAMPLE, &env_with(&[(DB_PASSWORD_VAR, "pw"), (DEMO_SECRET_VAR, "short")])).unwrap_err();
+        assert!(problems[0].contains(DEMO_SECRET_VAR), "{problems:?}");
+    }
+
+    #[test]
+    fn never_shows_a_secret_in_debug_output() {
+        let env = env_with(&[(DB_PASSWORD_VAR, "pw-value-1"), (DEMO_SECRET_VAR, "demo-secret-value-0123456789")]);
+        let shown = format!("{:?}", parse(EXAMPLE, &env).unwrap());
+        assert!(!shown.contains("pw-value-1") && !shown.contains("demo-secret-value"), "{shown}");
+    }
+}

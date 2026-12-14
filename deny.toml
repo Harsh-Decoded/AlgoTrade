@@ -1,0 +1,46 @@
+# Dependency policy for the Rust workspace (standard 7.1 and 7.4). Run with `just check` or
+# `cargo deny check licenses advisories bans sources`. A licence not listed here fails the check.
+
+[graph]
+all-features = false
+
+[licenses]
+# Standard 7.1 "allowed without asking". Unicode-3.0 and Unicode-DFS-2016 are the Unicode licence.
+# "Apache-2.0 WITH LLVM-exception" is Apache-2.0 with one extra permission, so it counts as Apache-2.0.
+# Decision 0025 lets another licence join only if it allows commercial use without forcing our own code open:
+# never a copyleft or non-commercial one.
+allow = [
+    "MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib",
+    "PostgreSQL", "PSF-2.0", "Unicode-3.0", "Unicode-DFS-2016", "BSL-1.0", "CC0-1.0", "Unlicense", "0BSD",
+]
+# The list is the policy, not an inventory, so licences nothing uses yet are fine.
+unused-allowed-license = "allow"
+confidence-threshold = 0.9
+# MPL-2.0 only for these unmodified transitive crates (decision 0015). Tauri's HTML handling brings the first four,
+# and option-ext comes with the user-folder lookup. A new MPL-2.0 crate fails the check until it is added here, which
+# decision 0025 allows when the crate is used unmodified.
+exceptions = [
+    { name = "cssparser", allow = ["MPL-2.0"] },
+    { name = "cssparser-macros", allow = ["MPL-2.0"] },
+    { name = "dtoa-short", allow = ["MPL-2.0"] },
+    { name = "selectors", allow = ["MPL-2.0"] },
+    { name = "option-ext", allow = ["MPL-2.0"] },
+]
+
+# Our own workspace crates are never published.
+[licenses.private]
+ignore = true
+
+[bans]
+# Tauri's tree carries several versions of some crates; Cargo.lock pins every one of them.
+multiple-versions = "allow"
+wildcards = "deny"
+# Workspace crates depend on each other by path.
+allow-wildcard-paths = true
+
+[advisories]
+yanked = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

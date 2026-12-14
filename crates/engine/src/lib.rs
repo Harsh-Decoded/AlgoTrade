@@ -1,0 +1,16 @@
+//! The trading engine (decision 0009): settings, logs, database, alert receiver and the trading chain. The desktop
+//! shell starts it with [`start`] and talks to it through the [`Engine`] handle; the engine knows nothing about the
+//! window or the brand (decision 0022).
+
+pub mod audit;
+pub mod clock;
+pub mod dashboard;
+pub mod engine;
+pub mod events;
+pub mod health;
+pub mod platform;
+pub mod problem;
+pub mod signals;
+
+pub use engine::{About, Engine};
+pub use platform::startup::{Check, CheckName, CheckState, EngineOptions, StartupReport, VersionInfo, start};

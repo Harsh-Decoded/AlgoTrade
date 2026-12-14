@@ -1,0 +1,46 @@
+// Page registry: every page of the page list (lib/nav.ts) and what renders for it. Pages are built one by one, each
+// after its own brief and preview. A page not built yet has no route: the page list shows it disabled with "Not built
+// yet", search leaves it out and its URL falls back to the Dashboard.
+import { lazy, type ComponentType, type LazyExoticComponent } from 'react'
+import type { LucideIcon } from 'lucide-react'
+import { NAV, NAV_GROUPS, type NavGroup } from '@/lib/nav'
+
+export type PageDef = {
+  path: string
+  /** sentence case, words not symbols */
+  label: string
+  icon: LucideIcon
+  group: NavGroup
+  keywords?: string
+  /** the built screen; undefined = not built yet (no route) */
+  component?: LazyExoticComponent<ComponentType>
+}
+
+const BUILT: Record<string, LazyExoticComponent<ComponentType>> = {
+  '/': lazy(() => import('@/pages/dashboard/DashboardPage').then((m) => ({ default: m.DashboardPage }))),
+}
+
+export const PAGES: PageDef[] = NAV.map((it) => ({
+  path: it.to,
+  label: it.label,
+  icon: it.icon,
+  group: it.group,
+  keywords: it.keywords,
+  component: BUILT[it.to],
+}))
+
+const BY_PATH = new Map(PAGES.map((p) => [p.path, p]))
+
+export const pageOf = (path: string): PageDef | undefined => BY_PATH.get(path)
+/** A built page of this path (the only ones with a route). */
+export const routeOf = (path: string): PageDef | undefined => (BY_PATH.get(path)?.component ? BY_PATH.get(path) : undefined)
+export const isBuilt = (p: PageDef) => !!p.component
+
+/** Ctrl 1 … Ctrl 9 (and Alt 1 … 9), in this order; a page gets its number when it is built. */
+export const NUMBERED: readonly string[] = ['/']
+
+export type PageGroup = (typeof NAV_GROUPS)[number] & { pages: PageDef[] }
+
+/** The pages by group in the groups' order; a group with none of them is left out. */
+export const pagesByGroup = (pages: PageDef[]): PageGroup[] =>
+  NAV_GROUPS.map((g) => ({ ...g, pages: pages.filter((p) => p.group === g.id) })).filter((g) => g.pages.length > 0)

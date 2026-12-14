@@ -1,0 +1,179 @@
+// Top bar, on the shell's grey ground with no line under it (PrimeRMS ui-new layout). Left: the brand while the page
+// list is hidden (with the button that shows it again, Ctrl B), then the index tickers. Right: search (Ctrl K), the
+// client account picker, the connection lights, the trading mode and the app menu (Appearance, status bar, shortcuts,
+// About, Quit). Every piece is a stock shadcn component.
+import type { ReactNode } from 'react'
+import { ChevronDownIcon, EllipsisVerticalIcon, InfoIcon, KeyboardIcon, PaletteIcon, PowerIcon, SearchIcon, UsersIcon } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { SidebarTrigger } from '@/components/ui/sidebar'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { ModeBadge } from '@/components/app/badges'
+import { AppBrand } from '@/components/app/brand'
+import { Light } from '@/components/app/lights'
+import { Keys } from '@/components/app/text'
+import { brand } from '@/lib/brand'
+import { useAppState } from '@/lib/engine/app'
+import { useDashboard } from '@/lib/engine/dashboard'
+import { useHealth } from '@/lib/engine/health'
+import type { Health, TradingMode } from '@/lib/engine/types'
+import { isBool, usePref, useSidebarMode } from '@/lib/prefs'
+import { shell } from '@/lib/shellState'
+import { quitApp } from './commands'
+import { headerLights } from './lights'
+
+const PAPER_NOTE = 'Paper trading: orders are simulated and none goes to the broker'
+
+/** The index tickers; prices arrive with Market Data (a later brief). */
+const TICKERS = ['NIFTY 50', 'SENSEX'] as const
+
+function Tickers() {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<div />} className="flex items-baseline gap-1.5 text-sm whitespace-nowrap">
+        {TICKERS.map((name) => (
+          <span key={name} className="flex items-baseline gap-1.5 pr-3.5">
+            <span className="text-muted-foreground">{name}</span>
+            <span className="text-muted-foreground/70">No feed</span>
+          </span>
+        ))}
+      </TooltipTrigger>
+      <TooltipContent>Prices start once Market Data is set up</TooltipContent>
+    </Tooltip>
+  )
+}
+
+function IconButton({ label, keys, onClick, children }: { label: string; keys?: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<Button variant="ghost" size="icon-lg" aria-label={label} aria-keyshortcuts={keys?.replaceAll(' ', '+')} onClick={onClick} />}>
+        {children}
+      </TooltipTrigger>
+      <TooltipContent>
+        {label} {keys && <Keys keys={keys} />}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
+/** The client account picker: empty and disabled until client accounts exist (Connections, a later brief). */
+function AccountPicker() {
+  return (
+    <Tooltip>
+      {/* a disabled button takes no pointer events, so the tooltip sits on this wrapper */}
+      <TooltipTrigger render={<span />}>
+        <Button variant="outline" disabled className="w-44 justify-start gap-1.5 bg-transparent font-normal" aria-label="Client account: none yet">
+          <UsersIcon />
+          No client account
+          <ChevronDownIcon className="ml-auto" />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>Client accounts are added in Connections (not built yet)</TooltipContent>
+    </Tooltip>
+  )
+}
+
+/** Data, Broker and TradingView (decision 0023, pick 7). */
+export function HeaderLights({ health, lastAlertAt }: { health: Health | null; lastAlertAt: string | null }) {
+  return (
+    <div role="group" aria-label="Connections" className="flex items-center gap-0.5">
+      {headerLights(health, lastAlertAt).map((l) => (
+        <Light key={l.label} tone={l.tone} label={l.label} detail={l.detail} />
+      ))}
+    </div>
+  )
+}
+
+function AppMenu() {
+  const [statusBar, setStatusBar] = usePref<boolean>('shell.statusbar', true, isBool)
+  return (
+    <DropdownMenu>
+      <Tooltip>
+        <TooltipTrigger render={<DropdownMenuTrigger render={<Button variant="ghost" size="icon-lg" aria-label="Menu" />} />}>
+          <EllipsisVerticalIcon />
+        </TooltipTrigger>
+        <TooltipContent>Menu</TooltipContent>
+      </Tooltip>
+      <DropdownMenuContent align="end" className="w-60">
+        <DropdownMenuGroup>
+          <DropdownMenuItem onClick={() => shell.open('appearance')}>
+            <PaletteIcon />
+            Appearance
+          </DropdownMenuItem>
+          <DropdownMenuCheckboxItem checked={statusBar} onCheckedChange={(v) => setStatusBar(v)}>
+            Status bar
+          </DropdownMenuCheckboxItem>
+          <DropdownMenuItem onClick={() => shell.open('shortcuts')}>
+            <KeyboardIcon />
+            Keyboard shortcuts
+            <DropdownMenuShortcut>F1</DropdownMenuShortcut>
+          </DropdownMenuItem>
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuGroup>
+          <DropdownMenuItem onClick={() => shell.open('about')}>
+            <InfoIcon />
+            About this copy
+          </DropdownMenuItem>
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuGroup>
+          <DropdownMenuItem variant="destructive" onClick={quitApp}>
+            <PowerIcon />
+            Quit {brand.product}
+            <DropdownMenuShortcut>Ctrl Q</DropdownMenuShortcut>
+          </DropdownMenuItem>
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+export function TopBar() {
+  const { shown } = useSidebarMode()
+  const app = useAppState()
+  // only paper exists in this version (decision 0016); the engine's own word is shown once it runs
+  const mode: TradingMode = app?.state === 'running' ? app.about.mode : 'paper'
+  const health = useHealth()
+  const lastAlertAt = useDashboard((d) => d.receipts.find((r) => r.outcome === 'accepted')?.received_at ?? null).data ?? null
+  return (
+    <header data-region="topbar" className="flex h-(--header-height) shrink-0 items-center gap-2 bg-sidebar px-2">
+      {!shown && (
+        <Tooltip>
+          <TooltipTrigger render={<SidebarTrigger aria-keyshortcuts="Control+B" />} />
+          <TooltipContent>
+            Show the page list <Keys keys="Ctrl B" />
+          </TooltipContent>
+        </Tooltip>
+      )}
+      {!shown && <AppBrand place="bar" />}
+      <div className="flex min-w-0 flex-1 items-center overflow-hidden">
+        <Tickers />
+      </div>
+      <div className="flex shrink-0 items-center gap-1.5">
+        <IconButton label="Search pages and actions" keys="Ctrl K" onClick={() => shell.open('palette')}>
+          <SearchIcon />
+        </IconButton>
+        <AccountPicker />
+        <HeaderLights health={health} lastAlertAt={lastAlertAt} />
+        <Tooltip>
+          <TooltipTrigger render={<span />}>
+            <ModeBadge mode={mode} />
+            <span className="sr-only">: {PAPER_NOTE}</span>
+          </TooltipTrigger>
+          <TooltipContent>{PAPER_NOTE}</TooltipContent>
+        </Tooltip>
+        <AppMenu />
+      </div>
+    </header>
+  )
+}

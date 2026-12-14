@@ -1,0 +1,211 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "./themes/primerms.css";
+
+/*
+ * shadcn/ui global theme, as PrimeRMS ui-new (decision 0020, theme unchanged): the only place colours are named. Stock shadcn variables plus three approved
+ * pairs (--success / --warning / --info). Other shades are derived in the components from these:
+ *   ink-2 = foreground/80 · cell lines (grid) = border/70 · header ground (head) = card in light, muted in dark
+ *   group grounds grp-1/2/3 = foreground mixed 9 / 5 / 3 % into card · selection (sel) = primary mixed 15 % into card
+ *   soft tints (ok / bad / warn / cool -soft) = the colour mixed 12 % into card
+ *
+ * Two switches on <html>, set by lib/theme.ts:
+ *   data-theme = the colour theme (one file each in themes/), data-mode = light or dark.
+ * Both may also sit on any element to give that part its own theme or mode (a dark sidebar on a light page, the
+ * Appearance sheet's preview tiles); such a part always carries the pair, since a theme's dark block needs both on
+ * the same element.
+ *
+ * Source colours, set by every theme for both modes: background, foreground, card, muted, muted-foreground, accent,
+ * primary, primary-foreground, destructive, success(-foreground), warning(-foreground), info(-foreground), border,
+ * input, chart-1 to chart-5, sidebar, sidebar-accent.
+ * Aliases, below: shadcn's remaining variables, defaulting to a source colour so a theme cannot drift apart from
+ * itself (ring = primary, popover = card ...).
+ */
+
+/* `dark:` utilities: inside a data-mode="dark" part, except within a light part nested in a dark one (a light sidebar
+   on a dark page). Plain selectors, so browsers without @scope apply them too; they cover one level of nesting, a dark
+   part inside a light part inside a dark page is read as light. */
+@custom-variant dark (&:where([data-mode="dark"], [data-mode="dark"] *):not(:where([data-mode="dark"] [data-mode="light"], [data-mode="dark"] [data-mode="light"] *)));
+
+:root,
+[data-mode="light"] {
+  color-scheme: light;
+}
+[data-mode="dark"] {
+  color-scheme: dark;
+}
+
+/* declared on every theme root as well as <html>: a var() resolves where it is declared, so each part recomputes
+   these from its own source colours */
+:root,
+[data-theme] {
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --secondary: var(--muted);
+  --secondary-foreground: var(--foreground);
+  --accent-foreground: var(--foreground);
+  --ring: var(--primary);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+}
+
+:root {
+  --radius: 0.625rem; /* panels 10 px · controls 6 px · chips 4 px */
+}
+
+/* the word and figure faces are variables (not inline) so the Appearance choices can swap them on <html> */
+@theme {
+  --font-sans: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "Roboto Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+}
+
+@theme inline {
+  --font-heading: var(--font-sans);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --radius-sm: calc(var(--radius) * 0.4);
+  --radius-md: calc(var(--radius) * 0.6);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* Appearance (lib/appearance.ts): the word face, the figure face and the UI scale (the root size every rem follows).
+   The text size is set by lib/appearance.ts on the stock text-size variables themselves (text only: controls and rows
+   keep their size). Figures are tabular with a slashed zero in every face (.font-mono below). */
+:root[data-font="system"] {
+  --font-sans: system-ui, "Segoe UI", -apple-system, sans-serif;
+}
+:root[data-figures="inter"] {
+  --font-mono: Inter, "Segoe UI", system-ui, sans-serif;
+}
+:root[data-scale="90"] {
+  font-size: 90%;
+}
+:root[data-scale="110"] {
+  font-size: 110%;
+}
+:root[data-scale="125"] {
+  font-size: 125%;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html,
+  body,
+  #root {
+    @apply h-full;
+  }
+  /* no page scroll: each pane scrolls on its own (clip, never hidden) */
+  html,
+  body {
+    overflow: clip;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--primary) 28%, transparent);
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  html {
+    @apply font-sans;
+  }
+  /* UI text 14 px (PrimeRMS design system); no page scroll, each pane scrolls on its own */
+  body {
+    @apply m-0 bg-background text-sm text-foreground antialiased;
+  }
+  /* figures: tabular, slashed zero */
+  .font-mono {
+    font-variant-numeric: tabular-nums slashed-zero;
+  }
+  /* native feel: arrow cursor and no text selection on chrome; inputs and grids copy with Ctrl C */
+  button,
+  [role="menuitem"],
+  [role="tab"],
+  [role="treeitem"] {
+    cursor: default;
+    user-select: none;
+  }
+  /* themed scrollbars */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--input) transparent;
+  }
+}
+
+/* The close X of every dialog and sheet in the destructive red (one rule for all of them; footers' own Close
+   buttons are not the corner X) */
+[data-slot='dialog-close'].absolute,
+[data-slot='sheet-close'].absolute {
+  color: var(--destructive);
+}
+[data-slot='dialog-close'].absolute:hover,
+[data-slot='sheet-close'].absolute:hover {
+  color: var(--destructive);
+  background: color-mix(in oklab, var(--destructive) 12%, transparent);
+}
+/* A row that just arrived (Dashboard alerts): its ground fades from a primary tint over 1.8 s. */
+@keyframes flash-new-kf {
+  from { background: color-mix(in oklab, var(--primary) 22%, transparent); }
+  to { background: transparent; }
+}
+@utility flash-new {
+  animation: flash-new-kf 1.8s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+  .flash-new {
+    animation: none;
+  }
+}

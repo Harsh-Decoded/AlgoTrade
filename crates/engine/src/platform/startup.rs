@@ -1,0 +1,312 @@
+//! Start-up (brief ALG-3; decision 0023, pick 1). Runs each check in turn (log folder, settings, database, alert
+//! receiver) and returns either the running engine or a report for the start-up check screen. Nothing listens for
+//! alerts until every check has passed (standard 9.9).
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use serde::Serialize;
+use serde_json::json;
+use tokio::sync::{Notify, watch};
+use tracing::Instrument;
+use uuid::Uuid;
+
+use super::config::{self, LogLevel, Settings};
+use super::db::{self, HealthMonitor};
+use super::logging::{self, LogIdentity};
+use super::paths::AppPaths;
+use crate::audit::{self, Actor, AuditEntry};
+use crate::clock::{Clock, SystemClock};
+use crate::engine::{About, Engine, Parts, Running};
+use crate::events::EventBus;
+use crate::health::DatabaseHealth;
+use crate::signals::decisions::DecisionWorker;
+use crate::signals::intake::IntakeContext;
+use crate::signals::receiver::{self, ReceiverState};
+use crate::signals::strategies::StrategyBook;
+
+/// Version details shown in "About this copy" and written on every log line.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct VersionInfo {
+    pub version: String,
+    /// Short commit hash, or "unknown".
+    pub commit: String,
+    /// Build time, RFC 3339.
+    pub built_at: String,
+    /// "dev" or "prod".
+    pub environment: &'static str,
+}
+
+/// What the desktop shell gives the engine.
+#[derive(Debug, Clone)]
+pub struct EngineOptions {
+    /// The data folder: settings.toml and logs/ live here.
+    pub data_dir: PathBuf,
+    pub version: VersionInfo,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckName {
+    Settings,
+    LogFolder,
+    Database,
+    AlertReceiver,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckState {
+    Passed,
+    Failed,
+    Skipped,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Check {
+    pub name: CheckName,
+    pub state: CheckState,
+    /// What was checked, or what is wrong and what to do, in plain words.
+    pub detail: String,
+}
+
+/// Why start-up stopped, for the start-up check screen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StartupReport {
+    /// Written as 32 hex digits, as on the log lines.
+    #[serde(with = "uuid::serde::simple")]
+    pub trace_id: Uuid,
+    /// In screen order: settings, log folder, database, alert receiver.
+    pub checks: Vec<Check>,
+    pub settings_file: PathBuf,
+    pub log_folder: PathBuf,
+    /// Today's log file, when the log folder works.
+    pub log_file: Option<PathBuf>,
+}
+
+impl StartupReport {
+    fn new(trace_id: Uuid, paths: &AppPaths) -> Self {
+        let pending = |name| Check { name, state: CheckState::Skipped, detail: "Not checked.".to_owned() };
+        Self {
+            trace_id,
+            checks: [CheckName::Settings, CheckName::LogFolder, CheckName::Database, CheckName::AlertReceiver]
+                .into_iter()
+                .map(pending)
+                .collect(),
+            settings_file: paths.settings_file.clone(),
+            log_folder: paths.log_dir.clone(),
+            log_file: None,
+        }
+    }
+
+    fn set(&mut self, name: CheckName, state: CheckState, detail: impl Into<String>) {
+        if let Some(check) = self.checks.iter_mut().find(|c| c.name == name) {
+            check.state = state;
+            check.detail = detail.into();
+        }
+    }
+
+    /// The checks that failed, for the log line.
+    fn failures(&self) -> String {
+        self.checks
+            .iter()
+            .filter(|c| c.state == CheckState::Failed)
+            .map(|c| c.detail.as_str())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+}
+
+/// Starts the engine, or explains why it cannot. Safe to call again after a failure (the Retry button).
+pub async fn start(options: &EngineOptions) -> Result<Engine, StartupReport> {
+    let trace_id = Uuid::new_v4();
+    let paths = AppPaths::new(&options.data_dir);
+    let mut report = StartupReport::new(trace_id, &paths);
+    let identity = LogIdentity {
+        service: "app",
+        version: format!("{}+{}", options.version.version, options.version.commit),
+        environment: options.version.environment,
+        mode: config::TradingMode::Paper.as_str(),
+    };
+    match logging::init(&paths.log_dir, LogLevel::Info, identity) {
+        Ok(file) => {
+            report.set(CheckName::LogFolder, CheckState::Passed, paths.log_dir.display().to_string());
+            report.log_file = Some(file);
+        }
+        Err(e) => report.set(CheckName::LogFolder, CheckState::Failed, e.to_string()),
+    }
+    let span = tracing::info_span!("startup", trace_id = %trace_id.simple());
+    let result = run_checks(options, &paths, &mut report).instrument(span.clone()).await;
+    if result.is_err() {
+        span.in_scope(|| {
+            tracing::error!(event = "app.start_failed", problems = %report.failures(), "Start-up stopped: a check failed");
+        });
+    }
+    result.map_err(|()| report)
+}
+
+async fn run_checks(options: &EngineOptions, paths: &AppPaths, report: &mut StartupReport) -> Result<Engine, ()> {
+    tracing::info!(event = "app.starting", version = %options.version.version, commit = %options.version.commit, data_dir = %paths.data_dir.display(), "Starting");
+    let settings = match config::load(&paths.settings_file, &|name| std::env::var(name).ok()) {
+        Ok(settings) => {
+            logging::set_level(settings.log_level);
+            report.set(CheckName::Settings, CheckState::Passed, paths.settings_file.display().to_string());
+            tracing::info!(
+                event = "config.loaded",
+                settings_file = %paths.settings_file.display(),
+                mode = settings.mode.as_str(),
+                log_level = settings.log_level.as_str(),
+                database = %settings.database.address(),
+                alert_receiver = %settings.receiver.display(),
+                strategies = settings.strategies.len(),
+                "Settings loaded"
+            );
+            Some(settings)
+        }
+        Err(e) => {
+            report.set(CheckName::Settings, CheckState::Failed, e.to_string());
+            None
+        }
+    };
+    let Some(settings) = settings.filter(|_| report.log_file.is_some()) else {
+        let waits_for = if report.log_file.is_none() { "the log folder" } else { "the settings" };
+        report.set(CheckName::Database, CheckState::Skipped, format!("Not checked yet: it waits for {waits_for}."));
+        report.set(
+            CheckName::AlertReceiver,
+            CheckState::Skipped,
+            format!("Not checked yet: it waits for {waits_for}."),
+        );
+        return Err(());
+    };
+    let log_file = report.log_file.clone().unwrap_or_default();
+    open(options, paths, settings, log_file, report).await
+}
+
+async fn open(
+    options: &EngineOptions,
+    paths: &AppPaths,
+    settings: Settings,
+    log_file: PathBuf,
+    report: &mut StartupReport,
+) -> Result<Engine, ()> {
+    let waits = "Not checked yet: it waits for the database.";
+    let (pool, server) = match db::connect(&settings.database).await {
+        Ok(connected) => connected,
+        Err(e) => {
+            report.set(CheckName::Database, CheckState::Failed, e.to_string());
+            report.set(CheckName::AlertReceiver, CheckState::Skipped, waits);
+            return Err(());
+        }
+    };
+    if let Err(e) = db::migrate(&pool).await {
+        pool.close().await;
+        report.set(CheckName::Database, CheckState::Failed, e.to_string());
+        report.set(CheckName::AlertReceiver, CheckState::Skipped, waits);
+        return Err(());
+    }
+    tracing::info!(event = "db.migrated", server = %server.describe(), "Database tables are up to date");
+    let listener = match receiver::bind(&settings.receiver).await {
+        Ok(listener) => listener,
+        Err(e) => {
+            pool.close().await;
+            report.set(CheckName::Database, CheckState::Passed, server.describe());
+            report.set(CheckName::AlertReceiver, CheckState::Failed, e.to_string());
+            return Err(());
+        }
+    };
+
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let started_at = clock.now();
+    let start_entry = AuditEntry {
+        at: started_at,
+        actor: Actor::System,
+        event: "app.start",
+        mode: settings.mode,
+        alert_id: None,
+        decision_id: None,
+        trace_id: report.trace_id,
+        details: json!({
+            "version": options.version.version,
+            "commit": options.version.commit,
+            "environment": options.version.environment,
+            "alert_receiver": settings.receiver.display(),
+            "strategies": settings.strategies.len(),
+        }),
+    };
+    let audited = match pool.acquire().await {
+        Ok(mut conn) => audit::record(&mut conn, &start_entry).await,
+        Err(e) => Err(e),
+    };
+    if let Err(e) = audited {
+        pool.close().await;
+        let detail = format!("Connected, but the audit log cannot be written: {}.", db::describe(&e));
+        report.set(CheckName::Database, CheckState::Failed, detail);
+        report.set(CheckName::AlertReceiver, CheckState::Skipped, waits);
+        return Err(());
+    }
+
+    let bus = EventBus::new();
+    let receiver_address = settings.receiver.display();
+    let (health_sender, health) = watch::channel(DatabaseHealth::Up { since: started_at, server: server.describe() });
+    let wake_health = Arc::new(Notify::new());
+    let (stop_health, stop_receiver) = watch::channel(false);
+    let health_task = HealthMonitor {
+        pool: pool.clone(),
+        options: db::connect_options(&settings.database),
+        server: server.clone(),
+        health: health_sender,
+        receiver_address: receiver_address.clone(),
+        bus: bus.clone(),
+        clock: clock.clone(),
+        wake: wake_health.clone(),
+        stop: stop_receiver,
+    }
+    .spawn();
+    let (decisions, decision_task) =
+        DecisionWorker { pool: pool.clone(), bus: bus.clone(), clock: clock.clone(), mode: settings.mode }.spawn();
+    let strategies = StrategyBook::new(settings.strategies.clone());
+    if strategies.is_empty() {
+        tracing::warn!(
+            event = "strategies.none",
+            "No strategy secret is set, so every alert will be rejected as unknown"
+        );
+    }
+    let intake =
+        Arc::new(IntakeContext { pool: pool.clone(), strategies, mode: settings.mode, bus: bus.clone(), decisions });
+    let state =
+        ReceiverState { intake, health: health.clone(), wake_health: wake_health.clone(), clock: clock.clone() };
+    let receiver = match receiver::serve(listener, state) {
+        Ok(handle) => handle,
+        Err(e) => {
+            let _ = stop_health.send(true);
+            pool.close().await;
+            report.set(CheckName::Database, CheckState::Passed, server.describe());
+            report.set(CheckName::AlertReceiver, CheckState::Failed, format!("Cannot start the alert receiver: {e}."));
+            return Err(());
+        }
+    };
+    report.set(CheckName::Database, CheckState::Passed, server.describe());
+    report.set(CheckName::AlertReceiver, CheckState::Passed, receiver_address.clone());
+    tracing::info!(
+        event = "app.start",
+        mode = settings.mode.as_str(),
+        database = %server.describe(),
+        alert_receiver = %receiver_address,
+        local_addr = %receiver.local_addr,
+        "Started in PAPER mode"
+    );
+
+    let about = About {
+        version: options.version.version.clone(),
+        commit: options.version.commit.clone(),
+        built_at: options.version.built_at.clone(),
+        mode: settings.mode,
+        database: server.describe(),
+        alert_receiver: receiver_address,
+        settings_file: paths.settings_file.clone(),
+        log_folder: paths.log_dir.clone(),
+        log_file,
+    };
+    let running = Running { receiver, decision_task, health_task, stop_health };
+    Ok(Engine::assemble(Parts { pool, mode: settings.mode, clock, bus, health, wake_health, about, running }))
+}

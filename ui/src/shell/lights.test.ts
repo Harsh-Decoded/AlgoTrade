@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest'
+import { databaseLost, healthy } from '@/test/rows'
+import { headerLights, hostPort } from './lights'
+import { retryInSecs } from './Overlays'
+
+describe('headerLights (decision 0023, pick 7)', () => {
+  it('keeps Data and Broker off until Market Data and a client account exist', () => {
+    const [data, broker] = headerLights(healthy, null)
+    expect(data).toEqual({ tone: 'off', label: 'Data', detail: 'Market Data: not set up' })
+    expect(broker).toEqual({ tone: 'off', label: 'Broker', detail: 'Broker: no client account yet' })
+  })
+  it('shows TradingView off while starting, green while listening and amber while refusing alerts', () => {
+    expect(headerLights(null, null)[2]).toMatchObject({ tone: 'off', detail: 'TradingView: starting' })
+    expect(headerLights(healthy, null)[2]).toMatchObject({ tone: 'ok', detail: 'TradingView: listening on 127.0.0.1:8443; last alert none' })
+    expect(headerLights(healthy, '2026-12-14T05:54:05.112Z')[2]!.detail).toBe('TradingView: listening on 127.0.0.1:8443; last alert 11:24:05 IST')
+    expect(headerLights(databaseLost, null)[2]).toMatchObject({ tone: 'warn', detail: 'TradingView: refusing alerts, the database is not reachable' })
+  })
+  it('shows the receiver as host and port', () => {
+    expect(hostPort('127.0.0.1:8443/hooks/tradingview')).toBe('127.0.0.1:8443')
+  })
+})
+
+describe('retryInSecs (the lost-database banner)', () => {
+  const lost = Date.UTC(2026, 11, 14, 5, 54, 40)
+  it('counts down to the engine’s next check, every recheck interval after the last one', () => {
+    expect(retryInSecs(lost, lost, 5)).toBe(5)
+    expect(retryInSecs(lost + 3_200, lost, 5)).toBe(2)
+    expect(retryInSecs(lost + 5_000, lost, 5)).toBe(5)
+    expect(retryInSecs(lost + 11_000, lost, 5)).toBe(4)
+  })
+  it('never counts past the interval when the clocks disagree', () => {
+    expect(retryInSecs(lost - 2_000, lost, 5)).toBe(5)
+  })
+})

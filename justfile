@@ -1,0 +1,63 @@
+# Developer commands (standard 19.1). Run "just" to list them; README.md says what to install first.
+
+set dotenv-load
+set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
+
+# Development keeps its settings and logs in .dev/ (decision 0023, pick 6); installed copies use the user data folder.
+export APP_DATA_DIR := justfile_directory() / ".dev"
+# Where the Tauri command line finds the desktop crate and the UI.
+export TAURI_APP_PATH := justfile_directory() / "src-tauri"
+export TAURI_FRONTEND_PATH := justfile_directory() / "ui"
+
+# List the commands
+default:
+    @just --list --unsorted
+
+# First run after cloning: UI packages, .env with random dev secrets, .dev/settings.toml
+setup:
+    npm --prefix ui ci
+    cargo run -q -p devtool -- setup
+
+# Start the dev database: PostgreSQL 18 from PATH or PG_BIN, in .dev/postgres on 127.0.0.1:54329
+db-up:
+    cargo run -q -p devtool -- db-up
+
+# Stop the dev database
+db-down:
+    cargo run -q -p devtool -- db-down
+
+# Run the desktop app; UI changes reload at once
+run:
+    npm --prefix ui run tauri -- dev
+
+# Post a test alert to the running app: [--side long|short|flat] [--same] [--wrong-secret] [--candle TIME]
+send-alert *ARGS:
+    cargo run -q -p devtool -- send-alert {{ ARGS }}
+
+# Unit, property and integration tests (the Rust integration tests need "just db-up"), then the UI tests
+test:
+    cargo test --workspace
+    npm --prefix ui test
+
+# End-to-end test: build the app, start it through tauri-driver, send an alert and see its row (needs "just db-up")
+e2e:
+    npm --prefix ui run tauri -- build --debug --no-bundle
+    node --test ui/e2e/app.e2e.mjs
+
+# Every check before a commit, in the order of standard 16.1 (decision 0014: run locally, no hosted CI)
+check:
+    cargo fmt --all --check
+    cargo clippy --workspace --all-targets -- -D warnings
+    npm --prefix ui run lint
+    npm --prefix ui run typecheck
+    cargo test --workspace
+    npm --prefix ui test
+    npm --prefix ui run build
+    cargo deny check licenses advisories bans sources
+    npm --prefix ui run licences
+    gitleaks git --redact --no-banner
+    gitleaks dir --redact --no-banner .
+
+# Make the app icons again from brand/mark.svg after a brand change
+icons:
+    cargo run -q -p devtool -- icons

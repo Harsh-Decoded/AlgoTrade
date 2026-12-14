@@ -1,0 +1,64 @@
+//! The audit log (standard 8.1, addendum D.3): append-only rows in `audit_event`. Each entry is written in the same
+//! transaction as the change it records, so a change without its audit row cannot exist; if the audit write fails the
+//! change does not happen (decision 0010).
+
+use jiff::Timestamp;
+use serde_json::Value;
+use sqlx::PgConnection;
+use uuid::Uuid;
+
+use crate::platform::config::TradingMode;
+
+/// Who caused an audited event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Actor {
+    /// The engine itself (start, stop, timers).
+    System,
+    /// A request to the alert receiver.
+    Tradingview,
+    /// The person using the app.
+    Operator,
+}
+
+impl Actor {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Actor::System => "system",
+            Actor::Tradingview => "tradingview",
+            Actor::Operator => "operator",
+        }
+    }
+}
+
+/// One audit row. `event` is a stable name such as `alert.received` (standard 8.2: event names are a contract).
+#[derive(Debug, Clone)]
+pub struct AuditEntry {
+    pub at: Timestamp,
+    pub actor: Actor,
+    pub event: &'static str,
+    pub mode: TradingMode,
+    pub alert_id: Option<Uuid>,
+    pub decision_id: Option<i64>,
+    pub trace_id: Uuid,
+    /// Event details; never a secret (callers pass checked, redacted values only).
+    pub details: Value,
+}
+
+/// Writes one audit row on the given connection or transaction.
+pub async fn record(conn: &mut PgConnection, entry: &AuditEntry) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO audit_event (at, actor, event, mode, alert_id, decision_id, trace_id, details) \
+         VALUES ($1, $2::audit_actor, $3, $4::trading_mode, $5, $6, $7, $8)",
+    )
+    .bind(jiff_sqlx::Timestamp::from(entry.at))
+    .bind(entry.actor.as_str())
+    .bind(entry.event)
+    .bind(entry.mode.as_str())
+    .bind(entry.alert_id)
+    .bind(entry.decision_id)
+    .bind(entry.trace_id)
+    .bind(&entry.details)
+    .execute(conn)
+    .await?;
+    Ok(())
+}

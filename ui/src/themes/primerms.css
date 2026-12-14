@@ -1,0 +1,62 @@
+/*
+ * PrimeRMS theme: the old ui's light and dark palettes (Google greys with Blue 700 / Blue 300), contrast as the old
+ * ui (text 4.5:1, control edges and focus 3:1). Every theme file has this shape: a light block on its data-theme name
+ * and a dark block on the name plus data-mode="dark", each setting every source colour listed in globals.css (a pasted
+ * shadcn theme maps :root to the first and .dark to the second). A theme may also set an alias (globals.css) to part
+ * from its default, in both blocks.
+ */
+[data-theme="primerms"] {
+  --background: #f1f3f4; /* page ground */
+  --foreground: #202124;
+  --card: #ffffff; /* panels, popovers */
+  --muted: #f8f9fa; /* headers, toolbars, footers */
+  --muted-foreground: #5f6368;
+  --accent: #f1f3f4; /* hovered rows and menu items */
+  --primary: #1967d2; /* Blue 700 */
+  --primary-foreground: #ffffff;
+  --destructive: #c5221f; /* loss, bad */
+  --success: #137333; /* gain, ok */
+  --success-foreground: #ffffff;
+  --warning: #8f4a00;
+  --warning-foreground: #ffffff;
+  --info: #8430ce; /* fx mark, server-filter marker */
+  --info-foreground: #ffffff;
+  --border: #dadce0;
+  --input: #80868b; /* control edges at 3:1 */
+  /* series colours, apart from the status colours so no series reads as gain or loss; fixed order, checked for
+     colour-blind separation (the first three also as a full pie) */
+  --chart-1: #257de0;
+  --chart-2: #f47230;
+  --chart-3: #00b894;
+  --chart-4: #6a4ce2;
+  --chart-5: #ee7fac;
+  --sidebar: #e3e6ea; /* shell ground a step darker than the page, so shell and page part by tone, no lines */
+  --sidebar-accent: #e8f0fe; /* active nav item */
+}
+
+[data-theme="primerms"][data-mode="dark"] {
+  --background: #202124;
+  --foreground: #e8eaed;
+  --card: #292a2d;
+  --muted: #303134;
+  --muted-foreground: #9aa0a6;
+  --accent: #35363a;
+  --primary: #8ab4f8; /* Blue 300 */
+  --primary-foreground: #202124;
+  --destructive: #f28b82;
+  --success: #81c995;
+  --success-foreground: #202124;
+  --warning: #fdd663;
+  --warning-foreground: #202124;
+  --info: #d7aefb;
+  --info-foreground: #202124;
+  --border: #3c4043;
+  --input: #80868b;
+  --chart-1: #338ced;
+  --chart-2: #e76624;
+  --chart-3: #00a888;
+  --chart-4: #9887ef;
+  --chart-5: #e24d8b;
+  --sidebar: #17181b; /* shell ground a step darker than the page */
+  --sidebar-accent: #2a3548;
+}

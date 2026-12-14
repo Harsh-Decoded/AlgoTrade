@@ -1,0 +1,36 @@
+# Engine settings: every key, its meaning, type and default (standard 14.3).
+#
+# The app reads `settings.toml` from its data folder at start-up and stops with a message naming the key when a value
+# is missing or wrong. In development `just setup` copies this file to `.dev/settings.toml`.
+#
+# Secrets never go in this file (standard 10.2). They come from environment variables, which `just setup` writes to
+# the git-ignored `.env` file in development:
+#   APP_DB_PASSWORD   database password for `database.user` (required, secret)
+#   APP_DEMO_SECRET   secret code of the DEMO strategy, used only to try the alert path (optional, secret,
+#                     at least 16 characters; without it every alert is rejected as an unknown strategy)
+#   APP_LOG           optional log filter for developers, such as "debug,sqlx=info"; overrides logging.level
+#   APP_DATA_DIR      optional data folder, set to `.dev` by the justfile; installed copies use the user data folder
+
+[trading]
+# Trading mode (text). Only "paper" exists in this version; live trading arrives with its own brief behind the live
+# switch (decision 0016).
+mode = "paper"
+
+[logging]
+# Lowest level written to the app log (text): trace, debug, info, warn or error. Default info; development uses
+# debug. Logs are JSON lines in <data folder>/logs/app.<IST date>.log; nothing is deleted (decision 0010).
+level = "info"
+
+[database]
+# PostgreSQL 18 or later (decision 0008). The development database from `just db-up` listens on 127.0.0.1:54329.
+host = "127.0.0.1"          # text, host name or IP address
+port = 54329                # whole number, 1 to 65535
+name = "trading"            # database name: lower-case letters, digits and '_'
+user = "trading"            # database user: same rule; its password comes from APP_DB_PASSWORD
+connect_timeout_secs = 5    # whole seconds, 1 to 60: how long start-up waits for the database
+
+[alert_receiver]
+# Where TradingView alerts are received (decision 0012), at path /hooks/tradingview.
+host = "127.0.0.1"
+port = 8443
+# host: must be a loopback address (127.0.0.1 or ::1) in this version; port: whole number, 1024 to 65535.

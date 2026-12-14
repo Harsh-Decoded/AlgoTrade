@@ -2,4 +2,4 @@ TASK TRACKER
 ID | TITLE | STATUS | OWNER | CREATED | UPDATED | LINKS | NOTES
 ALG-1 | Kickoff (Section 22) | done | Claude | 2026-12-14 | 2026-12-14 | docs/decisions/0001-0019 | proposal approved by Smit
 ALG-2 | Style preview page (17.0) | done | Claude | 2026-12-14 | 2026-12-14 | docs/decisions/0020 | owner chose the PrimeRMS theme as-is; separate AlgoTrade preview dropped
-ALG-3 | Walking skeleton brief and build (22.6) | todo | Claude | 2026-12-14 | 2026-12-14 | .agent/briefs/ALG-3_WALKING_SKELETON.txt | brief Q1-Q3 answered (0021); approval and build in a new thread
+ALG-3 | Walking skeleton brief and build (22.6) | done | Claude | 2026-12-14 | 2026-12-14 | .agent/briefs/ALG-3_WALKING_SKELETON.txt; docs/decisions/0022-0025; docs/design/screens/app-shell-dashboard-stub/; commit "feat: build the walking skeleton (ALG-3)" on main | brief, shell + Dashboard stub preview and 8 build picks approved by Smit 2026-12-14; all local checks pass; owner reviewed the report and said "commit" 2026-12-14; open gaps in KNOWN_ISSUES (K-7 Windows run)

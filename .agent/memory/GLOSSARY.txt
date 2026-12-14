@@ -3,3 +3,11 @@ when the signals/runs briefs are written. Terms: instrument, underlying/spot, in
 list, strategy, strategy run, candle, candle close, signal, side, synthetic future (SF),
 leg, strike, strike gap, ATM, OTM, LTP, expiry, roll, hedge, lot, freeze quantity, fill,
 square off, stop-and-reverse, NRML, margin, positional, paper/live.
+
+Terms added by the walking skeleton (ALG-3, 2026-12-14):
+alert: one message from TradingView (strategy, instrument, side, candle time, secret).
+receipt: the stored record of every request the alert receiver gets, accepted, ignored or
+  rejected, with the secret removed (decision 0023, pick 8).
+decision id (shown as D-n): the correlation id shared by an alert's decision, its audit
+  rows, its log lines and the Dashboard row (addendum D.1).
+trace id: 32 hex characters per request or action; shown with every error message.

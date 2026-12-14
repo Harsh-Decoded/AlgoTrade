@@ -3,5 +3,62 @@
 Desktop app that follows TradingView strategy signals and trades synthetic futures on
 NSE/BSE F&O through the XTS broker API, with paper trading first.
 
-Status: kickoff complete, no code yet. Start with `.agent/README.txt`.
-Decisions: `docs/decisions/`. Run instructions arrive with the walking skeleton.
+Status: walking skeleton (ALG-3). The app starts, checks its settings, log folder, database
+and alert receiver, receives TradingView-style alerts on 127.0.0.1, stores each one with its
+decision and audit trail, and shows them live on the Dashboard. There are no strategy runs,
+broker connections or orders yet, so every accepted alert ends in "No action".
+
+Project rules and memory: `.agent/README.txt`. Decisions: `docs/decisions/`.
+
+## Install once
+
+| Tool | Version (tested) | Used for |
+| --- | --- | --- |
+| Rust, through rustup | the one in `rust-toolchain.toml` (1.100) | engine and desktop shell |
+| Node.js with npm | 26 (`.nvmrc`) | UI |
+| just | 1.59 | the commands below |
+| PostgreSQL | 18, on PATH or in `PG_BIN` | dev database |
+| Tauri system libraries | see [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) | the window: WebKitGTK 4.1 on Linux, WebView2 on Windows |
+| cargo-deny, gitleaks | 0.22, 8.30 | `just check` |
+| tauri-driver, WebKitWebDriver | 2.2 (`cargo install tauri-driver --locked`), see [WebDriver](https://v2.tauri.app/develop/tests/webdriver/) | `just e2e` only |
+
+On Windows, set `PG_BIN` to the PostgreSQL 18 `bin` folder if it is not on PATH. The
+end-to-end test on Windows needs Microsoft Edge Driver of the same version as Edge.
+
+## Run
+
+    just setup      # UI packages, .env with random dev secrets, .dev/settings.toml
+    just db-up      # dev PostgreSQL 18 in .dev/postgres on 127.0.0.1:54329
+    just run        # the desktop app; UI changes reload at once
+    just send-alert # in a second terminal: a DEMO NIFTY Long alert for the last minute
+
+`just send-alert --same` repeats the last alert (ignored as a duplicate), `--wrong-secret`
+is rejected, `--side short|flat` changes the side. `just db-down` stops the database.
+
+Development keeps everything in `.dev/` (settings, `logs/app.<IST date>.log`, the database
+cluster) and the secrets in `.env`; git ignores both. Installed copies use the user data
+folder named in `brand/brand.json` (Linux `~/.local/share/<folder>`, Windows
+`%APPDATA%\<folder>`). Every setting is described in `config/settings.example.toml`.
+
+## Test and check
+
+    just test       # Rust unit, property and integration tests (needs just db-up), UI tests
+    just e2e        # builds the app, starts it through tauri-driver, sends an alert, sees its row
+    just check      # everything before a commit: format, lint, types, tests, build,
+                    # licence and advisory checks, secret scan
+
+There is no hosted CI (decision 0014): run `just check` before every commit.
+
+## Layout
+
+    crates/domain    pure trading rules (no I/O)
+    crates/engine    settings, logging, database, alert receiver, decisions, audit
+    src-tauri        desktop shell: window, start-up checks, commands for the UI
+    ui               Vite + React + shadcn (Base UI) screens, ported from PrimeRMS ui-new
+    scripts/devtool  the Rust tool behind the just commands
+    brand            product name and logo: the only place the visible brand lives
+    config           example settings
+    docs             decisions and designs
+    .agent           standard, project addendum, project memory, feature briefs
+
+To rename the product, follow `brand/README.txt`.

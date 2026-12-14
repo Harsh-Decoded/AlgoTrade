@@ -1,0 +1,57 @@
+{
+  // UI lint (oxlint 1.95.0, rules as PrimeRMS ui-new): React hooks rules, unused code and the correctness set, with the
+  // jsx-a11y checks. Gate: `npm run lint` must report 0 problems. A line-level `oxlint-disable-next-line` needs a
+  // comment above it saying why.
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "react", "unicorn", "oxc", "jsx-a11y", "vitest", "import"],
+  "categories": {
+    "correctness": "error"
+  },
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "error",
+    "react/jsx-key": "error",
+    "no-unused-vars": ["error", { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_" }],
+    "typescript/no-explicit-any": "error",
+    // role="status" / "list" / "group" on a div or span is valid ARIA, and the stock Base UI parts render divs
+    "jsx-a11y/prefer-tag-over-role": "off",
+    // the first field of a dialog takes focus on purpose (keyboard rule: focus goes in)
+    "jsx-a11y/no-autofocus": "off",
+    // no file may reach itself through its imports
+    "import/no-cycle": "error",
+    // a React Compiler hint: this build has no compiler
+    "react/incompatible-library": "off"
+  },
+  // Folder boundaries: imports point down the list only, lib and hooks < components < pages < workspace and shell,
+  // and one screen never reaches into another's folder. The patterns start with ** so a relative path is caught like
+  // the alias. The one thing lib takes from components is stock shadcn (components/ui): the toast manager in lib/toast.ts.
+  "overrides": [
+    {
+      "files": ["**/src/lib/**", "**/src/hooks/**"],
+      "rules": {
+        "no-restricted-imports": ["error", { "patterns": [
+          { "group": ["**/components/app/**", "**/pages/**", "**/shell/**", "**/workspace/**"], "message": "lib and hooks are the bottom layer: they import nothing above them (stock components/ui excepted)." }
+        ] }]
+      }
+    },
+    {
+      "files": ["**/src/components/**"],
+      "rules": {
+        "no-restricted-imports": ["error", { "patterns": [
+          { "group": ["**/pages/**", "**/shell/**", "**/workspace/**"], "message": "Shared components sit under the screens and the shell." }
+        ] }]
+      }
+    },
+    {
+      "files": ["**/src/pages/**"],
+      "rules": {
+        "no-restricted-imports": ["error", { "patterns": [
+          { "group": ["@/pages/**", "../../**", "../*/**"], "message": "A screen imports its own files by relative path and never another screen's: shared code lives in lib or components/app." },
+          { "group": ["@/shell/**"], "message": "Screens do not import the shell; shared state is in lib/shellState." }
+        ] }]
+      }
+    }
+  ],
+  // src/components/ui is shadcn's own code (never edited)
+  "ignorePatterns": ["src/components/ui/**", "src/hooks/use-mobile.ts"]
+}

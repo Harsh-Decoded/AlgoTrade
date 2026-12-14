@@ -1,0 +1,16 @@
+# Secret scan for "just check" (standard 10.11): the default gitleaks rules, run over the git history and over the
+# working folder. The folder scan skips what git ignores, because those files are never committed: build output,
+# packages, the dev data folder and the dev .env with its random local secrets.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Git-ignored local files"
+paths = [
+    '''(^|/)target/''',
+    '''(^|/)node_modules/''',
+    '''^ui/dist/''',
+    '''^src-tauri/gen/''',
+    '''^\.dev/''',
+    '''^\.env$''',
+]

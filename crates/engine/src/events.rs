@@ -1,0 +1,108 @@
+//! Events the engine pushes to the UI as they happen (brief ALG-3: the Dashboard shows an alert within a second).
+//! Rows use the same shapes as the Dashboard snapshot, so the UI merges both the same way.
+
+use jiff::Timestamp;
+use serde::Serialize;
+use tokio::sync::broadcast;
+use uuid::Uuid;
+
+use crate::health::Health;
+
+/// How a receipt ended (decision 0023, pick 8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    Accepted,
+    Ignored,
+    Rejected,
+}
+
+impl Outcome {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Outcome::Accepted => "accepted",
+            Outcome::Ignored => "ignored",
+            Outcome::Rejected => "rejected",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        [Outcome::Accepted, Outcome::Ignored, Outcome::Rejected].into_iter().find(|o| o.as_str() == text)
+    }
+}
+
+/// One request to the alert receiver, as the Dashboard lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ReceiptRow {
+    pub receipt_id: Uuid,
+    pub received_at: Timestamp,
+    pub outcome: Outcome,
+    /// `accepted`, `duplicate`, `older_candle`, `wrong_secret`, `unknown_strategy`, `invalid_json`, `body_too_large`,
+    /// `missing_<field>` or `invalid_<field>`.
+    pub reason: String,
+    pub strategy: Option<String>,
+    pub instrument: Option<String>,
+    pub side: Option<String>,
+    pub candle_time: Option<Timestamp>,
+    /// Accepted: this alert's decision id. Ignored as duplicate: the decision id of the alert it repeats.
+    pub decision_id: Option<i64>,
+    pub handled_us: i64,
+    /// The decision, once recorded (accepted receipts only).
+    pub decision: Option<DecisionSummary>,
+}
+
+/// What was decided for an accepted alert.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DecisionSummary {
+    pub action: String,
+    pub reason: String,
+    pub decided_at: Timestamp,
+    pub latency_us: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum EngineEvent {
+    /// A request reached the alert receiver's checks and its receipt was stored.
+    Receipt { row: ReceiptRow },
+    /// The decision for an accepted alert was stored.
+    Decision { decision_id: i64, decision: DecisionSummary },
+    /// Database or receiver health changed.
+    Health { health: Health },
+    /// An alert was answered with 503 because the database is down; it is in the app log only.
+    AlertRefused {
+        received_at: Timestamp,
+        #[serde(with = "uuid::serde::simple")]
+        trace_id: Uuid,
+    },
+}
+
+/// Fans engine events out to every listener (the desktop shell forwards them to the window). A slow listener loses
+/// the oldest events rather than holding up the engine; the UI then reloads the snapshot.
+#[derive(Debug, Clone)]
+pub struct EventBus {
+    sender: broadcast::Sender<EngineEvent>,
+}
+
+impl EventBus {
+    const CAPACITY: usize = 256;
+
+    pub fn new() -> Self {
+        Self { sender: broadcast::channel(Self::CAPACITY).0 }
+    }
+
+    pub fn publish(&self, event: EngineEvent) {
+        // No listener yet (window not open) is fine: the snapshot covers what was missed.
+        let _ = self.sender.send(event);
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<EngineEvent> {
+        self.sender.subscribe()
+    }
+}
+
+impl Default for EventBus {
+    fn default() -> Self {
+        Self::new()
+    }
+}

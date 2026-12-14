@@ -31,3 +31,57 @@ NEXT STEP: in a new thread, confirm owner approval of the ALG-3 brief, then buil
 BLOCKERS / WAITING ON: brief approval; Q-1, Q-2, Q-3, Q-5 (not needed for the skeleton).
 DECISIONS MADE: 0021
 NOTES: the brief file still says pnpm nowhere; 0007/0019 say "pnpm/npm" and are superseded on this point by 0021.
+
+DATE: 2026-12-14   AGENT/PERSON: Claude (with Smit)   TASKS: ALG-3
+DONE: Smit approved the ALG-3 brief, the app shell + Dashboard stub preview (11 states)
+  and the 8 build picks (decision 0023), and set the brand rule (0022). Built the walking
+  skeleton on local main: crates/domain (alert payload, side, candle time), crates/engine
+  (typed settings, start-up checks, IST daily JSON app log with redaction, PostgreSQL pool
+  with health monitor, migration 0001 with append-only alert, receipt, decision and audit
+  tables, alert receiver on 127.0.0.1 with constant-time secret check, dedup and
+  receipts, decision worker that records "No action", live engine events),
+  src-tauri (start-up check screen, commands, events), ui/ (PrimeRMS ui-new shell port
+  and Dashboard stub), scripts/devtool, justfile, deny.toml, .gitleaks.toml, README,
+  CHANGELOG. Approved preview saved in docs/design/screens/app-shell-dashboard-stub/.
+  Verified: cargo test (43 pass, with db-up), vitest (38 pass), fmt, clippy -D warnings,
+  oxlint, typecheck, UI build, cargo deny, both gitleaks scans, just e2e (alert row on
+  the Dashboard 147 ms after sending), just run with just send-alert (accepted,
+  duplicate ignored, wrong secret rejected), rows linked by one decision id, secret
+  absent from the app log and receipts. Built screens compared with the preview; start-up
+  screen and search dialog corrected; remaining small differences are K-9.
+IN PROGRESS: none; ALG-3 in review, uncommitted.
+NEXT STEP: on Smit's Q-6 answer write decision 0024 and add the named licence exceptions
+  to ui/scripts/licences.mjs (or drop the shadcn CLI), re-run just check, then commit when
+  Smit says "commit".
+BLOCKERS / WAITING ON: Q-6; the owner's word to commit; a Windows run (K-7).
+DECISIONS MADE: 0022, 0023 (0024 drafted on the Q-6 answer)
+NOTES: WebDriver pointer clicks land wrongly unless the display is 96 dpi (Xvfb -dpi 96).
+  tauri-driver 2.2.0 is the latest stable (3.0 is alpha). The just recipes set
+  TAURI_APP_PATH, TAURI_FRONTEND_PATH and APP_DATA_DIR=.dev, so they work from any folder.
+  "devtool test-db drop" drops only databases named trading_e2e_*.
+
+DATE: 2026-12-14   AGENT/PERSON: Claude (with Smit)   TASKS: ALG-3
+DONE: Smit answered Q-6 ("Allow all five, named packages only"): decision 0024; the npm
+  licence check (ui/scripts/licences.mjs) holds the five packages as named exceptions and
+  fails if a build-time-only one becomes shipped; tests in ui/scripts/licences.test.mjs.
+  Smit pre-approved dependencies at their latest stable (LTS) release whose licence allows
+  commercial use without forcing our code open: decision 0025 (deny.toml and the npm check
+  note it). just check passes every step (cargo test 43, vitest 43 in 8 files, cargo deny,
+  npm licences 423 packages, both gitleaks scans).
+IN PROGRESS: none; ALG-3 in review, uncommitted.
+NEXT STEP: commit when Smit says "commit".
+BLOCKERS / WAITING ON: the owner's word to commit; a Windows run (K-7).
+DECISIONS MADE: 0024, 0025
+NOTES: decision 0025 removes the per-dependency ASK, not the 7.2 and 7.3 checks; new
+  services and stack changes are still asked.
+
+DATE: 2026-12-14   AGENT/PERSON: Claude (with Smit)   TASKS: ALG-3
+DONE: Smit read the ALG-3 report and said "commit" (15:33 UTC). Committed on main in two
+  commits: decisions 0022-0025 with the decisions index, open questions and the approved
+  brief; then the walking skeleton with the rest of the project memory.
+IN PROGRESS: none.
+NEXT STEP: the owner approves the screen flow (design thread); then write the first
+  feature brief.
+BLOCKERS / WAITING ON: screen flow approval; Q-1, Q-2, Q-3, Q-5; a Windows run (K-7).
+DECISIONS MADE: none new.
+NOTES: none.

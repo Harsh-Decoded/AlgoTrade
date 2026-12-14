@@ -2,4 +2,20 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
 
 ## Unreleased
 ### Added
-- Project kickoff: engineering standard, project addendum, decisions 0001-0019, project memory.
+- Project kickoff: engineering standard, project addendum, decisions 0001-0021, project memory.
+- Walking skeleton (ALG-3, decisions 0022 and 0023):
+  - Desktop app (Tauri 2) with the PrimeRMS ui-new shell: page list, search, app menu,
+    appearance, keyboard shortcuts, About this copy, status bar, PAPER badge, header lights.
+  - Start-up checks (settings, log folder, database, alert receiver) with a check screen,
+    Retry, Open log folder and a trace id when one fails.
+  - TradingView alert receiver on 127.0.0.1:8443: secret check, duplicate and older-candle
+    checks, a receipt for every request (secret removed), a decision per accepted alert
+    (No action: no strategy runs yet) and the audit trail, all under one decision id.
+  - Dashboard stub: health signals and today's alerts with their decisions, live.
+  - Database watch: while the database is lost, alerts are refused with 503 and written to
+    the app log; banner, status bar and lights say so until it is back.
+  - JSON app log per IST day with secrets removed; settings from settings.toml with every
+    key checked at start-up.
+  - Brand file (brand/): product name, logo and data folder in one place.
+  - Developer commands (just setup, db-up, run, send-alert, test, e2e, check, icons) and
+    tests of each kind: unit, property, integration, UI and end-to-end.
