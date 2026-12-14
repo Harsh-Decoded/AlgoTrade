@@ -2,10 +2,11 @@
 //! 5.15, 13.4); durations use `std::time::Instant` instead.
 
 use std::fmt::Debug;
-use std::sync::LazyLock;
 
 use jiff::Timestamp;
-use jiff::tz::TimeZone;
+
+/// The exchange time zone lives with the trading rules (one source of truth, standard 4.3).
+pub use domain::market_time::market_time_zone;
 
 /// Gives the current time.
 pub trait Clock: Send + Sync + Debug + 'static {
@@ -20,14 +21,6 @@ impl Clock for SystemClock {
     fn now(&self) -> Timestamp {
         Timestamp::now()
     }
-}
-
-/// The exchange time zone, Asia/Kolkata (addendum C.8). The time zone data is bundled with the app, so this never
-/// depends on the computer's own copy.
-pub fn market_time_zone() -> TimeZone {
-    static ZONE: LazyLock<TimeZone> =
-        LazyLock::new(|| TimeZone::get("Asia/Kolkata").expect("the bundled time zone data holds Asia/Kolkata"));
-    ZONE.clone()
 }
 
 /// The start of the market day (midnight IST) that `at` falls in.
