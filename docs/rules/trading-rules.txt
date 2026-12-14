@@ -1,0 +1,263 @@
+TRADING RULES: WHERE EACH RULE LIVES AND WHICH TESTS PROVE IT
+Feature ALG-4 (trading rules core). Brief: .agent/briefs/ALG-4_TRADING_RULES_CORE.txt.
+Decision 0026. Source: "Algo Trading App Final Plan - V2 (Build preview).pdf" (page numbers below).
+Updated: 2026-12-14
+
+How to read this file
+  Each rule has its brief id, its source and where it is proven. Tests are named after the rule:
+    run::tests::...     crates/domain/src/run/tests.rs
+    <module>::tests::   the tests at the end of crates/domain/src/<module>.rs
+    scenario: ...       tests/scenarios/tests/trading_days.rs (whole days replayed, addendum G.4)
+  [plan] comes straight from the plan; [reading] is a reading of the plan written out in the
+  brief or decision 0026; [answer] is one of the owner's answers (Q-8, Q-9, Q-10); [PICK n] is a
+  tie-break approved with the brief; [build] is a reading made while building, listed in the
+  ALG-4 report so the owner can reverse it.
+  Run the tests: just test (all), or cargo test -p domain and cargo test -p scenarios.
+
+A. RUN STATES AND "MATCH THE SIDE" (plan p.8-10, p.18-20; module run)
+  A1  States in words; every change has a stable event name and reason. Paused and Stopped are
+      the run's status, shown beside the position state, because a paused run can still hold a
+      position (A10) [build].
+      run::tests::a1_state_and_status_names_are_stable
+      run::tests::a1_every_change_has_a_stable_event_name_and_reason
+  A2  The match-the-side table, all nine rows [plan p.8].
+      run::tests::a2_match_the_side_table_every_row
+      scenario: plan_example_the_app_starts_at_09_58_enters_long_at_the_10_00_close_reverses_...
+  A3  Held only when both legs are filled [plan, safety rule 13].
+      run::tests::a3_a_position_counts_as_held_only_once_the_broker_confirms_both_legs
+      run::tests::a3_property_legs_are_held_only_after_their_fill (property test)
+  A4  Every message while orders are in progress is ignored; the next candle is matched [reading].
+      run::tests::a4_every_message_while_orders_are_in_progress_is_ignored_and_the_next_candle_...
+      run::tests::a4_a11_property_pending_runs_ignore_messages_and_stopped_runs_open_nothing
+  A5  A new run holds nothing and opens its first side at once [plan, decision 6].
+      run::tests::a5_a_new_run_holds_nothing_and_opens_its_first_side_at_once
+      run::tests::plan_example_the_app_starts_after_the_signal_enters_long_at_the_10_00_close_...
+  A6  Reverse: square off, wait for the broker, then open; an unconfirmed square-off opens nothing
+      and needs attention [plan p.8]. Any other closing step that fails (a hedge sale too) also
+      needs attention [build].
+      run::tests::a6_reverse_squares_off_waits_for_the_broker_then_opens_the_new_side
+      run::tests::a6_a_square_off_that_is_not_confirmed_opens_nothing_and_needs_attention
+  A7  A leg that fails: the filled leg is squared off, alert, pause; if that fails, needs attention
+      [plan p.9, safety rules 3 and 5]. Nothing filled at all: pause and alert [plan p.19 "it stops
+      and alerts"]. Orders whose outcome is unclear need attention [addendum C.9].
+      run::tests::a7_a_failed_sell_leg_squares_off_the_bought_leg_alerts_and_pauses
+      run::tests::a7_a_rejected_entry_with_nothing_filled_pauses_and_alerts
+      run::tests::a7_a_lone_leg_that_cannot_be_squared_off_needs_attention
+      run::tests::a7_the_new_side_of_a_reverse_failing_leaves_the_run_flat_and_paused
+      run::tests::addendum_c9_entry_orders_that_filled_partly_or_whose_outcome_is_unknown_need_...
+      scenario: a_failed_sell_leg_is_squared_off_and_the_run_pauses
+  A8  One position per run, no adding [plan, safety rule 11].
+      run::tests::a8_one_position_per_run_a_repeated_side_never_adds
+  A9  A message received while the market is closed is kept and matched at the next 09:15 [plan
+      p.17]. market_time::tests::the_next_open_is_09_15_on_the_next_trading_day
+      run::tests::a9_a_message_while_the_market_is_closed_is_kept_and_matched_at_the_next_open
+      scenario: a_15_29_candle_is_traded_at_09_15_and_last_nights_hedge_is_sold_at_09_16
+  A10 Paused: messages not followed, watch off; roll, hedge and max loss keep working; resume
+      matches the next message [reading].
+      run::tests::a10_a_paused_run_ignores_messages_but_keeps_its_roll_hedge_and_max_loss
+      run::tests::a10_resume_waits_for_the_next_message_and_matches_it
+  A11 Stop new orders and Stop & square off [flow 7, answer Q-10]. A step whose orders are already
+      out finishes first; steps not yet started that would open something are dropped [build].
+      run::tests::a11_q10_while_new_orders_are_stopped_a_flat_signal_still_squares_off
+      run::tests::a11_q10_while_new_orders_are_stopped_an_opposite_signal_only_closes_the_old_...
+      run::tests::a11_while_new_orders_are_stopped_a_run_holding_nothing_opens_nothing
+      run::tests::a11_while_new_orders_are_stopped_the_roll_and_the_hedge_buy_run_as_the_owner_...
+      run::tests::a11_stopping_new_orders_during_a_reverse_drops_its_new_legs
+      run::tests::a11_stopping_new_orders_during_a_roll_keeps_it_only_if_the_owner_chose_so
+      run::tests::a11_stop_and_square_off_closes_the_legs_and_the_hedge_then_the_run_stays_stopped
+      run::tests::a11_stop_and_square_off_on_a_run_holding_nothing_just_stops
+      run::tests::a11_stop_and_square_off_during_an_entry_lets_the_entry_fill_then_closes_it
+      run::tests::a11_a_stop_during_a_hedge_buy_that_then_fails_still_squares_off_the_legs
+      scenario: q10_while_new_orders_are_stopped_an_opposite_signal_only_closes_and_nothing_new_...
+  A12 Paper and live use the same rules: the domain has no paper/live switch at all [addendum
+      C.11]. Proven by construction (no such type exists in crates/domain).
+  A13 Every side is used as received; a repeated Flat changes nothing [plan].
+      run::tests::a13_every_side_is_used_as_received_a_repeated_flat_changes_nothing
+
+B. STRIKE CHOICE (plan p.15, decision 7; module strike)
+  B1  ATM = listed strike nearest to spot; exactly halfway: the higher one [plan, PICK 1].
+      strike::tests::atm_is_the_listed_strike_nearest_to_spot
+      strike::tests::spot_exactly_halfway_takes_the_higher_strike_as_atm
+  B2  Only strikes within 4% of ATM with both a CE and a PE [plan].
+      strike::tests::looks_only_at_strikes_within_4_percent_of_atm_including_the_edge
+      strike::tests::skips_a_strike_without_a_call_or_a_put
+  B3  Smallest |CE LTP - PE LTP| [plan]. The plan's example: 24,238 gives 24250, difference 13.25.
+      strike::tests::plan_example_nifty_at_24238_chooses_24250_with_a_difference_of_13_25
+  B4  Both prices traded in the last 60 s [answer Q-8]; ties [PICK 2].
+      strike::tests::a_price_counts_only_if_it_traded_in_the_last_60_seconds
+      strike::tests::equal_differences_go_to_the_strike_nearer_to_spot_then_the_lower_one
+  B5  No strike qualifies: no trade, and the table says why [plan, addendum C.13]. The engine then
+      reports the opening step as not placed: the run pauses and alerts (as A7) [build].
+      strike::tests::no_trade_when_no_strike_qualifies_and_the_table_says_why
+  B6  The whole candidate table is returned [addendum D.4].
+      strike::tests::a_chosen_strike_is_inside_the_window_fresh_and_smallest (property test)
+
+C. EXPIRY AND ROLL (plan p.16-18, decisions 2 and 3; modules expiry and run)
+  C1  Nearest expiry, except on expiry day and the trading day before it [plan].
+      expiry::tests::sample_expiry_week_new_trades_and_the_hedge_use_the_plan_table_expiries
+      expiry::tests::the_day_before_expiry_is_the_trading_day_before_it_skipping_holidays
+      expiry::tests::an_expiry_moved_by_a_holiday_is_followed_as_listed
+      expiry::tests::no_expiry_when_the_list_has_none_ahead_or_no_next_one
+      expiry::tests::expiries_are_read_in_date_order_whatever_the_list_order
+  C2  13:30 roll on expiry day, same direction, next expiry [plan].
+      expiry::tests::the_roll_is_due_on_expiry_day_from_13_30_until_the_close
+      run::tests::c2_on_expiry_day_at_13_30_a_position_still_in_the_expiring_contract_rolls_to_...
+      run::tests::c2_the_roll_waits_for_its_day_its_time_and_orders_in_progress
+      scenario: sample_expiry_week_hedges_every_night_and_rolls_at_13_30_on_expiry_day
+  C3  A signal before 13:30 on expiry day squares off, then opens in the next expiry [plan].
+      run::tests::c3_a_signal_before_13_30_on_expiry_day_squares_off_the_expiring_position_then_...
+      scenario: on_expiry_day_a_signal_before_13_30_moves_the_position_to_the_next_expiry_and_...
+  C4  The roll keeps the lots; a changed lot size changes the units and alerts [reading].
+      orders::tests::a_roll_keeps_the_lots_and_flags_a_change_of_units
+  C5  The 15:15 hedge uses the expiry a new trade uses that day [plan].
+      expiry::tests::sample_expiry_week_new_trades_and_the_hedge_use_the_plan_table_expiries
+      scenario: sample_expiry_week_hedges_every_night_and_rolls_at_13_30_on_expiry_day
+
+D. ORDER PLAN (plan p.14-16, safety rules 2, 5, 7, 11; module orders)
+  D1  Long = Buy CE + Sell PE; Short = Buy PE + Sell CE [plan].
+      orders::tests::a_long_buys_the_call_first_then_sells_the_put
+      orders::tests::a_short_buys_the_put_first_then_sells_the_call
+  D2  Opening: Buy first [plan]. Same tests as D1.
+  D3  Squaring off: Buy first too [reading].
+      orders::tests::squaring_off_buys_back_the_sold_option_first
+      orders::tests::closing_undoes_each_opening_order
+  D4  Children below the freeze quantity, whole lots; full-size first [reading, PICK 3].
+      orders::tests::the_largest_child_is_below_the_freeze_quantity_in_whole_lots
+      orders::tests::plan_quantity_77_lots_of_65_is_sent_as_27_27_and_23_lots_per_leg
+      orders::tests::a_split_adds_up_to_the_quantity_with_no_child_above_the_largest (property)
+  D5  The whole Buy leg before the Sell leg; each child numbered [plan].
+      scenario: orders_go_buy_leg_first_split_below_the_freeze_quantity_in_the_expiry_of_the_day
+  D6  Whole lots; units = lots x lot size [plan].
+      orders::tests::a_quantity_within_the_limit_is_one_order_per_leg
+      orders::tests::refuses_zero_lots_and_impossible_contract_numbers
+
+E. OVERNIGHT HEDGE (plan p.17, decision 4; modules hedge and run)
+  E1  From 15:15 a run holding a position buys a PE 3% below spot (Long) or a CE 3% above (Short)
+      [plan]. hedge::tests::the_plan_defaults_are_on_3_percent_15_15_and_09_16
+      hedge::tests::a_long_is_hedged_with_a_put_below_spot_and_a_short_with_a_call_above
+      run::tests::e1_from_15_15_a_run_holding_a_position_buys_its_hedge
+      run::tests::e1_no_hedge_without_a_position_with_the_hedge_off_or_after_the_close
+  E2  Strike nearest the 3% level; halfway: further from spot [plan, PICK 4].
+      hedge::tests::plan_example_3_percent_below_24250_is_about_23500
+      hedge::tests::a_level_exactly_halfway_takes_the_strike_further_from_spot
+      hedge::tests::no_hedge_strike_when_none_is_listed
+  E3  09:16 next trading day: sold [plan]. Due while other orders are out: sold right after them
+      [build].
+      run::tests::e3_last_nights_hedge_is_sold_at_09_16_the_next_trading_day
+      run::tests::e3_the_09_16_sale_runs_even_while_the_run_is_paused
+      run::tests::e3_the_09_16_sale_waits_for_orders_in_progress
+      run::tests::a_queued_hedge_sale_still_runs_when_the_entry_before_it_fails
+  E4  After 15:15: a reverse swaps the hedge, Flat sells it, a new entry buys it [plan, PICK 5].
+      run::tests::e4_pick_5_after_15_15_a_reverse_swaps_the_hedge_old_legs_old_hedge_new_legs_...
+      run::tests::e4_after_15_15_a_move_to_flat_sells_the_hedge
+      run::tests::e4_after_15_15_a_new_entry_buys_its_hedge_once_its_legs_are_filled
+      run::tests::e4_before_15_15_or_with_the_hedge_off_an_entry_buys_no_hedge
+  E5  A change at the 09:15 open leaves last night's hedge to its 09:16 sale [brief].
+      run::tests::e5_a_change_at_the_09_15_open_does_not_touch_last_nights_hedge
+  Hedge orders that fail: nothing bought pauses and alerts [plan safety rule 1 for margin, p.19
+  otherwise]; anything else needs attention [build].
+      run::tests::hedge_orders_that_fail_pause_when_nothing_was_bought_and_otherwise_need_...
+
+F. MISSING-SIGNAL WATCH (plan p.10, decision 19, safety rule 14; modules watch and run)
+  F1  One message per candle; the limits belong to each strategy [plan].
+      watch::tests::adc_tf_squares_off_after_5_minutes_without_a_message
+      watch::tests::ema_band_is_late_after_11_minutes_and_squares_off_after_30
+  F2  Late: red light, alert, no new trades, the position is kept [plan].
+      watch::tests::plan_example_signals_stop_13_02_red_at_13_03_30_green_again_at_13_05
+      watch::tests::a_late_run_holds_back_new_trades
+      scenario: plan_example_signals_stop_at_13_02_red_at_13_03_30_green_at_13_05_and_nothing_...
+  F3  Still missing: square off (legs and hedge), pause, alert [plan, reading].
+      run::tests::f3_missing_signals_square_off_the_legs_and_the_hedge_pause_and_alert
+      run::tests::f3_missing_signals_with_nothing_held_pause_and_alert
+      run::tests::f3_the_missing_signal_square_off_waits_for_orders_in_progress
+      scenario: missing_signals_after_15_15_square_off_the_legs_and_the_hedge_and_pause_the_run
+  F4  A message before the second limit turns the light green [plan]. Same tests as F2.
+  F5  Only in market hours; the day counts from 09:15; a resume restarts the count [reading].
+      watch::tests::the_watch_runs_only_in_market_hours
+      watch::tests::the_day_counts_from_09_15_so_adc_tf_is_late_at_09_16_30_without_a_message
+      watch::tests::the_watch_counts_from_a_resume_not_from_before_it
+
+G. MAXIMUM LOSS (safety rule 8; modules risk and run)
+  G1  Booked + open (legs and hedge) reaching minus the limit: square off everything, stop [plan].
+      risk::tests::a_limit_must_be_more_than_zero
+      risk::tests::open_profit_loss_adds_every_line_including_the_hedge
+      risk::tests::max_loss_is_reached_when_booked_plus_open_reaches_minus_the_limit
+      risk::tests::no_limit_means_no_stop
+      run::tests::g1_max_loss_squares_off_everything_including_the_hedge_and_stops
+      run::tests::g1_max_loss_during_orders_squares_off_once_they_finish
+      scenario: max_loss_squares_off_and_stops_the_run_for_the_rest_of_the_day
+  G2  Before brokerage and taxes, like the broker's MTM [answer Q-9].
+      risk::tests::a_bought_option_gains_when_its_price_rises_and_a_sold_one_when_it_falls
+  G3  P&L unknown: alert, nothing new, no square-off on a guess [addendum C.13].
+      risk::tests::open_profit_loss_is_unknown_when_any_price_is_missing
+      risk::tests::unknown_open_profit_loss_never_triggers_a_square_off_on_a_guess
+      How the run is kept from opening while P&L is unknown is wired with the strategy runs
+      (build step 5), when the price feed exists.
+
+H. MARKET TIME (addendum C.8; module market_time)
+  H1  IST, stored in UTC; 09:15:00 to 15:30:00.
+      market_time::tests::ist_is_utc_plus_five_thirty
+      market_time::tests::the_market_is_open_from_09_15_up_to_15_30_on_trading_days
+      market_time::tests::a_moment_knows_its_ist_date_across_utc_midnight
+  H2  Trading days from the trading calendar (holiday lists come with ALG-5).
+      market_time::tests::weekends_and_listed_holidays_are_not_trading_days
+      market_time::tests::the_next_and_previous_trading_days_skip_weekends_and_holidays
+  H3  Timed actions only on trading days, in market hours.
+      market_time::tests::a_timed_action_is_due_from_its_time_until_the_close
+
+I. MONEY
+  I1  Prices and profit/loss are exact decimals (rust_decimal), never floating point [0019].
+      Proven by construction: no f32 or f64 in crates/domain.
+
+FAILURE HANDLING ACROSS RULES (safety rules 1, 3-5; addendum C.9, C.13)
+  Safety rule 1, margin short before an entry, a reverse, a roll or a hedge: nothing is sent,
+  the run pauses and alerts. A margin report for a plain square-off is unexpected: needs
+  attention. run::tests::safety_rule_1_margin_short_sends_nothing_alerts_and_pauses
+  run::tests::a_margin_report_for_a_plain_square_off_needs_attention
+  A fill or failure the run did not expect: needs attention.
+  run::tests::reports_the_run_did_not_expect_need_attention
+  A run that needs attention acts on nothing (messages, roll, hedge) until its position is
+  checked; a stop or a missing-signal pause then sends nothing [build].
+  run::tests::addendum_c13_a_run_that_needs_attention_acts_on_nothing_until_checked
+  The way out of "needs attention" comes with the position match (reconciliation brief).
+
+SAFETY RULES 1-15 (plan p.19-20)
+  1 Margin check ............. see FAILURE HANDLING (the check itself: order placement brief)
+  2 Buy leg first ............ D1-D3, D5
+  3 Margin rejection mid-trade A7
+  4 Fill check every 10-15 s . order placement brief (not ALG-4)
+  5 Both legs together ....... A7 (the retries: order placement brief)
+  6 Position match ........... reconciliation brief (not ALG-4)
+  7 Order splitting .......... D4
+  8 Maximum loss ............. G1-G3
+  9 Finished candles only .... a TradingView alert setting; nothing in the app
+  10 Genuine alerts only ..... alert intake (ALG-3): crates/domain/src/alert.rs, secret.rs
+  11 One position per strategy A8
+  12 Daily instrument list ... ALG-5 (Market Data, instrument list, trading calendar)
+  13 Held only when filled ... A3, A4
+  14 Missing-signal watch .... F1-F5
+  15 Restart check ........... reconciliation brief (not ALG-4)
+
+THE PLAN'S WORKED EXAMPLES (addendum G.2)
+  "App starts after the signal: enters Long at the 10:00 close" (p.8)
+      run::tests::plan_example_the_app_starts_after_the_signal_enters_long_at_the_10_00_close_...
+      scenario: plan_example_the_app_starts_at_09_58_enters_long_at_the_10_00_close_reverses_...
+  "Signals stop 13:02, red at 13:03:30, green at 13:05, no trade" (p.10)
+      watch::tests::plan_example_signals_stop_13_02_red_at_13_03_30_green_again_at_13_05
+      scenario: plan_example_signals_stop_at_13_02_red_at_13_03_30_green_at_13_05_and_nothing_...
+  "NIFTY at 24,238: strike 24250" (p.15)
+      strike::tests::plan_example_nifty_at_24238_chooses_24250_with_a_difference_of_13_25
+  "77 lots of 65 = 5,005 units" (p.16) with freeze quantity 1,801
+      orders::tests::plan_quantity_77_lots_of_65_is_sent_as_27_27_and_23_lots_per_leg
+  "Sample expiry week" (p.18)
+      expiry::tests::sample_expiry_week_new_trades_and_the_hedge_use_the_plan_table_expiries
+      scenario: sample_expiry_week_hedges_every_night_and_rolls_at_13_30_on_expiry_day
+  "Hedge 3% below 24,250 is about 23,500" (p.17)
+      hedge::tests::plan_example_3_percent_below_24250_is_about_23500
+  "Restart at 11:05 keeps Long, no trade" (p.9): needs the broker's positions, so it is tested
+      with the reconciliation brief.
+
+NOT YET COVERED (each comes with its own brief)
+  Paper-trading run of these rules (addendum B.2): build step 5 (strategy runs, paper trading).
+  The setting "If the strategy is already Long or Short at start: Off" (p.23): build step 5.
+  Order type, timing between legs, retries, fill check, margin check: order placement brief.

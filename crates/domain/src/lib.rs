@@ -1,8 +1,17 @@
 //! Pure trading rules (decision 0009). Everything here is deterministic and free of I/O, clocks and storage, so each
 //! rule of the plan can be tested on its own. The engine crate holds the adapters (HTTP, database, broker).
+//! docs/rules/trading-rules.txt links every rule of the plan to the module and the tests that carry it.
 
 pub mod alert;
 pub mod code;
 pub mod decision;
+pub mod expiry;
+pub mod hedge;
+pub mod market_time;
+pub mod orders;
+pub mod risk;
+pub mod run;
 pub mod secret;
 pub mod side;
+pub mod strike;
+pub mod watch;

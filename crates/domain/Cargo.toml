@@ -9,11 +9,13 @@ publish.workspace = true
 
 [dependencies]
 jiff.workspace = true
+rust_decimal.workspace = true
 subtle.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+rust_decimal_macros.workspace = true
 
 [lints]
 workspace = true

@@ -11,3 +11,17 @@ receipt: the stored record of every request the alert receiver gets, accepted, i
 decision id (shown as D-n): the correlation id shared by an alert's decision, its audit
   rows, its log lines and the Dashboard row (addendum D.1).
 trace id: 32 hex characters per request or action; shown with every error message.
+
+Terms added by the trading rules core (ALG-4, 2026-12-14):
+run state: Flat, Entering Long, Long, Entering Short, Short, Squaring off, Reversing,
+  Rolling or Needs attention; shown with the run's status: Following, Paused or Stopped.
+step: one group of orders the engine sends and waits for before the next one starts:
+  open legs, close legs, close lone leg, buy hedge, sell hedge.
+lone leg: the bought leg of an entry whose sell leg failed; squared off at once (rule A7).
+child order: one part of a leg split below the freeze quantity, numbered 1, 2, 3 within
+  its leg.
+needs attention: the run cannot be sure what it holds; it acts on nothing until checked.
+Stop new orders (kill switch): nothing new opens; a Flat signal still squares off and an
+  opposite side only closes the old position (Q-10); the owner picks whether the 15:15
+  hedge and the 13:30 roll still run.
+signal light: the run's missing-signal light, green or red (plan p.10).

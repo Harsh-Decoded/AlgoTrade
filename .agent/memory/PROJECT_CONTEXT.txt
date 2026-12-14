@@ -19,20 +19,27 @@ Walking skeleton (ALG-3, 22.6) done and committed on main 2026-12-14: app shell 
 Dashboard stub, start-up checks, alert receiver on 127.0.0.1, alert, decision and audit
 rows, live Dashboard. No strategy runs, broker connections or orders yet.
 Brand outside code (0022); skeleton build picks (0023); npm licence exceptions (0024);
-dependencies pre-approved (0025). Next: the owner's approval of the screen flow, then
-the first feature brief.
+dependencies pre-approved (0025). Features are built bottom to top (Smit, 2026-12-14):
+ALG-4 trading rules core, ALG-5 Market Data + instrument list + trading calendar, ALG-6
+client account + broker login, ALG-7 strategies + alert mapping, ALG-8 strategy runs +
+paper trading + remaining screens. Rules come from the plan; only what it leaves open is
+asked, one question at a time (0026). ALG-4 committed on main 2026-12-14 (pure rules in
+crates/domain, day replays in tests/scenarios, rule list in docs/rules/trading-rules.txt);
+it counts as done after the ALG-8 paper run (addendum B.2). Next: the ALG-5 brief.
 
 STACK (decisions 0005-0008, 0019)
 Rust engine (stable 1.100.x, edition 2024) in a Tauri 2 desktop shell; UI Vite + React 19
 + TypeScript + Tailwind 4 + shadcn/ui (base-mira) + TanStack, versions matched
 to PrimeRMS ui-new; PostgreSQL 18.x bundled by the installer; sqlx; tokio; axum for the
-TradingView receiver; tracing for logs. Windows + Linux.
+TradingView receiver; tracing for logs; rust_decimal for prices and P&L. Windows + Linux.
 
 ARCHITECTURE (0009)
 Modular monolith. Cargo workspace: crates/domain (pure), crates/engine (modules per
 addendum E + platform), src-tauri (package "desktop"), scripts/devtool (behind the just
 commands). UI in ui/ (PrimeRMS ui-new shell port). Brand only in brand/ (0022).
-tests/scenarios (G.4) arrives with the first trading brief.
+tests/scenarios (G.4) replays whole trading days through the rules with a pretend broker.
+The run rules return steps; the engine sends a step's orders, waits for the broker and
+reports the fill or failure back (crates/domain/src/run.rs).
 
 SCOPE (0001)
 v1 trades NSEFO and BSEFO only; cash segments read for spot; MCX/NSECD later.

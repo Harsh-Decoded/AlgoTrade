@@ -19,3 +19,12 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
   - Brand file (brand/): product name, logo and data folder in one place.
   - Developer commands (just setup, db-up, run, send-alert, test, e2e, check, icons) and
     tests of each kind: unit, property, integration, UI and end-to-end.
+- Trading rules core (ALG-4, decision 0026): the plan's rules as pure code without I/O, each
+  tested by name; docs/rules/trading-rules.txt links every rule to its plan page and tests.
+  - Market time and trading days; strategy run states and "match the side"; strike choice
+    (4% window, prices from the last 60 s); expiry choice and the 13:30 roll; order plan
+    (Buy first, split below the freeze quantity); overnight hedge; missing-signal watch;
+    max loss; Stop new orders and Stop & square off.
+  - Scenario suite (tests/scenarios): whole trading days and the plan's sample expiry week
+    replayed through the rules with a pretend broker.
+  - Nothing in the app changes yet: alerts still end in "No action" until strategy runs exist.

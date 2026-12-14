@@ -85,3 +85,41 @@ NEXT STEP: the owner approves the screen flow (design thread); then write the fi
 BLOCKERS / WAITING ON: screen flow approval; Q-1, Q-2, Q-3, Q-5; a Windows run (K-7).
 DECISIONS MADE: none new.
 NOTES: none.
+
+DATE: 2026-12-14   AGENT/PERSON: Claude (with Smit)   TASKS: ALG-4
+DONE: Smit set the build order (bottom to top: ALG-4 to ALG-8) and the rule process (the
+  plan first; what it leaves open asked on screen, one question at a time). Brief ALG-4
+  rechecked against the plan (Q-7: 6 of the first 10 questions settled by it); Q-8 (prices
+  from the last 60 s) and Q-9 (max loss before charges) answered; brief approved 16:35 UTC;
+  Q-10 (Stop new orders: a Flat still squares off, an opposite side only closes) answered
+  during the build; decision 0026. Built in crates/domain: market_time, run (states, match
+  the side, timers, kill switch, failures), strike, expiry, orders, hedge, watch, risk, and
+  Direction in side. New crate tests/scenarios: a replay of whole days with a pretend
+  broker, 10 scenarios. docs/rules/trading-rules.txt links every rule to its plan page and
+  tests (127 test names checked). The engine clock now takes the market time zone from the
+  domain (no behaviour change). just check: every step passes (domain 121 tests, scenarios
+  10, engine 17 + 7 with db-up, desktop 4, UI 43 in 8 files, cargo deny, npm licences,
+  both gitleaks scans).
+IN PROGRESS: none; ALG-4 in review, not committed.
+NEXT STEP: Smit reviews the ALG-4 report and says "commit"; then the ALG-5 brief (Market
+  Data, daily instrument list, trading calendar).
+BLOCKERS / WAITING ON: the owner's word to commit; the paper run of these rules (ALG-8,
+  K-10).
+DECISIONS MADE: 0026
+NOTES: In this container LD_LIBRARY_PATH (needed by the desktop tests) breaks the system
+  git that cargo deny uses, so just check ran in two parts: steps 1-7 with it, steps 8-11
+  without. Judgement calls made while building are listed in the ALG-4 report and marked
+  [build] in docs/rules/trading-rules.txt.
+
+DATE: 2026-12-14   AGENT/PERSON: Claude (with Smit)   TASKS: ALG-4
+DONE: Smit read the ALG-4 report and said "Commit" (17:29 UTC). Committed on main in three
+  commits: decision 0026 with the approved brief, the decisions index and the open
+  questions; then the trading rules core with its tests, the scenario suite, the rule list
+  and the rest of the project memory; then the engine clock taking the market time zone
+  from the domain (refactor, no behaviour change).
+IN PROGRESS: none. ALG-4 counts as done once the ALG-8 paper run has exercised it
+  (addendum B.2, K-10).
+NEXT STEP: the ALG-5 brief: Market Data, daily instrument list, trading calendar.
+BLOCKERS / WAITING ON: Q-1, Q-2, Q-3, Q-5 for later steps; a Windows run (K-7).
+DECISIONS MADE: none new.
+NOTES: none.

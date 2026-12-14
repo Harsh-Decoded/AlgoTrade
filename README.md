@@ -51,14 +51,15 @@ There is no hosted CI (decision 0014): run `just check` before every commit.
 
 ## Layout
 
-    crates/domain    pure trading rules (no I/O)
+    crates/domain    pure trading rules (no I/O); docs/rules/trading-rules.txt lists them
     crates/engine    settings, logging, database, alert receiver, decisions, audit
     src-tauri        desktop shell: window, start-up checks, commands for the UI
     ui               Vite + React + shadcn (Base UI) screens, ported from PrimeRMS ui-new
     scripts/devtool  the Rust tool behind the just commands
+    tests/scenarios  whole trading days replayed through the rules (scenario suite)
     brand            product name and logo: the only place the visible brand lives
     config           example settings
-    docs             decisions and designs
+    docs             decisions, designs and the trading rule list
     .agent           standard, project addendum, project memory, feature briefs
 
 To rename the product, follow `brand/README.txt`.

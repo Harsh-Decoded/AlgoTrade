@@ -1,0 +1,146 @@
+//! Expiry choice and the expiry-day roll (plan p.16-18 "Which expiry is used" and "Expiry rules", decisions 2 and 3;
+//! brief ALG-4 C1-C5). Expiry dates always come from the day's instrument list, so an expiry moved by a holiday is
+//! followed as it is.
+
+use jiff::civil::{Date, Time};
+
+use crate::market_time::{MarketMoment, TradingCalendar};
+
+/// The plan's roll time on expiry day: 13:30 IST (decision 3). A run setting with this default (addendum C.12).
+pub const PLAN_ROLL_TIME: Time = Time::constant(13, 30, 0, 0);
+
+/// Why a new trade uses its expiry (addendum D.1: "expiry chosen and why").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExpiryReason {
+    /// The instrument's nearest expiry.
+    Nearest,
+    /// Today is the nearest expiry's day, so the next expiry is used.
+    ExpiryDay,
+    /// Today is the trading day just before the nearest expiry, so the next expiry is used.
+    DayBeforeExpiry,
+}
+
+impl ExpiryReason {
+    /// The stable name stored with the order intent.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            ExpiryReason::Nearest => "nearest",
+            ExpiryReason::ExpiryDay => "expiry_day",
+            ExpiryReason::DayBeforeExpiry => "day_before_expiry",
+        }
+    }
+}
+
+/// The expiry a new trade (or the 15:15 hedge) uses today, and why.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExpiryChoice {
+    pub expiry: Date,
+    pub reason: ExpiryReason,
+}
+
+/// Rule C1: a new trade uses the instrument's nearest expiry, except on expiry day or the trading day just before it,
+/// when it uses the next expiry ("No new trade is ever opened in an option that expires within a day"). The 15:15
+/// hedge uses the same expiry (rule C5). `None` when the instrument list holds no usable expiry: then nothing new is
+/// opened (addendum C.13).
+pub fn expiry_for_new_trade(today: Date, expiries: &[Date], calendar: &TradingCalendar) -> Option<ExpiryChoice> {
+    let mut upcoming: Vec<Date> = expiries.iter().copied().filter(|expiry| *expiry >= today).collect();
+    upcoming.sort_unstable();
+    upcoming.dedup();
+    let nearest = *upcoming.first()?;
+    let reason = if nearest == today {
+        ExpiryReason::ExpiryDay
+    } else if calendar.previous_trading_day(nearest) == today {
+        ExpiryReason::DayBeforeExpiry
+    } else {
+        return Some(ExpiryChoice { expiry: nearest, reason: ExpiryReason::Nearest });
+    };
+    upcoming.get(1).map(|next| ExpiryChoice { expiry: *next, reason })
+}
+
+/// Rule C2: on expiry day, from the roll time until the close, a position still held in the expiring contract is
+/// rolled to the next expiry.
+pub fn is_roll_due(held_expiry: Date, moment: &MarketMoment, roll_at: Time) -> bool {
+    moment.date == held_expiry && moment.is_at_or_after(roll_at)
+}
+
+#[cfg(test)]
+mod tests {
+    use jiff::civil::date;
+
+    use super::*;
+    use crate::market_time::ist_timestamp;
+
+    /// The plan's sample expiry week (p.18): NIFTY expires on Tuesdays; current expiry 1 Dec 2026, next 8 Dec 2026.
+    fn expiries() -> Vec<Date> {
+        vec![date(2026, 12, 1), date(2026, 12, 8), date(2026, 12, 15)]
+    }
+
+    fn choice(today: Date) -> Option<ExpiryChoice> {
+        expiry_for_new_trade(today, &expiries(), &TradingCalendar::default())
+    }
+
+    #[test]
+    fn sample_expiry_week_new_trades_and_the_hedge_use_the_plan_table_expiries() {
+        // "A new trade goes into" and "Hedge bought at 3:15 PM goes into" columns of the plan's table.
+        let table = [
+            (date(2026, 11, 26), date(2026, 12, 1), ExpiryReason::Nearest),
+            (date(2026, 11, 27), date(2026, 12, 1), ExpiryReason::Nearest),
+            (date(2026, 11, 30), date(2026, 12, 8), ExpiryReason::DayBeforeExpiry),
+            (date(2026, 12, 1), date(2026, 12, 8), ExpiryReason::ExpiryDay),
+            (date(2026, 12, 2), date(2026, 12, 8), ExpiryReason::Nearest),
+        ];
+        for (today, expiry, reason) in table {
+            assert_eq!(choice(today), Some(ExpiryChoice { expiry, reason }), "{today}");
+        }
+    }
+
+    #[test]
+    fn the_day_before_expiry_is_the_trading_day_before_it_skipping_holidays() {
+        // Monday 30 Nov a holiday: Friday 27 Nov becomes the day before the 1 Dec expiry.
+        let calendar = TradingCalendar::new([date(2026, 11, 30)]);
+        let friday = expiry_for_new_trade(date(2026, 11, 27), &expiries(), &calendar).unwrap();
+        assert_eq!((friday.expiry, friday.reason), (date(2026, 12, 8), ExpiryReason::DayBeforeExpiry));
+        let thursday = expiry_for_new_trade(date(2026, 11, 26), &expiries(), &calendar).unwrap();
+        assert_eq!(thursday.expiry, date(2026, 12, 1));
+    }
+
+    #[test]
+    fn an_expiry_moved_by_a_holiday_is_followed_as_listed() {
+        // Tuesday 1 Dec a holiday: the instrument list moves that expiry to Monday 30 Nov.
+        let calendar = TradingCalendar::new([date(2026, 12, 1)]);
+        let moved = [date(2026, 11, 30), date(2026, 12, 8)];
+        let friday = expiry_for_new_trade(date(2026, 11, 27), &moved, &calendar).unwrap();
+        assert_eq!((friday.expiry, friday.reason), (date(2026, 12, 8), ExpiryReason::DayBeforeExpiry));
+        let thursday = expiry_for_new_trade(date(2026, 11, 26), &moved, &calendar).unwrap();
+        assert_eq!((thursday.expiry, thursday.reason), (date(2026, 11, 30), ExpiryReason::Nearest));
+    }
+
+    #[test]
+    fn no_expiry_when_the_list_has_none_ahead_or_no_next_one() {
+        assert_eq!(choice(date(2026, 12, 16)), None, "every listed expiry has passed");
+        let only_one = [date(2026, 12, 1)];
+        assert_eq!(expiry_for_new_trade(date(2026, 12, 1), &only_one, &TradingCalendar::default()), None);
+    }
+
+    #[test]
+    fn expiries_are_read_in_date_order_whatever_the_list_order() {
+        let unordered = [date(2026, 12, 15), date(2026, 12, 8), date(2026, 12, 1), date(2026, 12, 8)];
+        let today = date(2026, 11, 26);
+        assert_eq!(
+            expiry_for_new_trade(today, &unordered, &TradingCalendar::default()).unwrap().expiry,
+            date(2026, 12, 1)
+        );
+    }
+
+    #[test]
+    fn the_roll_is_due_on_expiry_day_from_13_30_until_the_close() {
+        let calendar = TradingCalendar::default();
+        let at = |d: Date, h: i8, m: i8| calendar.moment(ist_timestamp(d, Time::constant(h, m, 0, 0)));
+        let expiry = date(2026, 12, 1);
+        assert!(!is_roll_due(expiry, &at(expiry, 13, 29), PLAN_ROLL_TIME));
+        assert!(is_roll_due(expiry, &at(expiry, 13, 30), PLAN_ROLL_TIME));
+        assert!(is_roll_due(expiry, &at(expiry, 15, 29), PLAN_ROLL_TIME), "still due if the app was off at 13:30");
+        assert!(!is_roll_due(expiry, &at(expiry, 15, 30), PLAN_ROLL_TIME), "market closed");
+        assert!(!is_roll_due(expiry, &at(date(2026, 11, 30), 13, 30), PLAN_ROLL_TIME), "not expiry day");
+    }
+}
