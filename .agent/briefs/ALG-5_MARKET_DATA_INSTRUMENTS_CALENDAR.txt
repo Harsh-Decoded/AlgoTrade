@@ -403,3 +403,8 @@ UPDATES AFTER APPROVAL
     ANSWER (Smit, 2026-12-14 19:00 UTC): "Does not matter we are in Dec 2026 next year is 2027
     soon." The recommended option stands: the file keeps 15 Jan (16 holidays, the exchanges'
     final 2026 list). Recorded in decision 0027.
+  2026-12-15 (part 5c, standard 17.0): the approved Market Data preview shows the Check now button
+    but not how its results look. A preview of a "Market Data checks" dialog (the 7 checks of rule
+    H3, each Pass, Warning, Fail or Not checked, in the states All good, Stream down, Market closed,
+    Checking and Could not check) was shown on screen. ANSWER (Smit, 2026-12-15 02:05 UTC):
+    "Approve as shown". Saved as docs/design/screens/market-data/2026-12-15_v2_check-now_preview.html.

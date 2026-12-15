@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Market Data: Check now results, approved preview v2 (2026-12-15)</title>
+<!-- The chat widget took these light-theme colours from its host page; they are set here so the file opens on its own. -->
+<style>:root{--text-primary:#1f1f1f;--text-secondary:#5f6368;--text-muted:#80868b;--text-accent:#1967d2;--text-success:#188038;--text-warning:#b06000;--text-danger:#d93025;--border:#dadce0;--surface-1:#ffffff;--surface-0:#f8f9fa}body{margin:16px;background:#fff}</style>
+</head>
+<body>
+<style>
+.cn{font:13px/1.45 system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--text-primary);max-width:720px}
+.cn .tabs{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 10px}
+.cn .tab{border:1px solid var(--border);border-radius:6px;padding:3px 9px;cursor:pointer;color:var(--text-secondary);background:transparent;font:inherit}
+.cn .tab.on{color:var(--text-primary);background:var(--surface-1);font-weight:600}
+.cn .page{border:1px solid var(--border);border-radius:10px;padding:10px 12px 14px;position:relative}
+.cn .phd{display:flex;align-items:flex-start;gap:8px;opacity:.45}
+.cn .phd h1{font-size:16px;margin:0}
+.cn .phd .mf{color:var(--text-secondary);font-size:12px}
+.cn .phd .sp{flex:1}
+.cn .btn{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--border);border-radius:6px;padding:3px 9px;font-size:12px;white-space:nowrap}
+.cn .btn.pri{background:var(--text-primary);color:var(--surface-1);border-color:transparent}
+.cn .btn.dis{opacity:.5}
+.cn .ring{outline:2px solid var(--text-accent);outline-offset:1px}
+.cn .dlg{margin:12px auto 0;max-width:600px;background:var(--surface-1);border:1px solid var(--border);border-radius:10px;padding:14px 16px 12px;box-shadow:0 6px 24px rgba(0,0,0,.12)}
+.cn .dt{font-size:15px;font-weight:600;margin:0 0 2px}
+.cn .dd{color:var(--text-secondary);font-size:12px;margin:0 0 10px}
+.cn .rows{display:grid;grid-template-columns:22px 128px 86px 1fr;border-top:1px solid var(--border)}
+.cn .rows>div{padding:6px 4px;border-bottom:1px solid var(--border);display:flex;align-items:flex-start}
+.cn .nm{font-weight:500}
+.cn .det{color:var(--text-secondary)}
+.cn .det b{color:var(--text-primary);font-weight:500}
+.cn .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}
+.cn .bd{display:inline-block;border-radius:5px;padding:0 6px;font-size:11.5px;font-weight:600;line-height:18px;background:color-mix(in srgb,currentColor 13%,transparent)}
+.cn .ok{color:var(--text-success)}.cn .wa{color:var(--text-warning)}.cn .er{color:var(--text-danger)}.cn .nt{color:var(--text-muted)}
+.cn svg.i{width:15px;height:15px;flex:none;margin-top:1px}
+.cn .sk{height:10px;border-radius:4px;background:var(--border);width:70%;margin-top:4px}
+.cn .foot{display:flex;align-items:center;gap:6px;margin-top:10px}
+.cn .foot .sp{flex:1}
+.cn .foot .mf{color:var(--text-muted);font-size:11.5px}
+.cn .err{border:1px solid var(--border);border-radius:8px;padding:10px 12px;display:flex;gap:8px}
+.cn .note{color:var(--text-muted);font-size:12px;margin-top:10px}
+@keyframes spin{to{transform:rotate(360deg)}}.cn .spin{animation:spin 1s linear infinite}
+</style>
+<div class="cn">
+<div class="tabs" id="cnTabs"></div>
+<div class="page">
+<div class="phd"><div><h1>Market Data</h1><div class="mf">Spot and option prices and the daily instrument list, from your Market Data provider.</div></div><span class="sp"></span><span class="btn ring">Check now</span><span class="btn">Reconnect</span><span class="btn">&#8942;</span></div>
+<div class="dlg" role="dialog" aria-labelledby="cnT"><div class="dt" id="cnT">Market Data checks</div><div class="dd" id="cnD"></div><div id="cnBody"></div>
+<div class="foot"><span class="mf" id="cnF"></span><span class="sp"></span><span class="btn">Close</span><span class="btn pri" id="cnRun">Run again</span></div></div>
+</div>
+<div class="note">Opens from Check now in the page header (approved preview) and runs at once. Made-up data. Nothing is sent to the exchange: the session check asks the server for one NIFTY 50 price.</div>
+</div>
+<script>
+(function(){
+const I={ok:'<path d="M21.8 10A10 10 0 1 1 17 3.3"/><path d="m9 11 3 3L22 4"/>',wa:'<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',er:'<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',nt:'<path d="M10.1 2.18a9.93 9.93 0 0 1 3.8 0"/><path d="M17.6 3.71a9.95 9.95 0 0 1 2.69 2.7"/><path d="M21.82 10.1a9.93 9.93 0 0 1 0 3.8"/><path d="M20.29 17.6a9.95 9.95 0 0 1-2.7 2.69"/><path d="M13.9 21.82a9.94 9.94 0 0 1-3.8 0"/><path d="M6.4 20.29a9.95 9.95 0 0 1-2.69-2.7"/><path d="M2.18 13.9a9.93 9.93 0 0 1 0-3.8"/><path d="M3.71 6.4a9.95 9.95 0 0 1 2.7-2.69"/>',ld:'<path d="M21 12a9 9 0 1 1-6.22-8.56"/>'};
+const ic=(k,c)=>'<svg class="i '+(c||'')+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+I[k]+'</svg>';
+const W={ok:'Pass',wa:'Warning',er:'Fail',nt:'Not checked'};
+const S={
+good:{tab:'All good (11:24)',d:'Checked at 11:24:33 IST. 6 pass, 1 warning.',f:'Took 0.1 s',rows:[
+['ok','Session','Valid until <b>Tue 15 Dec, 08:25 IST</b>. The server answered in <span class="mono">84 ms</span>.'],
+['ok','Stream','Connected since <span class="mono">10:02:12</span> IST.'],
+['ok','Subscriptions','<span class="mono">308</span> in use, up to <span class="mono">442</span> of <span class="mono">1,000</span> on the busiest day. NIFTY and SENSEX stream their whole windows.'],
+['ok','Last tick','<span class="mono">0.4 s</span> ago (<span class="mono">11:24:32.981</span> IST). Every picked spot updated in the last 60 s.'],
+['ok','Today’s list','In use: <span class="mono">1,02,418</span> contracts, downloaded at <span class="mono">08:30:07</span> IST.'],
+['wa','Trading calendar','Today is a trading day. The <b>2027 holiday file is missing</b>: it is needed before Fri 1 Jan 2027.'],
+['ok','PC clock','Within 1 s of the exchange.']]},
+down:{tab:'Stream down (10:02)',d:'Checked at 10:02:52 IST. 3 pass, 3 warnings, 1 fail.',f:'Took 0.1 s',rows:[
+['ok','Session','Valid until <b>Tue 15 Dec, 08:25 IST</b>. The server answered in <span class="mono">91 ms</span>.'],
+['wa','Stream','Reconnecting since <span class="mono">10:02:11</span> IST: 5 tries, the next at <span class="mono">10:03:12</span>. Data turns red at <span class="mono">10:03:11</span> if it is still down.'],
+['wa','Subscriptions','<span class="mono">308</span> to restore when the stream is back (up to <span class="mono">442</span> of <span class="mono">1,000</span>).'],
+['wa','Last tick','<span class="mono">41 s</span> ago (<span class="mono">10:02:11.077</span> IST). Prices count as stale after 60 s.'],
+['ok','Today’s list','In use: <span class="mono">1,02,418</span> contracts, downloaded at <span class="mono">08:30:07</span> IST.'],
+['ok','Trading calendar','Today is a trading day (2026 file, approved 14 Dec 2026, decision 0027).'],
+['er','PC clock','<b>7 s behind the exchange: check the PC clock.</b> Price times more than 5 s ahead of it count as stale, so nothing new opens.']]},
+closed:{tab:'Market closed (16:05)',d:'Checked at 16:05:12 IST. 6 pass, 1 not checked.',f:'Took 0.1 s',rows:[
+['ok','Session','Valid until <b>Tue 15 Dec, 08:25 IST</b>. The server answered in <span class="mono">78 ms</span>.'],
+['ok','Stream','Connected since <span class="mono">08:25:03</span> IST. The market is closed, so no updates are expected.'],
+['ok','Subscriptions','<span class="mono">308</span> in use, up to <span class="mono">442</span> of <span class="mono">1,000</span> on the busiest day.'],
+['ok','Last tick','<span class="mono">15:30:00.912</span> IST, at the close.'],
+['ok','Today’s list','In use: <span class="mono">1,02,418</span> contracts, downloaded at <span class="mono">08:30:07</span> IST.'],
+['ok','Trading calendar','Next open <b>Tue 15 Dec, 09:15 IST</b>; Market Data logs in at 08:25.'],
+['nt','PC clock','Not checked: with the market closed there is no fresh exchange time to compare with.']]},
+running:{tab:'Checking',d:'Checking now…',f:'',run:1,rows:['Session','Stream','Subscriptions','Last tick','Today’s list','Trading calendar','PC clock'].map(n=>['ld',n,''])},
+failed:{tab:'Could not check',d:'',f:'',err:1}
+};
+const tabs=document.getElementById('cnTabs');let cur='good';
+function draw(){
+const s=S[cur];tabs.innerHTML=Object.keys(S).map(k=>'<button class="tab'+(k===cur?' on':'')+'" data-k="'+k+'">'+S[k].tab+'</button>').join('');
+document.getElementById('cnD').textContent=s.d||'';document.getElementById('cnF').textContent=s.f||'';
+document.getElementById('cnRun').className='btn pri'+(s.run?' dis':'');
+const b=document.getElementById('cnBody');
+if(s.err){b.innerHTML='<div class="err er">'+ic('er')+'<div><div style="color:var(--text-primary);font-weight:600">Could not run the checks</div><div class="det">Market Data is busy or stopping. Try again in a moment. Trace id <span class="mono">7f3c9a1e04b24d6c9e2a51f0b8d7c3a2</span></div></div></div>';return}
+b.innerHTML='<div class="rows" role="list">'+s.rows.map(([t,n,d])=>t==='ld'?'<div class="nt">'+ic('ld','spin')+'</div><div class="nm">'+n+'</div><div><span class="bd nt">Checking</span></div><div><div class="sk"></div></div>':'<div class="'+t+'">'+ic(t)+'</div><div class="nm">'+n+'</div><div><span class="bd '+t+'">'+W[t]+'</span></div><div class="det">'+d+'</div>').join('')+'</div>';
+}
+tabs.addEventListener('click',e=>{const k=e.target.closest('button')?.dataset.k;if(k){cur=k;draw()}});draw();
+})();
+</script>
+</body>
+</html>
