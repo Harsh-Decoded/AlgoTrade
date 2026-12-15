@@ -30,10 +30,11 @@ user = "trading"            # database user: same rule; its password comes from 
 connect_timeout_secs = 5    # whole seconds, 1 to 60: how long start-up waits for the database
 
 [alert_receiver]
-# Where TradingView alerts are received (decision 0012), at path /hooks/tradingview.
+# The receiver on this PC (decision 0012, brief ALG-7 rule F6), at path /hooks/tradingview: for "just send-alert" and
+# the tests. TradingView itself sends to the alert address on your own domain, set on the TradingView alerts screen.
 host = "127.0.0.1"
-port = 8443
-# host: must be a loopback address (127.0.0.1 or ::1) in this version; port: whole number, 1024 to 65535.
+port = 8442
+# host: must be a loopback address (127.0.0.1 or ::1); port: whole number, 1024 to 65535, not the alert address's port.
 
 [market_data]
 # Where the Market Data API key and secret are kept (brief ALG-5 rule K2; decision 0019). Optional; default "system".
@@ -60,3 +61,14 @@ key_store = "system"
 #   "memory"  kept only while the app runs, then forgotten (development and tests): after a restart each strategy
 #             needs a new code. The strategies themselves are entered on the Strategies screen.
 key_store = "system"
+
+[alert_address]
+# The alert address on your own domain (brief ALG-7 part 7b; decision 0030). Optional. The domain, the port on this PC
+# and the allowed senders are set on the TradingView alerts screen, not here.
+#   key_store       where the Let's Encrypt account key and each certificate's private key are kept (text; default
+#                   "system"; same choices as market_data.key_store). With "memory" they are forgotten when the app
+#                   stops, so the certificate is got again after a restart (development and tests).
+#   acme_directory  the certificate authority (text; default Let's Encrypt's directory below). It must be an https://
+#                   address; plain http:// only for one on this computer, such as the pretend one of "just fake-acme".
+key_store = "system"
+acme_directory = "https://acme-v02.api.letsencrypt.org/directory"

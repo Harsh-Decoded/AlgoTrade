@@ -14,7 +14,9 @@ use jiff::{SignedDuration, Timestamp, Unit};
 
 use super::setup::DEV_DIR;
 
-const DEFAULT_PORT: u16 = 8443;
+/// The receiver on this PC (brief ALG-7 rule F6): settings.example.toml's [alert_receiver] port.
+const DEFAULT_PORT: u16 = 8442;
+const DEV_SETTINGS: &str = "settings.toml";
 const PATH: &str = "/hooks/tradingview";
 /// Remembers the last candle sent, for --same.
 const LAST_CANDLE_FILE: &str = "last-candle.txt";
@@ -63,7 +65,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
         same: false,
         wrong_secret: false,
         secret_from_input: false,
-        port: DEFAULT_PORT,
+        port: receiver_port(),
     };
     let mut args = args.iter();
     while let Some(arg) = args.next() {
@@ -193,6 +195,17 @@ fn pick_candle(now: Timestamp, length: CandleLength, pick: Pick) -> Result<Strin
     };
     let candle = candle.ok_or_else(|| "no candle of that length in the last day".to_owned())?;
     Ok(candle.to_zoned_datetime(market_time_zone()).strftime("%Y-%m-%dT%H:%M:%S%:z").to_string())
+}
+
+/// The receiver's port: [alert_receiver] port in the development settings that `just run` reads, so a file written
+/// before the receiver moved to 8442 still works; the example's port when the file has none.
+fn receiver_port() -> u16 {
+    fs::read_to_string(Path::new(DEV_DIR).join(DEV_SETTINGS))
+        .ok()
+        .and_then(|text| text.parse::<toml::Table>().ok())
+        .and_then(|settings| settings.get("alert_receiver")?.get("port")?.as_integer())
+        .and_then(|port| u16::try_from(port).ok())
+        .unwrap_or(DEFAULT_PORT)
 }
 
 #[cfg(test)]

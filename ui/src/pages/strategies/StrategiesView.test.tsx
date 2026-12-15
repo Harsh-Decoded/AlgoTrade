@@ -66,7 +66,7 @@ describe('Strategies page', () => {
     expect(text).toContain('NIFTY NSE · index NIFTY Long 11:23 candle, at 11:24:01 129 accepted · 2 not followed')
     expect(text).toContain('On time : Last accepted message at 11:24:01 IST, inside ADC TF’s alert time of 1 min 30 s None yet')
     expect(text).toContain('Open NIFTY’s own chart ( NSE:NIFTY ) with 1-minute candles. Add the ADC TF script and type its three settings: Strategy name ADC TF Copy Instrument name NIFTY Copy Secret code')
-    expect(text).toContain('The alert address comes with the TradingView alerts screen. Until then only this PC can send messages, to 127.0.0.1:8443.')
+    expect(text).toContain('paste the alert address. No alert address yet. Until it is set up, only this PC can send messages, to 127.0.0.1:8442. Set it up on TradingView alerts .')
     expect(text).toContain('"candle_time": "2026-12-15T11:23:00+05:30", "script_version": "2026-12-14.1", "secret": "(the secret code)"')
     expect(text).toContain('Candles a day 375 , 09:15 to 15:29 the 15:29 candle ends at 15:30 Sides it sends Long, Short, Flat Missing-signal times alert after 1 min 30 s, square off after 5 min')
     expect(text).toContain('Secret code •••••••••••••••• Copy New code in this computer’s key store Script version in messages 2026-12-14.1 the newest copy')
@@ -74,6 +74,15 @@ describe('Strategies page', () => {
     expect(text).toContain('Mon 14 Dec 16:31:05 Strategy added from the ADC TF preset: 1-minute candles; Long, Short, Flat; 1 min 30 s and 5 min')
     // never a secret code, and nothing that trades (rule G1)
     expect(text).not.toMatch(/Place order|Square off now|Buy now|Sell now/)
+  })
+
+  it('step 3 with the alert address (part 7b): Copy for it, and while its certificate is missing, where to finish it', () => {
+    const url = 'https://alerts.yourdomain.example/hooks/tradingview'
+    const working = draw({ address: { url, working: true } }).text
+    expect(working).toContain(`paste the alert address: ${url} Copy Each message names the script’s version`)
+    expect(working).not.toContain('TradingView alerts .')
+    const waiting = draw({ address: { url, working: false } }).text
+    expect(waiting).toContain(`paste the alert address: ${url} Copy TradingView can send to it once its certificate is in place: see TradingView alerts .`)
   })
 
   it('d4 a row late: amber light with the time, the list says “1 late” and the hint names the candle with no message', () => {

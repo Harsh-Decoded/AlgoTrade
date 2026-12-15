@@ -4,12 +4,12 @@
 // client account picker (brief ALG-6 rule A2).
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import type { Health, MarketDataStatus } from '@/lib/engine/types'
-import { accountView, databaseLost, healthy } from '@/test/rows'
+import type { AlertAddressStatus, Health, MarketDataStatus } from '@/lib/engine/types'
+import { accountView, addressStatus, databaseLost, healthy, notSetStatus } from '@/test/rows'
 import { AccountPickerView, HeaderLights, TickerStrip } from './TopBar'
 
-function lights(health: Health | null, data: MarketDataStatus['light'] | null = null) {
-  const html = renderToStaticMarkup(<HeaderLights health={health} lastAlertAt={null} data={data} />)
+function lights(health: Health | null, data: MarketDataStatus['light'] | null = null, alertAddress: AlertAddressStatus | null = null) {
+  const html = renderToStaticMarkup(<HeaderLights health={health} lastAlertAt={null} data={data} alertAddress={alertAddress} />)
   return [...html.matchAll(/role="img" aria-label="([^"]+)" data-tone="([^"]+)"/g)].map((m) => `${m[2]} ${m[1]}`)
 }
 
@@ -18,7 +18,7 @@ describe('HeaderLights', () => {
     expect(lights(null)).toEqual(['off Market Data: not set up', 'off Broker: no client account yet', 'off TradingView: starting'])
   })
   it('running, before an alert address is saved (brief ALG-7 rule H1): grey, this PC only', () => {
-    expect(lights(healthy)[2]).toBe('off TradingView: listening on this PC only (127.0.0.1:8443); last alert none')
+    expect(lights(healthy)[2]).toBe('off TradingView: listening on this PC only (127.0.0.1:8442); last alert none')
   })
   it('Market Data: the engine’s light, red for its error level', () => {
     expect(lights(healthy, { level: 'error', text: 'Market Data: login refused', code: 'login_refused' })[0]).toBe('bad Market Data: login refused')
@@ -26,6 +26,13 @@ describe('HeaderLights', () => {
   })
   it('database lost: red', () => {
     expect(lights(databaseLost)[2]).toBe('bad TradingView: refusing alerts, the database is not reachable')
+    expect(lights(databaseLost, null, addressStatus())[2]).toBe('bad TradingView: refusing alerts, the database is not reachable')
+  })
+  it('with the alert address (brief ALG-7 part 7b, rule H1): grey until it is saved, then the engine’s light', () => {
+    expect(lights(healthy, null, notSetStatus())[2]).toBe('off TradingView: listening on this PC only (127.0.0.1:8442); last alert none')
+    expect(lights(healthy, null, addressStatus())[2]).toBe('ok TradingView: alerts arrive at alerts.yourdomain.example; last message 11:24:01 IST')
+    const failing = addressStatus({ state: { state: 'not_working', problem: { kind: 'check_failed', text: 'Let’s Encrypt could not reach it', at: '2026-12-15T05:50:00Z' } }, light: { level: 'error', code: 'not_working', text: 'TradingView: the alert address is not working: Let’s Encrypt could not reach it' } })
+    expect(lights(healthy, null, failing)[2]).toBe('bad TradingView: the alert address is not working: Let’s Encrypt could not reach it')
   })
 })
 

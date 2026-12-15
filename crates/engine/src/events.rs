@@ -8,6 +8,7 @@ use tokio::sync::broadcast;
 use uuid::Uuid;
 
 use crate::accounts::{AccountsStatus, ReadKind, SessionLogRow};
+use crate::alert_address::view::AlertAddressStatus;
 use crate::health::Health;
 use crate::market_data::{LogRow, MarketDataStatus};
 
@@ -116,6 +117,9 @@ pub enum EngineEvent {
     /// A strategy, its alert rows or its script copies changed (brief ALG-7): the Strategies screen reads its view
     /// again.
     Strategies,
+    /// The alert address, its certificate or the TradingView light changed (brief ALG-7 part 7b): the TradingView
+    /// alerts screen reads its Setup tab again.
+    AlertAddress { status: Box<AlertAddressStatus> },
 }
 
 /// The button of an in-app alert: its words and the app page it opens, such as "/strategies?strategy=...".

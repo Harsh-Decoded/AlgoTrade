@@ -1,9 +1,9 @@
 // Engine events into the window: receipts and decisions update the Dashboard snapshot in place (and a receipt has the
-// Strategies view read again for its row), health goes to the health store, a refused alert and the in-app alerts raise
-// a toast (with the alert's button, such as "Add alert"), Market Data's and the client accounts' status and log lines
-// update their queries, a read at the broker that ended asks for its account's view again, and a changed strategy has
-// the Strategies view read again. When the engine says events were dropped (a slow window), or the database is back,
-// everything is read again.
+// Strategies view and the Received tab read again), health goes to the health store, a refused alert and the in-app
+// alerts raise a toast (with the alert's button, such as "Add alert"), Market Data's, the client accounts' and the alert
+// address's status and log lines update their queries, a read at the broker that ended asks for its account's view
+// again, and a changed strategy has the Strategies view read again. When the engine says events were dropped (a slow
+// window), or the database is back, everything is read again.
 import type { QueryClient } from '@tanstack/react-query'
 import { listen } from '@tauri-apps/api/event'
 import { toast } from '../toast'
@@ -11,7 +11,9 @@ import { DASHBOARD_KEY, markArrived, withDecision, withReceipt } from './dashboa
 import { health } from './health'
 import { acceptAccounts, acceptAccountsLogRow, reloadAccounts } from './accounts'
 import { acceptAccountLogRow, acceptBrokerRead, reloadBroker } from './broker'
+import { acceptAlertAddress, reloadAlertAddress } from './alertAddress'
 import { acceptLogRow, acceptStatus, INSTRUMENTS_KEY, reloadMarketData } from './marketData'
+import { receivedAfterMessage, reloadReceived } from './received'
 import { reloadStrategies, strategiesAfterMessage } from './strategies'
 import type { DashboardSnapshot, EngineEvent } from './types'
 
@@ -23,6 +25,7 @@ export async function startLive(qc: QueryClient): Promise<() => void> {
       case 'receipt': {
         markArrived(e.row.receipt_id)
         strategiesAfterMessage(qc)
+        receivedAfterMessage(qc)
         const d = qc.getQueryData<DashboardSnapshot>(DASHBOARD_KEY)
         if (!d) return
         const next = withReceipt(d, e.row)
@@ -41,6 +44,8 @@ export async function startLive(qc: QueryClient): Promise<() => void> {
         if (wasDown && e.health.database.state === 'up') {
           reload()
           reloadStrategies(qc)
+          reloadReceived(qc)
+          reloadAlertAddress(qc)
         }
         return
       }
@@ -78,6 +83,9 @@ export async function startLive(qc: QueryClient): Promise<() => void> {
         return
       case 'strategies':
         reloadStrategies(qc)
+        return
+      case 'alert_address':
+        acceptAlertAddress(qc, e.status)
     }
   })
   const stopLagged = await listen('engine-lagged', () => {
@@ -86,6 +94,8 @@ export async function startLive(qc: QueryClient): Promise<() => void> {
     reloadAccounts(qc)
     reloadBroker(qc)
     reloadStrategies(qc)
+    reloadReceived(qc)
+    reloadAlertAddress(qc)
   })
   return () => {
     stopEvents()

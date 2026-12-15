@@ -3,6 +3,8 @@
 import { invoke } from '@tauri-apps/api/core'
 import type {
   AccountsStatus,
+  AlertAddressStatus,
+  AlertAddressView,
   AppState,
   BrokerView,
   CheckReport,
@@ -17,6 +19,9 @@ import type {
   PresetName,
   PricesView,
   Problem,
+  ReceivedDetail,
+  ReceivedPage,
+  ReceivedQuery,
   ScriptText,
   SessionLogRow,
   StrategiesView,
@@ -115,6 +120,28 @@ export const engine = {
   addScriptCopy: (strategyId: string, form: ScriptForm) => call<string>('strategy_script_add', { strategyId, form }),
   /** One script copy with its text (View). */
   scriptCopy: (scriptId: string) => call<ScriptText>('strategy_script', { scriptId }),
+  /** The alert address in short (brief ALG-7 part 7b): the TradingView light, the Dashboard signal, the status bar. */
+  alertAddressStatus: () => call<AlertAddressStatus>('alert_address_status'),
+  /** The TradingView alerts screen's Setup tab. */
+  alertAddress: () => call<AlertAddressView>('alert_address_view'),
+  /** Save in steps 1 and 2 (rules F1, F3): a new port is taken before anything is saved. */
+  saveAlertAddress: (domain: string, port: number) => call<null>('alert_address_save', { form: { domain, port } }),
+  /** Save in Edit allowed senders (rule F5). */
+  saveSenders: (senders: string[]) => call<null>('alert_address_save_senders', { form: { senders } }),
+  /** Get certificate (rule F4): one try per press; `agreed` counts only before the Let's Encrypt account exists. */
+  getCertificate: (agreed: boolean) => call<null>('alert_address_get_certificate', { form: { agreed } }),
+  /** Opens the Subscriber Agreement in the computer's browser (the engine knows its address). */
+  openSubscriberAgreement: () => call<null>('alert_address_open_terms'),
+  /** Renew now (rule F8). */
+  renewCertificate: () => call<null>('alert_address_renew_now'),
+  /** Cancel while a certificate is being got. */
+  cancelCertificate: () => call<null>('alert_address_cancel'),
+  /** Check again: the domain looked up again, a port that could not be taken tried again (rule F3). */
+  checkAlertAddress: () => call<null>('alert_address_check_again'),
+  /** The Received tab: today's messages, newest first, a page at a time, with the day's counts. */
+  received: (query: ReceivedQuery) => call<ReceivedPage>('received', { query }),
+  /** One message: its checks up to the one that decided, and its body without the secret code. */
+  receivedDetail: (receiptId: string) => call<ReceivedDetail>('received_detail', { receiptId }),
 }
 
 /** The Add, Edit and Link again dialogs' fields. */

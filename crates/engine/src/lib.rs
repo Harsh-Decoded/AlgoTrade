@@ -3,6 +3,7 @@
 //! window or the brand (decision 0022).
 
 pub mod accounts;
+pub mod alert_address;
 pub mod audit;
 pub mod brokers;
 pub mod clock;

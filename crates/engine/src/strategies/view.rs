@@ -30,7 +30,7 @@ pub struct StrategiesView {
     pub presets: Vec<PresetView>,
     /// Where secret codes are kept: `system` or `memory` (development).
     pub key_store: &'static str,
-    /// Where the local receiver listens, such as "127.0.0.1:8443/hooks/tradingview" (the only address in part 7a).
+    /// Where the local receiver listens, such as "127.0.0.1:8442/hooks/tradingview".
     pub receiver: String,
     /// Whether the market is open now, and when it next opens (for the rows' "Market closed" light).
     pub market_open: bool,
@@ -154,6 +154,15 @@ pub enum RowLightView {
     Quiet { last_today: Option<Timestamp> },
     /// Grey: the strategy is retired.
     Retired,
+}
+
+/// Rule H1 (brief ALG-7, PICK 26): an alert row quiet past its strategy's alert time in market hours, which turns the
+/// TradingView light amber; `last_today` is its last accepted message since the open, if any.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct QuietRow {
+    pub strategy: String,
+    pub instrument: String,
+    pub last_today: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

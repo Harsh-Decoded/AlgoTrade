@@ -3,8 +3,8 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { EngineError } from '@/lib/engine/api'
-import type { AccountsStatus, DashboardSnapshot, Health, MarketDataStatus } from '@/lib/engine/types'
-import { accepted, accountView, accountsStatus, connected, databaseLost, healthy, marketData, receipt, snapshot } from '@/test/rows'
+import type { AccountsStatus, AlertAddressStatus, DashboardSnapshot, Health, MarketDataStatus } from '@/lib/engine/types'
+import { accepted, accountView, accountsStatus, addressStatus, connected, databaseLost, healthy, marketData, receipt, snapshot } from '@/test/rows'
 import { DashboardView } from './DashboardPage'
 
 const ENTITY: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', '#x27': "'" }
@@ -12,9 +12,27 @@ const ENTITY: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', 
 /** Before any client account exists. */
 const noAccounts = accountsStatus({ accounts: [], light: { level: 'off', text: 'Broker: no client account yet', code: 'no_account' } })
 
-function draw(health: Health | null, data?: DashboardSnapshot, error: unknown = null, md: MarketDataStatus | null = marketData(), accounts: AccountsStatus | null = noAccounts) {
+function draw(
+  health: Health | null,
+  data?: DashboardSnapshot,
+  error: unknown = null,
+  md: MarketDataStatus | null = marketData(),
+  accounts: AccountsStatus | null = noAccounts,
+  alertAddress: AlertAddressStatus | null = null,
+) {
   const html = renderToStaticMarkup(
-    <DashboardView health={health} data={data} isPending={!data && !error} error={error} onRetry={() => undefined} density="normal" marketData={md} accounts={accounts} />,
+    <DashboardView
+      health={health}
+      data={data}
+      isPending={!data && !error}
+      error={error}
+      onRetry={() => undefined}
+      density="normal"
+      marketData={md}
+      accounts={accounts}
+      alertAddress={alertAddress}
+      today="2026-12-15"
+    />,
   )
   // the words a person reads (and a screen reader hears), without the markup
   const text = html
@@ -34,11 +52,11 @@ describe('Dashboard stub', () => {
   it('first start: every signal in words, and an empty alerts card naming where alerts arrive', () => {
     const { text } = draw(healthy, snapshot([]))
     expect(text).toContain('Database Up : PostgreSQL 18.7 on 127.0.0.1:54329')
-    expect(text).toContain('Alert receiver This PC only : Listening on 127.0.0.1:8443 only')
+    expect(text).toContain('Alert receiver This PC only : Listening on 127.0.0.1:8442 only')
     expect(text).toContain('Market Data Not set up')
     expect(text).toContain('Interactive API Not set up')
     expect(text).toContain('No alerts yet')
-    expect(text).toContain('is listening on 127.0.0.1:8443 .')
+    expect(text).toContain('is listening on 127.0.0.1:8442 .')
   })
 
   it('Interactive API: the client accounts’ sessions in words, each account in the detail (brief ALG-6 part 6b, approved preview)', () => {
@@ -63,6 +81,14 @@ describe('Dashboard stub', () => {
       <DashboardView health={healthy} data={snapshot([])} isPending={false} error={null} onRetry={() => undefined} density="normal" marketData={connected()} newestPrice="2026-12-14T05:54:31Z" />,
     )
     expect(html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).toContain('Market Data Fresh · 11:24:31')
+  })
+
+  it('Alert receiver with the alert address (brief ALG-7 part 7b, approved preview): the last message, or why it is not working', () => {
+    const receiving = draw(healthy, snapshot([]), null, marketData(), noAccounts, addressStatus()).text
+    expect(receiving).toContain('Alert receiver Receiving · 11:24:01 : alerts.yourdomain.example; last message 11:24:01 IST')
+    const getting = addressStatus({ state: { state: 'getting' }, certificate: null, last_message: null })
+    expect(draw(healthy, snapshot([]), null, marketData(), noAccounts, getting).text).toContain('Alert receiver Getting certificate : Let’s Encrypt is checking the address')
+    expect(draw(databaseLost, snapshot([]), null, marketData(), noAccounts, addressStatus()).text).toContain('Alert receiver Refusing alerts')
   })
 
   it('alerts arriving: each row with its result, decision id and handling time, and the day’s counts', () => {

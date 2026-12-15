@@ -4,6 +4,7 @@
 
 pub mod accounts;
 pub mod alert;
+pub mod alert_address;
 pub mod calendar;
 pub mod code;
 pub mod decision;

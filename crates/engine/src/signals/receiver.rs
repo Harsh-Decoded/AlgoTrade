@@ -79,14 +79,20 @@ impl ReceiverHandle {
     }
 }
 
-/// Starts answering on an address taken with [`bind`].
-pub fn serve(listener: TcpListener, state: ReceiverState) -> std::io::Result<ReceiverHandle> {
-    let local_addr = listener.local_addr()?;
-    let router = Router::new()
+/// The one route both receivers answer: this one on the loopback address and the internet listener (brief ALG-7 rule
+/// F9), so a message gets the same checks whichever way it came.
+pub(crate) fn router(state: ReceiverState) -> Router {
+    Router::new()
         .route(ReceiverSettings::PATH, post(handle_alert))
         // The handler reads the limit itself, so an oversized body still leaves a receipt.
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
-        .with_state(state);
+        .with_state(state)
+}
+
+/// Starts answering on an address taken with [`bind`].
+pub fn serve(listener: TcpListener, state: ReceiverState) -> std::io::Result<ReceiverHandle> {
+    let local_addr = listener.local_addr()?;
+    let router = router(state);
     let (stop, stopped) = oneshot::channel::<()>();
     let task = tokio::spawn(async move {
         let service = router.into_make_service_with_connect_info::<SocketAddr>();
@@ -181,7 +187,7 @@ fn reply_response(reply: &Reply, trace_id: Uuid) -> Response {
     json_response(StatusCode::OK, "application/json", body.to_string())
 }
 
-fn problem_response(problem: &Problem) -> Response {
+pub(crate) fn problem_response(problem: &Problem) -> Response {
     let status = StatusCode::from_u16(problem.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
     let body = serde_json::to_string(problem).unwrap_or_default();
     json_response(status, "application/problem+json", body)

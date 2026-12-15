@@ -361,3 +361,40 @@ NOTES: The screenshot runs move the app's clock with libfaketime (an offset file
   gives itself its own id: tests find it by [cmdk-input] and its name comes from the Command's
   label. just splits quoted words, so send-alert joins the words after --strategy up to the
   next option.
+
+DATE: 2026-12-15   AGENT/PERSON: Claude (with Smit)   TASKS: ALG-7 part 7b
+DONE: part 7b built and checked (report /mnt/project-files/build/ALG-7b_REPORT_2026-12-15.txt on
+  the owner's project files, PASS-WITH-GAPS). Domain: alert_address.rs (alert domain and port,
+  allowed senders, renewal time, retries, the daily alert under 14 days). Engine: migration 0006
+  (alert_address, acme_account, alert_certificate, certificate_attempt; deletes refused),
+  alert_address/ (the service: save, checks, get, cancel, renew by timer and button, status,
+  light and view; the Let's Encrypt client through instant-acme), signals/internet.rs (the HTTPS
+  listener: senders checked before reading, the TLS-ALPN-01 answer only while getting, 2 s, 4 KB,
+  8 connections, 120 a minute per sender; closes K-3), signals/received.rs (the Received list and
+  details); the local receiver moved to 127.0.0.1:8442; one audit Change in audit.rs for the
+  accounts, strategies and alert address services (separate refactor commit). tests/fake-acme: a
+  pretend certificate authority (just fake-acme). Desktop commands; UI: TradingView alerts screen
+  (Ctrl+7, Setup and Received), the light, status bar and Dashboard signal (rule H1), step 3 on
+  Strategies with the alert address. Docs: rules section P, README, CHANGELOG, ALERT_MESSAGE,
+  the preview README (comparison), K-32, K-33. After comparing with the preview: the renewal
+  reason in a few words (full error in the log), the status bar keeps "certificate renewal
+  failing", the private key's lock stays beside its text, no "Script version: none" line, the
+  message in full one field to a line. Checks: just check parts all pass (558 Rust tests, 262 UI
+  tests, e2e 7 of 7, deny, licences, gitleaks); the refactor commit alone also passes;
+  screenshots (42) and 35 preview-above-built pairs in the project files
+  (build/screens-ALG-7b-2026-12-15/).
+  Committed and pushed on the owner's word ("Commit and push" card, 2026-12-15 15:38 UTC) as two
+  commits on main: "refactor(engine): share one audit change across the services", then
+  "feat(alerts): receive TradingView alerts at the alert address on your domain (ALG-7 7b)".
+IN PROGRESS: none.
+NEXT STEP: ALG-7's thread is resolved after this commit; ALG-8 (strategy runs with paper trading)
+  starts in a new thread when the owner asks (owner, 2026-12-15).
+BLOCKERS / WAITING ON: the owner's PC for the alert address with his domain, router, firewall and
+  a real TradingView alert (K-32); still open: K-18, K-24, K-28, Q-12, the 2027 holiday circulars.
+DECISIONS MADE: none new (0029 and 0030 at approval).
+NOTES: just e2e builds fake-acme and gets a certificate from it (no hosts entry needed). The
+  screenshot runs added TradingView's four addresses to the container's loopback (netlink) and a
+  hosts entry for alerts.yourdomain.example so messages came "from TradingView" over HTTPS (curl
+  or node with fake-acme --ca-file); both were removed afterwards. The pretend authority and the
+  app share one libfaketime offset file for the renewal days. Let's Encrypt backdates a
+  certificate's start by an hour; the pretend authority does the same.

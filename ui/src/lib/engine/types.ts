@@ -11,7 +11,7 @@ export type ReceiverState = 'listening' | 'refusing'
 export type Health = {
   database: DatabaseHealth
   receiver: ReceiverState
-  /** such as "127.0.0.1:8443/hooks/tradingview" */
+  /** such as "127.0.0.1:8442/hooks/tradingview" */
   receiver_address: string
   /** how often the engine checks the database (the banner's countdown) */
   recheck_secs: number
@@ -66,6 +66,7 @@ export type EngineEvent =
   | { kind: 'accounts_log'; row: SessionLogRow }
   | { kind: 'notice'; level: 'warning' | 'error'; title: string; text: string; at: string; link: NoticeLink | null }
   | { kind: 'strategies' }
+  | { kind: 'alert_address'; status: AlertAddressStatus }
   | BrokerReadEvent
 
 /** An in-app alert's button: its words and the app page it opens ("/strategies?strategy=…&add_alert=NIFTY"). */
@@ -686,7 +687,7 @@ export type StrategiesView = {
   strategies: StrategyView[]
   presets: PresetView[]
   key_store: 'system' | 'memory'
-  /** where the local receiver listens, "127.0.0.1:8443/hooks/tradingview" */
+  /** where the local receiver listens, "127.0.0.1:8442/hooks/tradingview" */
   receiver: string
   market_open: boolean
   next_open: string
@@ -700,3 +701,182 @@ export type InstrumentOption = { exchange: Exchange; name: string; kind: 'index'
 
 /** The instruments Add alert offers: the latest list's; `list_day` null when no list was ever downloaded. */
 export type InstrumentOptions = { list_day: Day | null; is_today: boolean; instruments: InstrumentOption[] }
+
+// ---- The alert address and the Received tab (brief ALG-7 part 7b). The certificate's private key and the Let's
+// Encrypt account key never reach the window: the view says only where they are kept.
+
+/** Why the alert address does not work. */
+export type AddressProblem =
+  | { kind: 'port'; text: string }
+  | { kind: 'check_failed'; text: string; at: string }
+  | { kind: 'no_certificate'; text: string; at: string }
+  | { kind: 'expired'; at: string }
+  | { kind: 'not_yet_valid'; from: string }
+  | { kind: 'key_missing' }
+
+/** The alert address in one word (the Setup tab's status, the light and the Dashboard signal). */
+export type AddressState =
+  | { state: 'not_set' }
+  | { state: 'ready' }
+  | { state: 'getting' }
+  | { state: 'not_working'; problem: AddressProblem }
+  | { state: 'working' }
+
+/** A first certificate, or the renewal of the one in use. */
+export type AttemptKind = 'first' | 'renewal'
+
+export type CertificateBrief = {
+  domain: string
+  issuer: string
+  not_before: string
+  not_after: string
+  /** whole days of its life */
+  length_days: number
+  /** whole days left now */
+  days_left: number
+  /** rule F8: when it is renewed */
+  renew_from: string
+  /** Let's Encrypt's renewal window, when it gave one */
+  window: { start: string; end: string } | null
+  got_at: string
+}
+
+/** Rule F8: renewals failing since, why, and the next try. */
+export type RenewalFailing = {
+  since: string
+  reason: string
+  next_try: string | null
+  /** fewer whole days are left than the alert threshold: it alerts once a day and the light is amber */
+  alerting: boolean
+}
+
+/** A message from outside this PC. */
+export type MessageBrief = { at: string; strategy: string | null; instrument: string | null; handled_us: number }
+
+/** The newest alert address event, for the status bar. */
+export type AddressEvent = { at: string; text: string; level: 'warning' | 'error' | null }
+
+/** Rule H1: an alert row quiet past its strategy's alert time in market hours. */
+export type QuietRow = { strategy: string; instrument: string; last_today: string | null }
+
+/** What the header light, the Dashboard signal, the status bar and the top of the Setup tab need. */
+export type AlertAddressStatus = {
+  state: AddressState
+  /** rule H1 (PICK 26), but for the database: while it is not reachable the light is red whatever this says */
+  light: Light
+  domain: string | null
+  port: number | null
+  /** "https://alerts.yourdomain.example/hooks/tradingview", once saved */
+  address: string | null
+  /** the receiver on this PC, "127.0.0.1:8442" */
+  local_receiver: string
+  getting: { kind: AttemptKind; since: string } | null
+  certificate: CertificateBrief | null
+  renewal: RenewalFailing | null
+  last_message: MessageBrief | null
+  quiet: QuietRow[]
+  latest: AddressEvent | null
+}
+
+/** What the alert domain pointed to when last checked (rule F7). */
+export type DnsCheck =
+  | { state: 'points_to'; addresses: string[]; checked_at: string }
+  | { state: 'ipv6_only'; checked_at: string }
+  | { state: 'not_found'; problem: string; checked_at: string }
+
+/** An allowed sender (rule F5). */
+export type SenderView = { address: string; tradingview: boolean; last_message: string | null }
+
+/** The Setup tab: steps 1 to 6, the certificate and the allowed senders. */
+export type AlertAddressView = {
+  status: AlertAddressStatus
+  /** the port the alert address may not use: the receiver on this PC's */
+  local_port: number
+  /** step 2's first value */
+  suggested_port: number
+  dns: DnsCheck | null
+  /** this PC's address on its network, for the router's rule */
+  lan_address: string | null
+  listening_since: string | null
+  /** steps 3 and 4: proved by Let's Encrypt's check */
+  proved_at: string | null
+  /** Let's Encrypt's checks for this domain that failed in the last hour (it allows 5) */
+  failed_checks: number
+  checks_free_at: string | null
+  /** the Subscriber Agreement, agreed when the Let's Encrypt account was made */
+  agreed: { at: string; terms_url: string | null } | null
+  terms_url: string
+  senders: SenderView[]
+  senders_are_tradingview: boolean
+  /** TradingView's published addresses (Reset to TradingView's four) and the most the list holds */
+  tradingview_senders: string[]
+  max_senders: number
+  dropped_today: { total: number; addresses: number }
+  first_message: MessageBrief | null
+  /** whether the market is open now (messages may come any minute) */
+  market_open: boolean
+  /** when the next session opens; messages start a minute later */
+  next_open: string
+  key_store: 'system' | 'memory'
+}
+
+/** The Received tab's filter chips. */
+export type ResultFilter = 'all' | 'traded' | 'no_action' | 'ignored' | 'rejected'
+
+/** Where a page starts: after this row (newest first). */
+export type ReceivedCursor = { received_at: string; receipt_id: string }
+
+export type ReceivedQuery = { filter: ResultFilter; search: string; after: ReceivedCursor | null }
+
+/** Who sent a message (rule F5). */
+export type SenderKind = 'trading_view' | 'this_pc' | 'other'
+
+export type ReceivedRow = ReceiptRow & {
+  /** the sender's address without its port */
+  from: string
+  sender: SenderKind
+  /** when its candle ended, for a message that named a strategy and a candle time */
+  candle_end: string | null
+}
+
+/** Today's messages by result; the search does not change them. */
+export type ReceivedCounts = { all: number; traded: number; no_action: number; ignored: number; rejected: number }
+
+export type ReceivedPage = {
+  rows: ReceivedRow[]
+  counts: ReceivedCounts
+  /** today's first message */
+  first_at: string | null
+  /** whether a message was ever received */
+  ever: boolean
+  /** midnight IST of the day shown */
+  day_start: string
+  /** more rows follow these */
+  more: boolean
+}
+
+/** Rule E4: the message's script version against the strategy's newest dated copy, as they are now. */
+export type VersionState = { state: 'newest_copy' } | { state: 'differs'; newest: string } | { state: 'no_copy' } | { state: 'not_checked' }
+
+/** What an accepted message carried besides its side (rule B2). */
+export type MessageFacts = {
+  previous_side: string | null
+  side_since: string | null
+  /** as stored, "24180.5500" */
+  side_since_price: string | null
+  script_version: string | null
+  version: VersionState
+}
+
+export type CheckLine = { passed: boolean; text: string }
+
+/** One message in full. */
+export type ReceivedDetail = ReceivedRow & {
+  /** the answer the sender got */
+  http_status: number
+  /** the body as received, with the secret code removed */
+  body: string
+  message: MessageFacts | null
+  /** the checks in order (rules C1-C9), up to the one that decided */
+  checks: CheckLine[]
+}

@@ -73,7 +73,7 @@ export function lastCandleWords(s: Pick<StrategyView, 'last_candle' | 'last_cand
 const MINUTE_MS = 60_000
 
 /** The calendar day after "2026-12-14": "2026-12-15". */
-function dayAfter(day: string): string {
+export function dayAfter(day: string): string {
   const [y = 0, m = 1, d = 1] = day.split('-').map(Number)
   return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10)
 }

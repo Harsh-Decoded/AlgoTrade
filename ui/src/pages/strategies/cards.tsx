@@ -27,6 +27,7 @@ import type { AlertRowView, StrategiesView, StrategyView } from '@/lib/engine/ty
 import { hostPort } from '@/lib/engine/words'
 import { fmtClock, fmtShortDate, fmtTime, istDay } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { workspace } from '@/workspace/controller'
 import { isChangeable, type StrategyActions } from './detail'
 
 /** Sixteen dots: the secret code is never on the screen (rule A10). */
@@ -54,10 +55,14 @@ const daySecond = (at: string) => `${fmtShortDate(istDay(at))} ${fmtTime(at)}`
 const keptWords = (keyStore: StrategiesView['key_store']) =>
   keyStore === 'memory' ? 'in memory only (development setting): gone when the app closes' : 'in this computer’s key store'
 
+/** The alert address for step 3: its URL once saved, and whether TradingView can send to it yet. */
+export type StepAddress = { url: string; working: boolean }
+
 export function TradingViewCard({
   strategy,
   row,
   view,
+  address,
   today,
   actions,
 }: {
@@ -65,6 +70,8 @@ export function TradingViewCard({
   /** the instrument the steps are for; null before any alert row */
   row: AlertRowView | null
   view: Pick<StrategiesView, 'receiver' | 'market_open' | 'next_open'>
+  /** null until an alert address is saved (brief ALG-7 part 7b) */
+  address: StepAddress | null
   today: string
   actions: StrategyActions
 }) {
@@ -105,11 +112,27 @@ export function TradingViewCard({
             </span>
           </li>
           <li>
-            Make one alert on that chart: condition “{s.name}”, then “Any alert() function call”. In its notifications turn on Webhook URL and paste the alert address.
-            <span className="mt-1.5 flex items-start gap-1.5 text-muted-foreground">
-              <InfoIcon className="mt-0.5 size-3.5 flex-none" aria-hidden="true" />
-              The alert address comes with the TradingView alerts screen. Until then only this PC can send messages, to {hostPort(view.receiver)}.
-            </span>
+            Make one alert on that chart: condition “{s.name}”, then “Any alert() function call”. In its notifications turn on Webhook URL and paste the alert address
+            {address ? ':' : '.'}
+            {address && (
+              <span className="mt-1.5 block">
+                <CopyField value={address.url} label="the alert address" onCopy={() => actions.copy(address.url, 'Alert address')} />
+              </span>
+            )}
+            {(!address || !address.working) && (
+              <span className="mt-1.5 flex items-start gap-1.5 text-muted-foreground">
+                <InfoIcon className="mt-0.5 size-3.5 flex-none" aria-hidden="true" />
+                <span>
+                  {address
+                    ? 'TradingView can send to it once its certificate is in place: see '
+                    : `No alert address yet. Until it is set up, only this PC can send messages, to ${hostPort(view.receiver)}. Set it up on `}
+                  <Button variant="link" size="xs" className="h-auto px-0 text-xs/relaxed" onClick={() => workspace.open('/tradingview')}>
+                    TradingView alerts
+                  </Button>
+                  .
+                </span>
+              </span>
+            )}
           </li>
           <li>Each message names the script’s version (script_version). Keep it the same as the newest script copy below.</li>
         </ol>

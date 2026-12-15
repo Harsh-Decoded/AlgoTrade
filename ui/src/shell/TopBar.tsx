@@ -25,11 +25,12 @@ import { signedPercent, tickerNote } from '@/components/app/marketWords'
 import { Keys } from '@/components/app/text'
 import { brand } from '@/lib/brand'
 import { linkedAccounts, useAccounts, usePickedAccount } from '@/lib/engine/accounts'
+import { useAlertAddressStatus } from '@/lib/engine/alertAddress'
 import { useAppState } from '@/lib/engine/app'
 import { useDashboard } from '@/lib/engine/dashboard'
 import { useHealth } from '@/lib/engine/health'
 import { useMarketData, useTickers } from '@/lib/engine/marketData'
-import type { AccountView, Health, Light as LightState, SpotRow, TradingMode } from '@/lib/engine/types'
+import type { AccountView, AlertAddressStatus, Health, Light as LightState, SpotRow, TradingMode } from '@/lib/engine/types'
 import { fmtPrice } from '@/lib/format'
 import { useToday } from '@/hooks/use-today'
 import { isBool, usePref, useSidebarMode } from '@/lib/prefs'
@@ -186,15 +187,17 @@ export function HeaderLights({
   lastAlertAt,
   data = null,
   broker = null,
+  alertAddress = null,
 }: {
   health: Health | null
   lastAlertAt: string | null
   data?: LightState | null
   broker?: LightState | null
+  alertAddress?: AlertAddressStatus | null
 }) {
   return (
     <div role="group" aria-label="Connections" className="flex items-center gap-0.5">
-      {headerLights(health, lastAlertAt, data, broker).map((l) => (
+      {headerLights(health, lastAlertAt, data, broker, alertAddress).map((l) => (
         <Light key={l.label} tone={l.tone} label={l.label} detail={l.detail} />
       ))}
     </div>
@@ -255,6 +258,7 @@ export function TopBar() {
   const lastAlertAt = useDashboard((d) => d.receipts.find((r) => r.outcome === 'accepted')?.received_at ?? null).data ?? null
   const dataLight = useMarketData((s) => s.light).data ?? null
   const brokerLight = useAccounts((s) => s.light).data ?? null
+  const alertAddress = useAlertAddressStatus().data ?? null
   return (
     <header data-region="topbar" className="flex h-(--header-height) shrink-0 items-center gap-2 bg-sidebar px-2">
       {!shown && (
@@ -274,7 +278,7 @@ export function TopBar() {
           <SearchIcon />
         </IconButton>
         <AccountPicker />
-        <HeaderLights health={health} lastAlertAt={lastAlertAt} data={dataLight} broker={brokerLight} />
+        <HeaderLights health={health} lastAlertAt={lastAlertAt} data={dataLight} broker={brokerLight} alertAddress={alertAddress} />
         <Tooltip>
           <TooltipTrigger render={<span />}>
             <ModeBadge mode={mode} />

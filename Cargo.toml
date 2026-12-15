@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/domain", "crates/engine", "scripts/devtool", "src-tauri", "tests/fake-xts", "tests/scenarios"]
-default-members = ["crates/domain", "crates/engine", "scripts/devtool", "src-tauri", "tests/fake-xts", "tests/scenarios"]
+members = ["crates/domain", "crates/engine", "scripts/devtool", "src-tauri", "tests/fake-acme", "tests/fake-xts", "tests/scenarios"]
+default-members = ["crates/domain", "crates/engine", "scripts/devtool", "src-tauri", "tests/fake-acme", "tests/fake-xts", "tests/scenarios"]
 
 [workspace.package]
 version = "0.1.0"
@@ -14,17 +14,23 @@ publish = false
 [workspace.dependencies]
 domain = { path = "crates/domain" }
 engine = { path = "crates/engine" }
+fake-acme = { path = "tests/fake-acme" }
 fake-xts = { path = "tests/fake-xts" }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+# The pretend certificate authority reads ACME requests (tests/fake-acme).
+base64 = "0.23.1"
 flate2 = "1.1.11"
 futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
 hyper = { version = "1.13.1", features = ["server", "http1"] }
-hyper-util = { version = "0.1.22", features = ["tokio"] }
+hyper-util = { version = "0.1.22", features = ["tokio", "service"] }
+# ACME client for the alert address's certificate (brief ALG-7 rule F4); ring only, like rustls (known issue K-17).
+instant-acme = { version = "0.8.6", default-features = false, features = ["ring", "rcgen", "time", "x509-parser"] }
 jiff = { version = "1.1.1", features = ["serde", "tzdb-bundle-always"] }
 jiff-sqlx = { version = "1.0.0", features = ["postgres"] }
 keyring-core = "1.1.0"
 proptest = "1.12.0"
 rand = "0.10.5"
+rcgen = { version = "0.14.12", default-features = false, features = ["crypto", "pem", "ring"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "json"] }
 rust_decimal = { version = "1.43.0", default-features = false, features = ["std"] }
 rust_decimal_macros = "1.40.0"
@@ -41,6 +47,8 @@ tauri-plugin-clipboard-manager = "2.5.0"
 tauri-plugin-notification = "2.8.1"
 tauri-plugin-opener = "2.7.3"
 thiserror = "2.0.21"
+# rcgen's certificate dates (the pretend certificate authority).
+time = "0.3.55"
 tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "net", "sync", "time", "io-util"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12", "logging"] }
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
@@ -50,6 +58,8 @@ tracing-appender = "0.2.5"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json", "registry"] }
 url = "2.5.9"
 uuid = { version = "1.29.3", features = ["v4", "v7", "serde"] }
+# Reads the alert address certificate's validity and issuer (brief ALG-7 rule F8); the version instant-acme uses.
+x509-parser = { version = "0.18.1", default-features = false }
 windows-native-keyring-store = { version = "1.1.0", default-features = false }
 zbus-secret-service-keyring-store = { version = "1.0.1", features = ["rt-tokio-crypto-rust"] }
 

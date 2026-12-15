@@ -53,6 +53,7 @@ impl Shared {
                 version: version.clone(),
                 product: product.to_owned(),
                 clock: None,
+                lookup: None,
             }),
             home,
             version,

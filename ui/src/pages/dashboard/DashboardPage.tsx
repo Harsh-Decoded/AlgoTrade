@@ -6,8 +6,10 @@ import { useDashboard } from '@/lib/engine/dashboard'
 import { useHealth } from '@/lib/engine/health'
 import { newestUpdate } from '@/components/app/marketWords'
 import { useAccounts } from '@/lib/engine/accounts'
+import { useAlertAddressStatus } from '@/lib/engine/alertAddress'
 import { useMarketData, useTickers } from '@/lib/engine/marketData'
-import type { AccountsStatus, DashboardSnapshot, Health, MarketDataStatus } from '@/lib/engine/types'
+import type { AccountsStatus, AlertAddressStatus, DashboardSnapshot, Health, MarketDataStatus } from '@/lib/engine/types'
+import { useToday } from '@/hooks/use-today'
 import { useDensity, type Density } from '@/lib/prefs'
 import { AlertsCard } from './AlertsCard'
 import { SignalRow } from './SignalRow'
@@ -45,10 +47,14 @@ export type DashboardViewProps = {
   newestPrice?: string | null
   /** The client accounts, for the Interactive API signal; null until they have loaded. */
   accounts?: AccountsStatus | null
+  /** The alert address, for the Alert receiver signal; null until it has loaded. */
+  alertAddress?: AlertAddressStatus | null
+  /** The IST day, "2026-12-15". */
+  today?: string
 }
 
 /** The page without its data sources, so every state can be drawn from plain values (tests). */
-export function DashboardView({ health, data, isPending, error, onRetry, density, marketData = null, newestPrice = null, accounts = null }: DashboardViewProps) {
+export function DashboardView({ health, data, isPending, error, onRetry, density, marketData = null, newestPrice = null, accounts = null, alertAddress = null, today }: DashboardViewProps) {
   return (
     <div className="flex w-full flex-col gap-4 p-4">
       <h1 className="sr-only">Dashboard</h1>
@@ -56,7 +62,7 @@ export function DashboardView({ health, data, isPending, error, onRetry, density
         <Loading />
       ) : (
         <>
-          <SignalRow health={health} marketData={marketData} newestPrice={newestPrice} accounts={accounts} />
+          <SignalRow health={health} marketData={marketData} newestPrice={newestPrice} accounts={accounts} alertAddress={alertAddress} today={today} />
           <AlertsCard data={data} error={error} onRetry={onRetry} health={health} density={density} />
         </>
       )}
@@ -70,6 +76,8 @@ export function DashboardPage() {
   const marketData = useMarketData().data ?? null
   const newestPrice = useTickers((t) => newestUpdate(t.tickers)).data ?? null
   const accounts = useAccounts().data ?? null
+  const alertAddress = useAlertAddressStatus().data ?? null
+  const today = useToday()
   const [density] = useDensity('normal')
   return (
     <DashboardView
@@ -83,6 +91,8 @@ export function DashboardPage() {
       marketData={marketData}
       newestPrice={newestPrice}
       accounts={accounts}
+      alertAddress={alertAddress}
+      today={today}
     />
   )
 }

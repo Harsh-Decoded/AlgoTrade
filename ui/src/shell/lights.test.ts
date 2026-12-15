@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { databaseLost, healthy } from '@/test/rows'
+import { addressStatus, databaseLost, healthy } from '@/test/rows'
 import { hostPort } from '@/lib/engine/words'
 import { headerLights } from './lights'
 import { retryInSecs } from './Overlays'
@@ -18,12 +18,17 @@ describe('headerLights (decision 0023, pick 7)', () => {
   })
   it('h1 shows TradingView grey "this PC only" while no alert address is saved, red while alerts are refused', () => {
     expect(headerLights(null, null)[2]).toMatchObject({ tone: 'off', detail: 'TradingView: starting' })
-    expect(headerLights(healthy, null)[2]).toMatchObject({ tone: 'off', detail: 'TradingView: listening on this PC only (127.0.0.1:8443); last alert none' })
-    expect(headerLights(healthy, '2026-12-14T05:54:05.112Z')[2]!.detail).toBe('TradingView: listening on this PC only (127.0.0.1:8443); last alert 11:24:05 IST')
+    expect(headerLights(healthy, null)[2]).toMatchObject({ tone: 'off', detail: 'TradingView: listening on this PC only (127.0.0.1:8442); last alert none' })
+    expect(headerLights(healthy, '2026-12-14T05:54:05.112Z')[2]!.detail).toBe('TradingView: listening on this PC only (127.0.0.1:8442); last alert 11:24:05 IST')
     expect(headerLights(databaseLost, null)[2]).toMatchObject({ tone: 'bad', detail: 'TradingView: refusing alerts, the database is not reachable' })
   })
+  it('h1 shows the alert address’s own light once one is saved (part 7b)', () => {
+    expect(headerLights(healthy, null, null, null, addressStatus())[2]).toEqual({ tone: 'ok', label: 'TradingView', detail: 'TradingView: alerts arrive at alerts.yourdomain.example; last message 11:24:01 IST' })
+    const getting = addressStatus({ state: { state: 'getting' }, light: { level: 'warn', code: 'getting', text: 'TradingView: getting the certificate for alerts.yourdomain.example' } })
+    expect(headerLights(healthy, null, null, null, getting)[2]!.tone).toBe('warn')
+  })
   it('shows the receiver as host and port', () => {
-    expect(hostPort('127.0.0.1:8443/hooks/tradingview')).toBe('127.0.0.1:8443')
+    expect(hostPort('127.0.0.1:8442/hooks/tradingview')).toBe('127.0.0.1:8442')
   })
 })
 

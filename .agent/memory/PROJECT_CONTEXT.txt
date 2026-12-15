@@ -42,9 +42,12 @@ signal (built 2026-12-15; committed on the owner's word). ALG-7 brief and three 
 tunnel). Built in two parts: 7a strategies (record, secret code in the key store, Retire and Use
 again), alert rows, dated script copies, the message checks C1-C10 on the plan's message
 (docs/alerts/ALERT_MESSAGE.txt), the Strategies screen (Ctrl+6), the TradingView light and the
-Dashboard's Alert receiver signal (built 2026-12-15; committed on the owner's word); 7b the alert
-address on the owner's domain with its certificate and the TradingView alerts screen (next).
-Until 7b, alerts reach the receiver on 127.0.0.1 only. Nothing in the app can place, change or
+Dashboard's Alert receiver signal (committed 2026-12-15); 7b the alert address on the owner's
+domain: an HTTPS listener for TradingView's four senders only, its Let's Encrypt certificate
+(TLS-ALPN-01, renewed by the app), the TradingView alerts screen (Setup and Received tabs, Ctrl+7)
+and the light and Dashboard signal (built 2026-12-15; committed on the owner's word). The local
+receiver stays on 127.0.0.1:8442 for "just send-alert" and the tests. The alert address still has
+to be tried on the owner's PC with his domain (K-32). Nothing in the app can place, change or
 cancel an order yet (rule E1).
 
 STACK (decisions 0005-0008, 0019)
@@ -70,9 +73,10 @@ just setup (UI packages, .env with random dev secrets, .dev/settings.toml); just
 1420); just send-alert [--same | --wrong-secret | --side short|flat | --late | --strategy NAME --secret]
 (all options in docs/alerts/ALERT_MESSAGE.txt); just fake-xts (pretend
 XTS Market Data, Interactive login, order book and positions on 127.0.0.1:18080, made-up prices
-and users; --empty-book for none); just
-test (needs db-up); just e2e (tauri-driver; also sets up Market Data and a client account
-against the pretend XTS); just check (all local checks before a commit, 0014); just
+and users; --empty-book for none); just fake-acme (pretend certificate authority on
+127.0.0.1:14000 for the alert address; acme_directory in .dev/settings.toml); just
+test (needs db-up); just e2e (tauri-driver; also sets up Market Data, a client account, a
+strategy and the alert address against the pretend XTS and certificate authority); just check (all local checks before a commit, 0014); just
 xts-record (on the owner's PC: a short recording of the owner's XTS session in
 .dev/recordings/, keys and token removed).
 Dev files stay in .dev/ and .env (git-ignored).

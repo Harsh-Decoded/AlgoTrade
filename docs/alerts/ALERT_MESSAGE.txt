@@ -27,8 +27,10 @@ and the app keeps each strategy run's position matched to it (from build step 5)
     candle length (D1): condition = the script, "Any alert() function call". The message comes
     from the script; the alert's own message box is not used.
   - In the alert's notifications, turn on Webhook URL and paste the alert address from the
-    Strategies screen. Until part 7b gives the address on your own domain, only this PC can send
-    messages, to http://127.0.0.1:8443/hooks/tradingview ([receiver] port in settings.toml).
+    Strategies screen or the TradingView alerts screen: https://<your alert domain>/hooks/tradingview
+    (set up on the TradingView alerts screen, Setup tab). This PC's own tools ("just send-alert",
+    the tests) send to http://127.0.0.1:8442/hooks/tradingview ([alert_receiver] port in
+    settings.toml).
   - TradingView sends the message as JSON when it is valid JSON, only to ports 80 and 443, gives
     up after 3 seconds, and allows webhooks only with two-factor sign-in on the TradingView
     account.

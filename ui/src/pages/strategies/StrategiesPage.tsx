@@ -19,13 +19,14 @@ import { useToday } from '@/hooks/use-today'
 import { failed } from '@/lib/accountDialog'
 import { brand } from '@/lib/brand'
 import { copyText } from '@/lib/clipboard'
+import { useAlertAddressStatus } from '@/lib/engine/alertAddress'
 import { engine } from '@/lib/engine/api'
 import { useHealth } from '@/lib/engine/health'
 import { reloadStrategies, useStrategies } from '@/lib/engine/strategies'
 import type { AlertRowView, StrategiesView, StrategyView } from '@/lib/engine/types'
 import { fmtClock } from '@/lib/format'
 import { toast } from '@/lib/toast'
-import { HistoryCard, ScriptsCard, SettingsCard, TradingViewCard } from './cards'
+import { HistoryCard, ScriptsCard, SettingsCard, TradingViewCard, type StepAddress } from './cards'
 import { AlertsCard, DetailHead, StateBanner, isChangeable, type StrategyActions } from './detail'
 import { AddAlertDialog, AddScriptDialog, ConfirmDialog, ViewScriptDialog, useScriptCopy } from './dialogs'
 import { StrategyList, StrategyListSkeleton } from './list'
@@ -41,7 +42,21 @@ export function pickedStrategy(view: StrategiesView | undefined, selected: strin
 }
 
 /** The picked strategy and its cards. */
-function Detail({ view, strategy, ctx, today, actions }: { view: StrategiesView; strategy: StrategyView; ctx: LampContext; today: string; actions: StrategyActions }) {
+function Detail({
+  view,
+  strategy,
+  ctx,
+  address,
+  today,
+  actions,
+}: {
+  view: StrategiesView
+  strategy: StrategyView
+  ctx: LampContext
+  address: StepAddress | null
+  today: string
+  actions: StrategyActions
+}) {
   const [stepsRowId, setStepsRowId] = useState<string | null>(null)
   const stepsRow = strategy.rows.find((r) => r.alert_row_id === stepsRowId) ?? strategy.rows[0] ?? null
   const showSteps = (row: AlertRowView) => {
@@ -63,7 +78,7 @@ function Detail({ view, strategy, ctx, today, actions }: { view: StrategiesView;
             settings
           ) : (
             <div id="tradingview-steps" className="scroll-mt-4">
-              <TradingViewCard strategy={strategy} row={stepsRow} view={view} today={today} actions={actions} />
+              <TradingViewCard strategy={strategy} row={stepsRow} view={view} address={address} today={today} actions={actions} />
             </div>
           )}
         </div>
@@ -132,6 +147,8 @@ function NoStrategies({ onAdd }: { onAdd: () => void }) {
 
 export type StrategiesScreenProps = {
   view?: StrategiesView
+  /** the alert address for step 3 of In TradingView; null until one is saved */
+  address?: StepAddress | null
   error: unknown
   /** the view on screen is not current: why ("the database is not reachable"), or null while it is */
   staleReason: string | null
@@ -145,7 +162,7 @@ export type StrategiesScreenProps = {
 }
 
 /** The page without its data sources, so every state can be drawn from plain values (tests). */
-export function StrategiesScreen({ view, error, staleReason, today, selected, onSelect, onAdd, onRetry, actions }: StrategiesScreenProps) {
+export function StrategiesScreen({ view, address = null, error, staleReason, today, selected, onSelect, onAdd, onRetry, actions }: StrategiesScreenProps) {
   const strategy = pickedStrategy(view, selected)
   const stale = !!view && staleReason !== null
   const ctx: LampContext = { stale, asOf: view?.as_of ?? '', nextOpen: view?.next_open ?? '' }
@@ -185,7 +202,7 @@ export function StrategiesScreen({ view, error, staleReason, today, selected, on
         <div className="grid items-start gap-4 lg:grid-cols-[256px_minmax(0,1fr)]">
           <StrategyList strategies={view.strategies} selected={strategy.strategy_id} ctx={ctx} onSelect={onSelect} />
           <div className={stale ? 'opacity-60' : undefined}>
-            <Detail key={strategy.strategy_id} view={view} strategy={strategy} ctx={ctx} today={today} actions={actions} />
+            <Detail key={strategy.strategy_id} view={view} strategy={strategy} ctx={ctx} address={address} today={today} actions={actions} />
           </div>
         </div>
       )}
@@ -226,6 +243,7 @@ function AddAlert({ strategy, search, onAdd, onCancel }: { strategy: StrategyVie
 export function StrategiesPage() {
   const qc = useQueryClient()
   const q = useStrategies()
+  const address = useAlertAddressStatus((s): StepAddress | null => (s.address ? { url: s.address, working: s.state.state === 'working' } : null)).data ?? null
   const health = useHealth()
   const today = useToday()
   const navigate = useNavigate()
@@ -291,6 +309,7 @@ export function StrategiesPage() {
     <>
       <StrategiesScreen
         view={view}
+        address={address}
         error={q.error}
         staleReason={staleReason}
         today={today}

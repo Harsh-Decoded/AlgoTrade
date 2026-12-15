@@ -9,6 +9,8 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
+use domain::alert_address::LETS_ENCRYPT_DIRECTORY;
+
 use super::keystore::KeyStoreKind;
 
 /// The database password (secret).
@@ -95,6 +97,27 @@ pub struct Settings {
     pub market_data: MarketDataSettings,
     pub accounts: AccountsSettings,
     pub strategies: StrategiesSettings,
+    pub alert_address: AlertAddressSettings,
+}
+
+/// Alert address settings (brief ALG-7 part 7b). The domain, the port on this PC and the allowed senders are set on the
+/// TradingView alerts screen, not here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AlertAddressSettings {
+    /// Where the Let's Encrypt account key and each certificate's private key are kept (rule F8).
+    pub key_store: KeyStoreKind,
+    /// The certificate authority's directory: Let's Encrypt, or the pretend one in development and tests.
+    pub acme_directory: String,
+}
+
+/// Whether a certificate authority's directory may be used: an https:// address, or plain http:// only on this
+/// computer (the pretend certificate authority of the tests and of development).
+pub fn acme_directory_allowed(directory: &str) -> bool {
+    let Ok(url) = url::Url::parse(directory) else {
+        return false;
+    };
+    let on_this_computer = matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
+    url.scheme() == "https" || (url.scheme() == "http" && on_this_computer)
 }
 
 /// Strategy settings (brief ALG-7). The strategies themselves are entered on the Strategies screen, not here.
@@ -145,7 +168,7 @@ impl ReceiverSettings {
     /// The only path the receiver answers.
     pub const PATH: &'static str = "/hooks/tradingview";
 
-    /// Such as "127.0.0.1:8443/hooks/tradingview".
+    /// Such as "127.0.0.1:8442/hooks/tradingview".
     pub fn display(&self) -> String {
         format!("{}{}", self.address, Self::PATH)
     }
@@ -188,6 +211,29 @@ struct SettingsFile {
     /// Optional, so settings files written before strategies existed still load.
     #[serde(default)]
     strategies: KeyStoreFile,
+    /// Optional, so settings files written before the alert address existed still load.
+    #[serde(default)]
+    alert_address: AlertAddressFile,
+}
+
+/// `[alert_address]`: its key store and the certificate authority.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AlertAddressFile {
+    #[serde(default = "default_key_store")]
+    key_store: String,
+    #[serde(default = "default_acme_directory")]
+    acme_directory: String,
+}
+
+impl Default for AlertAddressFile {
+    fn default() -> Self {
+        Self { key_store: default_key_store(), acme_directory: default_acme_directory() }
+    }
+}
+
+fn default_acme_directory() -> String {
+    LETS_ENCRYPT_DIRECTORY.to_owned()
 }
 
 /// A section that only chooses a key store: `[market_data]`, `[accounts]` and `[strategies]`.
@@ -298,6 +344,16 @@ pub fn parse(text: &str, env: &dyn Fn(&str) -> Option<String>) -> Result<Setting
     if strategies_key_store.is_none() {
         problems.push("strategies.key_store must be \"system\" or \"memory\"".to_owned());
     }
+    let address_key_store = KeyStoreKind::parse(&file.alert_address.key_store);
+    if address_key_store.is_none() {
+        problems.push("alert_address.key_store must be \"system\" or \"memory\"".to_owned());
+    }
+    let acme_directory = file.alert_address.acme_directory.trim().to_owned();
+    if !acme_directory_allowed(&acme_directory) {
+        problems.push(
+            "alert_address.acme_directory must be an https:// address (plain http:// only on this computer)".to_owned(),
+        );
+    }
 
     let mut demo_secret = None;
     if let Some(secret) = env(DEMO_SECRET_VAR).filter(|s| !s.is_empty()) {
@@ -310,14 +366,14 @@ pub fn parse(text: &str, env: &dyn Fn(&str) -> Option<String>) -> Result<Setting
         }
     }
 
-    let key_stores = key_store.zip(accounts_key_store).zip(strategies_key_store);
+    let key_stores = key_store.zip(accounts_key_store).zip(strategies_key_store).zip(address_key_store);
     match (mode, log_level, password, receiver_ip, key_stores) {
         (
             Some(mode),
             Some(log_level),
             Some(password),
             Some(ip),
-            Some(((key_store, accounts_key_store), strategies_key_store)),
+            Some((((key_store, accounts_key_store), strategies_key_store), address_key_store)),
         ) if problems.is_empty() => Ok(Settings {
             mode,
             log_level,
@@ -334,6 +390,7 @@ pub fn parse(text: &str, env: &dyn Fn(&str) -> Option<String>) -> Result<Setting
             market_data: MarketDataSettings { key_store },
             accounts: AccountsSettings { key_store: accounts_key_store },
             strategies: StrategiesSettings { key_store: strategies_key_store },
+            alert_address: AlertAddressSettings { key_store: address_key_store, acme_directory },
         }),
         _ => Err(problems),
     }
@@ -363,7 +420,7 @@ mod tests {
         let settings = parse(EXAMPLE, &env).unwrap();
         assert_eq!(settings.mode, TradingMode::Paper);
         assert_eq!(settings.database.address(), "127.0.0.1:54329");
-        assert_eq!(settings.receiver.display(), "127.0.0.1:8443/hooks/tradingview");
+        assert_eq!(settings.receiver.display(), "127.0.0.1:8442/hooks/tradingview");
         assert!(settings.demo_secret.is_some());
         assert_eq!(settings.strategies.key_store, KeyStoreKind::System);
         assert_eq!(settings.database.password.expose(), "pw");
@@ -373,7 +430,7 @@ mod tests {
     fn names_every_wrong_key() {
         let text = EXAMPLE
             .replace("mode = \"paper\"", "mode = \"live\"")
-            .replace("host = \"127.0.0.1\"\nport = 8443", "host = \"0.0.0.0\"\nport = 80");
+            .replace("host = \"127.0.0.1\"\nport = 8442", "host = \"0.0.0.0\"\nport = 80");
         let problems = parse(&text, &env_with(&[])).unwrap_err();
         let joined = problems.join("\n");
         for key in ["trading.mode", DB_PASSWORD_VAR, "alert_receiver.host", "alert_receiver.port"] {
@@ -432,6 +489,36 @@ mod tests {
         );
         let file = format!("{before}[strategies]{}", after.replace("key_store = \"system\"", "key_store = \"file\""));
         assert!(parse(&file, &env).unwrap_err()[0].contains("strategies.key_store"));
+    }
+
+    #[test]
+    fn f8_the_alert_address_key_store_and_certificate_authority_default_to_the_system_store_and_lets_encrypt() {
+        let env = env_with(&[(DB_PASSWORD_VAR, "pw")]);
+        let settings = parse(EXAMPLE, &env).unwrap();
+        assert_eq!(settings.alert_address.key_store, KeyStoreKind::System);
+        assert_eq!(settings.alert_address.acme_directory, LETS_ENCRYPT_DIRECTORY);
+        let without = EXAMPLE.split("[alert_address]").next().unwrap();
+        let older = parse(without, &env).unwrap();
+        assert_eq!(
+            older.alert_address,
+            AlertAddressSettings { key_store: KeyStoreKind::System, acme_directory: LETS_ENCRYPT_DIRECTORY.to_owned() },
+            "older files still load"
+        );
+        let (before, after) = EXAMPLE.split_once("[alert_address]").unwrap();
+        let pretend = format!(
+            "{before}[alert_address]{}",
+            after
+                .replace("key_store = \"system\"", "key_store = \"memory\"")
+                .replace(LETS_ENCRYPT_DIRECTORY, "http://127.0.0.1:14000/directory")
+        );
+        let settings = parse(&pretend, &env).unwrap();
+        assert_eq!(settings.alert_address.key_store, KeyStoreKind::Memory);
+        assert_eq!(settings.alert_address.acme_directory, "http://127.0.0.1:14000/directory");
+        assert_eq!(settings.strategies.key_store, KeyStoreKind::System, "chosen apart");
+        for directory in ["http://acme.example/directory", "ftp://127.0.0.1/directory", "not an address"] {
+            let bad = format!("{before}[alert_address]{}", after.replace(LETS_ENCRYPT_DIRECTORY, directory));
+            assert!(parse(&bad, &env).unwrap_err()[0].contains("alert_address.acme_directory"), "{directory}");
+        }
     }
 
     #[test]

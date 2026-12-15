@@ -19,6 +19,8 @@ use super::logging::{self, LogIdentity};
 use super::paths::AppPaths;
 use super::tls;
 use crate::accounts::{Accounts, AccountsDeps};
+use crate::alert_address::checks::Lookup;
+use crate::alert_address::{AlertAddress, AlertAddressDeps};
 use crate::audit::{self, Actor, AuditEntry};
 use crate::clock::{Clock, SystemClock};
 use crate::engine::{About, Engine, Parts, Running};
@@ -54,6 +56,9 @@ pub struct EngineOptions {
     pub product: String,
     /// The clock the engine reads. `None` (the desktop app) is the computer's clock; tests give a clock they move.
     pub clock: Option<Arc<dyn Clock>>,
+    /// How the alert domain is looked up (rule F7). `None` (the desktop app) is the computer's resolver; tests give
+    /// fixed answers, so they never ask the internet.
+    pub lookup: Option<Lookup>,
 }
 
 /// The build environment in which the DEMO strategy may be made (brief ALG-7 rule A13).
@@ -336,6 +341,8 @@ async fn open(
     });
     let state =
         ReceiverState { intake, health: health.clone(), wake_health: wake_health.clone(), clock: clock.clone() };
+    // The internet listener of the alert address answers through the same route (brief ALG-7 part 7b).
+    let internet_state = state.clone();
     let receiver = match receiver::serve(listener, state) {
         Ok(handle) => handle,
         Err(e) => {
@@ -369,9 +376,35 @@ async fn open(
         log_file,
     };
     let tls = tls::client_config().map_err(|e| {
-        tracing::error!(event = "market_data.no_certificates", error = %e, "The system's certificates cannot be used, so Market Data and the broker logins stay off");
+        tracing::error!(event = "market_data.no_certificates", error = %e, "The system's certificates cannot be used, so Market Data, the broker logins and Let's Encrypt stay off");
         e.to_string()
     });
+    let alert_address = AlertAddress::start(AlertAddressDeps {
+        pool: pool.clone(),
+        clock: clock.clone(),
+        calendar: Arc::clone(&calendar),
+        keys: KeyStore::for_alert_address(settings.alert_address.key_store, &options.product),
+        bus: bus.clone(),
+        mode: settings.mode,
+        tls: tls.clone(),
+        acme_directory: settings.alert_address.acme_directory.clone(),
+        receiver: internet_state,
+        local_receiver: settings.receiver.address,
+        strategies: strategies.clone(),
+        lookup: options.lookup.clone().unwrap_or_else(Lookup::system),
+    })
+    .await;
+    let alert_address = match alert_address {
+        Ok(alert_address) => alert_address,
+        Err(e) => {
+            receiver.stop().await;
+            let _ = stop_health.send(true);
+            pool.close().await;
+            let detail = format!("Connected, but the alert address cannot be read: {}.", db::describe(&e));
+            report.set(CheckName::Database, CheckState::Failed, detail);
+            return Err(());
+        }
+    };
     let (accounts, accounts_task) = Accounts::start(AccountsDeps {
         pool: pool.clone(),
         clock: clock.clone(),
@@ -404,6 +437,7 @@ async fn open(
         market_data,
         accounts,
         strategies,
+        alert_address,
         running,
     }))
 }

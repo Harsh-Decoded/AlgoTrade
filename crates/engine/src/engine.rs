@@ -15,6 +15,7 @@ use domain::instruments::InstrumentKey;
 
 use crate::accounts::view::BrokerView;
 use crate::accounts::{self, Accounts, SessionLogRow};
+use crate::alert_address::AlertAddress;
 use crate::audit::{self, Actor, AuditEntry};
 use crate::clock::Clock;
 use crate::dashboard::{self, DashboardSnapshot};
@@ -27,6 +28,7 @@ use crate::market_data::{MarketData, Published};
 use crate::platform::config::TradingMode;
 use crate::platform::db;
 use crate::problem::Problem;
+use crate::signals::received::{self, ReceivedDetail, ReceivedPage, ReceivedQuery};
 use crate::signals::receiver::ReceiverHandle;
 use crate::strategies::Strategies;
 
@@ -44,7 +46,7 @@ pub struct About {
     pub mode: TradingMode,
     /// Such as "PostgreSQL 18.7 on 127.0.0.1:54329".
     pub database: String,
-    /// Such as "127.0.0.1:8443/hooks/tradingview".
+    /// Such as "127.0.0.1:8442/hooks/tradingview".
     pub alert_receiver: String,
     pub settings_file: PathBuf,
     pub log_folder: PathBuf,
@@ -70,6 +72,7 @@ struct Inner {
     market_data: MarketData,
     accounts: Accounts,
     strategies: Strategies,
+    alert_address: AlertAddress,
     running: Mutex<Option<Running>>,
 }
 
@@ -98,6 +101,7 @@ pub(crate) struct Parts {
     pub market_data: MarketData,
     pub accounts: Accounts,
     pub strategies: Strategies,
+    pub alert_address: AlertAddress,
     pub running: Running,
 }
 
@@ -116,6 +120,7 @@ impl Engine {
                 market_data: parts.market_data,
                 accounts: parts.accounts,
                 strategies: parts.strategies,
+                alert_address: parts.alert_address,
                 running: Mutex::new(Some(parts.running)),
             }),
         }
@@ -156,6 +161,11 @@ impl Engine {
     /// The strategies, their alert rows and script copies (brief ALG-7 part 7a).
     pub fn strategies(&self) -> &Strategies {
         &self.inner.strategies
+    }
+
+    /// The alert address on the owner's domain, its certificate and the allowed senders (brief ALG-7 part 7b).
+    pub fn alert_address(&self) -> &AlertAddress {
+        &self.inner.alert_address
     }
 
     /// The time on the engine's clock.
@@ -243,6 +253,37 @@ impl Engine {
         })
     }
 
+    /// The TradingView alerts screen's Received tab: today's messages that pass the filter and the search.
+    pub async fn received(&self, query: &ReceivedQuery) -> Result<ReceivedPage, Problem> {
+        received::page(&self.inner.pool, self.inner.clock.now(), query).await.map_err(|e| self.received_unavailable(&e))
+    }
+
+    /// One received message with the checks it went through.
+    pub async fn received_detail(&self, receipt_id: Uuid) -> Result<ReceivedDetail, Problem> {
+        match received::detail(&self.inner.pool, receipt_id).await {
+            Ok(Some(detail)) => Ok(detail),
+            Ok(None) => {
+                let detail = "That message is not in the records.";
+                Err(Problem::new(404, "received.not_found", detail, Uuid::new_v4()))
+            }
+            Err(e) => Err(self.received_unavailable(&e)),
+        }
+    }
+
+    fn received_unavailable(&self, e: &sqlx::Error) -> Problem {
+        let trace_id = Uuid::new_v4();
+        tracing::warn!(event = "received.unavailable", trace_id = %trace_id.simple(), error = %e, "Could not read the received alerts");
+        if db::is_connection_error(e) {
+            self.check_database_now();
+        }
+        Problem::new(
+            503,
+            "received.unavailable",
+            format!("Could not read the received alerts: {}.", db::describe(e)),
+            trace_id,
+        )
+    }
+
     /// Stops in order: no new alerts, queued decisions finished, `app.stop` audited, connections closed (standard
     /// 9.8). Calling it again does nothing.
     pub async fn shutdown(&self) {
@@ -250,6 +291,8 @@ impl Engine {
             return;
         };
         running.receiver.stop().await;
+        // The internet listener holds the decision queue too (brief ALG-7 part 7b).
+        self.inner.alert_address.stop().await;
         self.inner.market_data.stop().await;
         let mut market_data_task = running.market_data_task;
         if tokio::time::timeout(DRAIN_TIMEOUT, &mut market_data_task).await.is_err() {

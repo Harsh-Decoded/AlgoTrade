@@ -40,6 +40,12 @@ send-alert *ARGS:
 fake-xts *ARGS:
     cargo run -q -p fake-xts -- {{ ARGS }}
 
+# Start the pretend certificate authority (made-up certificates only) on 127.0.0.1:14000; its checks connect to the
+# alert address's port on this PC. Set acme_directory in .dev/settings.toml to the address it prints:
+# [--port N] [--check-port N] [--lifetime-days N] [--ca-file PATH (its own certificate, for curl --cacert)]
+fake-acme *ARGS:
+    cargo run -q -p fake-acme -- {{ ARGS }}
+
 # Record a short XTS Market Data session for the developer, on your PC in market hours with the app closed (the
 # recording stays in .dev/recordings/, with the key, secret and session token removed): --server URL [--minutes 5]
 xts-record *ARGS:
@@ -50,11 +56,12 @@ test:
     cargo test --workspace
     npm --prefix ui test
 
-# End-to-end tests: build the app and the pretend XTS, start the app through tauri-driver, send an alert and see its
-# row, then set up Market Data against the pretend XTS (needs "just db-up")
+# End-to-end tests: build the app, the pretend XTS and the pretend certificate authority, start the app through
+# tauri-driver, send an alert and see its row, then set up Market Data, a client account, a strategy and the alert
+# address against the pretend servers (needs "just db-up")
 e2e:
     npm --prefix ui run tauri -- build --debug --no-bundle
-    cargo build -q -p fake-xts
+    cargo build -q -p fake-xts -p fake-acme
     node --test ui/e2e/app.e2e.mjs
 
 # Every check before a commit, in the order of standard 16.1 (decision 0014: run locally, no hosted CI)

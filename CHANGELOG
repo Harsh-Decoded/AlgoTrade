@@ -128,7 +128,32 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
   - The header's TradingView light and the Dashboard's Alert receiver signal say alerts reach
     this PC only until the alert address on your domain (part 7b).
   - Docs: docs/alerts/ALERT_MESSAGE.txt (for the script author); rules section O.
+- The alert address on your own domain (ALG-7 part 7b, decision 0030):
+  - TradingView alerts screen (Connections, Ctrl+7), Setup tab: the alert domain and the port
+    on this PC typed in place; the alert address with Copy; six set-up steps (what the domain
+    points to, the port listening, the router and firewall proved by Let's Encrypt's check, the
+    certificate, TradingView's first message) with Change and Check again; the certificate
+    card; the allowed senders (TradingView's four addresses by default, Edit list); the checks
+    every message passes; each strategy's secret code with Copy.
+  - HTTPS certificate from Let's Encrypt through its TLS-ALPN-01 check on port 443: the
+    Subscriber Agreement agreed once, no email; Get certificate and Cancel; when the check
+    fails, Let's Encrypt's own words, no try on its own, and its 5 failed checks an hour shown.
+    Renewed when a third of its life is left, or earlier when Let's Encrypt asks; a failing
+    renewal is tried every 6 hours and alerts once a day under 14 days left; Renew now. The
+    private key and the Let's Encrypt account key stay in the key store.
+  - Received tab: today's messages, newest first, with the result, why and the decision; the
+    day's counts by result; search by text or decision number; one message in full: who sent
+    it, how fast it was answered, the checks up to the one that decided, and the message with
+    the secret code's value removed.
+  - The header's TradingView light, the status bar and the Dashboard's Alert receiver signal
+    follow the alert address (rule H1); step 3 on the Strategies screen gives the alert address
+    with Copy.
+  - A pretend certificate authority for development and tests (`just fake-acme`, `--ca-file`
+    for curl); `just e2e` gets a certificate from it. Settings `[alert_address]` (key_store,
+    acme_directory). Docs: rules section P.
 ### Changed
+- The alert receiver on this PC moved to 127.0.0.1:8442 (settings `[alert_receiver]`), so the
+  alert address can use port 8443.
 - The morning login reminder says "Log in from Client accounts or Interactive API".
 - Broker connection failures leave out the system's error number ("Connection refused", not
   "Connection refused (os error 111)"), in the Market Data log too.
@@ -144,3 +169,8 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
   failures (as the approved Strategies preview).
 ### Fixed
 - The status bar wrote "Market Data pC clock behind"; it keeps "PC" in capitals.
+### Security
+- The receiver that faces the internet (ALG-7 part 7b) takes HTTPS only, reads nothing from a
+  sender not on the allowed list, and limits each request to 2 seconds (headers included) and
+  4 KB, with at most 8 connections and 120 requests a minute per sender (K-3).
+- The certificate's private key and the Let's Encrypt account key join the log redaction list.

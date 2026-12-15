@@ -1,16 +1,19 @@
 //! What the engine's integration tests share (brief ALG-3 and ALG-7 test plans): a started engine on its own
-//! throwaway database, data folder and receiver port, with a test clock; messages as TradingView sends them; an
-//! instrument list as if Market Data had downloaded it. Needs `just db-up`; `just test` loads APP_DB_PASSWORD and
-//! APP_DEMO_SECRET from .env.
+//! throwaway database, data folder and receiver port, with a test clock (and, for the alert address, the pretend
+//! certificate authority's directory); messages as TradingView sends them; an instrument list as if Market Data had
+//! downloaded it. Needs `just db-up`; `just test` loads APP_DB_PASSWORD and APP_DEMO_SECRET from .env.
 
 // Each test file is its own crate and uses part of these helpers, so the rest is unused there.
 #![allow(dead_code)]
 
+use std::net::{IpAddr, Ipv4Addr};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use domain::alert_address::LETS_ENCRYPT_DIRECTORY;
 use domain::market_time::ist_timestamp;
+use engine::alert_address::checks::Lookup;
 use engine::clock::{Clock, ManualClock};
 use engine::events::EngineEvent;
 use engine::strategies::{SettingsForm, StrategyForm};
@@ -95,12 +98,22 @@ impl TestApp {
     }
 
     pub async fn start_with(build: Build, at: Timestamp) -> Self {
+        Self::start_on(build, at, None).await
+    }
+
+    /// A development build at 11:24:05 IST on Monday that gets certificates from `acme_directory` (the pretend
+    /// certificate authority's).
+    pub async fn start_with_acme(acme_directory: &str) -> Self {
+        Self::start_on(Build::Development, monday_at(11, 24, 5), Some(acme_directory)).await
+    }
+
+    async fn start_on(build: Build, at: Timestamp, acme_directory: Option<&str>) -> Self {
         let database = format!("trading_test_{}", Uuid::new_v4().simple());
         let mut admin = admin_connection("trading").await;
         sqlx::raw_sql(sqlx::AssertSqlSafe(format!("CREATE DATABASE {database}"))).execute(&mut admin).await.unwrap();
         admin.close().await.unwrap();
         let port = free_port();
-        let data_dir = write_settings(&database, DEV_PORT, port);
+        let data_dir = write_settings_with(&database, DEV_PORT, port, acme_directory);
         let clock = Arc::new(ManualClock::new(at));
         let engine = start_engine(&data_dir, build, &clock).await;
         Self { engine, port, database, data_dir, clock, build }
@@ -109,9 +122,16 @@ impl TestApp {
     /// Stops the engine and starts it again on the same database, settings and clock. The memory key store forgets
     /// every secret code, as the system store would if its entries were taken out.
     pub async fn restart(self) -> Self {
+        self.restart_with(|| ()).await.0
+    }
+
+    /// Like [`TestApp::restart`], doing `meanwhile` while the engine is stopped (such as another program taking a
+    /// port); returns what it returns.
+    pub async fn restart_with<T>(self, meanwhile: impl FnOnce() -> T) -> (Self, T) {
         self.engine.shutdown().await;
+        let kept = meanwhile();
         let engine = start_engine(&self.data_dir, self.build, &self.clock).await;
-        Self { engine, ..self }
+        (Self { engine, ..self }, kept)
     }
 
     pub async fn db(&self) -> PgConnection {
@@ -226,7 +246,16 @@ pub fn options(data_dir: &std::path::Path, build: Build, clock: Option<Arc<dyn C
         },
         product: "Engine test".into(),
         clock,
+        lookup: Some(test_lookup()),
     }
+}
+
+/// The router's public address in tests (a documentation address, RFC 5737).
+pub const PUBLIC_ADDRESS: Ipv4Addr = Ipv4Addr::new(203, 0, 113, 24);
+
+/// The alert domain's lookup in tests: every name points to [`PUBLIC_ADDRESS`], and nothing asks the internet.
+pub fn test_lookup() -> Lookup {
+    Lookup::new(|_| Box::pin(async { Ok(vec![IpAddr::V4(PUBLIC_ADDRESS)]) }))
 }
 
 /// A strategy form: 1-minute candles, every side, the ADC TF times (90 s and 5 min).
@@ -250,15 +279,24 @@ pub fn free_port() -> u16 {
 }
 
 pub fn write_settings(database: &str, db_port: u16, receiver_port: u16) -> PathBuf {
+    write_settings_with(database, db_port, receiver_port, None)
+}
+
+/// The example settings with the test's database and receiver port, the memory key store everywhere and, when given,
+/// another certificate authority.
+pub fn write_settings_with(database: &str, db_port: u16, receiver_port: u16, acme_directory: Option<&str>) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("engine-test-{}", Uuid::new_v4().simple()));
     std::fs::create_dir_all(&dir).unwrap();
     let example = include_str!("../../../../config/settings.example.toml");
-    let text = example
+    let mut text = example
         .replace("name = \"trading\"", &format!("name = \"{database}\""))
         .replace("port = 54329", &format!("port = {db_port}"))
-        .replace("port = 8443", &format!("port = {receiver_port}"))
+        .replace("port = 8442", &format!("port = {receiver_port}"))
         // no system key store in a test run (every store); Market Data and accounts are not set up in these tests
         .replace("key_store = \"system\"", "key_store = \"memory\"");
+    if let Some(directory) = acme_directory {
+        text = text.replace(LETS_ENCRYPT_DIRECTORY, directory);
+    }
     std::fs::write(dir.join("settings.toml"), text).unwrap();
     dir
 }

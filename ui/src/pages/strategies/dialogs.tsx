@@ -4,7 +4,7 @@
 // with) and View script copy (read-only, with Copy).
 import { useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { CalendarDaysIcon, CheckIcon, CirclePlusIcon, CircleXIcon, CopyIcon, InfoIcon, PlusIcon, TriangleAlertIcon, UploadIcon, XIcon } from 'lucide-react'
+import { CalendarDaysIcon, CheckIcon, CirclePlusIcon, CopyIcon, InfoIcon, PlusIcon, TriangleAlertIcon, UploadIcon, XIcon } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
@@ -17,39 +17,13 @@ import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 import { StatusBadge } from '@/components/app/badges'
 import { KeyValues } from '@/components/app/data'
+import { RefusalAlert, refusalOf, type Refusal } from '@/components/app/refusal'
 import { ErrorState } from '@/components/app/states'
-import { DangerAlert, TallDialogContent, WarningAlert } from '@/components/app/surfaces'
+import { TallDialogContent, WarningAlert } from '@/components/app/surfaces'
 import { brand } from '@/lib/brand'
 import { EngineError, engine, type ScriptForm } from '@/lib/engine/api'
 import type { InstrumentOption, InstrumentOptions, PresetView, ScriptText, StrategyView } from '@/lib/engine/types'
 import { fmtDate, fmtDateTime, fmtShortDate } from '@/lib/format'
-
-/** What a refused action says under its dialog: the engine's words and trace id. */
-type Refusal = { detail: string; traceId: string | null }
-
-const refusalOf = (error: unknown): Refusal =>
-  error instanceof EngineError
-    ? { detail: error.problem.detail, traceId: error.problem.trace_id }
-    : { detail: error instanceof Error ? error.message : String(error), traceId: null }
-
-function RefusalAlert({ refusal }: { refusal: Refusal }) {
-  return (
-    <DangerAlert role="alert">
-      <CircleXIcon />
-      <AlertDescription>
-        <span>
-          {refusal.detail}
-          {refusal.traceId && (
-            <span className="text-muted-foreground">
-              {' '}
-              Trace id <span className="font-mono">{refusal.traceId}</span>
-            </span>
-          )}
-        </span>
-      </AlertDescription>
-    </DangerAlert>
-  )
-}
 
 /** A dialog that asks first and says what will happen (standard 17.12); the button names the action, in red. */
 export function ConfirmDialog({

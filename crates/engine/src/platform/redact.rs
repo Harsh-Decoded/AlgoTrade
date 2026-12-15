@@ -5,8 +5,10 @@
 pub const REDACTED: &str = "[redacted]";
 
 /// Parts of a field name that mark its value as sensitive. "token" covers the broker's access token and session token;
-/// "return_address" the address the broker's login returns to, which carries the access token (brief ALG-6 rule E3).
-const SENSITIVE_PARTS: [&str; 16] = [
+/// "return_address" the address the broker's login returns to, which carries the access token (brief ALG-6 rule E3);
+/// "private_key", "key_pem", "pkcs8", "account_key" and "credentials" the certificate's private key and the Let's
+/// Encrypt account key (brief ALG-7 rule G2).
+const SENSITIVE_PARTS: [&str; 24] = [
     "secret",
     "password",
     "passwd",
@@ -23,6 +25,14 @@ const SENSITIVE_PARTS: [&str; 16] = [
     "accesspassword",
     "return_address",
     "returnaddress",
+    "private_key",
+    "privatekey",
+    "key_pem",
+    "keypem",
+    "pkcs8",
+    "account_key",
+    "accountkey",
+    "credentials",
 ];
 
 /// Field names that are sensitive only as a whole word (a part match would hit ordinary words).
@@ -65,6 +75,16 @@ mod tests {
             "secret_code",
             "secretCode",
             "demo_secret",
+            // the certificate's private key and the Let's Encrypt account key (brief ALG-7 rule G2)
+            "private_key",
+            "privateKey",
+            "key_pem",
+            "keyPem",
+            "key_pkcs8",
+            "account_key",
+            "accountKey",
+            "credentials",
+            "acme_credentials",
         ] {
             assert!(is_sensitive_key(name), "{name}");
         }
@@ -73,6 +93,10 @@ mod tests {
         }
         // the message fields of brief ALG-7 rule B2 other than the secret
         for name in ["previous_side", "side_since", "side_since_price", "script_version", "name_in_messages"] {
+            assert!(!is_sensitive_key(name), "{name}");
+        }
+        // the alert address's public parts (brief ALG-7 part 7b)
+        for name in ["domain", "port", "senders", "chain_pem", "certificate", "key_store", "not_after", "issuer"] {
             assert!(!is_sensitive_key(name), "{name}");
         }
     }

@@ -7,7 +7,8 @@ Decision 0027.
 Sections M and N: feature ALG-6 parts 6a (client accounts and the daily broker login) and 6b
 (the account at the broker: the Interactive API screen). Brief:
 .agent/briefs/ALG-6_CLIENT_ACCOUNT_BROKER_LOGIN.txt. Decision 0028.
-Section O: feature ALG-7 part 7a (strategies and the alert mapping). Brief:
+Sections O and P: feature ALG-7 parts 7a (strategies and the alert mapping) and 7b (the alert
+address on the owner's domain and the Received list). Brief:
 .agent/briefs/ALG-7_STRATEGIES_ALERT_MAPPING.txt. Decisions 0029 and 0030.
 Updated: 2026-12-15
 
@@ -770,8 +771,132 @@ O. STRATEGIES AND THE ALERT MAPPING (ALG-7 part 7a; addendum B.1: alert intake; 
       service: e4_a_script_version_without_its_copy_raises_one_notice_in_ten_minutes_and_trading_...
       UI: e4 version differs: the row names the version, Settings says it is not the newest copy, ...
   H1  The header's TradingView light in part 7a: red while the database is down, else grey "This
-      PC only" (no alert address until part 7b), with the last alert's time [PICK 26].
+      PC only" (no alert address until part 7b), with the last alert's time [PICK 26]. With the
+      alert address: see section P, H1.
       UI: lights.test.ts, HeaderLights.test.tsx
+
+P. THE ALERT ADDRESS ON YOUR DOMAIN AND THE RECEIVED LIST (ALG-7 part 7b; addendum B.1: alert
+   intake; standard 10.8 and 10.13: a port open to the internet; rules F, G and H1 of the brief;
+   decision 0030)
+  Where the tests are: domain alert_address::tests; engine alert_address::acme::, ::checks::,
+  ::records::, ::view::, signals::internet:: and signals::received:: unit tests; service:
+  crates/engine/tests/alert_address_service.rs (against tests/fake-acme, the pretend certificate
+  authority) and crates/engine/tests/received_view.rs; tests/fake-acme check:: tests; UI:
+  alertWords.test.ts, TradingViewView.test.tsx, lights.test.ts, HeaderLights.test.tsx,
+  DashboardView.test.tsx, StrategiesView.test.tsx; end-to-end: ui/e2e/app.e2e.mjs ("TradingView
+  alerts: the alert address saved, its certificate from the pretend certificate authority, ...").
+  Not provable here: the owner's domain, router and firewall, and a real TradingView alert (the
+  owner's PC, brief TEST PLAN; K-32).
+  F1  Alerts come straight to this PC on the owner's own domain, with no tunnel. The alert domain
+      is a name under that domain, kept in lower case; it must point to a static public IPv4
+      address (TradingView does not send to IPv6) [flow answer 4, decision 0030].
+      domain alert_address::tests::f1_takes_a_name_under_the_owners_domain_in_lower_case
+      domain alert_address::tests::f1_refuses_what_is_not_a_domain_name
+      engine alert_address::checks::tests::f1_an_ipv6_only_domain_is_named_as_such
+  F2  TradingView sends only to ports 80 and 443, from 52.89.214.238, 34.212.75.30, 54.218.53.128
+      and 52.32.178.7 (TradingView's documents, read 2026-12-15). Used by F3 and F5.
+  F3  HTTPS only: https://<alert domain>/hooks/tradingview on public port 443, which the router
+      forwards to a port on this PC from 1024 to 65535 (8443 in the screens), not the local
+      receiver's port; no plain listener faces the internet [standard 10.8, PICK 20].
+      domain alert_address::tests::f3_takes_a_port_from_1024_to_65535_other_than_the_local_receivers
+      engine signals::internet::tests::f3_answers_https_only_for_the_saved_domain_with_a_certificate
+      service: f3_f4_gets_the_certificate_after_the_agreement_and_answers_https_for_the_domain_only
+      service: f3_a_port_in_use_is_refused_on_save_and_one_taken_at_start_shows_until_check_again
+      engine alert_address::view::tests::f3_h1_a_port_that_cannot_listen_is_red_even_with_a_certificate
+  F4  The certificate comes from Let's Encrypt through the TLS-ALPN-01 check (RFC 8737) on public
+      port 443. The Subscriber Agreement is agreed once on the Setup tab; no email. A failed first
+      certificate shows Let's Encrypt's own reason and is tried again only on "Get certificate";
+      after 5 failed checks in an hour the next try waits until the hour is up. Cancel stops a try
+      [Q-15].
+      tests/fake-acme check::tests::takes_the_answer_rfc_8737_describes (and the three beside it)
+      engine alert_address::acme::tests::the_check_certificate_carries_the_digest
+      engine signals::internet::tests::f4_lets_the_check_through_only_for_its_domain
+      engine alert_address::view::tests::f4_h1_a_failed_check_is_red_with_lets_encrypts_words
+      service: f3_f4_gets_the_certificate_after_the_agreement_and_answers_https_for_the_domain_only
+      service: f4_a_failed_check_is_red_with_lets_encrypts_reason_alerts_at_once_and_is_not_tried_again
+      service: f4_five_failed_checks_in_an_hour_hold_the_next_try_until_the_hour_is_up
+      service: cancel_stops_the_try_closes_the_check_and_leaves_the_address_ready
+      service: a_restart_that_lost_the_keys_shows_the_key_missing_and_a_new_certificate_needs_the_...
+      UI: f4 ready: Get certificate waits for the Subscriber Agreement; certificate failed: Let's
+      Encrypt's words, the checks used, and the limit once reached
+  F5  Allowed senders: TradingView's four addresses by default (IPv4, each once, at least one).
+      Any other sender is dropped before its request is read, counted per day, with one log line
+      per address per hour. While a certificate is being got, the authority's checks are let
+      through for the TLS handshake only. A change is audited [PICK 21].
+      domain alert_address::tests::f5_starts_with_tradingviews_four_addresses
+      domain alert_address::tests::f5_takes_ipv4_addresses_once_each_and_keeps_at_least_one
+      engine signals::internet::tests::f5_counts_dropped_addresses_per_day
+      engine alert_address::view::tests::f5_senders_show_who_and_their_last_message
+      service: f5_drops_a_sender_not_in_the_list_before_anything_is_read_but_lets_the_check_through_...
+      UI: the allowed senders' own checks (rule F5)
+  F6  The local receiver stays on 127.0.0.1 for "just send-alert" and the tests, moved to port
+      8442 (settings [alert_receiver]) [decided 0012, PICK 22].
+      engine platform::config::tests::reads_the_documented_example_settings
+  F7  The Setup tab's six steps show what this PC can see: what the domain points to, the port
+      listening here, the router and firewall (proved only by Let's Encrypt's check), the
+      certificate and TradingView's first message [PICK 23].
+      engine alert_address::checks::tests::f7_reads_the_domains_ipv4_addresses
+      engine alert_address::checks::tests::f7_a_name_that_does_not_resolve_says_why
+      engine alert_address::view::tests::f4_steps_3_and_4_are_proved_by_a_got_certificate_for_this_...
+      UI: the set-up steps (rules F3, F4, F7)
+  F8  Renewal once a third of the certificate's life is left, or earlier when Let's Encrypt's
+      renewal information asks; a failed renewal is tried every 6 hours and alerts once a day when
+      fewer than 14 days are left. The keys stay in the key store, the certificate in the database
+      [PICK 24].
+      domain alert_address::tests::f8_renews_once_a_third_of_the_life_is_left
+      domain alert_address::tests::f8_renews_earlier_when_lets_encrypt_asks
+      domain alert_address::tests::f8_retries_a_failed_renewal_after_6_hours
+      domain alert_address::tests::f8_alerts_once_a_day_when_fewer_than_14_days_are_left
+      engine alert_address::acme::tests::f8_an_unreachable_authority_is_said_in_a_few_words_...
+      engine alert_address::view::tests::f8_h1_renewal_failing_turns_amber_under_14_days_left
+      engine alert_address::view::tests::f8_an_expired_certificate_or_a_missing_key_is_red
+      engine platform::config::tests::f8_the_alert_address_key_store_and_certificate_authority_...
+      service: f8_renews_when_a_third_of_the_life_is_left_naming_the_certificate_it_replaces
+      service: f8_a_failing_renewal_retries_every_6_hours_and_alerts_once_a_day_under_14_days
+      UI: f8 renewal failing: amber, the days left, the retries and Renew now
+  F9  The internet listener answers only POST /hooks/tradingview, with the same checks C1-C10 as
+      the local receiver; each request must arrive whole (headers too) within 2 seconds with at
+      most 4 KB of body; at most 8 connections at once; 120 requests a minute per sender
+      [standard 9.4 and 10.9, PICK 25; closes K-3].
+      engine signals::internet::tests::f9_allows_120_requests_a_minute_per_sender
+      service: f9_a_request_must_arrive_within_2_seconds_and_carry_at_most_4_kb
+      service: f3_f4_... (another domain is refused; GET answers 405, another path 404)
+  F10 The domain and port, the sender list, the Let's Encrypt account (the agreement) and every
+      certificate got are audited: receiver.address_changed, receiver.senders_changed,
+      certificate.account_made, certificate.got [addendum D.3].
+      service: f3_f4_gets_the_certificate_after_the_agreement_and_answers_https_for_the_domain_only
+  G1  Nothing trades: accepted messages end in "No action: no strategy runs yet" (as C9).
+  G2  The certificate's private key and the Let's Encrypt account key join the log redaction list
+      and never reach the database, a log or the screen (the screen says where the key is kept)
+      [standard 8.4].
+      engine platform::redact::tests::marks_secrets_tokens_passwords_and_account_numbers
+      service: f3_f4_... (no private key in the audit rows, the certificate rows or the account row)
+      end-to-end: the Private key line names its store, never the key
+  G3  Nothing is deleted: the address, the account, every certificate and every try are kept;
+      database triggers refuse deletes (Q-3 open) [addendum D.6]. Migration 0006.
+  H1  The header's TradingView light and the Dashboard's Alert receiver signal, from part 7b:
+      red while alerts are refused (database not reachable) or the address is saved but not
+      working (no certificate, the port cannot listen, the certificate expired or its key is
+      missing); grey "This PC only" while no address is saved or it waits for its first
+      certificate; amber while the first certificate is being got, while an alert row is quiet
+      past its strategy's alert time in market hours (named; it comes first), or while renewal is
+      failing with fewer than 14 days left; green otherwise with the last message time [PICK 26].
+      engine alert_address::view::tests::h1_... (six tests) and f3_h1_, f4_h1_, f8_h1_ above
+      UI: lights.test.ts, HeaderLights.test.tsx, alertWords.test.ts (h1 ...), DashboardView.test.tsx
+  R1  The Received tab: today's messages, newest first, 100 a page, with the result, why and the
+      decision; chips with the day's counts by result; search by text or decision number. One
+      message in full: who sent it and how fast it was answered, the side facts and the script
+      version (for a followed message), the checks C1-C10 up to the one that decided, and the
+      message as received with the secret code's value replaced [brief USER FLOW 5].
+      engine signals::received::tests::c1_c9_an_accepted_message_passed_every_check_as_the_...
+      engine signals::received::tests::c3_c8_the_checks_stop_at_the_one_that_decided
+      engine signals::received::tests::c5_c7_candle_checks_say_how_early_or_late
+      engine signals::received::tests::searches_a_decision_by_number_and_text_literally
+      engine signals::received::tests::f5_tells_tradingview_this_pc_and_other_senders_apart
+      service: lists_todays_messages_newest_first_with_the_days_counts_filters_and_search
+      service: details_show_the_checks_up_to_the_one_that_decided_and_the_body_without_the_secret
+      service: reads_a_busy_day_a_page_at_a_time
+      UI: TradingView alerts: Received (five tests); the Received tab's words (rules C1-C10, E4)
 
 FAILURE HANDLING ACROSS RULES (safety rules 1, 3-5; addendum C.9, C.13)
   Safety rule 1, margin short before an entry, a reverse, a roll or a hedge: nothing is sent,
@@ -795,7 +920,8 @@ SAFETY RULES 1-15 (plan p.19-20)
   7 Order splitting .......... D4
   8 Maximum loss ............. G1-G3
   9 Finished candles only .... a TradingView alert setting; nothing in the app
-  10 Genuine alerts only ..... alert intake (ALG-3): crates/domain/src/alert.rs, secret.rs
+  10 Genuine alerts only ..... alert intake (ALG-3): crates/domain/src/alert.rs, secret.rs;
+                              O (C1-C10) and P (F3, F5, F9)
   11 One position per strategy A8
   12 Daily instrument list ... K (L1-L10), ALG-5 part 5b
   13 Held only when filled ... A3, A4

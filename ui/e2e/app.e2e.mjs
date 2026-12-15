@@ -9,9 +9,12 @@
 // the Dashboard's Interactive API signal says it is logged in, and Log out asks first (part 6b). On Strategies, ADC TF
 // is added from its preset with a NIFTY alert; a message with a wrong secret code and one for an instrument without
 // an alert are rejected and counted where they belong; the DEMO strategy is marked, and the Dashboard's Alert receiver
-// signal says This PC only (brief ALG-7 part 7a).
+// signal says This PC only (brief ALG-7 part 7a). On TradingView alerts, the alert address is saved with its port, the
+// certificate is got from the pretend certificate authority (tests/fake-acme, made-up certificates only), the header
+// light and the Dashboard signal follow it, and the Received tab lists the earlier messages with their details, the
+// secret code removed (part 7b).
 //
-// Run them with "just e2e", which builds the app and the pretend XTS first. Needs "just db-up", tauri-driver ("cargo
+// Run them with "just e2e", which builds the app, the pretend XTS and the pretend certificate authority first. Needs "just db-up", tauri-driver ("cargo
 // install tauri-driver --locked") and, on Linux, WebKitWebDriver on PATH (package webkit2gtk-driver or the WebKitGTK
 // build). The WebDriver calls are plain HTTP (W3C WebDriver), so the tests need no npm package. They never talk to a
 // broker: the pretend XTS has made-up prices and its own made-up key.
@@ -27,6 +30,9 @@ const ROOT = resolve(import.meta.dirname, '../..')
 const EXE = process.platform === 'win32' ? '.exe' : ''
 const APP = join(ROOT, 'target', 'debug', `desktop${EXE}`)
 const FAKE_XTS = join(ROOT, 'target', 'debug', `fake-xts${EXE}`)
+const FAKE_ACME = join(ROOT, 'target', 'debug', `fake-acme${EXE}`)
+/** The alert domain of the test: the pretend certificate authority checks it on this computer, whatever its name. */
+const ALERT_DOMAIN = 'alerts.yourdomain.example'
 /** The pretend XTS's own made-up key and secret (tests/fake-xts). */
 const FAKE_KEY = 'pretend-key'
 const FAKE_SECRET = 'pretend-secret'
@@ -149,8 +155,8 @@ const dialogText = "return document.querySelector('[role=dialog]')?.innerText ??
 const lightLabels = "return [...document.querySelectorAll('header [role=img]')].map((e) => e.getAttribute('aria-label'))"
 /**
  * Opens the page with this Ctrl number (Ctrl 1 Dashboard, Ctrl 2 Market Data, Ctrl 3 Instruments, Ctrl 4 Client
- * accounts, Ctrl 5 Interactive API, Ctrl 6 Strategies), once the app shell is up, so that a test run on its own does
- * not press the keys before the app listens for them.
+ * accounts, Ctrl 5 Interactive API, Ctrl 6 Strategies, Ctrl 7 TradingView alerts), once the app shell is up, so that a
+ * test run on its own does not press the keys before the app listens for them.
  */
 async function openPage(digit) {
   await waitFor('the app shell', () => browser.script("return !!document.querySelector('[data-region=topbar]')"))
@@ -168,6 +174,12 @@ const pressDialogButton = (label) =>
 /** The texts of the body rows of the table with this accessible name. */
 const rowsOf = (table) =>
   browser.script("return [...document.querySelectorAll('table')].filter((t) => t.getAttribute('aria-label') === arguments[0]).flatMap((t) => [...t.querySelectorAll('tbody tr')]).map((r) => r.innerText)", [table])
+/** Sets a text field's value as typing would (an input event React hears), replacing what it held. */
+const setField = (css, value) =>
+  browser.script(
+    "const el = document.querySelector(arguments[0]); if (!el) return false; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, arguments[1]); el.dispatchEvent(new Event('input', { bubbles: true })); return true",
+    [css, value],
+  )
 /** Clicks the open menu's item with exactly this label; false when there is none. */
 const pressMenuItem = (label) =>
   browser.script("const m = [...document.querySelectorAll('[role=menuitem]')].find((e) => e.innerText.trim() === arguments[0]); m?.click(); return !!m", [label])
@@ -179,6 +191,8 @@ let dataDir
 let receiverPort
 let fakeXts
 let fakeXtsPort
+let fakeAcme
+let alertPort
 
 before(async () => {
   assert.ok(existsSync(APP), `no app at ${APP}: run "just e2e", which builds it first`)
@@ -188,17 +202,24 @@ before(async () => {
   assert.ok(existsSync(FAKE_XTS), `no pretend XTS at ${FAKE_XTS}: run "just e2e", which builds it first`)
   fakeXtsPort = await freePort()
   fakeXts = spawn(FAKE_XTS, ['--port', String(fakeXtsPort), '--auto-login'], { stdio: ['ignore', 'ignore', 'inherit'] })
+  assert.ok(existsSync(FAKE_ACME), `no pretend certificate authority at ${FAKE_ACME}: run "just e2e", which builds it first`)
+  const fakeAcmePort = await freePort()
+  alertPort = await freePort()
+  fakeAcme = spawn(FAKE_ACME, ['--port', String(fakeAcmePort), '--check-port', String(alertPort)], { stdio: ['ignore', 'ignore', 'inherit'] })
   database = devtool('test-db', 'create')
   receiverPort = await freePort()
   dataDir = mkdtempSync(join(tmpdir(), 'app-e2e-'))
   const example = readFileSync(join(ROOT, 'config', 'settings.example.toml'), 'utf8')
   // the keys of the pretend XTS (Market Data and client accounts) stay in memory: the test never writes to this
   // computer's key store
+  // and so do the Let's Encrypt account key and the certificate's key, which come from the pretend certificate authority
+  const directory = `http://127.0.0.1:${fakeAcmePort}/directory`
   const settings = example
     .replace('name = "trading"', `name = "${database}"`)
-    .replace('port = 8443', `port = ${receiverPort}`)
+    .replace('port = 8442', `port = ${receiverPort}`)
     .replaceAll('key_store = "system"', 'key_store = "memory"')
-  assert.ok(settings.includes(database) && settings.includes(String(receiverPort)) && settings.includes('key_store = "memory"'))
+    .replace('acme_directory = "https://acme-v02.api.letsencrypt.org/directory"', `acme_directory = "${directory}"`)
+  assert.ok(settings.includes(database) && settings.includes(String(receiverPort)) && settings.includes('key_store = "memory"') && settings.includes(directory))
   writeFileSync(join(dataDir, 'settings.toml'), settings)
 
   const [driverPort, nativePort] = [await freePort(), await freePort()]
@@ -216,6 +237,7 @@ after(async () => {
   await browser?.stop()
   driver?.kill()
   fakeXts?.kill()
+  fakeAcme?.kill()
   if (database) devtool('test-db', 'drop', database)
   if (dataDir) rmSync(dataDir, { recursive: true, force: true })
 })
@@ -508,4 +530,67 @@ test('Strategies: ADC TF added from its preset with a NIFTY alert, messages chec
     return /Alert receiver\s+This PC only/.test(health) ? health : null
   })
   t.diagnostic(signals.replace(/\s+/g, ' '))
+})
+
+test('TradingView alerts: the alert address saved, its certificate from the pretend certificate authority, the light and signal, and the Received tab', async (t) => {
+  await openPage(7)
+  // before an address is saved: alerts come from this PC only, and the steps ask for the domain and the port
+  await waitFor('the Setup tab before an address', async () => /Not set up\s+Until it is, alerts reach/.test(await browser.script(pageText)))
+  const steps = () => browser.script("return document.querySelector('[aria-label=\"Set-up steps\"]')?.innerText ?? ''")
+  assert.match(await steps(), /Alert domain/)
+  await browser.type('input[aria-label="Alert domain"]', ALERT_DOMAIN)
+  assert.ok(await setField('input[aria-label="Port on this PC"]', String(alertPort)), 'step 2 has the port field')
+  assert.ok(await pressButton('Save'), 'the steps have Save')
+  await waitFor('the address saved and listening', async () => {
+    const page = await browser.script(pageText)
+    return page.includes(`https://${ALERT_DOMAIN}/hooks/tradingview`) && /Waiting for the certificate/.test(page) && new RegExp(`Port on this PC\\s+${alertPort}\\s+·\\s+listening since`).test(page)
+  })
+  assert.match(await browser.script(pageText), /Alert address saved/)
+
+  // step 5: Get certificate waits for the Subscriber Agreement, then the pretend certificate authority checks this PC
+  assert.equal(await pressButton('Get certificate'), false, 'Get certificate waits for the agreement')
+  assert.ok(await browser.script("const c = document.querySelector('[aria-label=\"Set-up steps\"] [role=checkbox]'); c?.click(); return !!c"), 'step 5 has the agreement box')
+  await waitFor('Get certificate enabled', () => pressButton('Get certificate'))
+  const askedAt = Date.now()
+  const working = await waitFor('the certificate got', async () => {
+    const page = await browser.script(pageText)
+    return /Ready\s+No message yet/.test(page) ? page : null
+  })
+  t.diagnostic(`certificate got ${Date.now() - askedAt} ms after Get certificate`)
+  assert.match(working, /Valid\s+\w{3} \d{1,2} \w{3} \d{4} \d\d:\d\d to \w{3} \d{1,2} \w{3} \d{4} \d\d:\d\d IST/)
+  assert.match(working, /Private key\s+in memory only \(development setting\)/)
+  assert.doesNotMatch(working, /BEGIN|PRIVATE KEY-/)
+  // the allowed senders start as TradingView's four
+  const senders = await rowsOf('Allowed senders')
+  assert.deepEqual(senders.map((row) => row.split(/\s+/)[0]), ['52.89.214.238', '34.212.75.30', '54.218.53.128', '52.32.178.7'])
+
+  // the header light and the Dashboard signal follow the address (brief H1)
+  const tradingView = await waitFor('the TradingView light', async () => (await browser.script(lightLabels)).find((label) => label.startsWith(`TradingView: alerts arrive at ${ALERT_DOMAIN}`)))
+  t.diagnostic(tradingView)
+
+  // the Received tab: the earlier tests' messages from this PC, newest first, each with its result
+  await browser.script("[...document.querySelectorAll('[role=tab]')].find((b) => b.innerText.startsWith('Received'))?.click()")
+  const received = await waitFor('the received messages', async () => {
+    const rows = await rowsOf('Alerts received today')
+    return rows.some((row) => /DEMO\s+NIFTY/.test(row)) ? rows : null
+  })
+  t.diagnostic(`${received.length} messages on the Received tab`)
+  assert.ok(received.some((row) => /DEMO\s+BANKNIFTY[\s\S]*Rejected/.test(row)), 'the message for BANKNIFTY is listed as rejected')
+  // one message in full: the body as received, the secret code removed
+  assert.ok(await browser.script("const b = document.querySelector('[aria-label^=\"Details of the alert received at\"]'); b?.click(); return !!b"), 'each row has Details')
+  const detail = await waitFor('the details sheet', async () => {
+    const text = await browser.script(dialogText)
+    return /Message as received, secret code removed\s+\{/.test(text) ? text : null
+  })
+  // the body as stored, the secret code's value replaced (rule C5)
+  assert.match(detail, /"secret": "\[redacted\]"/)
+  assert.ok(!detail.includes(process.env.APP_DEMO_SECRET), 'the secret code never shows')
+  await browser.script("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))")
+
+  await openPage(1)
+  const signal = await waitFor('the Alert receiver signal', async () => {
+    const health = await browser.script("return document.querySelector('[role=group][aria-label=Health]')?.innerText ?? ''")
+    return /Alert receiver\s+Ready/.test(health) ? health : null
+  })
+  t.diagnostic(signal.replace(/\s+/g, ' '))
 })

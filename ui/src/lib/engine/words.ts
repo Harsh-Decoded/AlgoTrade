@@ -2,7 +2,7 @@
 // event. Pure, unit-tested.
 import type { ReceiptRow } from './types'
 
-/** The receiver's address as host and port: "127.0.0.1:8443/hooks/tradingview" → "127.0.0.1:8443". */
+/** The receiver's address as host and port: "127.0.0.1:8442/hooks/tradingview" → "127.0.0.1:8442". */
 export const hostPort = (address: string) => address.split('/')[0] ?? address
 
 /** The decision id as shown everywhere: D-1046. */

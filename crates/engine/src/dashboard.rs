@@ -65,7 +65,8 @@ pub async fn snapshot(pool: &PgPool, now: Timestamp, health: Health) -> Result<D
     Ok(DashboardSnapshot { health, receipts, counts, day_start, row_limit: ROW_LIMIT })
 }
 
-fn receipt_from_row(row: &sqlx::postgres::PgRow) -> Result<ReceiptRow, sqlx::Error> {
+/// A receipt and its decision from a row that selects the columns of [`snapshot`]'s query.
+pub(crate) fn receipt_from_row(row: &sqlx::postgres::PgRow) -> Result<ReceiptRow, sqlx::Error> {
     let outcome: String = row.try_get("outcome")?;
     let outcome = Outcome::parse(&outcome)
         .ok_or_else(|| sqlx::Error::Decode(format!("unknown receipt outcome {outcome}").into()))?;

@@ -24,13 +24,15 @@ use uuid::Uuid;
 
 use domain::code::Code;
 use domain::instruments::Exchange;
-use domain::strategy::{CandleLength, Preset, SECRET_CODE_LEN, Sides, StrategyName, check_watch_times};
+use domain::strategy::{
+    CandleLength, Preset, RowLight, SECRET_CODE_LEN, Sides, StrategyName, check_watch_times, row_light,
+};
 use domain::watch::WatchSettings;
 
 use self::problems::{invalid, key_store_problem, name_taken, not_found, save_failed, unavailable};
 use self::records::{AlertRow, Change, StrategyRow};
 pub use self::rows::{InstrumentOption, InstrumentOptions, ScriptForm, ScriptText, ValueForm};
-use self::view::{StrategiesView, ViewInput};
+use self::view::{QuietRow, StrategiesView, ViewInput};
 use crate::audit::Actor;
 use crate::clock::{Clock, start_of_market_day};
 use crate::events::{EngineEvent, EventBus};
@@ -57,7 +59,7 @@ pub struct StrategiesDeps {
     pub mode: TradingMode,
     /// Rule A13: the DEMO strategy's secret code, in a development build whose settings give APP_DEMO_SECRET.
     pub demo: Option<Secret>,
-    /// Where the local receiver listens, such as "127.0.0.1:8443/hooks/tradingview".
+    /// Where the local receiver listens, such as "127.0.0.1:8442/hooks/tradingview".
     pub receiver: String,
 }
 
@@ -288,6 +290,37 @@ impl Strategies {
             key_store: self.deps().keys.kind().as_str(),
             receiver: self.deps().receiver.clone(),
         }))
+    }
+
+    /// Rule H1 (PICK 26): the alert rows quiet past their strategy's alert time during market hours, in the order the
+    /// Strategies screen lists them. Outside market hours none is, and nothing is read.
+    pub async fn quiet_rows(&self) -> Result<Vec<QuietRow>, sqlx::Error> {
+        let moment = self.deps().calendar.trading.moment(self.deps().clock.now());
+        if !moment.is_market_open() {
+            return Ok(Vec::new());
+        }
+        let pool = &self.deps().pool;
+        let strategies = records::load_strategies(pool).await?;
+        let rows = records::load_rows(pool).await?;
+        let last = activity::last_accepted(pool).await?;
+        let book = Arc::clone(&self.inner.book.borrow());
+        let mut quiet = Vec::new();
+        for strategy in strategies.iter().filter(|strategy| strategy.retired_at.is_none()) {
+            if !book.entries().iter().any(|entry| entry.strategy_id == strategy.strategy_id) {
+                continue;
+            }
+            for row in rows.iter().filter(|row| row.strategy_id == strategy.strategy_id) {
+                let last_accepted = last.get(&row.alert_row_id).map(|last| last.received_at);
+                if let RowLight::Quiet { last_today } = row_light(last_accepted, &moment, &strategy.watch) {
+                    quiet.push(QuietRow {
+                        strategy: strategy.name.to_string(),
+                        instrument: row.instrument.clone(),
+                        last_today,
+                    });
+                }
+            }
+        }
+        Ok(quiet)
     }
 
     /// Rules A5-A10: a new strategy with a new secret code. The code goes to the key store first; if the strategy

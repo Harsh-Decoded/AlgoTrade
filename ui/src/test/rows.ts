@@ -1,6 +1,9 @@
 // Test data builders for the engine's rows (standard 13.8). Fake values only.
 import type {
+  AlertAddressStatus,
+  AlertAddressView,
   AlertRowView,
+  CertificateBrief,
   AccountView,
   AccountsStatus,
   BrokerView,
@@ -25,6 +28,9 @@ import type {
   PresetView,
   PricesView,
   ReceiptRow,
+  ReceivedDetail,
+  ReceivedPage,
+  ReceivedRow,
   ScriptCopyView,
   SpotRow,
   StrategiesView,
@@ -81,14 +87,14 @@ export const accepted = (over: Partial<ReceiptRow> = {}): ReceiptRow =>
 export const healthy: Health = {
   database: { state: 'up', since: '2026-12-14T04:40:00Z', server: 'PostgreSQL 18.7 on 127.0.0.1:54329' },
   receiver: 'listening',
-  receiver_address: '127.0.0.1:8443/hooks/tradingview',
+  receiver_address: '127.0.0.1:8442/hooks/tradingview',
   recheck_secs: 5,
 }
 
 export const databaseLost: Health = {
   database: { state: 'down', since: '2026-12-14T05:54:40Z', problem: 'connection refused' },
   receiver: 'refusing',
-  receiver_address: '127.0.0.1:8443/hooks/tradingview',
+  receiver_address: '127.0.0.1:8442/hooks/tradingview',
   recheck_secs: 5,
 }
 
@@ -752,7 +758,7 @@ export function strategiesView(over: Partial<StrategiesView> = {}): StrategiesVi
     strategies: [strategyView(), emaBandView(), trendView()],
     presets: PRESETS,
     key_store: 'system',
-    receiver: '127.0.0.1:8443/hooks/tradingview',
+    receiver: '127.0.0.1:8442/hooks/tradingview',
     market_open: true,
     next_open: '2026-12-16T03:45:00Z',
     ...over,
@@ -775,6 +781,172 @@ export function instrumentOptions(over: Partial<InstrumentOptions> = {}): Instru
       instrumentOption({ name: 'FINNIFTY', name_in_messages: 'FINNIFTY', picked: false }),
       instrumentOption({ exchange: 'BSE', name: 'SENSEX', name_in_messages: 'SENSEX' }),
       instrumentOption({ name: 'RELIANCE', kind: 'stock', picked: false, name_in_messages: 'RELIANCE' }),
+    ],
+    ...over,
+  }
+}
+
+// ---- The alert address and the Received tab (brief ALG-7 part 7b): the preview's sample, alerts.yourdomain.example on
+// port 8443, its certificate got on Mon 14 Dec 2026 at 16:12 IST, at Tue 15 Dec 2026 11:24 IST.
+
+export const TRADINGVIEW_SENDERS = ['52.89.214.238', '34.212.75.30', '54.218.53.128', '52.32.178.7']
+
+export function certificateBrief(over: Partial<CertificateBrief> = {}): CertificateBrief {
+  return {
+    domain: 'alerts.yourdomain.example',
+    issuer: 'Let’s Encrypt',
+    not_before: '2026-12-14T10:42:00Z',
+    not_after: '2027-03-14T10:42:00Z',
+    length_days: 90,
+    days_left: 88,
+    renew_from: '2027-02-12T10:42:00Z',
+    window: null,
+    got_at: '2026-12-14T10:42:05Z',
+    ...over,
+  }
+}
+
+/** The alert address working: the certificate in place, ADC TF's NIFTY message at 11:24:01 IST answered in 3 ms. */
+export function addressStatus(over: Partial<AlertAddressStatus> = {}): AlertAddressStatus {
+  return {
+    state: { state: 'working' },
+    light: { level: 'ok', code: 'working', text: 'TradingView: alerts arrive at alerts.yourdomain.example; last message 11:24:01 IST' },
+    domain: 'alerts.yourdomain.example',
+    port: 8443,
+    address: 'https://alerts.yourdomain.example/hooks/tradingview',
+    local_receiver: '127.0.0.1:8442',
+    getting: null,
+    certificate: certificateBrief(),
+    renewal: null,
+    last_message: { at: '2026-12-15T05:54:01.087Z', strategy: 'ADC TF', instrument: 'NIFTY', handled_us: 3000 },
+    quiet: [],
+    latest: null,
+    ...over,
+  }
+}
+
+/** Before anything is saved (all of part 7a): alerts reach the app only from this PC. */
+export const notSetStatus = (over: Partial<AlertAddressStatus> = {}): AlertAddressStatus =>
+  addressStatus({
+    state: { state: 'not_set' },
+    light: { level: 'off', code: 'this_pc_only', text: 'TradingView: listening on this PC only (127.0.0.1:8442)' },
+    domain: null,
+    port: null,
+    address: null,
+    certificate: null,
+    last_message: null,
+    ...over,
+  })
+
+/** The Setup tab of the working address, on Tue 15 Dec 2026 at 11:24 IST with the market open. */
+export function addressView(over: Partial<AlertAddressView> = {}): AlertAddressView {
+  const last = ['2026-12-15T05:54:01Z', '2026-12-15T05:50:01Z', '2026-12-15T05:53:01Z', '2026-12-15T05:48:01Z']
+  return {
+    status: addressStatus(),
+    local_port: 8442,
+    suggested_port: 8443,
+    dns: { state: 'points_to', addresses: ['203.0.113.24'], checked_at: '2026-12-15T05:50:00Z' },
+    lan_address: '192.168.1.20',
+    listening_since: '2026-12-15T03:10:15Z',
+    proved_at: '2026-12-14T10:42:00Z',
+    failed_checks: 0,
+    checks_free_at: null,
+    agreed: { at: '2026-12-14T10:41:00Z', terms_url: 'https://letsencrypt.org/documents/LE-SA-v1.6-August-18-2025.pdf' },
+    terms_url: 'https://letsencrypt.org/documents/LE-SA-v1.6-August-18-2025.pdf',
+    senders: TRADINGVIEW_SENDERS.map((address, i) => ({ address, tradingview: true, last_message: last[i]! })),
+    senders_are_tradingview: true,
+    tradingview_senders: TRADINGVIEW_SENDERS,
+    max_senders: 16,
+    dropped_today: { total: 41, addresses: 7 },
+    first_message: { at: '2026-12-15T03:46:01Z', strategy: 'ADC TF', instrument: 'NIFTY', handled_us: 2000 },
+    market_open: true,
+    next_open: '2026-12-16T03:45:00Z',
+    key_store: 'system',
+    ...over,
+  }
+}
+
+/** Mon 14 Dec 2026 after the close: nothing saved yet, no Let's Encrypt account. */
+export const notSetView = (over: Partial<AlertAddressView> = {}): AlertAddressView =>
+  addressView({
+    status: notSetStatus(),
+    dns: null,
+    listening_since: null,
+    proved_at: null,
+    agreed: null,
+    senders: TRADINGVIEW_SENDERS.map((address) => ({ address, tradingview: true, last_message: null })),
+    dropped_today: { total: 0, addresses: 0 },
+    first_message: null,
+    market_open: false,
+    next_open: '2026-12-15T03:45:00Z',
+    ...over,
+  })
+
+/** Domain and port saved at 16:10:30 IST; the certificate not asked for yet. */
+export const readyView = (over: Partial<AlertAddressView> = {}): AlertAddressView =>
+  notSetView({
+    status: addressStatus({
+      state: { state: 'ready' },
+      light: { level: 'off', code: 'this_pc_only', text: 'TradingView: listening on this PC only (127.0.0.1:8442)' },
+      certificate: null,
+      last_message: null,
+    }),
+    dns: { state: 'points_to', addresses: ['203.0.113.24'], checked_at: '2026-12-14T10:40:31Z' },
+    listening_since: '2026-12-14T10:40:30Z',
+    ...over,
+  })
+
+/** One message to the receiver. */
+export function receivedRow(over: Partial<ReceivedRow> = {}): ReceivedRow {
+  return {
+    ...accepted({
+      received_at: '2026-12-15T05:54:01.087Z',
+      strategy: 'ADC TF',
+      instrument: 'NIFTY',
+      side: 'long',
+      candle_time: '2026-12-15T05:53:00Z',
+      decision_id: 404,
+      handled_us: 3000,
+      decision: noAction({ decided_at: '2026-12-15T05:54:01.090Z' }),
+    }),
+    from: '52.89.214.238',
+    sender: 'trading_view',
+    candle_end: '2026-12-15T05:54:00Z',
+    ...over,
+  }
+}
+
+/** A page of today's messages; the counts are these rows'. */
+export function receivedPage(rows: ReceivedRow[], over: Partial<ReceivedPage> = {}): ReceivedPage {
+  const counts = { all: rows.length, traded: 0, no_action: 0, ignored: 0, rejected: 0 }
+  for (const r of rows) {
+    if (r.outcome === 'accepted') counts.no_action += 1
+    else counts[r.outcome] += 1
+  }
+  return { rows, counts, first_at: rows[rows.length - 1]?.received_at ?? null, ever: rows.length > 0, day_start: '2026-12-14T18:30:00Z', more: false, ...over }
+}
+
+/** One message in full: the newest copy's version, every check passed. */
+export function receivedDetail(over: Partial<ReceivedDetail> = {}): ReceivedDetail {
+  return {
+    ...receivedRow(),
+    http_status: 200,
+    // as the engine stores it: compact, keys in order, the secret code's value replaced (rule C5)
+    body: '{"candle_time":"2026-12-15T11:23:00+05:30","instrument":"NIFTY","previous_side":"Short","script_version":"2026-12-14.1","secret":"[redacted]","side":"Long","side_since":"2026-12-15T09:42:00+05:30","side_since_price":"24180.55","strategy":"ADC TF"}',
+    message: {
+      previous_side: 'short',
+      side_since: '2026-12-15T04:12:00Z',
+      side_since_price: '24180.5500',
+      script_version: '2026-12-14.1',
+      version: { state: 'newest_copy' },
+    },
+    checks: [
+      { passed: true, text: 'From an allowed sender (TradingView)' },
+      { passed: true, text: 'Every field present and valid' },
+      { passed: true, text: 'ADC TF, active; right secret code; Long is a side it sends' },
+      { passed: true, text: 'NIFTY has an alert on ADC TF' },
+      { passed: true, text: 'On ADC TF’s candles; finished at 11:24:00; came 1.1 s later' },
+      { passed: true, text: 'A new candle (the newest before it was 11:22, D-403)' },
     ],
     ...over,
   }

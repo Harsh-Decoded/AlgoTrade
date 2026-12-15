@@ -82,6 +82,17 @@ pub fn run() {
             commands::strategy_alert_remove,
             commands::strategy_script_add,
             commands::strategy_script,
+            commands::alert_address_status,
+            commands::alert_address_view,
+            commands::alert_address_save,
+            commands::alert_address_save_senders,
+            commands::alert_address_get_certificate,
+            commands::alert_address_open_terms,
+            commands::alert_address_renew_now,
+            commands::alert_address_cancel,
+            commands::alert_address_check_again,
+            commands::received,
+            commands::received_detail,
         ])
         .setup(move |app| {
             let handle = app.handle();

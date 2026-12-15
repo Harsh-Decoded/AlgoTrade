@@ -104,6 +104,12 @@ impl KeyStore {
         Self::named(kind, format!("{product} Strategies"))
     }
 
+    /// The alert address's store ("<product> Alert address"): the Let's Encrypt account key and each certificate's
+    /// private key (brief ALG-7 rule F8).
+    pub fn for_alert_address(kind: KeyStoreKind, product: &str) -> Self {
+        Self::named(kind, format!("{product} Alert address"))
+    }
+
     fn named(kind: KeyStoreKind, service: String) -> Self {
         Self { kind, service, memory: Arc::new(Mutex::new(HashMap::new())), system: Arc::new(Mutex::new(None)) }
     }

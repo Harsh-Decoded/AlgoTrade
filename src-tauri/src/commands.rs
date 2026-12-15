@@ -6,11 +6,14 @@ use engine::accounts::view::BrokerView;
 use engine::accounts::{
     AccountsStatus, AddAccount, CancelReason, EditAccount, HistoryRow, LinkAgain, LoginStart, SessionLogRow,
 };
+use engine::alert_address::view::{AlertAddressStatus, AlertAddressView};
+use engine::alert_address::{AddressForm, CertificateForm, SendersForm};
 use engine::dashboard::DashboardSnapshot;
 use engine::instruments::screen::{InstrumentDetails, InstrumentsView};
 use engine::market_data::{CheckReport, LogRow, MarketDataStatus, PricesView, SetUp, TickersView};
 use engine::platform::config::Secret;
 use engine::problem::Problem;
+use engine::signals::received::{ReceivedDetail, ReceivedPage, ReceivedQuery};
 use engine::strategies::view::StrategiesView;
 use engine::strategies::{InstrumentOptions, ScriptForm, ScriptText, SettingsForm, StrategyForm};
 use tauri::{AppHandle, State};
@@ -444,4 +447,78 @@ pub async fn strategy_script_add(
 #[tauri::command]
 pub async fn strategy_script(shared: State<'_, Shared>, script_id: Uuid) -> Result<ScriptText, Problem> {
     shared.engine().ok_or_else(not_running)?.strategies().script(script_id).await
+}
+
+/// The alert address in short (brief ALG-7 part 7b): the TradingView light (rule H1), the Dashboard signal, the status
+/// bar line and the top of the TradingView alerts screen.
+#[tauri::command]
+pub fn alert_address_status(shared: State<'_, Shared>) -> Result<AlertAddressStatus, Problem> {
+    Ok(shared.engine().ok_or_else(not_running)?.alert_address().status())
+}
+
+/// The Setup tab: steps 1 to 6, the certificate and the allowed senders.
+#[tauri::command]
+pub async fn alert_address_view(shared: State<'_, Shared>) -> Result<AlertAddressView, Problem> {
+    shared.engine().ok_or_else(not_running)?.alert_address().view().await
+}
+
+/// Save in steps 1 and 2 (rules F1, F3): a new port is taken before anything is saved.
+#[tauri::command]
+pub async fn alert_address_save(shared: State<'_, Shared>, form: AddressForm) -> Result<(), Problem> {
+    shared.engine().ok_or_else(not_running)?.alert_address().save_address(form).await
+}
+
+/// Save in the Edit allowed senders dialog (rule F5).
+#[tauri::command]
+pub async fn alert_address_save_senders(shared: State<'_, Shared>, form: SendersForm) -> Result<(), Problem> {
+    shared.engine().ok_or_else(not_running)?.alert_address().save_senders(form).await
+}
+
+/// Get certificate in step 5 (rule F4): one try per press. The Subscriber Agreement box counts only while the
+/// Let's Encrypt account is still to be made.
+#[tauri::command]
+pub async fn alert_address_get_certificate(shared: State<'_, Shared>, form: CertificateForm) -> Result<(), Problem> {
+    shared.engine().ok_or_else(not_running)?.alert_address().get_certificate(form).await
+}
+
+/// The Subscriber Agreement link in step 5 (rule F4): opens in the computer's browser. The address comes from the
+/// engine, never from the page.
+#[tauri::command]
+pub async fn alert_address_open_terms(app: AppHandle, shared: State<'_, Shared>) -> Result<(), Problem> {
+    let url = shared.engine().ok_or_else(not_running)?.alert_address().terms_url().await;
+    app.opener().open_url(&url, None::<&str>).map_err(|e| {
+        let trace_id = Uuid::new_v4();
+        tracing::warn!(event = "ui.open_failed", trace_id = %trace_id.simple(), url = %url, error = %e, "Could not open the Subscriber Agreement");
+        Problem::new(500, "desktop.open_failed", format!("The Subscriber Agreement ({url}) could not be opened: {e}."), trace_id)
+    })
+}
+
+/// Renew now (rule F8).
+#[tauri::command]
+pub async fn alert_address_renew_now(shared: State<'_, Shared>) -> Result<(), Problem> {
+    shared.engine().ok_or_else(not_running)?.alert_address().renew_now().await
+}
+
+/// Cancel while a certificate is being got: the try stops and Let's Encrypt's way past the sender list closes.
+#[tauri::command]
+pub async fn alert_address_cancel(shared: State<'_, Shared>) -> Result<(), Problem> {
+    shared.engine().ok_or_else(not_running)?.alert_address().cancel().await
+}
+
+/// Check again: looks the domain up again and tries a port that could not be taken (rule F3).
+#[tauri::command]
+pub async fn alert_address_check_again(shared: State<'_, Shared>) -> Result<(), Problem> {
+    shared.engine().ok_or_else(not_running)?.alert_address().check_again().await
+}
+
+/// The Received tab: today's messages, newest first, a page at a time, with the day's counts per result.
+#[tauri::command]
+pub async fn received(shared: State<'_, Shared>, query: ReceivedQuery) -> Result<ReceivedPage, Problem> {
+    shared.engine().ok_or_else(not_running)?.received(&query).await
+}
+
+/// One message's details: the checks it went through up to the one that decided, and its body without the secret code.
+#[tauri::command]
+pub async fn received_detail(shared: State<'_, Shared>, receipt_id: Uuid) -> Result<ReceivedDetail, Problem> {
+    shared.engine().ok_or_else(not_running)?.received_detail(receipt_id).await
 }

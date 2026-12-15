@@ -44,7 +44,7 @@ pub enum ReceiverState {
 pub struct Health {
     pub database: DatabaseHealth,
     pub receiver: ReceiverState,
-    /// Such as "127.0.0.1:8443/hooks/tradingview".
+    /// Such as "127.0.0.1:8442/hooks/tradingview".
     pub receiver_address: String,
     /// Seconds between database checks ([`RECHECK_INTERVAL`]).
     pub recheck_secs: u64,

@@ -14,7 +14,7 @@ mod service;
 mod session;
 pub mod status;
 pub mod view;
-mod words;
+pub(crate) mod words;
 
 use std::collections::HashMap;
 use std::sync::Arc;
