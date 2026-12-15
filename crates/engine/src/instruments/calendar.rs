@@ -77,6 +77,11 @@ impl Calendar {
         let years = self.years.iter().map(|year| year.year.to_string()).collect::<Vec<_>>().join(", ");
         let holidays: usize = self.years.iter().map(|year| year.holidays.len()).sum();
         tracing::info!(event = "calendar.loaded", years = %years, holidays, "Trading calendar loaded");
+        self.log_warnings(today);
+    }
+
+    /// Logs the warnings on `today` (rule C5): at start-up and again at each new market day.
+    pub fn log_warnings(&self, today: Date) {
         for warning in self.warnings(today) {
             match warning {
                 CalendarWarning::YearMissing { year } => tracing::warn!(

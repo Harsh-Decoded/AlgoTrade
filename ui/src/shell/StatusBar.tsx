@@ -7,8 +7,10 @@ import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitl
 import { useAppState } from '@/lib/engine/app'
 import { useDashboard } from '@/lib/engine/dashboard'
 import { useHealth } from '@/lib/engine/health'
+import { useMarketDataLog } from '@/lib/engine/marketData'
+import { logLine } from '@/components/app/marketWords'
 import { decisionRef, eventLine } from '@/lib/engine/words'
-import { fmtClock, fmtDay } from '@/lib/format'
+import { fmtClock, fmtDay, toMs } from '@/lib/format'
 import { shell, useShell } from '@/lib/shellState'
 import { ABOUT_NOTE, AboutDetails } from './About'
 
@@ -25,6 +27,7 @@ function LatestEvent() {
   const app = useAppState()
   const health = useHealth()
   const latest = useDashboard((d) => d.receipts[0] ?? null).data
+  const latestLog = useMarketDataLog().data?.[0] ?? null
   if (health?.database.state === 'down')
     return (
       <span role="status" className="flex items-center gap-1.5 text-destructive">
@@ -33,6 +36,16 @@ function LatestEvent() {
       </span>
     )
   if (app?.state !== 'running') return <span className="text-muted-foreground">Starting</span>
+  // the newer of the latest alert and the latest Market Data event (approved previews of ALG-5)
+  if (latestLog && (!latest || toMs(latestLog.at) > toMs(latest.received_at)))
+    return (
+      <span className="flex min-w-0 items-center gap-2">
+        <span className="text-muted-foreground">Latest</span>
+        <span className="truncate">
+          {fmtClock(latestLog.at)} · {logLine(latestLog)}
+        </span>
+      </span>
+    )
   if (!latest) return <span className="text-muted-foreground">No events yet</span>
   return (
     <span className="flex min-w-0 items-center gap-2">

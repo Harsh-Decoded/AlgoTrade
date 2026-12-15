@@ -3,15 +3,15 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { EngineError } from '@/lib/engine/api'
-import type { DashboardSnapshot, Health } from '@/lib/engine/types'
-import { accepted, databaseLost, healthy, receipt, snapshot } from '@/test/rows'
+import type { DashboardSnapshot, Health, MarketDataStatus } from '@/lib/engine/types'
+import { accepted, connected, databaseLost, healthy, marketData, receipt, snapshot } from '@/test/rows'
 import { DashboardView } from './DashboardPage'
 
 const ENTITY: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', '#x27': "'" }
 
-function draw(health: Health | null, data?: DashboardSnapshot, error: unknown = null) {
+function draw(health: Health | null, data?: DashboardSnapshot, error: unknown = null, md: MarketDataStatus | null = marketData()) {
   const html = renderToStaticMarkup(
-    <DashboardView health={health} data={data} isPending={!data && !error} error={error} onRetry={() => undefined} density="normal" />,
+    <DashboardView health={health} data={data} isPending={!data && !error} error={error} onRetry={() => undefined} density="normal" marketData={md} />,
   )
   // the words a person reads (and a screen reader hears), without the markup
   const text = html
@@ -36,6 +36,11 @@ describe('Dashboard stub', () => {
     expect(text).toContain('Interactive API Not set up')
     expect(text).toContain('No alerts yet')
     expect(text).toContain('is listening on 127.0.0.1:8443 .')
+  })
+
+  it('Market Data: Starting until its status is read, then the connection in a word with the light’s words', () => {
+    expect(draw(healthy, snapshot([]), null, null).text).toContain('Market Data Starting')
+    expect(draw(healthy, snapshot([]), null, connected()).text).toContain("Market Data Connected : Connected, today's list in use")
   })
 
   it('alerts arriving: each row with its result, decision id and handling time, and the day’s counts', () => {

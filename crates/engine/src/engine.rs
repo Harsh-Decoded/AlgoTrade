@@ -11,12 +11,17 @@ use tokio::sync::{Mutex, Notify, broadcast, watch};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
+use domain::instruments::InstrumentKey;
+
 use crate::audit::{self, Actor, AuditEntry};
 use crate::clock::Clock;
 use crate::dashboard::{self, DashboardSnapshot};
 use crate::events::{EngineEvent, EventBus};
 use crate::health::{DatabaseHealth, Health};
 use crate::instruments::calendar::Calendar;
+use crate::instruments::screen::{self, InstrumentDetails, InstrumentsView, ScreenInput};
+use crate::market_data::records::{self, LogRow};
+use crate::market_data::{MarketData, Published};
 use crate::platform::config::TradingMode;
 use crate::platform::db;
 use crate::problem::Problem;
@@ -24,6 +29,8 @@ use crate::signals::receiver::ReceiverHandle;
 
 /// How long shutdown waits for queued decisions.
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
+/// The most connection log lines a screen gets.
+const LOG_ROWS: i64 = 500;
 
 /// The "About this copy" details: what to copy when reporting a problem.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -57,6 +64,7 @@ struct Inner {
     wake_health: Arc<Notify>,
     about: About,
     calendar: Arc<Calendar>,
+    market_data: MarketData,
     running: Mutex<Option<Running>>,
 }
 
@@ -67,6 +75,7 @@ pub(crate) struct Running {
     pub decision_task: JoinHandle<()>,
     pub health_task: JoinHandle<()>,
     pub stop_health: watch::Sender<bool>,
+    pub market_data_task: JoinHandle<()>,
 }
 
 /// Everything a started engine is made of; built by start-up.
@@ -80,6 +89,7 @@ pub(crate) struct Parts {
     pub wake_health: Arc<Notify>,
     pub about: About,
     pub calendar: Arc<Calendar>,
+    pub market_data: MarketData,
     pub running: Running,
 }
 
@@ -95,6 +105,7 @@ impl Engine {
                 wake_health: parts.wake_health,
                 about: parts.about,
                 calendar: parts.calendar,
+                market_data: parts.market_data,
                 running: Mutex::new(Some(parts.running)),
             }),
         }
@@ -122,6 +133,57 @@ impl Engine {
         &self.inner.calendar
     }
 
+    /// The Market Data connection, the day's list and the picked instruments (brief ALG-5 part 5b).
+    pub fn market_data(&self) -> &MarketData {
+        &self.inner.market_data
+    }
+
+    /// The time on the engine's clock.
+    pub fn now(&self) -> jiff::Timestamp {
+        self.inner.clock.now()
+    }
+
+    /// The Instruments screen (brief ALG-5 part 5b). Asks for fresh spot prices in the background, at most once a
+    /// minute.
+    pub fn instruments(&self) -> InstrumentsView {
+        let market_data = &self.inner.market_data;
+        market_data.refresh_spots();
+        let published = market_data.published();
+        screen::instruments_view(&self.screen_input(&published))
+    }
+
+    /// One instrument's details panel; a problem (code `instruments.not_listed`) when today's list does not hold it.
+    pub fn instrument_details(&self, key: &InstrumentKey) -> Result<InstrumentDetails, Problem> {
+        let published = self.inner.market_data.published();
+        screen::instrument_details(&self.screen_input(&published), key).ok_or_else(|| {
+            Problem::new(
+                404,
+                "instruments.not_listed",
+                format!("{key} is not in today's instrument list."),
+                Uuid::new_v4(),
+            )
+        })
+    }
+
+    fn screen_input<'a>(&'a self, published: &'a Published) -> ScreenInput<'a> {
+        ScreenInput {
+            published,
+            prices: self.inner.market_data.prices(),
+            calendar: &self.inner.calendar,
+            now: self.inner.clock.now(),
+        }
+    }
+
+    /// The Market Data connection log since the start of the market day (midnight IST), newest first.
+    pub async fn market_data_log(&self) -> Result<Vec<LogRow>, Problem> {
+        let since = crate::clock::start_of_market_day(self.inner.clock.now());
+        records::read_log(&self.inner.pool, since, LOG_ROWS).await.map_err(|e| {
+            let trace_id = Uuid::new_v4();
+            tracing::warn!(event = "market_data.log_unavailable", trace_id = %trace_id.simple(), error = %e, "Could not read the connection log");
+            Problem::new(503, "market_data.log_unavailable", format!("Could not read the connection log: {}.", db::describe(&e)), trace_id)
+        })
+    }
+
     /// Checks the database at once instead of at the next 5-second tick ("Retry now" on the banner).
     pub fn check_database_now(&self) {
         self.inner.wake_health.notify_one();
@@ -146,6 +208,11 @@ impl Engine {
             return;
         };
         running.receiver.stop().await;
+        self.inner.market_data.stop().await;
+        let mut market_data_task = running.market_data_task;
+        if tokio::time::timeout(DRAIN_TIMEOUT, &mut market_data_task).await.is_err() {
+            market_data_task.abort();
+        }
         // The receiver held the last sender of the decision queue, so the worker ends once the queue is empty.
         if tokio::time::timeout(DRAIN_TIMEOUT, running.decision_task).await.is_err() {
             tracing::warn!(event = "decision.drain_timeout", "Decisions still queued after 5 s were left undecided");

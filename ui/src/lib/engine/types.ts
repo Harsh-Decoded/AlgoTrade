@@ -55,6 +55,174 @@ export type EngineEvent =
   | { kind: 'decision'; decision_id: number; decision: DecisionSummary }
   | { kind: 'health'; health: Health }
   | { kind: 'alert_refused'; received_at: string; trace_id: string }
+  | { kind: 'market_data'; status: MarketDataStatus }
+  | { kind: 'market_data_log'; row: LogRow }
+  | { kind: 'instruments' }
+  | { kind: 'notice'; level: 'warning' | 'error'; title: string; text: string; at: string }
+
+// ---- Market Data and instruments (brief ALG-5 part 5b). Dates are "2026-12-14" (IST calendar days); prices and
+// strike gaps are decimal strings such as "24238.65", never binary floats (standard 5.14).
+
+/** A calendar day, "2026-12-14". */
+export type Day = string
+/** A decimal number as text, "24238.65". */
+export type DecimalText = string
+
+export type Connection =
+  | { state: 'not_set_up' }
+  | { state: 'no_key_store'; problem: string }
+  | { state: 'waiting'; next_login_at: string }
+  | { state: 'logging_in'; since: string }
+  | { state: 'connected'; since: string }
+  | { state: 'retrying'; since: string; reason: string; next_try_at: string }
+  | { state: 'login_refused'; at: string; reason: string; trace_id: string }
+  | { state: 'key_in_use_elsewhere'; since: string; reason: string }
+  | { state: 'disconnected'; at: string }
+
+export type SessionView = { logged_in_at: string; valid_until: string; access_ends: Day | null; access_ends_soon: boolean }
+
+export type StreamView =
+  | { state: 'off' }
+  | { state: 'connecting'; since: string }
+  | { state: 'connected'; since: string }
+  | { state: 'reconnecting'; since: string; reason: string; tries: number; next_try_at: string }
+
+export type ListView =
+  | { state: 'not_needed'; last_list_day: Day | null }
+  | { state: 'waiting'; from: string | null; last_list_day: Day | null }
+  | { state: 'downloading'; since: string; tries: number }
+  | {
+      state: 'in_use'
+      trading_day: Day
+      downloaded_at: string
+      instruments: number
+      contracts: number
+      contracts_nse: number
+      contracts_bse: number
+      skipped_rows: number
+      changes: number
+      previous_day: Day | null
+      file_name: string
+      file_bytes: number
+    }
+  | { state: 'failing'; tries: number; last_at: string; reason: string; detail: string; next_try_at: string | null; last_list_day: Day | null }
+
+export type SubscriptionsView = { in_use: number; today: number; busiest: number; limit: number | null }
+
+export type Readiness =
+  | { state: 'ready' }
+  | { state: 'not_tradable'; reasons: string[] }
+  | { state: 'waiting'; reason: string }
+  | { state: 'not_streaming'; reason: string }
+
+export type NeedView = { today: number; normal: number; normal_strikes: number; busiest: number }
+
+export type Exchange = 'NSE' | 'BSE'
+
+export type PickView = { exchange: Exchange; name: string; picked_at: string; readiness: Readiness; need: NeedView | null; streaming: number }
+
+export type LightLevel = 'off' | 'ok' | 'warn' | 'error'
+
+export type MarketDataStatus = {
+  provider: 'xts' | null
+  server: string | null
+  key_store: { kind: 'system' | 'memory'; problem: string | null }
+  keys_stored: boolean
+  connection: Connection
+  session: SessionView | null
+  stream: StreamView
+  list: ListView
+  subscriptions: SubscriptionsView
+  picks: PickView[]
+  next_login_at: string | null
+  light: { level: LightLevel; text: string }
+  /** Grows with every change: an answer to a command can reach the window after the event of a later change. */
+  revision: number
+}
+
+/** One line of the Market Data connection log. */
+export type LogRow = { event_id: number; at: string; event: string; detail: string; trace_id: string }
+
+export type RowStatus = { state: 'not_picked' } | { state: 'not_tradable'; reasons: string[] } | { state: 'picked'; readiness: Readiness }
+
+export type InstrumentRow = {
+  exchange: Exchange
+  name: string
+  kind: 'index' | 'stock'
+  spot: DecimalText | null
+  lot_size: number | null
+  lot_size_later: number | null
+  freeze_quantity: number | null
+  strike_gap: DecimalText | null
+  nearest_expiry: Day | null
+  nearest_expiry_closed: boolean
+  picked: boolean
+  status: RowStatus
+}
+
+export type ChangeRow = {
+  exchange: Exchange
+  name: string
+  change: 'instrument_added' | 'instrument_gone' | 'lot_size' | 'freeze_quantity' | 'strike_gap' | 'expiries_added' | 'expiries_gone'
+  from_expiry: Day | null
+  before: string | null
+  after: string | null
+  expiries: Day[]
+  picked: boolean
+}
+
+export type HolidayView = { date: Day; name: string }
+
+export type CalendarView = {
+  today: Day
+  today_kind: 'trading' | 'weekend' | 'holiday' | 'unknown'
+  today_holiday: string | null
+  next_trading_day: Day
+  expiring_next_trading_day: string[]
+  next_holiday: HolidayView | null
+  years: { year: number; holidays: HolidayView[]; sources: string[]; approved_on: Day; decision: string }[]
+  warnings: ({ kind: 'year_missing'; year: number } | { kind: 'day_unknown'; date: Day })[]
+}
+
+export type InstrumentsView = {
+  list: { trading_day: Day; downloaded_at: string; instruments: number; instruments_nse: number; instruments_bse: number } | null
+  last_list_day: Day | null
+  connected: boolean
+  subscriptions: SubscriptionsView
+  rows: InstrumentRow[]
+  changes: { previous_day: Day | null; rows: ChangeRow[] }
+  calendar: CalendarView
+}
+
+export type ExpiryRow = {
+  expiry: Day
+  kind: 'weekly' | 'monthly'
+  lot_size: number | null
+  freeze_quantity: number | null
+  strikes: number
+  role: 'new_trades' | 'expiring_today' | 'expiring_next_trading_day' | null
+  closed: 'weekend' | 'holiday' | null
+  holiday_name: string | null
+  lot_size_differs: boolean
+}
+
+export type InstrumentDetails = {
+  exchange: Exchange
+  name: string
+  kind: 'index' | 'stock'
+  spot: { value: DecimalText | null; name: string; exchange: Exchange } | null
+  lot_size: number | null
+  lot_size_change: { lot_size: number; from_expiry: Day } | null
+  freeze_quantity: number | null
+  largest_order: { lots: number; units: number } | null
+  strike_gap: DecimalText | null
+  tick_size: DecimalText | null
+  expiry_kinds: string
+  expiries: ExpiryRow[]
+  problems: string[]
+  pick: PickView | null
+  picking: { need: NeedView | null; free: number | null; limit: number | null; fits: boolean } | null
+}
 
 /** A failed command, RFC 9457 shape (standard 12.3). */
 export type Problem = { type: string; title: string; status: number; detail: string; code: string; trace_id: string }

@@ -1,14 +1,15 @@
-// The Dashboard's health signals (decision 0023, pick 7): the database and the alert receiver now, Market Data and
-// the Interactive API once they are set up. Each is a name and its state in words on its tone; the detail shows on
-// hover and is read out with the name.
+// The Dashboard's health signals (decision 0023, pick 7): the database, the alert receiver and Market Data (brief
+// ALG-5) now, the Interactive API once it is set up. Each is a name and its state in words on its tone; the detail
+// shows on hover and is read out with the name.
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { StatusBadge, type Tone } from '@/components/app/badges'
-import type { Health } from '@/lib/engine/types'
+import { marketDataSignal } from '@/components/app/marketWords'
+import type { Health, MarketDataStatus } from '@/lib/engine/types'
 import { fmtClock } from '@/lib/format'
 
 type Signal = { name: string; word: string; tone: Tone; detail: string }
 
-export function signalsOf(health: Health): Signal[] {
+export function signalsOf(health: Health, marketData: MarketDataStatus | null = null): Signal[] {
   const db = health.database
   const database: Signal =
     db.state === 'up'
@@ -19,13 +20,13 @@ export function signalsOf(health: Health): Signal[] {
       ? { name: 'Alert receiver', word: 'Listening', tone: 'success', detail: health.receiver_address }
       : { name: 'Alert receiver', word: 'Refusing alerts', tone: 'warning', detail: 'Alerts are refused until the database is back' }
   const later = (name: string): Signal => ({ name, word: 'Not set up', tone: 'neutral', detail: 'Set up in Connections (not built yet)' })
-  return [database, receiver, later('Market Data'), later('Interactive API')]
+  return [database, receiver, { name: 'Market Data', ...marketDataSignal(marketData) }, later('Interactive API')]
 }
 
-export function SignalRow({ health }: { health: Health }) {
+export function SignalRow({ health, marketData = null }: { health: Health; marketData?: MarketDataStatus | null }) {
   return (
     <div role="group" aria-label="Health" className="flex flex-wrap gap-1.5">
-      {signalsOf(health).map((s) => (
+      {signalsOf(health, marketData).map((s) => (
         <Tooltip key={s.name}>
           <TooltipTrigger
             render={<span />}

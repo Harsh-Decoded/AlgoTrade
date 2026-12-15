@@ -4,7 +4,8 @@ import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useDashboard } from '@/lib/engine/dashboard'
 import { useHealth } from '@/lib/engine/health'
-import type { DashboardSnapshot, Health } from '@/lib/engine/types'
+import { useMarketData } from '@/lib/engine/marketData'
+import type { DashboardSnapshot, Health, MarketDataStatus } from '@/lib/engine/types'
 import { useDensity, type Density } from '@/lib/prefs'
 import { AlertsCard } from './AlertsCard'
 import { SignalRow } from './SignalRow'
@@ -36,10 +37,12 @@ export type DashboardViewProps = {
   error: unknown
   onRetry: () => void
   density: Density
+  /** null until it has loaded */
+  marketData?: MarketDataStatus | null
 }
 
 /** The page without its data sources, so every state can be drawn from plain values (tests). */
-export function DashboardView({ health, data, isPending, error, onRetry, density }: DashboardViewProps) {
+export function DashboardView({ health, data, isPending, error, onRetry, density, marketData = null }: DashboardViewProps) {
   return (
     <div className="flex w-full flex-col gap-4 p-4">
       <h1 className="sr-only">Dashboard</h1>
@@ -47,7 +50,7 @@ export function DashboardView({ health, data, isPending, error, onRetry, density
         <Loading />
       ) : (
         <>
-          <SignalRow health={health} />
+          <SignalRow health={health} marketData={marketData} />
           <AlertsCard data={data} error={error} onRetry={onRetry} health={health} density={density} />
         </>
       )}
@@ -58,6 +61,7 @@ export function DashboardView({ health, data, isPending, error, onRetry, density
 export function DashboardPage() {
   const health = useHealth()
   const q = useDashboard()
+  const marketData = useMarketData().data ?? null
   const [density] = useDensity('normal')
   return (
     <DashboardView
@@ -68,6 +72,7 @@ export function DashboardPage() {
       error={q.error}
       onRetry={() => void q.refetch()}
       density={density}
+      marketData={marketData}
     />
   )
 }

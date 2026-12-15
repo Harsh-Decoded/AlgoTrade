@@ -1,0 +1,106 @@
+XTS MARKET DATA API: WHAT THE APP RELIES ON
+Written 2026-12-14 with ALG-5 part 5b (brief .agent/briefs/ALG-5_MARKET_DATA_INSTRUMENTS_CALENDAR.txt,
+decision 0027). Code: crates/engine/src/brokers/xts/ (REST client, list parser, quotes, stream).
+
+SOURCES
+- The owner's copy of the XTS API documents (folder RISHI-STE/XTS-API-Docs on Smit's PC): "Binary
+  Market Data API v2.0" and "Interactive API v2.0". Not in this repository.
+- Symphony Fintech's public Python client (xts-pythonclient-api-sdk), read only to see what the
+  documents leave out (the login's source field, the stream path). Nothing is copied from it.
+- Items marked UNVERIFIED below are not settled by the documents. They are checked against a short
+  recording of the owner's own Market Data session (devtool xts-record, part 5c). Recordings stay
+  on the owner's PC, git-ignored: exchange prices do not go into this public repository.
+
+SERVER AND SECURITY
+- Base address: the server the owner types on the Market Data screen (https only; plain http only
+  for 127.0.0.1, used by the pretend XTS) plus /apibinarymarketdata.
+- Certificates are always checked: the computer's own certificate store through rustls and
+  rustls-platform-verifier, ring crypto provider (known issue K-17). There is no switch to turn
+  the check off. Symphony's Python client turns it off; this app does not.
+- Direct connections only, no proxy yet (known issue K-16).
+- The key and secret live only in the system key store (decision 0019, rule K2). The session token
+  is kept in memory. Key, secret, token and the appKey field are on the log redaction list; the
+  stream address is never logged because it carries the token.
+
+REST CALLS (JSON; answers come as {"type": "success"|"error", "code", "description", "result"})
+- POST /auth/login {appKey, secretKey, source: "WEBAPI"} -> result.token, result.userID,
+  result.appVersion, result.application_expiry_date (day-month-year; warning 14 days ahead, K7).
+  The token is valid 24 hours and goes in the `authorization` header.
+  Only ONE session per key: another login with the same key ends ours (rule K4: three ended
+  sessions within 10 minutes stop the logins until Reconnect; the screen says the key is in use
+  elsewhere). UNVERIFIED: the "source" field (the documents show only key and secret).
+- DELETE /auth/logout: on Disconnect, on changed keys and when the app stops.
+- POST /instruments/master {exchangeSegmentList: ["NSEFO","BSEFO","NSECM","BSECM"]} -> one text of
+  pipe-separated rows. Allowed once a day; downloaded from 08:30 IST on trading days, tried again
+  every 2 minutes after a failure or a rejected list (rules L1 to L3). Time limit 180 s.
+- GET /instruments/indexlist?exchangeSegment=1 (NSE) and =11 (BSE) -> entries such as
+  "NIFTY 50_26000" (name, underscore, instrument id). An index option's spot is the index of the
+  same name in its exchange's list, ignoring case and spacing.
+- POST /instruments/quotes {instruments: [{exchangeSegment, exchangeInstrumentID}], xtsMessageCode:
+  1501, publishFormat: "JSON"} -> result.listQuotes (touchlines). Used at most once a minute, in
+  the background, for the spot column of the Instruments screen.
+- POST /instruments/subscription {instruments, xtsMessageCode: 1501} subscribes;
+  PUT /instruments/subscription (same body) unsubscribes. The answer gives the latest quotes
+  (listQuotes) and Remaining_Subscription_Count.
+  An "already subscribed" refusal counts as streaming. UNVERIFIED: its wording (read as a
+  description holding "already" and "subscri").
+- Batches of at most 50 instruments per quotes or subscription call. UNVERIFIED: the documents
+  give no limit.
+- Time limits: connect 10 s, each call 15 s (master 180 s). Reads are tried 3 times with growing
+  waits (1 s, then doubled, with jitter); "too many requests" (HTTP 429) waits 10 s first. A login
+  is never repeated by the client: the Market Data service decides (rule K4). The documents give
+  no Market Data rate limit, only the 429 answer.
+- Session ended: HTTP 401 or 403, codes starting "e-session", or a description naming the token or
+  session. UNVERIFIED: the documents list no code for it.
+
+INSTRUMENT LIST ROWS (pipe-separated; fields counted from 0)
+- Option row (23 fields; instrument type 2): 0 segment | 1 exchange instrument id | 2 type |
+  3 name | 4 description | 5 series | 6 name with series | 7 instrument id | 8 band high |
+  9 band low | 10 freeze quantity | 11 tick size | 12 lot size | 13 multiplier | 14 underlying
+  instrument id (-1 for an index) | 15 underlying index name | 16 contract expiration
+  ("2026-02-17T14:30:00") | 17 strike | 18 option type (3 CE, 4 PE) | 19 display name |
+  20 price numerator | 21 price denominator | 22 ...
+- The date part of the contract expiration is the expiry date (brief ALG-5, XTS choices).
+- A row with a multiplier, numerator or denominator other than 1 is skipped as "scaled": its prices
+  would need converting before any rule could use them.
+- Lot size and freeze quantity are read per contract: they can differ between expiries.
+- What freeze quantity means (1,801 with lot 65 in the documents' NIFTY row) is still to be checked
+  against a real list (known issue K-11); the order rule sends at most freeze quantity minus 1.
+- Strike gap is not a field: it is worked out from the listed strikes of each expiry.
+- Cash rows (instrument type 8; first 18 fields read) give stock spots: the row a stock option
+  names by its underlying instrument id (UNVERIFIED), else the row of the same name in series EQ.
+- Futures and other segments are passed over. A row that cannot be read is skipped and counted
+  against the instrument it names (rule L7).
+
+PRICE STREAM (Socket.IO over a WebSocket; own small client, risk R-1)
+- wss://<server>/apibinarymarketdata/socket.io/?token=...&userID=...&publishFormat=JSON
+  &broadcastMode=Full&EIO=3&transport=websocket
+- Engine.IO protocol 3 (the version of python-socketio 4.6 that Symphony's client pins; today's
+  Rust Socket.IO crates speak only protocol 4). WebSocket transport only; ping every pingInterval,
+  a missing pong ends the stream.
+- Events: "joined" (connected), touchlines as "1501-json-full" (JSON, every field). JSON packets
+  only: no binary decoder (brief ALG-5); the binary format only if a measurement shows JSON is too
+  slow.
+- UNVERIFIED: the path (the documents show both /apibinarymarketdata/socketio and /socket.io;
+  Symphony's client uses /apibinarymarketdata/socket.io) and the event name.
+- Reconnects (rule K5): after 1, 2, 4, 8 and 16 s, then every 30 s; every subscription is restored.
+
+TIMES IN QUOTES
+- Whole seconds since 1980-01-01 00:00:00 IST, worked out from the documents' examples (RELIANCE's
+  1205682353 is Fri 16 Mar 2018 15:45:53 IST; 1453476469 is Wed 21 Jan 2026 15:27:49 IST).
+  UNVERIFIED.
+
+SEGMENTS (ClientConfig)
+- 1 NSECM, 2 NSEFO, 11 BSECM, 12 BSEFO. Currency (NSECD) and MCX are not read (decision 0001).
+
+NOT IN XTS
+- No holiday or trading-calendar API: the calendar is the app's own year files (rules C1 to C6).
+- Subscriptions are capped per key; the cap is set by the broker (open question Q-12).
+
+THE PRETEND XTS (tests/fake-xts; "just fake-xts" runs it on 127.0.0.1)
+- Speaks the calls and the stream above with made-up NIFTY, SENSEX, BANKNIFTY and RELIANCE data
+  in the documents' shapes; key "pretend-key", secret "pretend-secret".
+- Tests can make it refuse a call with an HTTP status, answer "too many requests", answer late,
+  end the session, end or drop the stream, go quiet (no ticks), send any stream packet (repeats,
+  out-of-order updates), lower the subscription limit, and serve another day's list or one that
+  still holds an expired contract (addendum G.3). Used by the engine tests and just e2e.

@@ -10,18 +10,40 @@ publish.workspace = true
 [dependencies]
 domain.workspace = true
 axum.workspace = true
+flate2.workspace = true
+futures-util.workspace = true
 jiff.workspace = true
 jiff-sqlx.workspace = true
+keyring-core.workspace = true
+reqwest.workspace = true
+rust_decimal = { workspace = true, features = ["serde"] }
+rustls.workspace = true
+rustls-platform-verifier.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+tokio-rustls.workspace = true
+tokio-tungstenite.workspace = true
 toml.workspace = true
 tracing.workspace = true
 tracing-appender.workspace = true
 tracing-subscriber.workspace = true
+url.workspace = true
 uuid.workspace = true
+
+# The computer's own key store for the Market Data key (decision 0019): Windows Credential Manager, Linux Secret Service.
+[target.'cfg(windows)'.dependencies]
+windows-native-keyring-store.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus-secret-service-keyring-store.workspace = true
+
+[dev-dependencies]
+fake-xts.workspace = true
+rust_decimal_macros.workspace = true
 
 [lints]
 workspace = true

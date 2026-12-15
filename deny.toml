@@ -3,6 +3,10 @@
 
 [graph]
 all-features = false
+# Only the platforms the app is built for (decision 0004: Windows and Linux). A crate that another platform alone
+# pulls in, such as the CDLA-licensed root certificates rustls-platform-verifier uses on WebAssembly, is never built
+# into the app and is left out of the checks.
+targets = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
 
 [licenses]
 # Standard 7.1 "allowed without asking". Unicode-3.0 and Unicode-DFS-2016 are the Unicode licence.

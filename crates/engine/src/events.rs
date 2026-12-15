@@ -7,6 +7,7 @@ use tokio::sync::broadcast;
 use uuid::Uuid;
 
 use crate::health::Health;
+use crate::market_data::{LogRow, MarketDataStatus};
 
 /// How a receipt ended (decision 0023, pick 8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -74,6 +75,20 @@ pub enum EngineEvent {
         received_at: Timestamp,
         #[serde(with = "uuid::serde::simple")]
         trace_id: Uuid,
+    },
+    /// The Market Data connection, list, picks or Data light changed (brief ALG-5).
+    MarketData { status: Box<MarketDataStatus> },
+    /// A new line of the Market Data connection log.
+    MarketDataLog { row: LogRow },
+    /// Today's instrument list, the picks or the spot prices changed: the Instruments screen reads them again.
+    Instruments,
+    /// An in-app alert (brief ALG-5: rules K4, K7, L7 and L8).
+    Notice {
+        /// `warning` or `error`.
+        level: &'static str,
+        title: String,
+        text: String,
+        at: Timestamp,
     },
 }
 

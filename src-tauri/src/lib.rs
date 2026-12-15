@@ -36,11 +36,22 @@ pub fn run() {
             commands::check_database_now,
             commands::open_log_folder,
             commands::quit,
+            commands::market_data_status,
+            commands::market_data_set_up,
+            commands::market_data_connect,
+            commands::market_data_disconnect,
+            commands::market_data_reconnect,
+            commands::market_data_retry_now,
+            commands::market_data_log,
+            commands::instruments,
+            commands::instrument_details,
+            commands::instrument_pick,
+            commands::instrument_unpick,
         ])
         .setup(move |app| {
             let handle = app.handle();
             let data_dir = state::data_dir(handle, &brand.data_folder);
-            app.manage(Shared::new(data_dir, app.path().home_dir().ok(), version()));
+            app.manage(Shared::new(data_dir, app.path().home_dir().ok(), version(), &brand.product));
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title(&brand.product)
                 .inner_size(WINDOW_SIZE.0, WINDOW_SIZE.1)

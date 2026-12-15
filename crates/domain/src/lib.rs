@@ -8,6 +8,8 @@ pub mod code;
 pub mod decision;
 pub mod expiry;
 pub mod hedge;
+pub mod instruments;
+pub mod market_data;
 pub mod market_time;
 pub mod orders;
 pub mod risk;

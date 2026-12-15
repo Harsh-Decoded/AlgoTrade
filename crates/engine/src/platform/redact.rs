@@ -5,8 +5,18 @@
 pub const REDACTED: &str = "[redacted]";
 
 /// Parts of a field name that mark its value as sensitive.
-const SENSITIVE_PARTS: [&str; 8] =
-    ["secret", "password", "passwd", "token", "api_key", "apikey", "authorization", "account_number"];
+const SENSITIVE_PARTS: [&str; 10] = [
+    "secret",
+    "password",
+    "passwd",
+    "token",
+    "api_key",
+    "apikey",
+    "app_key",
+    "appkey",
+    "authorization",
+    "account_number",
+];
 
 /// Field names that are sensitive only as a whole word (a part match would hit ordinary words).
 const SENSITIVE_WORDS: [&str; 2] = ["otp", "pin"];
@@ -30,6 +40,9 @@ mod tests {
             "db_password",
             "access_token",
             "api_key",
+            "appKey",
+            "app_key",
+            "secretKey",
             "Authorization",
             "account_number",
             "otp",

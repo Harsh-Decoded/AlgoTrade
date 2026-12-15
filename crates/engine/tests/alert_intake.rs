@@ -76,6 +76,7 @@ fn options(data_dir: &std::path::Path) -> EngineOptions {
             built_at: "2026-12-14T06:40:00Z".into(),
             environment: "test",
         },
+        product: "Engine test".into(),
     }
 }
 
@@ -90,7 +91,9 @@ fn write_settings(database: &str, db_port: u16, receiver_port: u16) -> PathBuf {
     let text = example
         .replace("name = \"trading\"", &format!("name = \"{database}\""))
         .replace("port = 54329", &format!("port = {db_port}"))
-        .replace("port = 8443", &format!("port = {receiver_port}"));
+        .replace("port = 8443", &format!("port = {receiver_port}"))
+        // no system key store in a test run; Market Data is not set up in these tests anyway
+        .replace("key_store = \"system\"", "key_store = \"memory\"");
     std::fs::write(dir.join("settings.toml"), text).unwrap();
     dir
 }

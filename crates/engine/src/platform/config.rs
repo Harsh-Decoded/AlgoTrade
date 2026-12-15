@@ -10,6 +10,8 @@ use std::time::Duration;
 use domain::code::Code;
 use serde::Deserialize;
 
+use super::keystore::KeyStoreKind;
+
 /// The database password (secret).
 pub const DB_PASSWORD_VAR: &str = "APP_DB_PASSWORD";
 /// The secret code of the DEMO strategy used to try the alert path in development (decision 0023, pick 3).
@@ -92,6 +94,14 @@ pub struct Settings {
     pub receiver: ReceiverSettings,
     /// Strategies whose alerts are accepted, with their secrets. Only DEMO, from the environment, in this version.
     pub strategies: Vec<StrategySecret>,
+    pub market_data: MarketDataSettings,
+}
+
+/// Market Data settings (brief ALG-5). The provider, server and keys are entered on the Market Data screen, not here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MarketDataSettings {
+    /// Where the key and secret are kept (rule K2).
+    pub key_store: KeyStoreKind,
 }
 
 #[derive(Debug, Clone)]
@@ -160,6 +170,26 @@ struct SettingsFile {
     logging: LoggingFile,
     database: DatabaseFile,
     alert_receiver: ReceiverFile,
+    /// Optional, so settings files written before Market Data existed still load.
+    #[serde(default)]
+    market_data: MarketDataFile,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MarketDataFile {
+    #[serde(default = "default_key_store")]
+    key_store: String,
+}
+
+impl Default for MarketDataFile {
+    fn default() -> Self {
+        Self { key_store: default_key_store() }
+    }
+}
+
+fn default_key_store() -> String {
+    KeyStoreKind::System.as_str().to_owned()
 }
 
 #[derive(Debug, Deserialize)]
@@ -240,6 +270,11 @@ pub fn parse(text: &str, env: &dyn Fn(&str) -> Option<String>) -> Result<Setting
         problems.push("alert_receiver.port must be between 1024 and 65535".to_owned());
     }
 
+    let key_store = KeyStoreKind::parse(&file.market_data.key_store);
+    if key_store.is_none() {
+        problems.push("market_data.key_store must be \"system\" or \"memory\"".to_owned());
+    }
+
     let mut strategies = Vec::new();
     if let Some(secret) = env(DEMO_SECRET_VAR).filter(|s| !s.is_empty()) {
         if secret.chars().count() < MIN_SECRET_LEN {
@@ -252,21 +287,24 @@ pub fn parse(text: &str, env: &dyn Fn(&str) -> Option<String>) -> Result<Setting
         }
     }
 
-    match (mode, log_level, password, receiver_ip) {
-        (Some(mode), Some(log_level), Some(password), Some(ip)) if problems.is_empty() => Ok(Settings {
-            mode,
-            log_level,
-            database: DatabaseSettings {
-                host: db.host.trim().to_owned(),
-                port: db.port,
-                name: db.name.clone(),
-                user: db.user.clone(),
-                password: Secret::new(password),
-                connect_timeout: Duration::from_secs(db.connect_timeout_secs),
-            },
-            receiver: ReceiverSettings { address: SocketAddr::new(ip, file.alert_receiver.port) },
-            strategies,
-        }),
+    match (mode, log_level, password, receiver_ip, key_store) {
+        (Some(mode), Some(log_level), Some(password), Some(ip), Some(key_store)) if problems.is_empty() => {
+            Ok(Settings {
+                mode,
+                log_level,
+                database: DatabaseSettings {
+                    host: db.host.trim().to_owned(),
+                    port: db.port,
+                    name: db.name.clone(),
+                    user: db.user.clone(),
+                    password: Secret::new(password),
+                    connect_timeout: Duration::from_secs(db.connect_timeout_secs),
+                },
+                receiver: ReceiverSettings { address: SocketAddr::new(ip, file.alert_receiver.port) },
+                strategies,
+                market_data: MarketDataSettings { key_store },
+            })
+        }
         _ => Err(problems),
     }
 }
@@ -317,6 +355,18 @@ mod tests {
         let text = EXAMPLE.replace("connect_timeout_secs", "connect_timeout_sec");
         let problems = parse(&text, &env_with(&[(DB_PASSWORD_VAR, "pw")])).unwrap_err();
         assert!(problems[0].contains("connect_timeout_sec"), "{problems:?}");
+    }
+
+    #[test]
+    fn k2_the_key_store_defaults_to_the_system_store_and_accepts_memory() {
+        let env = env_with(&[(DB_PASSWORD_VAR, "pw")]);
+        assert_eq!(parse(EXAMPLE, &env).unwrap().market_data.key_store, KeyStoreKind::System);
+        let without = EXAMPLE.split("[market_data]").next().unwrap();
+        assert_eq!(parse(without, &env).unwrap().market_data.key_store, KeyStoreKind::System, "older files still load");
+        let memory = EXAMPLE.replace("key_store = \"system\"", "key_store = \"memory\"");
+        assert_eq!(parse(&memory, &env).unwrap().market_data.key_store, KeyStoreKind::Memory);
+        let file = EXAMPLE.replace("key_store = \"system\"", "key_store = \"file\"");
+        assert!(parse(&file, &env).unwrap_err()[0].contains("market_data.key_store"));
     }
 
     #[test]

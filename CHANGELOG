@@ -32,3 +32,23 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
   starting with 2026 (16 weekday holidays of NSE F&O and BSE F&O, from the exchanges'
   circulars); weekdays no file covers count as unknown; special sessions count as closed;
   from 1 December a missing file for next year is logged as a warning at start-up.
+- Market Data connection and the daily instrument list (ALG-5 part 5b, decision 0027):
+  - Market Data screen (Connections): set up with server, API key and secret ("Test and
+    connect" keeps the keys only after a working login, in the system key store only); the
+    connection, stream and today's list cards; banners for a refused login, a lost stream, a
+    key used elsewhere and no list by 09:15; the connection log; Change keys and Disconnect.
+  - Logins at start-up and at 08:25 IST on trading days; an ended session logs in again, and
+    three ended sessions in 10 minutes stop the logins until Reconnect. The price stream
+    reconnects after 1, 2, 4, 8 and 16 s, then every 30 s, and restores its subscriptions.
+  - Today's instrument list (NSE and BSE F&O, cash segments for spots) from 08:30 IST,
+    checked before use and tried again every 2 minutes; a compressed copy kept per day;
+    changes from the previous list (instruments added or gone, lot size, freeze quantity,
+    strike gap, expiries added or gone).
+  - Instruments screen: search the list, pick instruments to stream within the subscription
+    limit, each pick's expiries, lot and freeze sizes and price window; the trading calendar;
+    the changes since the last list; lot size change banners.
+  - Data light and the Dashboard's Market Data signal; Ctrl+2 and Ctrl+3 open the two screens.
+  - A pretend XTS Market Data server for development and tests (`just fake-xts`); `just e2e`
+    also sets up Market Data against it.
+  - Docs: docs/xts/XTS_MARKET_DATA_NOTES.txt (what the app relies on, and what is still to be
+    checked against a real session).

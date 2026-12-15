@@ -1,7 +1,11 @@
 //! The commands the window calls (ui/src/lib/engine/api.ts). A failure answers with the engine's Problem shape
 //! (RFC 9457, standard 12.3), so the window shows the same detail, code and trace id everywhere.
 
+use domain::instruments::{Exchange, InstrumentKey};
 use engine::dashboard::DashboardSnapshot;
+use engine::instruments::screen::{InstrumentDetails, InstrumentsView};
+use engine::market_data::{LogRow, MarketDataStatus, SetUp};
+use engine::platform::config::Secret;
 use engine::problem::Problem;
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
@@ -58,4 +62,103 @@ pub fn open_log_folder(app: AppHandle, shared: State<'_, Shared>) -> Result<(), 
 #[tauri::command]
 pub fn quit(app: AppHandle) {
     app.exit(0);
+}
+
+/// The Market Data screen's state: connection, session, stream, today's list, subscriptions, picks, Data light.
+#[tauri::command]
+pub fn market_data_status(shared: State<'_, Shared>) -> Result<MarketDataStatus, Problem> {
+    Ok(shared.engine().ok_or_else(not_running)?.market_data().status())
+}
+
+/// "Test and connect" (rule K2). The key and secret go straight into the engine's `Secret`, which never shows them;
+/// they are kept only if the login works.
+#[tauri::command]
+pub async fn market_data_set_up(
+    shared: State<'_, Shared>,
+    provider: String,
+    server: String,
+    key: String,
+    secret: String,
+) -> Result<MarketDataStatus, Problem> {
+    let engine = shared.engine().ok_or_else(not_running)?;
+    let request = SetUp { provider, server, key: Secret::new(key), secret: Secret::new(secret) };
+    engine.market_data().set_up(request).await
+}
+
+#[tauri::command]
+pub async fn market_data_connect(shared: State<'_, Shared>) -> Result<MarketDataStatus, Problem> {
+    shared.engine().ok_or_else(not_running)?.market_data().connect().await
+}
+
+#[tauri::command]
+pub async fn market_data_disconnect(shared: State<'_, Shared>) -> Result<MarketDataStatus, Problem> {
+    shared.engine().ok_or_else(not_running)?.market_data().disconnect().await
+}
+
+#[tauri::command]
+pub async fn market_data_reconnect(shared: State<'_, Shared>) -> Result<MarketDataStatus, Problem> {
+    shared.engine().ok_or_else(not_running)?.market_data().reconnect().await
+}
+
+/// "Try now" on the reconnecting banner and on a failing list download.
+#[tauri::command]
+pub async fn market_data_retry_now(shared: State<'_, Shared>) -> Result<MarketDataStatus, Problem> {
+    shared.engine().ok_or_else(not_running)?.market_data().retry_now().await
+}
+
+/// Today's connection log, newest first.
+#[tauri::command]
+pub async fn market_data_log(shared: State<'_, Shared>) -> Result<Vec<LogRow>, Problem> {
+    shared.engine().ok_or_else(not_running)?.market_data_log().await
+}
+
+/// The Instruments screen: today's list, the picked instruments, the changes since the last list, the calendar.
+#[tauri::command]
+pub fn instruments(shared: State<'_, Shared>) -> Result<InstrumentsView, Problem> {
+    Ok(shared.engine().ok_or_else(not_running)?.instruments())
+}
+
+/// One instrument's details panel.
+#[tauri::command]
+pub fn instrument_details(
+    shared: State<'_, Shared>,
+    exchange: String,
+    name: String,
+) -> Result<InstrumentDetails, Problem> {
+    let engine = shared.engine().ok_or_else(not_running)?;
+    engine.instrument_details(&instrument_key(&exchange, name)?)
+}
+
+/// Pick an instrument (rule I1): it streams within the subscription limit.
+#[tauri::command]
+pub async fn instrument_pick(
+    shared: State<'_, Shared>,
+    exchange: String,
+    name: String,
+) -> Result<MarketDataStatus, Problem> {
+    let engine = shared.engine().ok_or_else(not_running)?;
+    engine.market_data().pick(instrument_key(&exchange, name)?).await
+}
+
+/// Unpick an instrument (rule I1): its subscriptions end.
+#[tauri::command]
+pub async fn instrument_unpick(
+    shared: State<'_, Shared>,
+    exchange: String,
+    name: String,
+) -> Result<MarketDataStatus, Problem> {
+    let engine = shared.engine().ok_or_else(not_running)?;
+    engine.market_data().unpick(instrument_key(&exchange, name)?).await
+}
+
+fn instrument_key(exchange: &str, name: String) -> Result<InstrumentKey, Problem> {
+    let exchange = Exchange::parse(exchange).ok_or_else(|| {
+        Problem::new(
+            400,
+            "instruments.unknown_exchange",
+            format!("Unknown exchange “{exchange}”: NSE or BSE."),
+            Uuid::new_v4(),
+        )
+    })?;
+    Ok(InstrumentKey::new(exchange, name))
 }

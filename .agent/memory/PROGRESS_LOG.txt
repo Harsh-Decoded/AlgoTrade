@@ -150,3 +150,31 @@ NOTES: K-14 (09:15 wait for fresh prices) and K-15 (late-December expiry check w
   14 Dec 2026 (checked 19:05 UTC); once NSE and BSE publish it, the 2027 file goes to Smit for
   approval (rule C1), to be in place before 1 Jan 2027. The C6 check is wired with 5c (needs live spot prices); the calendar warnings
   reach the Instruments screen with 5b and the alerts with 5c.
+
+DATE: 2026-12-14   AGENT/PERSON: Claude   TASKS: ALG-5 (part 5b)
+DONE: Part 5b built and checked; committed on Smit's word 2026-12-15 (5a first, then 5b).
+  Domain: instrument list rules (contract checks, strike gap, changes, price window,
+  busiest-day subscription count) and Market Data timing rules (08:25 login, 08:30 list,
+  2-minute retries, reconnect waits, ended-session limit). Engine: XTS REST client, own Engine.IO 3 stream client, list parser and quotes
+  (crates/engine/src/brokers/xts), system key store with an in-memory store for development,
+  TLS with the system certificate store, migration 0002, the Market Data service (one task:
+  session, stream, subscriptions, daily list, picks, timers on the injected clock, connection
+  log, audit, in-app alerts), desktop commands and events. UI: Market Data screen (the 5b
+  part), Instruments screen, Data light, Dashboard signal. Pretend XTS (tests/fake-xts, just
+  fake-xts). Docs: docs/xts/XTS_MARKET_DATA_NOTES.txt, README, CHANGELOG, glossary, screen
+  READMEs. Tests: domain and engine unit tests, xts_client (13), market_data_service (12, with
+  the 08:20 to 09:20 morning scenario), UI (93), end-to-end (2: alert row; Market Data set-up
+  against the pretend XTS). The end-to-end test found a race: a command's answer reaching the
+  window after a newer status event left the Stream card on "Connecting"; fixed with a status
+  revision, tested in the engine and the UI.
+IN PROGRESS: none.
+NEXT STEP: part 5c: live prices (spot and option window freshness, header tickers, Check
+  now, price banners), desktop notifications (rule H2) and the calendar alerts, the C6 check,
+  devtool xts-record for the check against a real session.
+BLOCKERS / WAITING ON: Q-12 (subscription limit, not blocking); the 2027 holiday circulars;
+  a short recording of the owner's XTS session (part 5c, K-18).
+DECISIONS MADE: none new (judgement calls are listed in the 5b report,
+  /mnt/project-files/build/ALG-5b_REPORT_2026-12-14.txt).
+NOTES: K-16 to K-20 added, R-1 and K-11 updated. just e2e picks NIFTY only on a trading day
+  after 08:30 IST (K-20). Screenshots of the built screens (made-up data, clock shifted with
+  libfaketime): /mnt/project-files/build/screens-ALG-5b-2026-12-14/.

@@ -27,4 +27,6 @@ VERSION 2 (ALG-5)
 (NIFTY 50, SENSEX), the Data light and the Dashboard's "Market Data" signal, each in four
 states (Connected, Reconnecting, No list by 09:15, Not set up). Approved with the brief
 .agent/briefs/ALG-5_MARKET_DATA_INSTRUMENTS_CALENDAR.txt on 2026-12-14 at 18:43 UTC
-("Approve all"). Not built yet (ALG-5 part 5c).
+("Approve all"). Part 5b (2026-12-14) built the Data light and the Dashboard's "Market Data"
+signal from the connection, today's list and the picks; the header tickers show "No feed"
+until part 5c brings live prices.

@@ -1,9 +1,11 @@
-// End-to-end test (brief ALG-3 test plan): the built desktop app, started through tauri-driver on its own throwaway
-// database, data folder and port, receives one alert and shows its row on the Dashboard with the decision id.
+// End-to-end tests: the built desktop app, started through tauri-driver on its own throwaway database, data folder
+// and port. It receives one alert and shows its row on the Dashboard with the decision id (brief ALG-3 test plan), and
+// Market Data is set up on its screen against the pretend XTS (brief ALG-5 test plan), with the keys in memory only.
 //
-// Run it with "just e2e", which builds the app first. Needs "just db-up", tauri-driver ("cargo install tauri-driver
-// --locked") and, on Linux, WebKitWebDriver on PATH (package webkit2gtk-driver or the WebKitGTK build). The WebDriver
-// calls are plain HTTP (W3C WebDriver), so the test needs no npm package. It never talks to a broker.
+// Run them with "just e2e", which builds the app and the pretend XTS first. Needs "just db-up", tauri-driver ("cargo
+// install tauri-driver --locked") and, on Linux, WebKitWebDriver on PATH (package webkit2gtk-driver or the WebKitGTK
+// build). The WebDriver calls are plain HTTP (W3C WebDriver), so the tests need no npm package. They never talk to a
+// broker: the pretend XTS has made-up prices and its own made-up key.
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -13,7 +15,12 @@ import { join, resolve } from 'node:path'
 import { after, before, test } from 'node:test'
 
 const ROOT = resolve(import.meta.dirname, '../..')
-const APP = join(ROOT, 'target', 'debug', process.platform === 'win32' ? 'desktop.exe' : 'desktop')
+const EXE = process.platform === 'win32' ? '.exe' : ''
+const APP = join(ROOT, 'target', 'debug', `desktop${EXE}`)
+const FAKE_XTS = join(ROOT, 'target', 'debug', `fake-xts${EXE}`)
+/** The pretend XTS's own made-up key and secret (tests/fake-xts). */
+const FAKE_KEY = 'pretend-key'
+const FAKE_SECRET = 'pretend-secret'
 const WAIT_MS = 30_000
 /** Brief ALG-3 acceptance: the alert shows with its decision id within 1 s. */
 const ROW_WITHIN_MS = 1_000
@@ -80,7 +87,12 @@ function webdriver(port) {
       session = value.sessionId
     },
     /** Runs a script in the app's page and returns its result. */
-    script: (source) => call('POST', `/session/${session}/execute/sync`, { script: source, args: [] }),
+    script: (source, args = []) => call('POST', `/session/${session}/execute/sync`, { script: source, args }),
+    /** Types into the element `css` finds, as a person would. */
+    async type(css, text) {
+      const found = await call('POST', `/session/${session}/element`, { using: 'css selector', value: css })
+      await call('POST', `/session/${session}/element/${Object.values(found)[0]}/value`, { text })
+    },
     async stop() {
       if (session) await call('DELETE', `/session/${session}`).catch(() => {})
       session = null
@@ -90,24 +102,39 @@ function webdriver(port) {
 
 const pageText = 'return document.body.innerText'
 const lightLabels = "return [...document.querySelectorAll('header [role=img]')].map((e) => e.getAttribute('aria-label'))"
+/** Opens the page with this Ctrl number (Ctrl 2 Market Data, Ctrl 3 Instruments). */
+const openPage = (digit) =>
+  browser.script(`window.dispatchEvent(new KeyboardEvent('keydown', { key: '${digit}', code: 'Digit${digit}', ctrlKey: true, bubbles: true }))`)
+/** Presses the enabled button with exactly this label; false when there is none. */
+const pressButton = (label) =>
+  browser.script("const b = [...document.querySelectorAll('button')].find((e) => e.innerText.trim() === arguments[0] && !e.disabled); b?.click(); return !!b", [label])
 
 let driver
 let browser
 let database
 let dataDir
 let receiverPort
+let fakeXts
+let fakeXtsPort
 
 before(async () => {
   assert.ok(existsSync(APP), `no app at ${APP}: run "just e2e", which builds it first`)
   const secret = process.env.APP_DEMO_SECRET
   assert.ok(secret && process.env.APP_DB_PASSWORD, 'APP_DEMO_SECRET and APP_DB_PASSWORD come from .env: run "just setup", then "just e2e"')
 
+  assert.ok(existsSync(FAKE_XTS), `no pretend XTS at ${FAKE_XTS}: run "just e2e", which builds it first`)
+  fakeXtsPort = await freePort()
+  fakeXts = spawn(FAKE_XTS, ['--port', String(fakeXtsPort)], { stdio: ['ignore', 'ignore', 'inherit'] })
   database = devtool('test-db', 'create')
   receiverPort = await freePort()
   dataDir = mkdtempSync(join(tmpdir(), 'app-e2e-'))
   const example = readFileSync(join(ROOT, 'config', 'settings.example.toml'), 'utf8')
-  const settings = example.replace('name = "trading"', `name = "${database}"`).replace('port = 8443', `port = ${receiverPort}`)
-  assert.notEqual(settings, example)
+  // the keys of the pretend XTS stay in memory: the test never writes to this computer's key store
+  const settings = example
+    .replace('name = "trading"', `name = "${database}"`)
+    .replace('port = 8443', `port = ${receiverPort}`)
+    .replace('key_store = "system"', 'key_store = "memory"')
+  assert.ok(settings.includes(database) && settings.includes(String(receiverPort)) && settings.includes('key_store = "memory"'))
   writeFileSync(join(dataDir, 'settings.toml'), settings)
 
   const [driverPort, nativePort] = [await freePort(), await freePort()]
@@ -124,6 +151,7 @@ before(async () => {
 after(async () => {
   await browser?.stop()
   driver?.kill()
+  fakeXts?.kill()
   if (database) devtool('test-db', 'drop', database)
   if (dataDir) rmSync(dataDir, { recursive: true, force: true })
 })
@@ -165,4 +193,42 @@ test('an alert sent to the running app shows on the Dashboard with its decision 
   assert.ok(shownAfterMs <= ROW_WITHIN_MS, `the row showed after ${shownAfterMs} ms`)
   assert.match(await browser.script(pageText), new RegExp(`Latest\\s+[^\\n]*${ref}`))
   t.diagnostic(`row shown ${shownAfterMs} ms after sending`)
+})
+
+test('Market Data set up on its screen against the pretend XTS: logged in, streaming, the keys never shown, and the Instruments page', async (t) => {
+  await openPage(2)
+  await waitFor('the Market Data set-up form', async () => (await browser.script(pageText)).includes('Set up Market Data'))
+  await browser.type('#md-server', `http://127.0.0.1:${fakeXtsPort}`)
+  await browser.type('#md-key', FAKE_KEY)
+  await browser.type('#md-secret', FAKE_SECRET)
+  assert.ok(await pressButton('Test and connect'), 'the set-up form has its Test and connect button')
+
+  // Logged in and streaming the header's spots; today's list is in use, waiting for 08:30 or not needed today
+  const listState = /Today’s instrument list\s+Status\s+(In use|Waiting|Not needed|Missing)/
+  let last = ''
+  const text = await waitFor('logged in, streaming, and the list settled', async () => {
+    last = await browser.script(pageText)
+    return /Status\s+Logged in/.test(last) && /Stream\s+Status\s+Connected/.test(last) && listState.test(last) ? last : null
+  }).catch((error) => {
+    t.diagnostic(`the page said: ${last}`)
+    throw error
+  })
+  assert.doesNotMatch(text, new RegExp(`${FAKE_KEY}|${FAKE_SECRET}`), 'the key and secret are never shown')
+  assert.match(text, /Connection log[\s\S]*Logged in/)
+  const data = (await browser.script(lightLabels)).find((label) => label.startsWith('Market Data:'))
+  assert.ok(data && data !== 'Market Data: not set up', String(data))
+
+  await openPage(3)
+  const list = listState.exec(text)[1]
+  if (list === 'In use') {
+    await waitFor('the instrument list', async () => (await browser.script(pageText)).includes('Instruments with options'))
+    await browser.script("[...document.querySelectorAll('tbody button')].find((b) => b.innerText.trim() === 'NIFTY').click()")
+    await waitFor('NIFTY’s details', async () => /NIFTY\s+NSE F&O/.test(await browser.script(pageText)))
+    assert.ok(await pressButton('Pick to trade'), 'NIFTY can be picked')
+    await waitFor('NIFTY picked', async () => /Unpick/.test(await browser.script(pageText)))
+    t.diagnostic('today’s list in use: NIFTY picked')
+  } else {
+    await waitFor('the wait for today’s list', async () => (await browser.script(pageText)).includes('Today’s instrument list is not here yet'))
+    t.diagnostic(`today’s list: ${list} (the pick is checked when the test runs on a trading day after 08:30 IST)`)
+  }
 })

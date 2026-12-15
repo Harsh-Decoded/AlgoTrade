@@ -14,14 +14,17 @@ use uuid::Uuid;
 
 use super::config::{self, LogLevel, Settings};
 use super::db::{self, HealthMonitor};
+use super::keystore::KeyStore;
 use super::logging::{self, LogIdentity};
 use super::paths::AppPaths;
+use super::tls;
 use crate::audit::{self, Actor, AuditEntry};
 use crate::clock::{Clock, SystemClock};
 use crate::engine::{About, Engine, Parts, Running};
 use crate::events::EventBus;
 use crate::health::DatabaseHealth;
 use crate::instruments::calendar::Calendar;
+use crate::market_data::{MarketData, MarketDataDeps};
 use crate::signals::decisions::DecisionWorker;
 use crate::signals::intake::IntakeContext;
 use crate::signals::receiver::{self, ReceiverState};
@@ -45,6 +48,9 @@ pub struct EngineOptions {
     /// The data folder: settings.toml and logs/ live here.
     pub data_dir: PathBuf,
     pub version: VersionInfo,
+    /// The product's name from the brand file, for the key store entry ("AlgoTrade Market Data"); the engine itself
+    /// holds no brand (decision 0022).
+    pub product: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -333,7 +339,32 @@ async fn open(
         log_folder: paths.log_dir.clone(),
         log_file,
     };
-    let running = Running { receiver, decision_task, health_task, stop_health };
     let calendar = Arc::new(calendar);
-    Ok(Engine::assemble(Parts { pool, mode: settings.mode, clock, bus, health, wake_health, about, calendar, running }))
+    let tls = tls::client_config().map_err(|e| {
+        tracing::error!(event = "market_data.no_certificates", error = %e, "The system's certificates cannot be used, so Market Data stays off");
+        e.to_string()
+    });
+    let (market_data, market_data_task) = MarketData::start(MarketDataDeps {
+        pool: pool.clone(),
+        clock: clock.clone(),
+        calendar: Arc::clone(&calendar),
+        keys: KeyStore::new(settings.market_data.key_store, &options.product),
+        tls,
+        bus: bus.clone(),
+        mode: settings.mode,
+        list_dir: paths.list_dir.clone(),
+    });
+    let running = Running { receiver, decision_task, health_task, stop_health, market_data_task };
+    Ok(Engine::assemble(Parts {
+        pool,
+        mode: settings.mode,
+        clock,
+        bus,
+        health,
+        wake_health,
+        about,
+        calendar,
+        market_data,
+        running,
+    }))
 }

@@ -16,4 +16,13 @@ the 2026 file as approved (15 holidays); after Q-13 (see the brief's UPDATES AFT
 the file also holds Thu 15 Jan 2026, so the built card shows 16 holidays and four circulars.
 
 BUILT SCREEN COMPARED WITH THIS PREVIEW
-Not built yet (ALG-5 part 5b).
+Built in ALG-5 part 5b (2026-12-14) and compared at 1366 x 768 and 1920 x 1080 against the
+pretend XTS (screenshots with the ALG-5b report). Layout, cards, table, details, states and
+wording match, except:
+- The lot size change banner leaves out "an alert went out at ...": alerts reach the desktop
+  with part 5c (known issue K-19).
+- Each year file row of the trading calendar card reads "16 holidays · 4 exchange notices,
+  approved 14 Dec 2026 (decision 0027)", with the circulars on hover, instead of the circular
+  numbers in the row.
+- A missing year file says "The 2027 holiday list is not in the calendar yet" instead of "not
+  published yet": the app cannot know whether the exchanges have published it.

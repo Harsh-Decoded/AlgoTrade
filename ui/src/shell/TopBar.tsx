@@ -25,7 +25,8 @@ import { brand } from '@/lib/brand'
 import { useAppState } from '@/lib/engine/app'
 import { useDashboard } from '@/lib/engine/dashboard'
 import { useHealth } from '@/lib/engine/health'
-import type { Health, TradingMode } from '@/lib/engine/types'
+import { useMarketData } from '@/lib/engine/marketData'
+import type { Health, MarketDataStatus, TradingMode } from '@/lib/engine/types'
 import { isBool, usePref, useSidebarMode } from '@/lib/prefs'
 import { shell } from '@/lib/shellState'
 import { quitApp } from './commands'
@@ -33,10 +34,11 @@ import { headerLights } from './lights'
 
 const PAPER_NOTE = 'Paper trading: orders are simulated and none goes to the broker'
 
-/** The index tickers; prices arrive with Market Data (a later brief). */
+/** The index tickers; their prices show with live prices (brief ALG-5 part 5c). */
 const TICKERS = ['NIFTY 50', 'SENSEX'] as const
 
 function Tickers() {
+  const setUp = useMarketData((s) => s.connection.state !== 'not_set_up').data ?? false
   return (
     <Tooltip>
       <TooltipTrigger render={<div />} className="flex items-baseline gap-1.5 text-sm whitespace-nowrap">
@@ -47,7 +49,7 @@ function Tickers() {
           </span>
         ))}
       </TooltipTrigger>
-      <TooltipContent>Prices start once Market Data is set up</TooltipContent>
+      <TooltipContent>{setUp ? 'Index prices show here in a coming update' : 'Prices start once Market Data is set up'}</TooltipContent>
     </Tooltip>
   )
 }
@@ -83,10 +85,10 @@ function AccountPicker() {
 }
 
 /** Data, Broker and TradingView (decision 0023, pick 7). */
-export function HeaderLights({ health, lastAlertAt }: { health: Health | null; lastAlertAt: string | null }) {
+export function HeaderLights({ health, lastAlertAt, data = null }: { health: Health | null; lastAlertAt: string | null; data?: MarketDataStatus['light'] | null }) {
   return (
     <div role="group" aria-label="Connections" className="flex items-center gap-0.5">
-      {headerLights(health, lastAlertAt).map((l) => (
+      {headerLights(health, lastAlertAt, data).map((l) => (
         <Light key={l.label} tone={l.tone} label={l.label} detail={l.detail} />
       ))}
     </div>
@@ -145,6 +147,7 @@ export function TopBar() {
   const mode: TradingMode = app?.state === 'running' ? app.about.mode : 'paper'
   const health = useHealth()
   const lastAlertAt = useDashboard((d) => d.receipts.find((r) => r.outcome === 'accepted')?.received_at ?? null).data ?? null
+  const dataLight = useMarketData((s) => s.light).data ?? null
   return (
     <header data-region="topbar" className="flex h-(--header-height) shrink-0 items-center gap-2 bg-sidebar px-2">
       {!shown && (
@@ -164,7 +167,7 @@ export function TopBar() {
           <SearchIcon />
         </IconButton>
         <AccountPicker />
-        <HeaderLights health={health} lastAlertAt={lastAlertAt} />
+        <HeaderLights health={health} lastAlertAt={lastAlertAt} data={dataLight} />
         <Tooltip>
           <TooltipTrigger render={<span />}>
             <ModeBadge mode={mode} />

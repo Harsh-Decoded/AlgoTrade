@@ -34,3 +34,26 @@ year file: one year's holidays with the circulars they come from; a later closur
 special session: an exchange session outside the normal days, such as Muhurat trading;
   treated as closed (Q-11, decision 0027).
 unknown day: a weekday no year file covers; nothing new opens on it (rule C5).
+
+Terms added by Market Data and the instrument list (ALG-5 part 5b, 2026-12-14):
+Market Data: the price feed connection (provider XTS first); its key and secret are kept only in
+  the system key store.
+session: one Market Data login, valid 24 hours; the provider allows one per key, so another
+  login with the same key ends ours.
+stream: the live price connection; it reconnects on its own and restores its subscriptions.
+instrument list (today's list): the day's contracts from the provider, downloaded from 08:30
+  IST on trading days, checked before use, with a compressed copy kept per day.
+instrument: an underlying with options on one exchange, such as NIFTY on NSE or SENSEX on BSE.
+pick (picked instrument): an instrument the owner chose to stream; strategy runs will trade
+  only picked instruments.
+price window: what a pick streams: its spot, and the calls and puts of the strikes within 4% of
+  ATM plus two more on each side, for the expiries the rules can trade that day.
+subscriptions: instruments streamed at once, capped per key by the broker (Q-12); "busiest" is
+  the most the picks can need on the busiest day of their expiry cycle.
+ready / waiting / not tradable / not streaming: a pick's state; only a ready pick has every
+  price it needs.
+Data light: the header light for Market Data: green when connected with today's list in use
+  and every pick ready, amber while waiting, red on a problem, grey when off or not set up.
+connection log: today's Market Data events on the Market Data screen (logins, the stream, the
+  list, subscriptions).
+pretend XTS: tests/fake-xts, a local made-up XTS server for development and tests.

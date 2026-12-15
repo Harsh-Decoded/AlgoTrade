@@ -56,6 +56,18 @@ export function fmtClockMs(v: Instant): string {
   return x ? `${p2(x.h)}:${p2(x.mi)}:${p2(x.s)}.${p3(x.ms)}` : '—'
 }
 
+/** `14:32:07`: a time next to words that already say IST, or in a column headed IST. */
+export function fmtTime(v: Instant): string {
+  const x = parts(v)
+  return x ? `${p2(x.h)}:${p2(x.mi)}:${p2(x.s)}` : '—'
+}
+
+/** `Tue 15 Dec, 08:25 IST` (a moment within the next days: session ends, next login). */
+export function fmtDayTime(v: Instant): string {
+  const x = parts(v)
+  return x ? `${DAYS[x.wd]} ${x.d} ${MONTHS[x.mo]}, ${p2(x.h)}:${p2(x.mi)} IST` : '—'
+}
+
 /** `14:32`: a column whose head already says IST, to the minute (candle times). */
 export function fmtHm(v: Instant): string {
   const x = parts(v)
@@ -85,4 +97,69 @@ const nf = new Intl.NumberFormat('en-IN')
 /** Indian digit grouping for counts (1234567 → 12,34,567; addendum F.5). */
 export function fmtInt(n: number | null | undefined): string {
   return n === null || n === undefined ? '—' : nf.format(n)
+}
+
+const DAY_RE = /^(\d{4})-(\d{2})-(\d{2})$/
+
+/** The weekday and parts of a calendar day written "2026-12-14" (no time zone: it is already an IST day). */
+function dayParts(day: string | null | undefined) {
+  const m = day ? DAY_RE.exec(day) : null
+  if (!m) return null
+  const [y, mo, d] = [Number(m[1]), Number(m[2]) - 1, Number(m[3])]
+  return { y, mo, d, wd: new Date(Date.UTC(y, mo, d)).getUTCDay() }
+}
+
+/** `Mon 14 Dec 2026` from the calendar day "2026-12-14" (expiries, holidays, list days). */
+export function fmtDate(day: string | null | undefined): string {
+  const x = dayParts(day)
+  return x ? `${DAYS[x.wd]} ${x.d} ${MONTHS[x.mo]} ${x.y}` : '—'
+}
+
+/** `Tue 15 Dec` from "2026-12-15": a day within the coming weeks, in a table. */
+export function fmtShortDate(day: string | null | undefined): string {
+  const x = dayParts(day)
+  return x ? `${DAYS[x.wd]} ${x.d} ${MONTHS[x.mo]}` : '—'
+}
+
+/** `29 Sep 2027` from "2027-09-29" (an end date). */
+export function fmtLongDate(day: string | null | undefined): string {
+  const x = dayParts(day)
+  return x ? `${x.d} ${MONTHS[x.mo]} ${x.y}` : '—'
+}
+
+/** Indian grouping of the whole part of a decimal written as text: "2423865" → "24,23,865". */
+function groupIndian(whole: string): string {
+  if (whole.length <= 3) return whole
+  const last3 = whole.slice(-3)
+  const rest = whole.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ',')
+  return `${rest},${last3}`
+}
+
+/**
+ * A price from the engine's decimal text, with Indian grouping and two decimals: "24238.65" → "24,238.65",
+ * "1412.3" → "1,412.30" (addendum F.5). Worked on the text, never through a binary float (standard 5.14); digits
+ * past the second decimal are cut, not rounded (prices tick at 0.05, so the engine never sends more).
+ */
+export function fmtPrice(value: string | null | undefined): string {
+  if (value === null || value === undefined || !/^-?\d+(\.\d+)?$/.test(value)) return '—'
+  const negative = value.startsWith('-')
+  const [whole = '0', fraction = ''] = (negative ? value.slice(1) : value).split('.')
+  const two = (fraction + '00').slice(0, 2)
+  return `${negative ? '−' : ''}${groupIndian(whole)}.${two}`
+}
+
+/** A decimal without trailing zeros, grouped: "50.00" → "50", "2.50" → "2.5", "0.05" → "0.05". */
+export function fmtDecimal(value: string | null | undefined): string {
+  if (value === null || value === undefined || !/^-?\d+(\.\d+)?$/.test(value)) return '—'
+  const negative = value.startsWith('-')
+  const [whole = '0', fraction = ''] = (negative ? value.slice(1) : value).split('.')
+  const kept = fraction.replace(/0+$/, '')
+  return `${negative ? '−' : ''}${groupIndian(whole)}${kept ? `.${kept}` : ''}`
+}
+
+/** A file size: `3.1 MB`, `820 KB`, `512 B`. */
+export function fmtBytes(bytes: number): string {
+  if (bytes >= 1_000_000) return `${(bytes / 1_000_000).toFixed(1)} MB`
+  if (bytes >= 1_000) return `${Math.round(bytes / 1_000)} KB`
+  return `${bytes} B`
 }

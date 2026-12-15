@@ -34,3 +34,11 @@ connect_timeout_secs = 5    # whole seconds, 1 to 60: how long start-up waits fo
 host = "127.0.0.1"
 port = 8443
 # host: must be a loopback address (127.0.0.1 or ::1) in this version; port: whole number, 1024 to 65535.
+
+[market_data]
+# Where the Market Data API key and secret are kept (brief ALG-5 rule K2; decision 0019). Optional; default "system".
+#   "system"  this computer's key store: Windows Credential Manager, or the Linux Secret Service (GNOME Keyring,
+#             KWallet). The keys are never written to a file, the database or a log.
+#   "memory"  kept only while the app runs, then forgotten: for development and tests on a computer without a key
+#             store. The provider, server address and keys themselves are entered on the Market Data screen.
+key_store = "system"

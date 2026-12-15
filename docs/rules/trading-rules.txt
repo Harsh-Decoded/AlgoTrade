@@ -1,8 +1,8 @@
 TRADING RULES: WHERE EACH RULE LIVES AND WHICH TESTS PROVE IT
 Feature ALG-4 (trading rules core). Brief: .agent/briefs/ALG-4_TRADING_RULES_CORE.txt.
 Decision 0026. Source: "Algo Trading App Final Plan - V2 (Build preview).pdf" (page numbers below).
-Section J: feature ALG-5 (trading calendar). Brief: .agent/briefs/ALG-5_MARKET_DATA_INSTRUMENTS_
-CALENDAR.txt. Decision 0027.
+Sections J and K: feature ALG-5 (trading calendar; Market Data connection and the daily instrument
+list). Brief: .agent/briefs/ALG-5_MARKET_DATA_INSTRUMENTS_CALENDAR.txt. Decision 0027.
 Updated: 2026-12-14
 
 How to read this file
@@ -252,6 +252,151 @@ J. TRADING CALENDAR (ALG-5 part 5a; addendum C.8; modules calendar and market_ti
       instruments::calendar::tests::c6_on_15_jan_2026_without_its_late_notice_unmoving_prices_...
       The check runs on live spot prices, so it is wired with part 5c.
 
+K. MARKET DATA CONNECTION AND THE DAILY INSTRUMENT LIST (ALG-5 part 5b; addendum B.1; rules K, L
+   and I of the brief, with P4-P6 and part of H1, which the picks need)
+  Where the tests are: <module>::tests::... in crates/domain/src (instruments/, market_data.rs);
+  engine <module>::tests::... in crates/engine/src; service: ... in
+  crates/engine/tests/market_data_service.rs and client: ... in crates/engine/tests/xts_client.rs,
+  both against the pretend XTS (tests/fake-xts) and a throwaway database (just db-up).
+  XTS facts the code relies on: docs/xts/XTS_MARKET_DATA_NOTES.txt (UNVERIFIED items: K-18).
+  K1  Market Data and the trading connection are separate, with their own screen and light;
+      screens say "Market Data" [plan p.2, decision 10]. By construction: crates/engine/src/
+      market_data, its own screen and Data light; the trading connection comes with ALG-6.
+  K2  Key and secret only in the system key store; provider and server in the database; every
+      change audited without the values [0019].
+      service: k2_set_up_keeps_the_key_and_secret_only_after_a_working_login
+      engine platform::keystore::tests::k2_the_memory_store_keeps_key_and_secret_together_...
+      engine platform::keystore::tests::k2_debug_output_never_shows_the_keys
+      engine platform::config::tests::k2_the_key_store_defaults_to_the_system_store_and_accepts_...
+      engine platform::redact::tests::marks_secrets_tokens_passwords_and_account_numbers
+  K3  A login gives a 24-hour session; one session per key [XTS].
+      client: k3_login_gives_a_session_and_the_access_end_date
+      client: k3_a_wrong_secret_is_refused_with_xts_reason
+  K4  Logins at start-up and at 08:25 IST on trading days, again when the session ends; three
+      ended sessions in 10 minutes stop the logins, Data red, alert [PICK 4].
+      market_data::tests::k4_the_morning_login_is_at_08_25_on_trading_days_only
+      market_data::tests::k4_three_session_endings_within_10_minutes_mean_another_program_...
+      market_data::tests::k4_endings_further_apart_than_10_minutes_do_not_count_together
+      engine brokers::xts::rest::tests::k4_a_refusal_naming_the_session_or_token_means_log_in_...
+      client: k4_a_call_with_an_ended_session_says_so
+      client: k4_another_login_ends_the_stream_with_xts_reason
+      client: k4_a_stream_with_an_old_token_is_refused
+      service: k4_an_ended_session_logs_in_again_and_three_in_ten_minutes_stop_the_logins
+      service: k4_on_a_holiday_it_waits_for_the_0825_login_of_the_next_trading_day
+      service: scenario_a_trading_morning_from_0820_to_0920
+  K5  A lost stream reconnects after 1, 2, 4, 8 and 16 s, then every 30 s, and restores every
+      subscription; each drop and reconnect is logged [PICK 4].
+      market_data::tests::k5_reconnect_waits_are_1_2_4_8_and_16_seconds_then_every_30_seconds
+      client: k5_a_dropped_connection_ends_the_stream_as_lost_or_closed
+      client: k5_a_silent_stream_ends_after_the_heartbeat_allows
+      service: k5_a_lost_stream_reconnects_and_its_subscriptions_come_back
+      service: k5_disconnect_logs_out_and_connect_logs_in_again
+  K6  Our own stream client; certificates always checked; plain http only for 127.0.0.1
+      [0003].
+      engine brokers::tests::k6_plain_http_is_accepted_only_for_this_computer
+      engine brokers::tests::k6_anything_but_a_plain_server_address_is_refused
+      engine brokers::tests::k6_an_https_address_is_accepted_and_shown_without_a_trailing_slash
+      engine brokers::xts::socket::tests::k6_the_stream_address_carries_the_session_and_asks_...
+      client: k6_the_stream_joins_and_carries_touchlines_of_subscribed_instruments
+      client: k6_an_unreachable_server_is_reported_as_unreachable
+      client: k6_nothing_answering_on_the_port_means_not_connected
+  K7  The login gives the date the API access ends; warned 14 days ahead [XTS, PICK 9].
+      market_data::tests::k7_the_api_access_end_is_warned_14_days_ahead
+      engine brokers::xts::rest::tests::k7_reads_the_access_end_date_written_day_month_year
+  L1  The broker's list is downloaded every trading morning before 09:15: lot size, freeze
+      quantity, strikes, expiries; nothing typed in [plan p.21 rule 12].
+      instruments::list::tests::l1_the_documents_row_gives_instrument_48225_lot_65_freeze_1801_...
+      instruments::list::tests::l1_the_list_groups_contracts_by_instrument_expiry_and_strike
+      engine brokers::xts::master::tests::l1_reads_the_documents_option_row
+      client: l1_l2_the_days_list_reads_into_instruments_with_their_spots
+      service: l1_l9_downloads_todays_list_after_0830_and_keeps_a_compressed_copy
+  L2  NSE F&O and BSE F&O; an index's spot from its exchange's index list, a stock's from its
+      cash-segment row [0001].
+      engine brokers::xts::master::tests::l2_futures_and_other_segments_are_passed_over
+      engine brokers::xts::master::tests::l2_a_stock_options_spot_is_its_cash_row
+      engine brokers::xts::master::tests::l2_a_stock_option_without_the_linked_id_finds_its_...
+      engine brokers::xts::master::tests::l2_an_index_missing_from_the_index_list_leaves_the_...
+  L3  First try at 08:30 IST (or later at start-up or connect), then every 2 minutes until a
+      list passes; one download a day; a list holding contracts that expired before today is
+      yesterday's: rejected and tried again [PICK 5].
+      market_data::tests::l3_the_list_is_first_tried_at_08_30_then_every_2_minutes_until_one_...
+      market_data::tests::l3_a_start_after_08_30_downloads_at_once_and_an_old_failure_does_not_...
+      market_data::tests::l3_no_download_on_holidays_and_weekends
+      instruments::list::tests::l3_a_list_still_holding_contracts_that_expired_before_today_is_...
+      instruments::list::tests::l3_a_list_without_option_contracts_is_refused
+      client: l3_reads_are_tried_again_after_a_server_error_and_too_many_requests
+      service: l3_a_refused_list_download_is_tried_again_two_minutes_later
+      service: l_a_restart_reads_todays_list_back_and_streams_the_picks_again
+  L4  Lot size and freeze quantity per contract; runs keep their lots [plan p.16].
+      instruments::list::tests::l4_lot_size_and_freeze_quantity_are_read_per_expiry
+  L5  The strike gap shown is the smallest step between listed strikes near spot [PICK 7].
+      instruments::list::tests::l5_the_strike_gap_is_the_smallest_step_between_listed_strikes_...
+      instruments::list::tests::l5_one_listed_strike_has_no_gap
+  L6  Expiries only from the list; a moved expiry is followed [plan p.18].
+      instruments::list::tests::l6_expiries_are_taken_as_listed_and_a_moved_expiry_is_followed
+  L7  Each instrument is checked (lot above 0, freeze at least one lot, expiries on trading
+      days, spot found); one that fails is not tradable today, a picked one alerts [PICK 6].
+      instruments::list::tests::l7_an_instrument_that_passes_every_check_is_tradable
+      instruments::list::tests::l7_an_instrument_without_a_spot_is_not_tradable
+      instruments::list::tests::l7_bad_rows_are_skipped_counted_and_make_their_instrument_not_...
+      instruments::list::tests::l7_a_contract_listed_twice_with_different_numbers_is_a_bad_row_...
+      instruments::list::tests::l7_a_lot_size_of_zero_or_a_freeze_quantity_below_one_order_...
+      instruments::list::tests::l7_contracts_of_one_expiry_that_disagree_on_size_make_it_not_...
+      instruments::list::tests::l7_an_expiry_on_a_calendar_holiday_or_weekend_makes_it_not_...
+      instruments::list::tests::l7_an_expiry_on_a_day_no_calendar_file_covers_passes
+      instruments::list::tests::l7_no_expiry_left_for_new_trades_makes_it_not_tradable
+      engine brokers::xts::master::tests::l7_bad_rows_are_counted_against_the_instrument_they_...
+      engine market_data::plan::tests::l7_a_picked_instrument_gone_from_the_list_or_failing_...
+  L8  Changes since the last list are shown and logged; a lot or freeze change on a picked
+      instrument alerts [screen flow B2.2, PICK 9].
+      instruments::changes::tests::l8_the_same_list_twice_has_no_changes
+      instruments::changes::tests::l8_a_lot_size_change_from_a_newly_listed_expiry_is_reported_...
+      instruments::changes::tests::l8_a_freeze_quantity_change_on_every_expiry_is_one_change
+      instruments::changes::tests::l8_a_strike_gap_change_is_reported
+      instruments::changes::tests::l8_instruments_added_and_gone_are_reported
+      instruments::changes::tests::l8_an_expiry_that_passed_is_not_a_change_but_one_moved_is
+  L9  Each day's list kept as a compressed file with its checksum; a short summary per
+      instrument and day in the database [PICK 8].
+      instruments::changes::tests::l9_the_day_summary_keeps_each_expiry_with_its_kind_size_...
+      instruments::changes::tests::l9_the_day_summary_keeps_the_reasons_an_instrument_was_not_...
+      engine instruments::daily::tests::l9_the_saved_text_reads_back_as_it_was
+      engine instruments::daily::tests::l9_a_saved_file_is_checked_against_its_checksum
+      engine instruments::daily::tests::l9_stored_expiries_keep_sizes_ticks_and_gaps
+  L10 Orders split below the freeze quantity in whole lots [0026]: rule D4 above (K-11).
+  I1  Only instruments with options in NSE F&O or BSE F&O can be picked [0001].
+      service: i1_p5_a_pick_streams_within_the_limit_and_one_beyond_it_is_refused
+  I2  Picking and unpicking are audited; a pick streams at once within the limit.
+      service: i1_p5_a_pick_streams_within_the_limit_and_one_beyond_it_is_refused (audit rows)
+  I3  A pick is ready only with today's list in use, its checks passed and its spot and window
+      streaming; otherwise the screen gives the reason.
+      engine market_data::plan::tests::i3_picks_wait_for_the_list_and_the_spot_price
+      service: i3_a_pick_waits_while_market_data_is_not_connected
+  P4  A pick streams its spot and the calls and puts within 4% of ATM plus 2 strikes each side,
+      for today's expiry (and the expiring one the day before and on expiry day) [PICK 2].
+      instruments::window::tests::p4_nifty_at_24238_65_streams_the_strikes_from_23200_to_25300
+      instruments::window::tests::p4_the_stream_window_is_the_strike_choice_window_plus_two_...
+      instruments::window::tests::p4_the_window_stops_at_the_last_listed_strikes
+      instruments::list::tests::p4_on_the_trading_day_before_expiry_the_expiring_and_the_next_...
+      engine market_data::plan::tests::p4_nifty_streams_its_spot_and_the_window_of_both_...
+  P5  Picks are checked against the busiest case within the key's subscription limit; a pick
+      that would not fit is refused, saying what it needs [XTS, PICK 3].
+      instruments::window::tests::p5_nifty_needs_173_on_the_day_before_its_expiry_and_87_on_a_...
+      instruments::window::tests::p5_sensex_needs_135_today_and_up_to_269
+      instruments::window::tests::p5_with_a_limit_of_350_and_nifty_picked_sensex_is_refused_...
+      instruments::window::tests::p5_when_the_busiest_total_outgrows_the_limit_the_instruments_...
+      instruments::window::tests::p5_with_the_limit_unknown_a_pick_is_allowed
+      engine market_data::plan::tests::p5_a_refused_pick_says_what_it_needs_and_what_is_free
+      engine brokers::xts::rest::tests::p5_a_refusal_saying_already_subscribed_counts_as_...
+      client: p5_quotes_and_subscriptions_give_prices_and_the_remaining_count
+  P6  Repeated or out-of-order price updates: the newest exchange time wins.
+      engine market_data::prices::tests::p6_the_newest_exchange_time_wins_and_older_or_...
+      engine market_data::prices::tests::p6_an_update_without_a_time_never_replaces_one_with_...
+  H1  (in part) The Data light from the connection, today's list and the picks; price
+      freshness joins it with part 5c.
+      engine market_data::words::tests::h1_the_light_shows_connection_and_list_problems
+  The rest of rules P (freshness, the PC clock) and H (desktop alerts, Check now) and the C6
+  check come with part 5c.
+
 FAILURE HANDLING ACROSS RULES (safety rules 1, 3-5; addendum C.9, C.13)
   Safety rule 1, margin short before an entry, a reverse, a roll or a hedge: nothing is sent,
   the run pauses and alerts. A margin report for a plain square-off is unexpected: needs
@@ -276,7 +421,7 @@ SAFETY RULES 1-15 (plan p.19-20)
   9 Finished candles only .... a TradingView alert setting; nothing in the app
   10 Genuine alerts only ..... alert intake (ALG-3): crates/domain/src/alert.rs, secret.rs
   11 One position per strategy A8
-  12 Daily instrument list ... ALG-5 (Market Data, instrument list, trading calendar)
+  12 Daily instrument list ... K (L1-L10), ALG-5 part 5b
   13 Held only when filled ... A3, A4
   14 Missing-signal watch .... F1-F5
   15 Restart check ........... reconciliation brief (not ALG-4)

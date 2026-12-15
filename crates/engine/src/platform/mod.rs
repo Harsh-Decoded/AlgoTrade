@@ -2,8 +2,10 @@
 
 pub mod config;
 pub mod db;
+pub mod keystore;
 mod logfile;
 pub mod logging;
 pub mod paths;
 pub mod redact;
 pub mod startup;
+pub mod tls;

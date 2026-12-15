@@ -34,14 +34,20 @@ run:
 send-alert *ARGS:
     cargo run -q -p devtool -- send-alert {{ ARGS }}
 
+# Start the pretend XTS Market Data server (made-up list and prices) on 127.0.0.1:18080: [--port N] [--tick-ms N]
+fake-xts *ARGS:
+    cargo run -q -p fake-xts -- {{ ARGS }}
+
 # Unit, property and integration tests (the Rust integration tests need "just db-up"), then the UI tests
 test:
     cargo test --workspace
     npm --prefix ui test
 
-# End-to-end test: build the app, start it through tauri-driver, send an alert and see its row (needs "just db-up")
+# End-to-end tests: build the app and the pretend XTS, start the app through tauri-driver, send an alert and see its
+# row, then set up Market Data against the pretend XTS (needs "just db-up")
 e2e:
     npm --prefix ui run tauri -- build --debug --no-bundle
+    cargo build -q -p fake-xts
     node --test ui/e2e/app.e2e.mjs
 
 # Every check before a commit, in the order of standard 16.1 (decision 0014: run locally, no hosted CI)

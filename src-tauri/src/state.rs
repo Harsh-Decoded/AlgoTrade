@@ -44,10 +44,14 @@ pub struct Shared {
 }
 
 impl Shared {
-    pub fn new(data_dir: Option<PathBuf>, home: Option<PathBuf>, version: VersionInfo) -> Self {
+    pub fn new(data_dir: Option<PathBuf>, home: Option<PathBuf>, version: VersionInfo, product: &str) -> Self {
         Self {
             current: Mutex::new(Current { phase: Phase::Starting, revision: 0 }),
-            options: data_dir.map(|data_dir| EngineOptions { data_dir, version: version.clone() }),
+            options: data_dir.map(|data_dir| EngineOptions {
+                data_dir,
+                version: version.clone(),
+                product: product.to_owned(),
+            }),
             home,
             version,
         }
