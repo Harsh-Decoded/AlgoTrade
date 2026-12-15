@@ -160,5 +160,10 @@ describe('the account history and the session log', () => {
     expect(line('broker_session.ended', 'the broker refused the session token')).toEqual({ text: 'The broker ended CLIENT-04’s session', tone: 'bad' })
     expect(line('broker_session.logged_out', 'the account was unlinked')).toEqual({ text: 'CLIENT-04 unlinked' })
     expect(line('broker_session.logged_out', 'you logged out')).toEqual({ text: 'CLIENT-04 logged out' })
+    // part 6b: a failed refresh and the day's last margin (rules C2 and C6)
+    expect(line('broker.read_failed', 'no answer within 10 s; next try 11:24:55')).toEqual({ text: 'CLIENT-04 refresh failed, next try 11:24:55', tone: 'warn' })
+    expect(line('broker_session.margin_read', 'last read of the day: ₹6,12,430.25 available')).toEqual({
+      text: 'CLIENT-04 margin, last read of the day: ₹6,12,430.25 available',
+    })
   })
 })

@@ -6,22 +6,24 @@ use std::net::SocketAddr;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use fake_xts::{DEALER, Dataset, FakeXts, INVESTOR, KEY, PASSWORD, SECRET};
+use fake_xts::{Book, DEALER, Dataset, FakeXts, INVESTOR, KEY, PASSWORD, SECRET};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
-const USAGE: &str = "usage: fake-xts [--port N] [--tick-ms N] [--auto-login]";
+const USAGE: &str = "usage: fake-xts [--port N] [--tick-ms N] [--auto-login] [--empty-book]";
 
-/// The options: port, price tick and whether the login page logs in by itself (end-to-end tests).
+/// The options: port, price tick, whether the login page logs in by itself (end-to-end tests) and whether the order
+/// book and positions are empty.
 struct Options {
     port: u16,
     tick_ms: u64,
     auto_login: bool,
+    empty_book: bool,
 }
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let Options { port, tick_ms, auto_login } = match options(std::env::args().skip(1)) {
+    let Options { port, tick_ms, auto_login, empty_book } = match options(std::env::args().skip(1)) {
         Ok(options) => options,
         Err(message) => {
             eprintln!("fake-xts: {message}\n{USAGE}");
@@ -39,6 +41,9 @@ async fn main() -> ExitCode {
     fake.start_ticker(Duration::from_millis(tick_ms));
     if auto_login {
         fake.set_auto_login(Some(INVESTOR.user_id));
+    }
+    if empty_book {
+        fake.set_book(Book::Empty);
     }
     println!("Pretend XTS (Market Data and Interactive login) on {}, list for {today}.", fake.server_address());
     println!(
@@ -60,19 +65,25 @@ async fn main() -> ExitCode {
     if auto_login {
         println!("The login page logs in by itself as {} (--auto-login).", INVESTOR.user_id);
     }
+    if empty_book {
+        println!("The order book and positions are empty (--empty-book).");
+    } else {
+        println!("The order book and positions hold made-up NIFTY orders, none placed by the app.");
+    }
     println!("Made-up prices and users only. Press Ctrl+C to stop.");
     std::future::pending::<()>().await;
     ExitCode::SUCCESS
 }
 
 fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
-    let mut options = Options { port: 18080, tick_ms: 1000, auto_login: false };
+    let mut options = Options { port: 18080, tick_ms: 1000, auto_login: false, empty_book: false };
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{arg} needs a number"));
         match arg.as_str() {
             "--port" => options.port = value()?.parse().map_err(|_| "--port needs a port number".to_owned())?,
             "--tick-ms" => options.tick_ms = value()?.parse().map_err(|_| "--tick-ms needs milliseconds".to_owned())?,
             "--auto-login" => options.auto_login = true,
+            "--empty-book" => options.empty_book = true,
             other => return Err(format!("unknown option {other}")),
         }
     }

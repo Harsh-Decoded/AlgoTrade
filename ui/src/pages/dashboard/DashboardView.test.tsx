@@ -3,15 +3,18 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { EngineError } from '@/lib/engine/api'
-import type { DashboardSnapshot, Health, MarketDataStatus } from '@/lib/engine/types'
-import { accepted, connected, databaseLost, healthy, marketData, receipt, snapshot } from '@/test/rows'
+import type { AccountsStatus, DashboardSnapshot, Health, MarketDataStatus } from '@/lib/engine/types'
+import { accepted, accountView, accountsStatus, connected, databaseLost, healthy, marketData, receipt, snapshot } from '@/test/rows'
 import { DashboardView } from './DashboardPage'
 
 const ENTITY: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', '#x27': "'" }
 
-function draw(health: Health | null, data?: DashboardSnapshot, error: unknown = null, md: MarketDataStatus | null = marketData()) {
+/** Before any client account exists. */
+const noAccounts = accountsStatus({ accounts: [], light: { level: 'off', text: 'Broker: no client account yet', code: 'no_account' } })
+
+function draw(health: Health | null, data?: DashboardSnapshot, error: unknown = null, md: MarketDataStatus | null = marketData(), accounts: AccountsStatus | null = noAccounts) {
   const html = renderToStaticMarkup(
-    <DashboardView health={health} data={data} isPending={!data && !error} error={error} onRetry={() => undefined} density="normal" marketData={md} />,
+    <DashboardView health={health} data={data} isPending={!data && !error} error={error} onRetry={() => undefined} density="normal" marketData={md} accounts={accounts} />,
   )
   // the words a person reads (and a screen reader hears), without the markup
   const text = html
@@ -36,6 +39,19 @@ describe('Dashboard stub', () => {
     expect(text).toContain('Interactive API Not set up')
     expect(text).toContain('No alerts yet')
     expect(text).toContain('is listening on 127.0.0.1:8443 .')
+  })
+
+  it('Interactive API: the client accounts’ sessions in words, each account in the detail (brief ALG-6 part 6b, approved preview)', () => {
+    const at = (accounts: AccountsStatus | null) => draw(healthy, snapshot([]), null, marketData(), accounts).text
+    expect(at(null)).toContain('Interactive API Starting')
+    expect(at(accountsStatus())).toContain('Interactive API Logged in · 1 account : CLIENT-04: logged in at 08:52:14 IST')
+    const needs = accountsStatus({
+      accounts: [accountView({ state: { state: 'log_in_needed' }, logged_in_at: null, last_login_day: '2026-12-14' })],
+      light: { level: 'warn', text: 'Broker: CLIENT-04 needs today’s login; the market opens at 09:15 IST', code: 'log_in_needed' },
+    })
+    expect(at(needs)).toContain('Interactive API Log in needed · CLIENT-04 : CLIENT-04: log in before 09:15 IST')
+    const open = { ...needs, light: { level: 'error' as const, text: 'Broker: CLIENT-04 is not logged in and the market is open', code: 'market_open' } }
+    expect(at(open)).toContain('Interactive API No session · CLIENT-04 : CLIENT-04: nothing can trade until you log in')
   })
 
   it('Market Data: Starting until its status is read, then the connection in a word with the light’s words', () => {

@@ -1,18 +1,19 @@
 // The client account dialogs, in the shell so that they work from any page (brief ALG-6 part 6a, approved preview of
-// Client accounts): Add, Edit and Link again, the login under way, its end, and Unlink. What shows follows the
+// Client accounts): Add, Edit and Link again, the login under way, its end, Log out (asked first, as the part 6b
+// preview shows) and Unlink. What shows follows the
 // engine's status for the login the dialog started (lib/engine/accounts.ts): waiting for the broker's page, a dealer
 // key's client choice, logged in, or refused and cancelled with the form as typed.
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { accountDialog, failed, logIn, useAccountDialog, type FormError, type FormField } from '@/lib/accountDialog'
 import { EngineError, engine, type AccountForm } from '@/lib/engine/api'
-import { acceptAccounts, useAccounts } from '@/lib/engine/accounts'
+import { acceptAccounts, useAccounts, usePickedAccount } from '@/lib/engine/accounts'
 import type { AccountView, AccountsStatus } from '@/lib/engine/types'
 import { useToday } from '@/hooks/use-today'
 import { toast } from '@/lib/toast'
 import { workspace } from '@/workspace/controller'
 import { routeOf } from '@/workspace/pages'
 import { AccountFormDialog } from './AccountFormDialog'
-import { accountDialog, useAccountDialog, type FormError, type FormField } from './dialogState'
-import { DoneDialog, LoginDialog, OutcomeDialog, UnlinkDialog } from './LoginDialogs'
+import { DoneDialog, LogOutDialog, LoginDialog, OutcomeDialog, UnlinkDialog } from './LoginDialogs'
 
 /** The engine's refusal codes that belong to one field of the form (the rest show under the form). */
 const FIELD_OF: Record<string, FormField> = {
@@ -25,30 +26,13 @@ const FIELD_OF: Record<string, FormField> = {
   'accounts.invalid_return_url': 'returnUrl',
 }
 
-/** A failed action: what failed, the engine's words and the trace id (standard 9.10). */
-export function failed(what: string, error: unknown) {
-  const body = error instanceof EngineError ? `${error.problem.detail} (trace id ${error.problem.trace_id})` : error instanceof Error ? error.message : String(error)
-  toast.push({ tone: 'bad', title: what, body })
-}
-
 function formError(error: unknown): FormError {
   if (error instanceof EngineError) return { field: FIELD_OF[error.problem.code] ?? null, detail: error.problem.detail, code: error.problem.code, traceId: error.problem.trace_id }
   return { field: null, detail: error instanceof Error ? error.message : String(error), code: 'desktop.failed', traceId: null }
 }
 
-/** "Log in" with the saved keys: the login window opens and the dialog waits for it. */
-export async function logIn(qc: QueryClient, account: Pick<AccountView, 'account_id' | 'name'>) {
-  try {
-    const status = await engine.logInAccount(account.account_id)
-    acceptAccounts(qc, status)
-    if (status.login) accountDialog.loggingIn(account.account_id, account.name, status.login.login_id)
-  } catch (error) {
-    failed(`Could not log in to ${account.name}`, error)
-  }
-}
-
-/** "Log out" (rule B4): the API session ends at the broker and leaves the key store. */
-export async function logOut(qc: QueryClient, account: Pick<AccountView, 'account_id' | 'name'>) {
+/** "Log out" confirmed (rule B4): the API session ends at the broker and leaves the key store. */
+async function logOut(qc: QueryClient, account: Pick<AccountView, 'account_id' | 'name'>) {
   try {
     acceptAccounts(qc, await engine.logOutAccount(account.account_id))
     toast.push({ tone: 'info', title: `${account.name} logged out`, body: 'The API session ended at the broker and was removed from the key store. Log in again to trade on it.' })
@@ -71,6 +55,7 @@ export function AccountDialogs() {
   const status = useAccounts().data
   const state = useAccountDialog()
   const today = useToday()
+  const [, pickAccount] = usePickedAccount()
   if (state.kind === 'closed' || !status) return null
   const accept = (s: AccountsStatus) => acceptAccounts(qc, s)
   const cancel = async (loginId: string) => {
@@ -88,12 +73,26 @@ export function AccountDialogs() {
       failed('Could not save the client', error)
     }
   }
+  /** Interactive API for the account just logged in: it becomes the account the header picks. */
   const openInteractive = routeOf('/interactive')
-    ? () => {
+    ? (accountId: string | null) => {
+        if (accountId) pickAccount(accountId)
         accountDialog.close()
         workspace.open('/interactive')
       }
     : undefined
+
+  if (state.kind === 'log_out')
+    return (
+      <LogOutDialog
+        name={state.accountName}
+        onCancel={accountDialog.close}
+        onLogOut={async () => {
+          await logOut(qc, { account_id: state.accountId, name: state.accountName })
+          accountDialog.close()
+        }}
+      />
+    )
 
   if (state.kind === 'unlink')
     return (
@@ -114,7 +113,15 @@ export function AccountDialogs() {
   const { login, outcome } = loginOf(status, state.loginId)
   if (login) return <LoginDialog login={login} onShowWindow={() => showWindow(login.login_id)} onCancel={() => cancel(login.login_id)} onPick={(code) => pick(login.login_id, code)} />
   if (outcome?.result.result === 'logged_in')
-    return <DoneDialog outcome={outcome} today={today} keyStore={status.key_store.kind} onOpen={openInteractive} onDone={accountDialog.close} />
+    return (
+      <DoneDialog
+        outcome={outcome}
+        today={today}
+        keyStore={status.key_store.kind}
+        onOpen={openInteractive && (() => openInteractive(outcome.account_id))}
+        onDone={accountDialog.close}
+      />
+    )
 
   if (state.kind === 'log_in') {
     if (!outcome) return null

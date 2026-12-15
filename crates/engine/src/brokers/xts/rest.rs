@@ -327,12 +327,21 @@ pub(super) fn transport(error: &reqwest::Error, timeout: Duration) -> XtsError {
 }
 
 /// The innermost cause, which names the real problem (a refused connection, an untrusted certificate).
+/// The innermost cause in words, such as "Connection refused". The system's error number (" (os error 111)") is left
+/// out: it means nothing to a person reading the screen (standard 9.10).
 pub(super) fn describe(error: &(dyn std::error::Error + 'static)) -> String {
     let mut innermost = error;
     while let Some(source) = innermost.source() {
         innermost = source;
     }
-    innermost.to_string()
+    without_error_number(&innermost.to_string()).to_owned()
+}
+
+fn without_error_number(text: &str) -> &str {
+    match text.rfind(" (os error ") {
+        Some(at) if text.ends_with(')') => &text[..at],
+        _ => text,
+    }
 }
 
 pub(super) fn bad(what: &str) -> XtsError {
@@ -368,6 +377,14 @@ mod tests {
     use jiff::civil::date;
 
     use super::*;
+
+    #[test]
+    fn a_cause_is_described_without_the_systems_error_number() {
+        assert_eq!(without_error_number("Connection refused (os error 111)"), "Connection refused");
+        assert_eq!(without_error_number("No route to host"), "No route to host");
+        let refused = std::io::Error::from(std::io::ErrorKind::ConnectionRefused);
+        assert!(!describe(&refused).contains("os error"), "{}", describe(&refused));
+    }
 
     #[test]
     fn reads_a_success_answer_inside_a_one_element_list() {

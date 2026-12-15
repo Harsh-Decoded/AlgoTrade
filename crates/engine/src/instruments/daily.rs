@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
+use std::sync::OnceLock;
 
 use flate2::Compression;
 use flate2::read::GzDecoder;
@@ -21,8 +22,8 @@ use thiserror::Error;
 use uuid::Uuid;
 
 use domain::instruments::{
-    ExpiryKind, ExpirySummary, InstrumentKey, InstrumentList, InstrumentSummary, ListChange, ListRejected,
-    UnderlyingKind, build_list, changes, summarize,
+    ContractIndex, ExpiryKind, ExpirySummary, InstrumentKey, InstrumentList, InstrumentSummary, ListChange,
+    ListRejected, UnderlyingKind, build_list, changes, summarize,
 };
 use domain::market_time::TradingCalendar;
 use domain::orders::ContractSize;
@@ -56,6 +57,16 @@ pub struct DayList {
     pub previous_day: Option<Date>,
     pub file_name: String,
     pub file_bytes: u64,
+    /// The list's contracts by instrument id, made the first time a screen names a broker's contract (brief ALG-6
+    /// rule C3). Start it as `OnceLock::new()`.
+    pub(crate) contracts: OnceLock<ContractIndex>,
+}
+
+impl DayList {
+    /// The list's contracts by exchange and instrument id, for naming the broker's orders and positions.
+    pub fn contracts(&self) -> &ContractIndex {
+        self.contracts.get_or_init(|| ContractIndex::new(&self.list))
+    }
 }
 
 /// A download's result: the list now in use, and the spot quotes read for it, which the price book takes.
@@ -179,6 +190,7 @@ async fn fetch_and_keep(
         previous_day,
         file_name,
         file_bytes: bytes,
+        contracts: OnceLock::new(),
     };
     Ok(Downloaded { list, spot_quotes })
 }
@@ -219,6 +231,7 @@ pub async fn read_back(pool: &PgPool, list_dir: &Path, trading_day: Date) -> Res
         previous_day,
         file_name,
         file_bytes: u64::try_from(file_bytes).unwrap_or(0),
+        contracts: OnceLock::new(),
     }))
 }
 

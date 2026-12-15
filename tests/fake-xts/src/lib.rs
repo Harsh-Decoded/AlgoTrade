@@ -1,6 +1,7 @@
 //! A pretend XTS server (addendum G.3): the Market Data REST calls and the Socket.IO price stream the app uses (brief
-//! ALG-5), and the Interactive login with a pretend login page, the session and the balance read (brief ALG-6), in the
-//! shapes of the XTS documents, with made-up instruments, prices and users only. It has no order call (ALG-6 rule E1).
+//! ALG-5), and the Interactive login with a pretend login page, the session, and the balance, order book and positions
+//! reads (brief ALG-6), in the shapes of the XTS documents, with made-up instruments, prices, users and orders only.
+//! It has no order call (ALG-6 rule E1).
 //! Tests start it on a free port of 127.0.0.1 and steer it through [`FakeXts`]; `just fake-xts` runs it for
 //! development. It listens on 127.0.0.1 only and never connects anywhere.
 
@@ -20,7 +21,7 @@ use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
 pub use dataset::{Contract, Dataset, Exchange, Spot, Underlying, premium_paise, xts_seconds};
-pub use interactive::{DEALER, INVESTOR, InteractiveStats, PASSWORD, PretendKey, ReturnForm};
+pub use interactive::{Book, DEALER, INVESTOR, InteractiveStats, PASSWORD, PretendKey, ReturnForm};
 pub use server::{Call, Failure, KEY, SECRET, Stats, TOUCHLINE_EVENT, USER_ID, touchline_json};
 
 use server::{Shared, StreamCommand, World, lock};
@@ -173,6 +174,11 @@ impl FakeXts {
     /// Interactive: the exchange segments a session login gives, such as `["NSEFO", "NSECM"]` (rule C7).
     pub fn set_segments(&self, segments: &[&str]) {
         lock(&self.shared).interactive.segments = segments.iter().map(|segment| (*segment).to_owned()).collect();
+    }
+
+    /// Interactive: what the order book and positions hold (rule C3).
+    pub fn set_book(&self, book: Book) {
+        lock(&self.shared).interactive.book = book;
     }
 
     /// Interactive: ends every API session, as the broker's daily end of sessions or a login elsewhere does.

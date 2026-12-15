@@ -287,6 +287,7 @@ mod tests {
             previous_day: None,
             file_name: "2026-12-14_xts.txt.gz".to_owned(),
             file_bytes: 1,
+            contracts: std::sync::OnceLock::new(),
         }
     }
 

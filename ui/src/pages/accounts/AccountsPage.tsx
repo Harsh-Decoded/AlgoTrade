@@ -8,15 +8,14 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { PageHeader } from '@/components/app/data'
 import { ErrorState } from '@/components/app/states'
-import { useAccounts, useAccountsHistory } from '@/lib/engine/accounts'
+import { accountDialog, logIn } from '@/lib/accountDialog'
+import { useAccounts, useAccountsHistory, usePickedAccount } from '@/lib/engine/accounts'
 import type { AccountsStatus, HistoryRow } from '@/lib/engine/types'
 import { useToday } from '@/hooks/use-today'
 import { brand } from '@/lib/brand'
 import { workspace } from '@/workspace/controller'
 import { routeOf } from '@/workspace/pages'
-import { logIn, logOut } from './AccountDialogs'
 import { AccountBanners, AccountsCard, HistoryCard, HowCard, NoAccountCard, type RowActions } from './cards'
-import { accountDialog } from './dialogState'
 
 export type AccountsViewProps = {
   status?: AccountsStatus
@@ -79,6 +78,7 @@ export function AccountsPage() {
   const status = useAccounts()
   const history = useAccountsHistory()
   const interactive = routeOf('/interactive')
+  const [, pickAccount] = usePickedAccount()
   const today = useToday()
   return (
     <AccountsView
@@ -92,11 +92,17 @@ export function AccountsPage() {
       onAdd={accountDialog.add}
       actions={{
         logIn: (a) => void logIn(qc, a),
-        logOut: (a) => void logOut(qc, a),
+        logOut: accountDialog.logOut,
         edit: accountDialog.edit,
         linkAgain: accountDialog.linkAgain,
         unlink: accountDialog.unlink,
-        open: interactive ? () => workspace.open('/interactive') : undefined,
+        // the page shows the account the header picks: the row's account becomes the picked one
+        open: interactive
+          ? (a) => {
+              pickAccount(a.account_id)
+              workspace.open('/interactive')
+            }
+          : undefined,
       }}
     />
   )

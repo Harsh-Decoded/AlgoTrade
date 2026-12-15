@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use domain::instruments::InstrumentKey;
 
+use crate::accounts::view::BrokerView;
 use crate::accounts::{self, Accounts, SessionLogRow};
 use crate::audit::{self, Actor, AuditEntry};
 use crate::clock::Clock;
@@ -202,6 +203,18 @@ impl Engine {
             tracing::warn!(event = "client_account.log_unavailable", trace_id = %trace_id.simple(), error = %e, "Could not read the session log");
             Problem::new(503, "accounts.log_unavailable", format!("Could not read the session log: {}.", db::describe(&e)), trace_id)
         })
+    }
+
+    /// The Interactive API screen's view of one account (brief ALG-6 part 6b, rules C1-C5): its last session check,
+    /// margin, order book and positions at the broker, each contract named from the day's instrument list. Reading
+    /// only: the screen keeps the reads going with [`Accounts::keep_reading`].
+    pub fn broker_view(&self, account_id: Uuid) -> Result<BrokerView, Problem> {
+        let snapshot = self.inner.accounts.reads(account_id).ok_or_else(|| {
+            Problem::new(404, "accounts.not_found", "That client account does not exist.", Uuid::new_v4())
+        })?;
+        let published = self.inner.market_data.published();
+        let contracts = published.list.as_deref().map(crate::instruments::daily::DayList::contracts);
+        Ok(accounts::view::broker_view(account_id, &snapshot, contracts))
     }
 
     /// Checks the database at once instead of at the next 5-second tick ("Retry now" on the banner).

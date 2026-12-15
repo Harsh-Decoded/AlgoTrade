@@ -1,11 +1,15 @@
-// Which client account dialog is open (brief ALG-6 part 6a, approved preview of Client accounts). The dialogs sit in
-// the shell, so a login can start from the header's picker on any page as well as from the Client accounts page. A
-// login the dialogs started is followed by its id: the engine's status says whether it waits for the broker's page,
-// asks for a dealer key's client, or how it ended. The form's values stay here while its login runs, so a refused or
-// cancelled login shows the form again as it was typed; they are dropped when the dialog closes.
-import type { AccountForm } from '@/lib/engine/api'
+// Which client account dialog is open (brief ALG-6 part 6a, approved preview of Client accounts; part 6b adds the Log
+// out confirmation). The dialogs sit in the shell, so a login can start from the header's picker, the Client accounts
+// page or the Interactive API page alike. A login the dialogs started is followed by its id: the engine's status says
+// whether it waits for the broker's page, asks for a dealer key's client, or how it ended. The form's values stay here
+// while its login runs, so a refused or cancelled login shows the form again as it was typed; they are dropped when the
+// dialog closes.
+import type { QueryClient } from '@tanstack/react-query'
+import { acceptAccounts } from '@/lib/engine/accounts'
+import { EngineError, engine, type AccountForm } from '@/lib/engine/api'
 import type { AccountView } from '@/lib/engine/types'
 import { createStore, useStore } from '@/lib/store'
+import { toast } from '@/lib/toast'
 
 export type FormMode = 'add' | 'edit' | 'link_again'
 
@@ -19,6 +23,8 @@ export type DialogState =
   | { kind: 'form'; mode: FormMode; accountId: string | null; accountName: string; clientCode: string; values: AccountForm; loginId: string | null; error: FormError | null }
   /** "Log in" with the saved keys. */
   | { kind: 'log_in'; accountId: string; accountName: string; loginId: string }
+  /** "Log out" asks first, from Client accounts and from Interactive API alike. */
+  | { kind: 'log_out'; accountId: string; accountName: string }
   | { kind: 'unlink'; accountId: string; accountName: string }
 
 /** The return URL the form suggests for a key with none registered (rule B7): a name that can never exist. */
@@ -56,6 +62,7 @@ export const accountDialog = {
     }),
   /** A login with the saved keys has started. */
   loggingIn: (accountId: string, accountName: string, loginId: string) => store.set({ kind: 'log_in', accountId, accountName, loginId }),
+  logOut: (a: Pick<AccountView, 'account_id' | 'name'>) => store.set({ kind: 'log_out', accountId: a.account_id, accountName: a.name }),
   unlink: (a: AccountView) => store.set({ kind: 'unlink', accountId: a.account_id, accountName: a.name }),
   /** The form as typed, with the login it started or the refusal of its details. */
   update: (change: Partial<Extract<DialogState, { kind: 'form' }>>) => {
@@ -67,4 +74,21 @@ export const accountDialog = {
 
 export function useAccountDialog(): DialogState {
   return useStore(store)
+}
+
+/** A failed action: what failed, the engine's words and the trace id (standard 9.10). */
+export function failed(what: string, error: unknown) {
+  const body = error instanceof EngineError ? `${error.problem.detail} (trace id ${error.problem.trace_id})` : error instanceof Error ? error.message : String(error)
+  toast.push({ tone: 'bad', title: what, body })
+}
+
+/** "Log in" with the saved keys: the login window opens and the dialog waits for it. */
+export async function logIn(qc: QueryClient, account: Pick<AccountView, 'account_id' | 'name'>) {
+  try {
+    const status = await engine.logInAccount(account.account_id)
+    acceptAccounts(qc, status)
+    if (status.login) accountDialog.loggingIn(account.account_id, account.name, status.login.login_id)
+  } catch (error) {
+    failed(`Could not log in to ${account.name}`, error)
+  }
 }

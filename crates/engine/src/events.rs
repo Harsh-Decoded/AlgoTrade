@@ -2,11 +2,12 @@
 //! Rows use the same shapes as the Dashboard snapshot, so the UI merges both the same way.
 
 use jiff::Timestamp;
+use rust_decimal::Decimal;
 use serde::Serialize;
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
-use crate::accounts::{AccountsStatus, SessionLogRow};
+use crate::accounts::{AccountsStatus, ReadKind, SessionLogRow};
 use crate::health::Health;
 use crate::market_data::{LogRow, MarketDataStatus};
 
@@ -87,6 +88,20 @@ pub enum EngineEvent {
     Accounts { status: Box<AccountsStatus> },
     /// A new line of the broker session log (brief ALG-6 rule C6).
     AccountsLog { row: SessionLogRow },
+    /// A read of a client account at the broker ended (brief ALG-6 rules C2 and C3): the Interactive API screen reads
+    /// the account's view again; a margin read or a failure shows in the status bar.
+    BrokerRead {
+        account_id: Uuid,
+        account_name: String,
+        read: ReadKind,
+        at: Timestamp,
+        /// A margin read's available margin.
+        margin_available: Option<Decimal>,
+        /// Why the read failed, in words; `None` when it worked.
+        failed: Option<String>,
+        /// When a failed read is tried again.
+        next_try_at: Option<Timestamp>,
+    },
     /// An in-app alert (brief ALG-5: rules K4, K7, L7 and L8; brief ALG-6 rule D2).
     Notice {
         /// `warning` or `error`.

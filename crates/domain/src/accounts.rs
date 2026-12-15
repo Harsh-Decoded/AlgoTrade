@@ -1,6 +1,7 @@
-//! Client accounts and the daily broker login (brief ALG-6 rules A6, B1, B5, B6, D1 and D2; PICK 1, 6, 7, 13 and 14):
-//! the account's name, which session counts for today, when the login reminders and the session checks are due,
-//! the Broker light and how often an account's alert may repeat.
+//! Client accounts and the daily broker login (brief ALG-6 rules A6, B1, B5, B6, C2, C3, D1 and D2; PICK 1, 6, 7, 9,
+//! 10, 13 and 14): the account's name, which session counts for today, when the login reminders and the session checks
+//! are due, how often the Interactive API screen reads the account, the Broker light and how often an account's alert
+//! may repeat.
 
 use std::collections::HashMap;
 use std::hash::Hash;
@@ -29,6 +30,14 @@ pub const SESSION_CHECK_EVERY: SignedDuration = SignedDuration::from_mins(1);
 
 /// D2, PICK 14: an account's alert for one reason repeats at most once in this time.
 pub const ALERT_AGAIN_AFTER: SignedDuration = SignedDuration::from_mins(10);
+
+/// C2, PICK 9: while the Interactive API screen shows an account, its margin is read this often (besides the session
+/// checks, B6, and "Check margin"). XTS allows one balance call a second.
+pub const MARGIN_READ_EVERY: SignedDuration = SignedDuration::from_secs(15);
+
+/// C3, PICK 10: while the Interactive API screen shows an account, its order book and positions are read this often.
+/// XTS allows one call a second for each.
+pub const BOOK_READ_EVERY: SignedDuration = SignedDuration::from_secs(10);
 
 /// A6, PICK 1: the name you give a client account, such as CLIENT-04: 1 to 32 characters once the spaces around it
 /// are dropped, no control characters. Two accounts cannot have names that differ only in letter case

@@ -61,8 +61,7 @@ impl TestApp {
     async fn stop(self) {
         self.engine.shutdown().await;
         let mut admin = admin_connection("trading").await;
-        let drop = format!("DROP DATABASE {} WITH (FORCE)", self.database);
-        sqlx::raw_sql(sqlx::AssertSqlSafe(drop)).execute(&mut admin).await.unwrap();
+        drop_database(&mut admin, &self.database).await;
         let _ = std::fs::remove_dir_all(&self.data_dir);
     }
 }
@@ -137,6 +136,21 @@ async fn wait_for_decision(events: &mut tokio::sync::broadcast::Receiver<EngineE
         }
     };
     tokio::time::timeout(Duration::from_secs(2), waiting).await.expect("the decision arrives within 2 s");
+}
+
+/// Drops a test database. An autovacuum worker that just started on it cannot be stopped by the test role ("permission
+/// denied to terminate process"); it finishes within moments on these small databases, so the drop is tried again.
+async fn drop_database(admin: &mut PgConnection, database: &str) {
+    let drop = format!("DROP DATABASE {database} WITH (FORCE)");
+    for attempt in 1..=20 {
+        match sqlx::raw_sql(sqlx::AssertSqlSafe(drop.clone())).execute(&mut *admin).await {
+            Ok(_) => return,
+            Err(sqlx::Error::Database(e)) if e.code().as_deref() == Some("42501") && attempt < 20 => {
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
+            Err(e) => panic!("cannot drop the test database {database}: {e}"),
+        }
+    }
 }
 
 #[tokio::test]

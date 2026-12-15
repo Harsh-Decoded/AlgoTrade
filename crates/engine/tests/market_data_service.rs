@@ -111,8 +111,7 @@ impl Harness {
         self.task.await.unwrap();
         self.pool.close().await;
         let mut admin = admin().await;
-        let drop = format!("DROP DATABASE {} WITH (FORCE)", self.database);
-        sqlx::raw_sql(sqlx::AssertSqlSafe(drop)).execute(&mut admin).await.unwrap();
+        drop_database(&mut admin, &self.database).await;
         let _ = std::fs::remove_dir_all(&self.list_dir);
     }
 
@@ -250,6 +249,21 @@ fn notices(events: &mut broadcast::Receiver<EngineEvent>) -> Vec<String> {
         }
     }
     titles
+}
+
+/// Drops a test database. An autovacuum worker that just started on it cannot be stopped by the test role ("permission
+/// denied to terminate process"); it finishes within moments on these small databases, so the drop is tried again.
+async fn drop_database(admin: &mut PgConnection, database: &str) {
+    let drop = format!("DROP DATABASE {database} WITH (FORCE)");
+    for attempt in 1..=20 {
+        match sqlx::raw_sql(sqlx::AssertSqlSafe(drop.clone())).execute(&mut *admin).await {
+            Ok(_) => return,
+            Err(sqlx::Error::Database(e)) if e.code().as_deref() == Some("42501") && attempt < 20 => {
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
+            Err(e) => panic!("cannot drop the test database {database}: {e}"),
+        }
+    }
 }
 
 #[tokio::test]

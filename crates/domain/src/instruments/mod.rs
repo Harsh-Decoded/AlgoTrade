@@ -14,10 +14,12 @@ use rust_decimal::Decimal;
 use crate::orders::{ContractSize, OptionType};
 
 mod changes;
+mod contracts;
 mod list;
 mod window;
 
 pub use changes::{ExpirySummary, InstrumentSummary, ListChange, changes, summarize};
+pub use contracts::{ContractIndex, ContractName};
 pub use list::{
     ExpiryKind, ExpiryRole, ExpirySeries, Instrument, InstrumentList, InstrumentProblem, ListInput, ListRejected,
     ListedOption, StrikePair, TodaysExpiries, build_list, check_instrument, expiry_kinds,

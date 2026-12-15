@@ -1,5 +1,5 @@
-//! Sessions after the login (rules A9, B4-B6 and D2): the key store entries, the session read back at start-up, the
-//! checks every minute, the reminders, "Log out" and "Unlink".
+//! Sessions after the login (rules A9, B4-B6, C2 and D2): the key store entries, the session read back at start-up,
+//! the checks every minute (each one a margin read), the reminders, "Log out" and "Unlink".
 
 use std::time::Duration;
 
@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use domain::accounts::{Reminder, session_counts, start_up_reminder};
 
+use super::reads::{CheckResult, LastCheck, ReadKind};
 use super::records::{self, Change};
 use super::service::{Account, Ended, Service, Session};
 use super::status::CheckFailed;
@@ -64,6 +65,7 @@ fn read_saved_session(text: &Secret, account: &Account) -> Option<Session> {
     }
     let dealer_client = (account.row.key_kind == KeyKind::Dealer).then(|| account.row.client_code.clone());
     Some(Session {
+        session_id: Uuid::new_v4(),
         api: ApiSession { api, token: Secret::new(saved.token), dealer_client },
         user_id: saved.user_id,
         logged_in_at: saved.logged_in_at,
@@ -119,22 +121,25 @@ impl Service {
     }
 
     /// Rule B6: every minute from 08:30 to 15:45 IST on trading days, each session that still counts is checked with
-    /// the broker; one that no longer counts (rule B5) is removed.
+    /// the broker; one that no longer counts (rule B5) is removed. A margin read of the screen that runs now counts as
+    /// the check (rule C2: the same call).
     pub async fn check_sessions(&mut self, trace_id: Uuid) {
         let moment = self.moment();
         for index in 0..self.accounts.len() {
             let Some(logged_in_at) = self.accounts[index].session.as_ref().map(|session| session.logged_in_at) else {
                 continue;
             };
-            if session_counts(logged_in_at, &moment) {
-                self.check_session(index, trace_id).await;
-            } else {
+            if !session_counts(logged_in_at, &moment) {
                 self.expire(index, trace_id).await;
+            } else if !self.check_covered_by_margin_read(index) {
+                self.check_session(index, trace_id).await;
             }
         }
+        self.note_no_sessions();
     }
 
-    /// Checks one session with the broker (rule B6): the balance read, which needs a valid session.
+    /// Checks one session with the broker (rule B6): the balance read, which needs a valid session. The balance is the
+    /// account's margin (rule C2).
     pub async fn check_session(&mut self, index: usize, trace_id: Uuid) -> CheckOutcome {
         let Some(api) = self.accounts[index].session.as_ref().map(|session| session.api.clone()) else {
             return CheckOutcome::Ended;
@@ -146,14 +151,19 @@ impl Service {
                 return CheckOutcome::Failed;
             }
         };
+        // the screen's next margin read comes 15 s after this one
+        self.accounts[index].reads.slot_mut(ReadKind::Margin).started_at = Some(self.now());
         match client.balance(&api).await {
-            Ok(_) => {
-                self.accounts[index].check_failed = None;
+            Ok(balance) => {
+                let now = self.now();
+                self.keep_margin(index, balance, now).await;
+                self.check_passed(index, now);
+                // a balance answer is a margin read that worked: a failed screen read of it no longer stands
+                self.margin_read_worked(index, now);
                 CheckOutcome::Valid
             }
             Err(XtsError::SessionEnded { code, description }) => {
-                let reason = format!("the broker refused the session token: “{description}” (code {code})");
-                self.end_by_broker(index, reason, trace_id).await;
+                self.end_by_broker(index, words::session_refused(&code, &description), trace_id).await;
                 CheckOutcome::Ended
             }
             Err(error) => {
@@ -177,10 +187,12 @@ impl Service {
 
     /// A check failed for a reason that may pass: the session is kept, the next check is the retry. Logged when the
     /// reason is new, so a long outage writes one line, not one a minute.
-    async fn note_check_failed(&mut self, index: usize, reason: String, trace_id: Uuid) {
+    pub async fn note_check_failed(&mut self, index: usize, reason: String, trace_id: Uuid) {
         let now = self.now();
         let repeated = self.accounts[index].check_failed.as_ref().is_some_and(|failed| failed.reason == reason);
         self.accounts[index].check_failed = Some(CheckFailed { at: now, reason: reason.clone() });
+        let result = CheckResult::Failed { reason: reason.clone() };
+        self.accounts[index].reads.last_check = Some(LastCheck { at: now, result });
         if repeated {
             return;
         }
@@ -197,6 +209,8 @@ impl Service {
         account.session = None;
         account.check_failed = None;
         account.ended = Some(Ended { at: now, reason: reason.clone() });
+        account.reads.end_session();
+        account.reads.last_check = Some(LastCheck { at: now, result: CheckResult::Ended { reason: reason.clone() } });
         let (account_id, name) = (account.id(), account.name().to_owned());
         self.log_account(index, "broker_session.ended", &reason, trace_id).await;
         tracing::warn!(event = "broker_session.ended", trace_id = %trace_id.simple(), account_id = %account_id, "The broker ended the session");
@@ -208,6 +222,7 @@ impl Service {
     async fn expire(&mut self, index: usize, trace_id: Uuid) {
         let Some(session) = self.accounts[index].session.take() else { return };
         self.accounts[index].check_failed = None;
+        self.accounts[index].reads.end_session();
         self.remove_session_entry(index, trace_id).await;
         self.log_account(index, "broker_session.expired", &words::expired_detail(session.logged_in_at), trace_id).await;
         tracing::info!(event = "broker_session.expired", trace_id = %trace_id.simple(), account_id = %self.accounts[index].id(), "A broker session no longer counts and was removed");
@@ -264,6 +279,7 @@ impl Service {
             return Ok(());
         };
         self.accounts[index].check_failed = None;
+        self.accounts[index].reads.end_session();
         if let Ok(client) = self.client_for(index) {
             self.log_out_quietly(&client, &session.api, trace_id).await;
         }
@@ -313,6 +329,7 @@ impl Service {
         self.deps.keys.remove(&keys_entry(account_id)).await.map_err(key_store_failed)?;
         self.deps.keys.remove(&session_entry(account_id)).await.map_err(key_store_failed)?;
         let session = self.accounts[index].session.take();
+        self.accounts[index].reads.end_session();
         if let Some(session) = &session
             && let Ok(client) = self.client_for(index)
         {

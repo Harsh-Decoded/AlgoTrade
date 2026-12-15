@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use domain::accounts::AccountName;
 
+use super::reads::ReadKind;
 use super::records::{self, AccountRow, Audit, Change};
 use super::service::{Account, Service, Session};
 use super::session::{keys_entry, not_found, saved_session_text, session_entry};
@@ -561,6 +562,7 @@ impl Service {
         let id = draft.account_id;
         let index = if draft.existing { self.index_of(id) } else { None };
         let session = Session {
+            session_id: Uuid::new_v4(),
             api: opened.session((kind == KeyKind::Dealer).then(|| client_code.clone())),
             user_id: opened.login.user_id.clone(),
             logged_in_at: now,
@@ -644,7 +646,10 @@ impl Service {
         account.check_failed = None;
         account.last_login_at = Some(now);
         account.client = Some(client);
-        let name = account.name().to_owned();
+        // the old session's reads and last check go; the margin is read at once (rule C2)
+        account.reads.begin_session();
+        self.start_read(index, ReadKind::Margin).await;
+        let name = self.accounts[index].name().to_owned();
         self.log_account(index, "broker_login.finished", &words::login_finished(&client_code, kind.as_str()), trace_id)
             .await;
         tracing::info!(event = "broker_login.finished", trace_id = %trace_id.simple(), login_id = %login.login_id, account_id = %id, purpose = purpose.as_str(), key_kind = kind.as_str(), segments = segments.len(), "Logged in to the broker; the session is in the key store");

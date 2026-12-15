@@ -65,6 +65,10 @@ pub fn run() {
             commands::account_pick_client,
             commands::account_log_out,
             commands::account_unlink,
+            commands::interactive_view,
+            commands::account_log,
+            commands::account_check_margin,
+            commands::account_refresh_now,
         ])
         .setup(move |app| {
             let handle = app.handle();

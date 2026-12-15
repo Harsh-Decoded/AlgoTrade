@@ -17,4 +17,24 @@ account, Log out, Dashboard signal; at 1366 x 768 and 1920 x 1080. All data in i
 AlgoTrade" until strategy runs place orders (step 5).
 
 BUILT SCREEN COMPARED WITH THIS PREVIEW
-Not built yet (part 6b).
+Part 6b (2026-12-15) built every state of this preview. Compared at 1366 x 768 and 1920 x 1080
+against two pretend XTS servers (one for Market Data, one for the account, so the account's
+broker could be stopped and restarted), on the real clock for the day's states and with the
+app's clock moved to the next morning at 08:45 IST for "Log in needed" (screenshots and 16
+preview-above-built pairs with the ALG-6b report). States reached the real way: "Refresh failed"
+by stopping the account's broker, "Session ended" by restarting it without the session, "No
+orders yet" by logging in again to a broker with an empty book. They match the preview, with
+these differences (known issue K-29):
+- Without a session the Segments row says "known after the next login": the app learns the
+  segments from each login and keeps them only with the session. The preview kept the last list.
+- Right after a login the Session card says "Last check: not yet" until the first minute check;
+  the banner of a failed refresh then leaves out "The session itself is still valid".
+- The Log out button uses the theme's red-tinted destructive style (as Unlink does), not solid
+  red, in the theme's narrower dialog; the status bar's warning line has an icon.
+- Table rows are a little taller (the app's table component); the page header's description
+  wraps to two lines at 1366 x 768 beside the buttons.
+- Times, the client code (PRETEND01) and the server are the pretend XTS's; on the shifted-clock
+  shot the Data light is amber because the pretend prices are from the day before.
+Fixed after the comparison: a new login no longer shows the old session's failed check; the
+morning reminder says "Log in from Client accounts or Interactive API" (this preview's words);
+a connection failure reads "Connection refused" without the system's error number.

@@ -1,12 +1,14 @@
-// Status bar: the latest event on the left (the newest alert, Market Data event or broker session event; one that needs
-// attention in its colour); the IST date and clock and "About this copy" (i) on the right. While the database is lost,
+// Status bar: the latest event on the left (the newest alert, Market Data event, broker session event or read at the
+// broker, that is a margin read or a failed refresh; one that needs attention in its colour); the IST date and clock and "About this copy" (i) on the right. While the database is lost,
 // the left side says since when (decision 0023, pick 7). Shown or hidden from the app menu.
 import { useEffect, useState } from 'react'
 import { CircleXIcon, InfoIcon, TriangleAlertIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
 import { sessionLine } from '@/components/app/accountWords'
+import { brokerReadLine } from '@/components/app/brokerWords'
 import { useAccountsLog } from '@/lib/engine/accounts'
+import { useLatestBrokerRead } from '@/lib/engine/broker'
 import { useAppState } from '@/lib/engine/app'
 import { useDashboard } from '@/lib/engine/dashboard'
 import { useHealth } from '@/lib/engine/health'
@@ -27,7 +29,7 @@ function useNow(everyMs: number) {
   return now
 }
 
-/** The newest of the latest alert, Market Data event and broker session event, as a line with its time. */
+/** The newest of the latest alert, Market Data event, broker session event and read at the broker, with its time. */
 type Latest = { at: string; text: string; tone?: 'warn' | 'bad'; ref?: string }
 
 function LatestEvent() {
@@ -36,6 +38,7 @@ function LatestEvent() {
   const receipt = useDashboard((d) => d.receipts[0] ?? null).data
   const marketLog = useMarketDataLog().data?.[0] ?? null
   const brokerLog = useAccountsLog().data?.[0] ?? null
+  const brokerRead = useLatestBrokerRead()
   if (health?.database.state === 'down')
     return (
       <span role="status" className="flex items-center gap-1.5 text-destructive">
@@ -44,7 +47,7 @@ function LatestEvent() {
       </span>
     )
   if (app?.state !== 'running') return <span className="text-muted-foreground">Starting</span>
-  // the newest of the three sources (approved previews of ALG-5 and ALG-6)
+  // the newest of the four sources (approved previews of ALG-5 and ALG-6)
   const candidates: Latest[] = []
   if (receipt)
     candidates.push({
@@ -54,6 +57,7 @@ function LatestEvent() {
     })
   if (marketLog) candidates.push({ at: marketLog.at, text: logLine(marketLog) })
   if (brokerLog) candidates.push({ at: brokerLog.at, ...sessionLine(brokerLog) })
+  if (brokerRead) candidates.push({ at: brokerRead.at, ...brokerReadLine(brokerRead) })
   const latest = candidates.reduce<Latest | null>((newest, c) => (!newest || toMs(c.at) > toMs(newest.at) ? c : newest), null)
   if (!latest) return <span className="text-muted-foreground">No events yet</span>
   if (latest.tone)

@@ -1,19 +1,22 @@
-//! Client accounts and the daily broker login (brief ALG-6 part 6a, rules A1-A9, B1-B8, C7, D1-D3 and E1-E3;
-//! decision 0028): the accounts the app trades for, each with its own Interactive API key and its own broker session,
-//! the daily login on the broker's own page in the app's login window, the session checks, reminders and alerts, and
-//! the Broker light.
+//! Client accounts and the daily broker login (brief ALG-6, rules A1-A9, B1-B8, C1-C7, D1-D3 and E1-E3; decision
+//! 0028): the accounts the app trades for, each with its own Interactive API key and its own broker session, the daily
+//! login on the broker's own page in the app's login window, the session checks, reminders and alerts, the Broker
+//! light (part 6a), and each account's margin, order book and positions at the broker, read-only (part 6b).
 //!
 //! One service task owns the accounts and their sessions, so every change happens in one place and in order
 //! (standard 5.24). The desktop shell opens the login window for a [`LoginStart`] and tells the service where the
 //! broker sent it ([`Accounts::login_returned`]) or that it was closed. No order call exists here (rule E1).
 
 mod login;
+mod reads;
 pub mod records;
 mod service;
 mod session;
 pub mod status;
+pub mod view;
 mod words;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -25,6 +28,7 @@ use tokio::task::JoinHandle;
 use url::Url;
 use uuid::Uuid;
 
+pub use reads::{CheckResult, LastCheck, ReadKind};
 pub use records::{HistoryRow, SessionLogRow};
 pub use status::{
     AccountState, AccountView, AccountsStatus, CancelReason, CheckFailed, LoginOutcome, LoginResult, LoginStage,
@@ -45,6 +49,8 @@ const COMMAND_TIMEOUT: Duration = Duration::from_secs(90);
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);
 /// The most history lines the screen gets.
 const HISTORY_ROWS: i64 = 200;
+/// The most session log lines the Interactive API screen gets for one account.
+const ACCOUNT_LOG_ROWS: i64 = 200;
 
 /// What the service needs.
 #[derive(Debug, Clone)]
@@ -162,6 +168,8 @@ pub fn address_without_query(url: &Url) -> String {
 #[derive(Debug, Clone)]
 pub struct Published {
     pub status: AccountsStatus,
+    /// Each account's reads at the broker (rules C2 and C3), by account id.
+    pub reads: HashMap<Uuid, view::ReadsSnapshot>,
 }
 
 /// The handle the engine keeps. Cheap to clone; every clone talks to the same service.
@@ -175,17 +183,68 @@ pub struct Accounts {
 /// What the screens and the login window ask the service to do.
 #[derive(Debug)]
 pub(crate) enum Command {
-    Add { request: AddAccount, trace_id: Uuid, reply: oneshot::Sender<Result<LoginStart, Problem>> },
-    LogIn { account_id: Uuid, trace_id: Uuid, reply: oneshot::Sender<Result<LoginStart, Problem>> },
-    LinkAgain { request: LinkAgain, trace_id: Uuid, reply: oneshot::Sender<Result<LoginStart, Problem>> },
-    Edit { request: EditAccount, trace_id: Uuid, reply: oneshot::Sender<Result<Option<LoginStart>, Problem>> },
-    PageOpened { login_id: Uuid },
-    Returned { login_id: Uuid, returned: Url, reply: Reply },
-    Cancel { login_id: Uuid, reason: CancelReason, reply: Reply },
-    PickClient { login_id: Uuid, client_code: String, reply: Reply },
-    LogOut { account_id: Uuid, trace_id: Uuid, reply: Reply },
-    Unlink { account_id: Uuid, trace_id: Uuid, reply: Reply },
-    Stop { reply: oneshot::Sender<()> },
+    Add {
+        request: AddAccount,
+        trace_id: Uuid,
+        reply: oneshot::Sender<Result<LoginStart, Problem>>,
+    },
+    LogIn {
+        account_id: Uuid,
+        trace_id: Uuid,
+        reply: oneshot::Sender<Result<LoginStart, Problem>>,
+    },
+    LinkAgain {
+        request: LinkAgain,
+        trace_id: Uuid,
+        reply: oneshot::Sender<Result<LoginStart, Problem>>,
+    },
+    Edit {
+        request: EditAccount,
+        trace_id: Uuid,
+        reply: oneshot::Sender<Result<Option<LoginStart>, Problem>>,
+    },
+    PageOpened {
+        login_id: Uuid,
+    },
+    Returned {
+        login_id: Uuid,
+        returned: Url,
+        reply: Reply,
+    },
+    Cancel {
+        login_id: Uuid,
+        reason: CancelReason,
+        reply: Reply,
+    },
+    PickClient {
+        login_id: Uuid,
+        client_code: String,
+        reply: Reply,
+    },
+    LogOut {
+        account_id: Uuid,
+        trace_id: Uuid,
+        reply: Reply,
+    },
+    Unlink {
+        account_id: Uuid,
+        trace_id: Uuid,
+        reply: Reply,
+    },
+    /// The Interactive API screen shows the account (rules C2 and C3).
+    Watch {
+        account_id: Uuid,
+    },
+    /// "Check margin" or "Try now": answered when the reads end.
+    ReadNow {
+        account_id: Uuid,
+        kinds: &'static [ReadKind],
+        trace_id: Uuid,
+        reply: Reply,
+    },
+    Stop {
+        reply: oneshot::Sender<()>,
+    },
 }
 
 pub(crate) type Reply = oneshot::Sender<Result<(), Problem>>;
@@ -264,6 +323,49 @@ impl Accounts {
     /// "Unlink" (rule A9): logs out, removes key, secret and session; the account stays, unlinked.
     pub async fn unlink(&self, account_id: Uuid) -> Result<AccountsStatus, Problem> {
         self.ask(|trace_id, reply| Command::Unlink { account_id, trace_id, reply }).await
+    }
+
+    /// The Interactive API screen shows the account: its margin is read every 15 s and its order book and positions
+    /// every 10 s for the next 15 s (rules C2 and C3, PICK 9 and 10). The screen asks again while it stays open.
+    pub fn keep_reading(&self, account_id: Uuid) {
+        // a full queue means the service is busy; the screen asks again in a few seconds
+        let _ = self.commands.try_send(Command::Watch { account_id });
+    }
+
+    /// The account's reads at the broker, as last published.
+    pub fn reads(&self, account_id: Uuid) -> Option<view::ReadsSnapshot> {
+        self.published.borrow().reads.get(&account_id).cloned()
+    }
+
+    /// "Check margin" (rule C2): reads the margin now and answers when the read ends; the screen shows the result.
+    pub async fn check_margin(&self, account_id: Uuid) -> Result<(), Problem> {
+        self.read_now(account_id, &[ReadKind::Margin]).await
+    }
+
+    /// "Try now" after a failed read (rules C2 and C3): reads the margin, order book and positions now.
+    pub async fn refresh_now(&self, account_id: Uuid) -> Result<(), Problem> {
+        self.read_now(account_id, &ReadKind::ALL).await
+    }
+
+    async fn read_now(&self, account_id: Uuid, kinds: &'static [ReadKind]) -> Result<(), Problem> {
+        let trace_id = Uuid::new_v4();
+        let (reply, answer) = oneshot::channel();
+        self.send(Command::ReadNow { account_id, kinds, trace_id, reply }, trace_id).await?;
+        wait(answer, trace_id).await
+    }
+
+    /// One account's session log, any day, newest first (the Interactive API screen, rule C6).
+    pub async fn account_log(&self, account_id: Uuid) -> Result<Vec<SessionLogRow>, Problem> {
+        records::read_account_log(&self.pool, account_id, ACCOUNT_LOG_ROWS).await.map_err(|e| {
+            let trace_id = Uuid::new_v4();
+            tracing::warn!(event = "client_account.log_unavailable", trace_id = %trace_id.simple(), error = %e, "Could not read the session log");
+            Problem::new(
+                503,
+                "accounts.log_unavailable",
+                format!("Could not read the session log: {}.", db::describe(&e)),
+                trace_id,
+            )
+        })
     }
 
     /// The account history from the audit log, newest first.

@@ -61,6 +61,7 @@ export type EngineEvent =
   | { kind: 'accounts'; status: AccountsStatus }
   | { kind: 'accounts_log'; row: SessionLogRow }
   | { kind: 'notice'; level: 'warning' | 'error'; title: string; text: string; at: string }
+  | BrokerReadEvent
 
 // ---- Market Data and instruments (brief ALG-5 part 5b). Dates are "2026-12-14" (IST calendar days); prices and
 // strike gaps are decimal strings such as "24238.65", never binary floats (standard 5.14).
@@ -465,4 +466,104 @@ export type SessionLogRow = {
   event: string
   detail: string
   trace_id: string
+}
+
+// ---- The account at the broker (brief ALG-6 part 6b, rules C1-C5): read-only. Amounts are the broker's, as decimal
+// text; times are UTC instants, shown in IST.
+
+export type ReadKind = 'margin' | 'orders' | 'positions'
+
+/** The latest session check (rule B6), or a tick that found no session to check. */
+export type LastCheck = { at: string } & (
+  | { result: 'valid' }
+  | { result: 'no_session' }
+  | { result: 'ended'; reason: string }
+  | { result: 'failed'; reason: string }
+)
+
+/** The broker's balance (rule C2): available margin is "net margin available" (cash + collateral − used). */
+export type MarginView = {
+  read_at: string
+  available: string
+  cash_available: string
+  collateral: string
+  margin_used: string
+  /** the broker's mark-to-market */
+  mtm: string | null
+}
+
+/** An option named from the day's instrument list: NIFTY 22 Dec 2026 24300 PE. */
+export type ContractView = { instrument: string; exchange: Exchange; expiry: Day; strike: string; option: 'CE' | 'PE'; lot_size: number }
+
+/** One order of the broker's order book. */
+export type OrderRow = {
+  order_id: string
+  placed_at: string | null
+  /** the option, when the day's list holds it */
+  contract: ContractView | null
+  /** the broker's segment name (NSEFO) and instrument id, shown when the list does not name the contract */
+  segment: string
+  instrument_id: number
+  side: 'buy' | 'sell' | null
+  /** the broker's words: Market, Limit, StopLimit, StopMarket */
+  order_type: string
+  price: string | null
+  stop_price: string | null
+  quantity: number
+  filled_quantity: number
+  /** only when something filled */
+  average_price: string | null
+  /** the broker's words: New, Open, PartiallyFilled, Filled, Cancelled, Rejected, ... */
+  status: string
+  /** why the broker cancelled or rejected it */
+  reason: string
+  /** placed by a strategy run (by its tag; rule C4): always false until step 5 places orders */
+  from_app: boolean
+}
+
+/** One net position at the broker. */
+export type PositionRow = {
+  contract: ContractView | null
+  symbol: string | null
+  segment: string
+  instrument_id: number
+  product: string
+  net_quantity: number
+  buy_average: string | null
+  sell_average: string | null
+  mtm: string | null
+  from_app: boolean
+}
+
+/** The latest failed read: the screen keeps the last values, marked with their time. */
+export type RefreshFailed = { at: string; reason: string; next_try_at: string; kinds: ReadKind[] }
+
+/** The Interactive API screen's view of one account. */
+export type BrokerView = {
+  account_id: string
+  last_check: LastCheck | null
+  /** this session's latest margin; null before the first read or without a session */
+  margin: MarginView | null
+  /** the latest margin of any session, for the logged-out card; no check uses it */
+  last_margin: MarginView | null
+  /** newest first */
+  orders: { read_at: string; rows: OrderRow[] } | null
+  positions: { read_at: string; rows: PositionRow[]; total_mtm: string | null } | null
+  refresh_failed: RefreshFailed | null
+  /** what is being read now */
+  reading: ReadKind[]
+  /** whether the day's instrument list is there to name the contracts */
+  contracts_named: boolean
+}
+
+/** A read at the broker ended (rules C2 and C3): a margin read gives the available margin, a failed one its retry. */
+export type BrokerReadEvent = {
+  kind: 'broker_read'
+  account_id: string
+  account_name: string
+  read: ReadKind
+  at: string
+  margin_available: string | null
+  failed: string | null
+  next_try_at: string | null
 }

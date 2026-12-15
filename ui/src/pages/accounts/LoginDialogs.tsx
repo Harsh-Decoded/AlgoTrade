@@ -1,9 +1,9 @@
 // The dialogs of a login under way and of its end (approved preview, states Login window, Dealer key and Login
-// finished; rules A6, B2 and B7), the end of a "Log in" with the saved keys that did not work, and the Unlink
-// confirmation (rule A9). The login window itself is the desktop's second window holding the broker's own page; this
+// finished; rules A6, B2 and B7), the end of a "Log in" with the saved keys that did not work, and the Log out (part 6b
+// preview, state Log out) and Unlink (rule A9) confirmations. The login window itself is the desktop's second window holding the broker's own page; this
 // dialog only waits for it.
 import { useState } from 'react'
-import { AppWindowIcon, ArrowRightIcon, CheckIcon, CircleCheckIcon, CircleXIcon, GlobeIcon, InfoIcon, LockIcon, LogInIcon, TriangleAlertIcon, UnlinkIcon } from 'lucide-react'
+import { AppWindowIcon, ArrowRightIcon, CheckIcon, CircleCheckIcon, CircleXIcon, GlobeIcon, InfoIcon, LockIcon, LogInIcon, LogOutIcon, TriangleAlertIcon, UnlinkIcon } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -254,6 +254,40 @@ export function OutcomeDialog({ outcome, onTryAgain, onClose }: { outcome: Login
 }
 
 /** Unlink asks first (rule A9, PICK 4): what goes and what stays. */
+/** "Log out" asks first and names what stops (rule B4; Interactive API preview, state Log out). */
+export function LogOutDialog({ name, onLogOut, onCancel }: { name: string; onLogOut: () => Promise<void>; onCancel: () => void }) {
+  const [busy, setBusy] = useState(false)
+  return (
+    <Dialog open onOpenChange={(open) => !open && !busy && onCancel()}>
+      <DialogContent showCloseButton={false}>
+        <DialogHeader>
+          <DialogTitle>Log out of {name}?</DialogTitle>
+          <DialogDescription>
+            {brand.product} ends its API session with the broker now and removes it from this computer’s key store. Nothing can trade on {name} until you log in again,
+            which needs your password and TOTP. Your login in the broker’s own trading terminal stays as it is.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" disabled={busy} onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button
+            variant="destructive"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true)
+              void onLogOut().finally(() => setBusy(false))
+            }}
+          >
+            {busy ? <Spinner data-icon="inline-start" /> : <LogOutIcon data-icon="inline-start" />}
+            Log out
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 export function UnlinkDialog({ name, onUnlink, onCancel }: { name: string; onUnlink: () => Promise<void>; onCancel: () => void }) {
   const [busy, setBusy] = useState(false)
   return (

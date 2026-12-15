@@ -1,8 +1,11 @@
-//! What client accounts keep in the database (brief ALG-6 rules A4, A6-A9 and C6): the accounts without any key or
-//! session value, the session log, and the account history read back from the audit log. Every change of an account
-//! is audited in the same transaction (decision 0010, addendum D.3).
+//! What client accounts keep in the database (brief ALG-6 rules A4, A6-A9, C2 and C6): the accounts without any key
+//! or session value, the session log, each account's latest margin read, and the account history read back from the
+//! audit log. Every change of an account is audited in the same transaction (decision 0010, addendum D.3).
+
+use std::collections::HashMap;
 
 use jiff::Timestamp;
+use rust_decimal::Decimal;
 use serde::Serialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool, Row};
@@ -11,8 +14,9 @@ use uuid::Uuid;
 
 use domain::accounts::AccountName;
 
+use super::reads::Read;
 use crate::audit::{self, Actor, AuditEntry};
-use crate::brokers::xts::interactive::KeyKind;
+use crate::brokers::xts::interactive::{Balance, KeyKind};
 use crate::brokers::{Provider, ServerAddress};
 use crate::platform::config::TradingMode;
 
@@ -244,19 +248,88 @@ pub async fn read_log(pool: &PgPool, since: Timestamp, limit: i64) -> Result<Vec
     .bind(limit)
     .fetch_all(pool)
     .await?;
-    rows.into_iter()
-        .map(|row| {
-            Ok(SessionLogRow {
-                event_id: row.try_get("event_id")?,
-                account_id: row.try_get("account_id")?,
-                account_name: row.try_get("account_name")?,
-                at: row.try_get::<jiff_sqlx::Timestamp, _>("at")?.to_jiff(),
-                event: row.try_get("event")?,
-                detail: row.try_get("detail")?,
-                trace_id: row.try_get("trace_id")?,
+    rows.into_iter().map(|row| log_row(&row)).collect()
+}
+
+/// One account's session log, any day, newest first, at most `limit` lines (the Interactive API screen, rule C6).
+pub async fn read_account_log(pool: &PgPool, account_id: Uuid, limit: i64) -> Result<Vec<SessionLogRow>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT event_id, account_id, account_name, at, event, detail, trace_id FROM broker_session_event \
+          WHERE account_id = $1 ORDER BY at DESC, event_id DESC LIMIT $2",
+    )
+    .bind(account_id)
+    .bind(limit)
+    .fetch_all(pool)
+    .await?;
+    rows.into_iter().map(|row| log_row(&row)).collect()
+}
+
+fn log_row(row: &sqlx::postgres::PgRow) -> Result<SessionLogRow, sqlx::Error> {
+    Ok(SessionLogRow {
+        event_id: row.try_get("event_id")?,
+        account_id: row.try_get("account_id")?,
+        account_name: row.try_get("account_name")?,
+        at: row.try_get::<jiff_sqlx::Timestamp, _>("at")?.to_jiff(),
+        event: row.try_get("event")?,
+        detail: row.try_get("detail")?,
+        trace_id: row.try_get("trace_id")?,
+    })
+}
+
+/// Keeps an account's latest margin read (rule C2), replacing the one before.
+pub async fn save_margin(pool: &PgPool, account_id: Uuid, read: &Read<Balance>) -> Result<(), sqlx::Error> {
+    let balance = &read.value;
+    sqlx::query(
+        "INSERT INTO client_account_margin (account_id, read_at, cash_available, collateral, margin_used, \
+         net_margin_available, mtm) VALUES ($1, $2, $3::numeric, $4::numeric, $5::numeric, $6::numeric, $7::numeric) \
+         ON CONFLICT (account_id) DO UPDATE SET read_at = EXCLUDED.read_at, cash_available = EXCLUDED.cash_available, \
+         collateral = EXCLUDED.collateral, margin_used = EXCLUDED.margin_used, \
+         net_margin_available = EXCLUDED.net_margin_available, mtm = EXCLUDED.mtm, updated_at = now()",
+    )
+    .bind(account_id)
+    .bind(jiff_sqlx::Timestamp::from(read.at))
+    .bind(balance.cash_available.to_string())
+    .bind(balance.collateral.to_string())
+    .bind(balance.margin_used.to_string())
+    .bind(balance.net_margin_available.to_string())
+    .bind(balance.mtm.map(|mtm| mtm.to_string()))
+    .execute(pool)
+    .await
+    .map(drop)
+}
+
+/// Every account's latest margin read. A row whose amounts no longer read is left out.
+pub async fn load_margins(pool: &PgPool) -> Result<HashMap<Uuid, Read<Balance>>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT account_id, read_at, cash_available::text AS cash_available, collateral::text AS collateral, \
+                margin_used::text AS margin_used, net_margin_available::text AS net_margin_available, mtm::text AS mtm \
+           FROM client_account_margin",
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut margins = HashMap::new();
+    for row in rows {
+        let account_id: Uuid = row.try_get("account_id")?;
+        let amount = |name: &str| row.try_get::<String, _>(name).ok().and_then(|text| text.parse::<Decimal>().ok());
+        let read = || -> Option<Read<Balance>> {
+            Some(Read {
+                at: row.try_get::<jiff_sqlx::Timestamp, _>("read_at").ok()?.to_jiff(),
+                value: Balance {
+                    cash_available: amount("cash_available")?,
+                    collateral: amount("collateral")?,
+                    margin_used: amount("margin_used")?,
+                    net_margin_available: amount("net_margin_available")?,
+                    mtm: amount("mtm"),
+                    realized_mtm: None,
+                    unrealized_mtm: None,
+                },
             })
-        })
-        .collect()
+        };
+        if let Some(read) = read() {
+            margins.insert(account_id, read);
+        }
+    }
+    Ok(margins)
 }
 
 /// One line of the account history (the Client accounts screen), from the audit log.

@@ -35,7 +35,10 @@ committed on the owner's word; XTS notes in docs/xts/; tests/fake-xts is the pre
 ("just fake-xts"). ALG-6 brief and two previews approved 2026-12-15 (decision 0028): the
 broker's login page opens in the app's login window and the app takes the access token from
 the return address. Built in two parts: 6a client accounts + daily broker login + header
-account picker + Broker light (built 2026-12-15), 6b Interactive API screen + Dashboard signal.
+account picker + Broker light (committed 2026-12-15), 6b the Interactive API screen (session,
+available margin, the broker's order book and positions read-only, session log) + Dashboard
+signal (built 2026-12-15; committed on the owner's word). Nothing in the app can place, change or
+cancel an order yet (rule E1).
 
 STACK (decisions 0005-0008, 0019)
 Rust engine (stable 1.100.x, edition 2024) in a Tauri 2 desktop shell; UI Vite + React 19
@@ -58,7 +61,8 @@ HOW TO RUN / TEST (README.md has the tools and versions)
 just setup (UI packages, .env with random dev secrets, .dev/settings.toml); just db-up
 (dev PostgreSQL 18 in .dev/postgres, 127.0.0.1:54329); just run (desktop app, Vite on
 1420); just send-alert [--same | --wrong-secret | --side short|flat]; just fake-xts (pretend
-XTS Market Data and Interactive login on 127.0.0.1:18080, made-up prices and users); just
+XTS Market Data, Interactive login, order book and positions on 127.0.0.1:18080, made-up prices
+and users; --empty-book for none); just
 test (needs db-up); just e2e (tauri-driver; also sets up Market Data and a client account
 against the pretend XTS); just check (all local checks before a commit, 0014); just
 xts-record (on the owner's PC: a short recording of the owner's XTS session in

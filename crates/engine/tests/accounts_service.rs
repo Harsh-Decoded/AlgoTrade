@@ -1,17 +1,21 @@
-//! The client accounts service against the pretend XTS and a throwaway database (brief ALG-6 part 6a test plan;
-//! addendum G.3 and G.5): adding an account with its first login on the pretend broker page, a refused, cancelled or
+//! The client accounts service against the pretend XTS and a throwaway database (brief ALG-6 test plan; addendum G.3
+//! and G.5). Part 6a: adding an account with its first login on the pretend broker page, a refused, cancelled or
 //! timed-out login, the token forms of the return address, a dealer key, one key per account, the morning reminders, a
 //! restart that reuses the day's session, a session the broker ends, log out, unlink and link again, the segment check
-//! and Edit. The clock is a test clock, so every timer runs when the test moves it. Needs `just db-up`; `just test`
-//! loads APP_DB_PASSWORD from .env.
+//! and Edit. Part 6b: the margin read at login and kept for after a restart, the screen's reads every 15 s and 10 s
+//! while it shows the account, a failed read that keeps the last values and is tried again, a read that finds the
+//! session refused, "Check margin" and "Try now", a session check covered by a margin read under way, the day's last
+//! margin in the session log, and no order call. The clock is a test clock, so every timer runs when the test moves it.
+//! Needs `just db-up`; `just test` loads APP_DB_PASSWORD from .env.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use domain::market_time::ist_timestamp;
+use engine::accounts::view::{ReadsSnapshot, broker_view};
 use engine::accounts::{
-    AccountState, Accounts, AccountsDeps, AccountsStatus, AddAccount, CancelReason, EditAccount, LinkAgain,
-    LoginResult, LoginStage, LoginStart,
+    AccountState, Accounts, AccountsDeps, AccountsStatus, AddAccount, CancelReason, CheckResult, EditAccount,
+    LinkAgain, LoginResult, LoginStage, LoginStart, ReadKind,
 };
 use engine::brokers::xts::interactive::KeyKind;
 use engine::clock::{Clock, ManualClock};
@@ -21,9 +25,10 @@ use engine::market_data::LightLevel;
 use engine::platform::config::{Secret, TradingMode};
 use engine::platform::keystore::{KeyStore, KeyStoreKind};
 use engine::platform::{db, tls};
-use fake_xts::{Call, DEALER, Dataset, Failure, FakeXts, INVESTOR, PretendKey, ReturnForm};
+use fake_xts::{Book, Call, DEALER, Dataset, Failure, FakeXts, INVESTOR, InteractiveStats, PretendKey, ReturnForm};
 use jiff::civil::{Date, date, time};
 use jiff::{SignedDuration, Timestamp};
+use rust_decimal::Decimal;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{ConnectOptions, Connection as _, PgConnection, PgPool};
 use tokio::sync::broadcast;
@@ -45,6 +50,14 @@ fn tuesday() -> Date {
 
 fn ist(day: Date, hour: i8, minute: i8) -> Timestamp {
     ist_timestamp(day, time(hour, minute, 0, 0))
+}
+
+fn ist_s(day: Date, hour: i8, minute: i8, second: i8) -> Timestamp {
+    ist_timestamp(day, time(hour, minute, second, 0))
+}
+
+fn rupees(text: &str) -> Decimal {
+    text.parse().unwrap()
 }
 
 fn db_password() -> String {
@@ -108,8 +121,7 @@ impl Harness {
         self.task.await.unwrap();
         self.pool.close().await;
         let mut admin = admin().await;
-        let drop = format!("DROP DATABASE {} WITH (FORCE)", self.database);
-        sqlx::raw_sql(sqlx::AssertSqlSafe(drop)).execute(&mut admin).await.unwrap();
+        drop_database(&mut admin, &self.database).await;
     }
 
     fn request(&self, name: &str, key: PretendKey, secret: &str) -> AddAccount {
@@ -176,6 +188,56 @@ impl Harness {
     async fn saved_accounts(&self) -> i64 {
         sqlx::query_scalar("SELECT count(*) FROM client_account").fetch_one(&self.pool).await.unwrap()
     }
+
+    /// "Add account" with the dealer key, then the login and the choice of client PRETEND02.
+    async fn add_dealer(&self, name: &str) -> Uuid {
+        let start = self.accounts.add(self.request(name, DEALER, DEALER.secret)).await.unwrap();
+        self.return_from(&start, DEALER).await;
+        let status = self.accounts.pick_client(start.login_id, "PRETEND02".to_owned()).await.unwrap();
+        status.accounts[0].account_id
+    }
+
+    /// Waits until the account's reads at the broker pass `test`.
+    async fn wait_reads(&self, id: Uuid, what: &str, test: impl Fn(&ReadsSnapshot) -> bool) -> ReadsSnapshot {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let reads = self.accounts.reads(id).unwrap_or_default();
+            if test(&reads) {
+                return reads;
+            }
+            assert!(Instant::now() < deadline, "{what}: still {reads:#?}");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    /// Waits until what the pretend broker has seen passes `test`.
+    async fn wait_stats(&self, what: &str, test: impl Fn(&InteractiveStats) -> bool) -> InteractiveStats {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let stats = self.fake.interactive_stats();
+            if test(&stats) {
+                return stats;
+            }
+            assert!(Instant::now() < deadline, "{what}: still {stats:#?}");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    /// Waits until the session log holds `event`.
+    async fn wait_logged(&self, event: &str) {
+        let deadline = Instant::now() + WAIT;
+        while !self.logged().await.iter().any(|e| e == event) {
+            assert!(Instant::now() < deadline, "no {event} in the session log: {:?}", self.logged().await);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    /// The screen shows the account and the test clock moves on, as a few seconds on the Interactive API screen.
+    fn watch_and_advance(&self, id: Uuid, seconds: i64) {
+        self.accounts.keep_reading(id);
+        self.clock.advance(SignedDuration::from_secs(seconds));
+        self.accounts.keep_reading(id);
+    }
 }
 
 fn start_service(
@@ -210,6 +272,21 @@ fn failed_code(status: &AccountsStatus) -> (String, String) {
     match status.last_login.as_ref().map(|outcome| &outcome.result) {
         Some(LoginResult::Failed { code, detail, .. }) => (code.clone(), detail.clone()),
         other => panic!("expected a failed login, got {other:#?}"),
+    }
+}
+
+/// Drops a test database. An autovacuum worker that just started on it cannot be stopped by the test role ("permission
+/// denied to terminate process"); it finishes within moments on these small databases, so the drop is tried again.
+async fn drop_database(admin: &mut PgConnection, database: &str) {
+    let drop = format!("DROP DATABASE {database} WITH (FORCE)");
+    for attempt in 1..=20 {
+        match sqlx::raw_sql(sqlx::AssertSqlSafe(drop.clone())).execute(&mut *admin).await {
+            Ok(_) => return,
+            Err(sqlx::Error::Database(e)) if e.code().as_deref() == Some("42501") && attempt < 20 => {
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
+            Err(e) => panic!("cannot drop the test database {database}: {e}"),
+        }
     }
 }
 
@@ -576,5 +653,260 @@ async fn a8_a_new_name_is_saved_at_once_and_a_new_secret_needs_a_login_that_keep
     assert_eq!(status.accounts[0].state, AccountState::LoggedIn, "the old session stays");
     let keys = h.keys.load(&format!("{id}.keys")).await.unwrap().unwrap();
     assert_eq!(keys.secret.expose(), INVESTOR.secret, "the old secret stays until a login works");
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn c2_the_margin_is_read_at_login_and_the_last_one_stays_after_log_out_and_a_restart() {
+    let mut h = Harness::start(ist(tuesday(), 10, 0)).await;
+    let id = h.add("CLIENT-04", INVESTOR).await.accounts[0].account_id;
+    let reads = h.wait_reads(id, "the margin read after the login", |r| r.margin.is_some()).await;
+    let margin = reads.margin.as_ref().unwrap();
+    assert_eq!(margin.at, ist(tuesday(), 10, 0));
+    assert_eq!(margin.value.net_margin_available, rupees("574999.50"), "available = cash + collateral − used");
+    assert_eq!(
+        (margin.value.cash_available, margin.value.collateral, margin.value.margin_used),
+        (rupees("500000.00"), rupees("200000.00"), rupees("125000.50"))
+    );
+    assert_eq!(h.fake.interactive_stats().balance_reads, 1, "one balance call at login");
+    let view = broker_view(id, &reads, None);
+    assert_eq!(view.margin.as_ref().map(|m| m.available), Some(rupees("574999.50")));
+    assert!(view.orders.is_none() && view.positions.is_none(), "the book is read only while the screen is open");
+
+    h.accounts.log_out(id).await.unwrap();
+    let reads = h.accounts.reads(id).unwrap();
+    assert!(reads.margin.is_none(), "no session, no margin of this session");
+    assert_eq!(reads.last_margin.as_ref().map(|m| m.value.net_margin_available), Some(rupees("574999.50")));
+
+    h.clock.set(ist(tuesday(), 11, 0));
+    h.restart().await;
+    let reads = h.wait_reads(id, "the last margin from the database", |r| r.last_margin.is_some()).await;
+    let last = reads.last_margin.as_ref().unwrap();
+    assert_eq!((last.at, last.value.net_margin_available), (ist(tuesday(), 10, 0), rupees("574999.50")));
+    let view = broker_view(id, &reads, None);
+    assert!(view.margin.is_none());
+    assert_eq!(view.last_margin.map(|m| m.read_at), Some(ist(tuesday(), 10, 0)));
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn c2_c3_the_screen_reads_the_margin_every_15_s_and_the_book_every_10_s_for_the_dealers_client() {
+    let h = Harness::start(ist(tuesday(), 10, 0)).await;
+    let id = h.add_dealer("CLIENT-04").await;
+    h.wait_stats("the margin read after the login", |s| s.balance_reads == 1).await;
+
+    h.accounts.keep_reading(id);
+    let reads = h.wait_reads(id, "the first book read", |r| r.orders.is_some() && r.positions.is_some()).await;
+    let stats = h.fake.interactive_stats();
+    assert_eq!((stats.order_book_reads, stats.position_reads, stats.balance_reads), (1, 1, 1));
+    assert!(stats.book_clients.iter().all(|c| c.as_deref() == Some("PRETEND02")), "{:?}", stats.book_clients);
+    let view = broker_view(id, &reads, None);
+    let orders = view.orders.expect("orders");
+    let ids: Vec<&str> = orders.rows.iter().map(|o| o.order_id.as_str()).collect();
+    assert_eq!(ids, ["1210483328", "1210483327", "1210471190"], "newest first");
+    assert!(orders.rows.iter().all(|o| !o.from_app), "rule C4: not from AlgoTrade");
+    assert_eq!((orders.rows[0].side, orders.rows[0].filled_quantity), (Some("sell"), 65));
+    assert_eq!(orders.rows[2].average_price, None, "a cancelled order filled nothing");
+    let positions = view.positions.expect("positions");
+    let net: Vec<i64> = positions.rows.iter().map(|p| p.net_quantity).collect();
+    assert_eq!(net, [65, -65]);
+    assert_eq!(positions.total_mtm, Some(rupees("848.25")));
+
+    h.watch_and_advance(id, 10);
+    h.wait_stats("the book read 10 s later", |s| s.order_book_reads == 2 && s.position_reads == 2).await;
+    assert_eq!(h.fake.interactive_stats().balance_reads, 1, "the margin comes 15 s after the last one");
+    h.watch_and_advance(id, 5);
+    h.wait_stats("the margin read 15 s after the login", |s| s.balance_reads == 2).await;
+
+    // the screen closes: its reads stop once the last ask is 15 s old; the minute's session check still reads
+    h.clock.set(ist_s(tuesday(), 10, 0, 31));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let quiet = h.fake.interactive_stats();
+    assert_eq!((quiet.order_book_reads, quiet.balance_reads), (2, 2), "no reads without the screen");
+    h.clock.set(ist(tuesday(), 10, 1));
+    let stats = h.wait_stats("the minute's session check", |s| s.balance_reads == 3).await;
+    assert_eq!(stats.order_book_reads, 2);
+    assert!(stats.balance_clients.iter().all(|c| c.as_deref() == Some("PRETEND02")), "{:?}", stats.balance_clients);
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn c2_a_failed_read_keeps_the_last_values_and_is_tried_again_after_15_s_or_30_s_after_too_many_requests() {
+    let h = Harness::start(ist(tuesday(), 10, 0)).await;
+    let id = h.add("CLIENT-04", INVESTOR).await.accounts[0].account_id;
+    h.accounts.keep_reading(id);
+    h.wait_reads(id, "the first book read", |r| r.orders.is_some()).await;
+
+    let answered = h.fake.interactive_stats().order_book_reads;
+    h.fake.fail_next(Call::Orders, Failure::Status(503), 1);
+    h.watch_and_advance(id, 10);
+    let reads = h.wait_reads(id, "the failed read", |r| !r.failures.is_empty()).await;
+    let (kind, failure) = &reads.failures[0];
+    assert_eq!(*kind, ReadKind::Orders);
+    assert_eq!((failure.attempts, failure.next_try_at), (1, ist_s(tuesday(), 10, 0, 25)), "tried again after 15 s");
+    assert_eq!(failure.reason, "the broker refused the read: “Pretend failure” (code e-pretend-0001)");
+    assert_eq!(reads.orders.as_ref().map(|o| o.at), Some(ist(tuesday(), 10, 0)), "the last orders stay");
+    let view = broker_view(id, &reads, None);
+    let failed = view.refresh_failed.expect("the screen says the refresh failed");
+    assert_eq!((failed.kinds, failed.next_try_at), (vec![ReadKind::Orders], ist_s(tuesday(), 10, 0, 25)));
+    h.wait_logged("broker.read_failed").await;
+    assert!(
+        h.log_text().await.contains("Pretend failure (e-pretend-0001); next try 10:00:25"),
+        "{}",
+        h.log_text().await
+    );
+    assert_eq!(h.accounts.status().accounts[0].state, AccountState::LoggedIn, "the session stays");
+
+    h.watch_and_advance(id, 10);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(h.fake.interactive_stats().order_book_reads, answered, "not before the retry time");
+    h.watch_and_advance(id, 5);
+    let reads = h
+        .wait_reads(id, "the retry", |r| {
+            r.failures.is_empty() && r.orders.as_ref().is_some_and(|o| o.at > ist(tuesday(), 10, 0))
+        })
+        .await;
+    assert!(broker_view(id, &reads, None).refresh_failed.is_none());
+
+    // the margin's next screen read is due 15 s after the one at 10:00:20
+    h.fake.fail_next(Call::Balance, Failure::TooManyRequests, 1);
+    h.watch_and_advance(id, 10);
+    let reads = h.wait_reads(id, "too many requests", |r| r.failures.iter().any(|(k, _)| *k == ReadKind::Margin)).await;
+    let (_, failure) = reads.failures.iter().find(|(k, _)| *k == ReadKind::Margin).unwrap();
+    assert_eq!(failure.next_try_at, ist_s(tuesday(), 10, 1, 5), "at least 30 s after “too many requests”");
+    assert_eq!(reads.margin.as_ref().map(|m| m.at), Some(ist_s(tuesday(), 10, 0, 20)), "the last margin stays");
+    let failed_lines = h.logged().await.iter().filter(|e| *e == "broker.read_failed").count();
+    assert_eq!(failed_lines, 2, "one session log line per new reason");
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn b6_a_read_that_finds_the_session_refused_ends_it_with_one_alert() {
+    let h = Harness::start(ist(tuesday(), 10, 0)).await;
+    let id = h.add("CLIENT-04", INVESTOR).await.accounts[0].account_id;
+    h.accounts.keep_reading(id);
+    h.wait_reads(id, "the first book read", |r| r.orders.is_some()).await;
+    let mut events = h.bus.subscribe();
+
+    h.fake.end_interactive_sessions();
+    h.watch_and_advance(id, 10);
+    let status = h.wait_for("ended", |s| matches!(s.accounts[0].state, AccountState::Ended { .. })).await;
+    assert_eq!(status.light.level, LightLevel::Error);
+    let reads = h.accounts.reads(id).unwrap();
+    assert!(reads.margin.is_none() && reads.orders.is_none() && reads.positions.is_none(), "{reads:#?}");
+    assert!(reads.last_margin.is_some(), "the last margin stays for the logged-out card");
+    match reads.last_check.as_ref().map(|c| &c.result) {
+        Some(CheckResult::Ended { reason }) => assert!(reason.contains("e-session-0002"), "{reason}"),
+        other => panic!("expected an ended session, got {other:?}"),
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let titles = notices(&mut events);
+    assert_eq!(titles.iter().filter(|t| *t == "The broker ended CLIENT-04’s session").count(), 1, "{titles:?}");
+    let ended = h.logged().await.iter().filter(|e| *e == "broker_session.ended").count();
+    assert_eq!(ended, 1);
+
+    let answered = h.fake.interactive_stats().order_book_reads;
+    h.watch_and_advance(id, 10);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(h.fake.interactive_stats().order_book_reads, answered, "no reads without a session");
+    assert!(h.accounts.reads(id).unwrap().running.is_empty());
+
+    // the next login starts a new session: the refused check was the old session's
+    let start = h.accounts.log_in(id).await.unwrap();
+    h.return_from(&start, INVESTOR).await;
+    let reads = h.wait_reads(id, "the new session's margin", |r| r.margin.is_some()).await;
+    assert!(reads.last_check.is_none(), "{:?}", reads.last_check);
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn c1_check_margin_and_try_now_read_at_once_and_need_a_session() {
+    let h = Harness::start(ist(tuesday(), 10, 0)).await;
+    let id = h.add("CLIENT-04", INVESTOR).await.accounts[0].account_id;
+    h.wait_reads(id, "the margin read after the login", |r| r.margin.is_some()).await;
+
+    h.accounts.check_margin(id).await.unwrap();
+    assert_eq!(h.fake.interactive_stats().balance_reads, 1, "not within 2 s of the last balance call");
+    h.clock.advance(SignedDuration::from_secs(3));
+    h.accounts.check_margin(id).await.unwrap();
+    assert_eq!(h.fake.interactive_stats().balance_reads, 2);
+    assert_eq!(h.accounts.reads(id).unwrap().margin.map(|m| m.at), Some(ist_s(tuesday(), 10, 0, 3)));
+
+    h.accounts.refresh_now(id).await.unwrap();
+    let stats = h.fake.interactive_stats();
+    assert_eq!((stats.balance_reads, stats.order_book_reads, stats.position_reads), (2, 1, 1));
+    let reads = h.accounts.reads(id).unwrap();
+    assert!(reads.orders.is_some() && reads.positions.is_some(), "answered once the reads ended");
+
+    h.fake.set_book(Book::Empty);
+    h.clock.advance(SignedDuration::from_secs(3));
+    h.accounts.refresh_now(id).await.unwrap();
+    let view = broker_view(id, &h.accounts.reads(id).unwrap(), None);
+    assert!(view.orders.is_some_and(|o| o.rows.is_empty()));
+    assert!(view.positions.is_some_and(|p| p.rows.is_empty() && p.total_mtm == Some(Decimal::ZERO)));
+
+    h.accounts.log_out(id).await.unwrap();
+    let out = h.accounts.check_margin(id).await.unwrap_err();
+    assert_eq!((out.status, out.code.as_str()), (409, "accounts.not_logged_in"));
+    assert_eq!(out.detail, "CLIENT-04 is not logged in. Log in first: the login needs your password and TOTP.");
+    let unknown = h.accounts.refresh_now(Uuid::new_v4()).await.unwrap_err();
+    assert_eq!((unknown.status, unknown.code.as_str()), (404, "accounts.not_found"));
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn b6_the_minute_check_counts_a_margin_read_under_way_so_the_broker_gets_one_balance_call() {
+    let h = Harness::start(ist(tuesday(), 10, 0)).await;
+    let id = h.add("CLIENT-04", INVESTOR).await.accounts[0].account_id;
+    h.wait_reads(id, "the margin read after the login", |r| r.margin.is_some()).await;
+    h.clock.set(ist_s(tuesday(), 10, 0, 58));
+    h.fake.fail_next(Call::Balance, Failure::Delay(Duration::from_millis(500)), 1);
+
+    let check = async {
+        h.wait_reads(id, "the slow margin read", |r| r.running.contains(&ReadKind::Margin)).await;
+        h.clock.set(ist(tuesday(), 10, 1));
+    };
+    let (answer, ()) = tokio::join!(h.accounts.check_margin(id), check);
+    answer.unwrap();
+    let reads =
+        h.wait_reads(id, "the check", |r| r.last_check.as_ref().is_some_and(|c| c.at == ist(tuesday(), 10, 1))).await;
+    assert_eq!(reads.last_check.map(|c| c.result), Some(CheckResult::Valid));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(h.fake.interactive_stats().balance_reads, 2, "login, then one read that was also the check");
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn c6_the_days_last_session_check_writes_the_margin_to_the_session_log() {
+    let h = Harness::start(ist(tuesday(), 15, 43)).await;
+    h.add("CLIENT-04", INVESTOR).await;
+    h.clock.set(ist(tuesday(), 15, 44));
+    h.wait_stats("the 15:44 check", |s| s.balance_reads == 2).await;
+    assert!(!h.logged().await.iter().any(|e| e == "broker_session.margin_read"), "not before the last check");
+    h.clock.set(ist(tuesday(), 15, 45));
+    h.wait_logged("broker_session.margin_read").await;
+    let log = h.log_text().await;
+    assert!(log.contains("last read of the day: ₹5,74,999.50 available"), "{log}");
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn e1_the_pretend_broker_has_no_order_calls() {
+    let h = Harness::start(ist(tuesday(), 10, 0)).await;
+    let tls = tls::client_config().unwrap();
+    let client = reqwest::Client::builder().tls_backend_preconfigured((*tls).clone()).build().unwrap();
+    let base = h.fake.server_address();
+    for (method, path) in [
+        (reqwest::Method::POST, "/interactive/orders"),
+        (reqwest::Method::PUT, "/interactive/orders"),
+        (reqwest::Method::DELETE, "/interactive/orders"),
+        (reqwest::Method::POST, "/interactive/orders/bracket"),
+        (reqwest::Method::POST, "/interactive/orders/cover"),
+        (reqwest::Method::DELETE, "/interactive/orders/cancelall"),
+        (reqwest::Method::POST, "/interactive/portfolio/positions/convert"),
+    ] {
+        let answer = client.request(method.clone(), format!("{base}{path}")).send().await.unwrap();
+        assert!([404, 405].contains(&answer.status().as_u16()), "{method} {path} must not exist: {}", answer.status());
+    }
     h.stop().await;
 }

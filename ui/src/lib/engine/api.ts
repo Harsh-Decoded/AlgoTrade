@@ -4,6 +4,7 @@ import { invoke } from '@tauri-apps/api/core'
 import type {
   AccountsStatus,
   AppState,
+  BrokerView,
   CheckReport,
   DashboardSnapshot,
   Exchange,
@@ -80,6 +81,14 @@ export const engine = {
   pickClient: (loginId: string, clientCode: string) => call<AccountsStatus>('account_pick_client', { loginId, clientCode }),
   logOutAccount: (accountId: string) => call<AccountsStatus>('account_log_out', { accountId }),
   unlinkAccount: (accountId: string) => call<AccountsStatus>('account_unlink', { accountId }),
+  /** The Interactive API screen's view of an account; each call keeps its reads going for 15 s (rules C2 and C3). */
+  interactiveView: (accountId: string) => call<BrokerView>('interactive_view', { accountId }),
+  /** One account's session log, any day, newest first (rule C6). */
+  accountLog: (accountId: string) => call<SessionLogRow[]>('account_log', { accountId }),
+  /** "Check margin" (rule C2): resolves once the read has ended. */
+  checkMargin: (accountId: string) => call<null>('account_check_margin', { accountId }),
+  /** "Try now" after a failed read: the margin, order book and positions, read at once. */
+  refreshNow: (accountId: string) => call<null>('account_refresh_now', { accountId }),
 }
 
 /** The Add, Edit and Link again dialogs' fields. */

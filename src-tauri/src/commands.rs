@@ -2,6 +2,7 @@
 //! (RFC 9457, standard 12.3), so the window shows the same detail, code and trace id everywhere.
 
 use domain::instruments::{Exchange, InstrumentKey};
+use engine::accounts::view::BrokerView;
 use engine::accounts::{
     AccountsStatus, AddAccount, CancelReason, EditAccount, HistoryRow, LinkAgain, LoginStart, SessionLogRow,
 };
@@ -321,4 +322,32 @@ pub async fn account_log_out(shared: State<'_, Shared>, account_id: Uuid) -> Res
 #[tauri::command]
 pub async fn account_unlink(shared: State<'_, Shared>, account_id: Uuid) -> Result<AccountsStatus, Problem> {
     shared.engine().ok_or_else(not_running)?.accounts().unlink(account_id).await
+}
+
+/// The Interactive API screen's view of an account (rules C1-C5). The screen asks every few seconds while it shows
+/// the account, and each ask keeps its reads going: the margin every 15 s, the order book and positions every 10 s
+/// (rules C2 and C3).
+#[tauri::command]
+pub fn interactive_view(shared: State<'_, Shared>, account_id: Uuid) -> Result<BrokerView, Problem> {
+    let engine = shared.engine().ok_or_else(not_running)?;
+    engine.accounts().keep_reading(account_id);
+    engine.broker_view(account_id)
+}
+
+/// One account's session log, any day, newest first (rule C6).
+#[tauri::command]
+pub async fn account_log(shared: State<'_, Shared>, account_id: Uuid) -> Result<Vec<SessionLogRow>, Problem> {
+    shared.engine().ok_or_else(not_running)?.accounts().account_log(account_id).await
+}
+
+/// "Check margin" (rule C2): answers once the read has ended; the screen shows its result.
+#[tauri::command]
+pub async fn account_check_margin(shared: State<'_, Shared>, account_id: Uuid) -> Result<(), Problem> {
+    shared.engine().ok_or_else(not_running)?.accounts().check_margin(account_id).await
+}
+
+/// "Try now" after a failed read (rules C2 and C3): reads the margin, order book and positions now.
+#[tauri::command]
+pub async fn account_refresh_now(shared: State<'_, Shared>, account_id: Uuid) -> Result<(), Problem> {
+    shared.engine().ok_or_else(not_running)?.accounts().refresh_now(account_id).await
 }

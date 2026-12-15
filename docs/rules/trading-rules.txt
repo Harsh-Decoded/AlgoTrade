@@ -4,7 +4,8 @@ Decision 0026. Source: "Algo Trading App Final Plan - V2 (Build preview).pdf" (p
 Sections J, K and L: feature ALG-5 (trading calendar; Market Data connection and the daily
 instrument list; live prices). Brief: .agent/briefs/ALG-5_MARKET_DATA_INSTRUMENTS_CALENDAR.txt.
 Decision 0027.
-Section M: feature ALG-6 part 6a (client accounts and the daily broker login). Brief:
+Sections M and N: feature ALG-6 parts 6a (client accounts and the daily broker login) and 6b
+(the account at the broker: the Interactive API screen). Brief:
 .agent/briefs/ALG-6_CLIENT_ACCOUNT_BROKER_LOGIN.txt. Decision 0028.
 Updated: 2026-12-15
 
@@ -526,7 +527,7 @@ M. CLIENT ACCOUNTS AND THE DAILY BROKER LOGIN (ALG-6 part 6a; addendum B.1: cred
       engine brokers::xts::interactive::tests::b8_... (3 tests: query, fragment and session, none)
       service: b8_the_token_is_read_from_the_query_the_session_value_and_the_fragment
   C6  The session log (logins, refusals with the broker's words, ended sessions, logouts) is
-      kept in the database; the status bar shows its latest line [PICK 11]. Its screen is 6b.
+      kept in the database; the status bar shows its latest line [PICK 11]. Its screen: N C6.
       UI: writes the status bar's line for each session log event, with a tone when it needs
       attention
   C7  An account without NSE F&O or BSE F&O says "Cannot trade ..." and alerts [PICK 12].
@@ -552,6 +553,81 @@ M. CLIENT ACCOUNTS AND THE DAILY BROKER LOGIN (ALG-6 part 6a; addendum B.1: cred
   Edge cases: a refused secret shows the broker's words and keeps nothing (service:
   edge_a_wrong_secret_is_refused_with_the_brokers_words_and_nothing_is_kept); a refusal about
   the IP suggests the static IP (service: edge_the_ip_refusal_suggests_checking_the_static_ip).
+
+N. THE ACCOUNT AT THE BROKER: THE INTERACTIVE API SCREEN (ALG-6 part 6b; addendum B.1: XTS
+   sessions; rules C1-C6 of the brief; everything here only reads, no order call, E1)
+  Where the tests are: domain instruments::contracts::tests; engine accounts::reads::,
+  accounts::view::, accounts::words:: and brokers::xts::book:: unit tests; service:
+  crates/engine/tests/accounts_service.rs; UI: brokerWords.test.ts, InteractiveView.test.tsx,
+  DashboardView.test.tsx; end-to-end: ui/e2e/app.e2e.mjs.
+  C1  Per account: the session, available margin, the broker's order book and positions and the
+      position match. Actions: Log in or Log in again (each needs your password and TOTP), Check
+      margin, and Log out, which asks first (also on Client accounts) [plan p.22].
+      service: c1_check_margin_and_try_now_read_at_once_and_need_a_session
+      UI: c1 logged in: the session, Check margin and Log in again, and the read-only promise
+      end-to-end: Interactive API: CLIENT-04's margin, the broker's order book and positions, the
+      Dashboard signal, and Log out asks first
+  C2  Available margin = the broker's net margin available (cash + collateral - margin used),
+      with cash, collateral, margin used and the broker's MTM. Read at login, with every session
+      check, every 15 s while the screen is open and on Check margin. The last one is kept in the
+      database and shown, marked as unused, after a log out and a restart [XTS, PICK 9].
+      engine brokers::xts::interactive::tests::c2_reads_the_documents_balance_answer_as_decimals
+      engine accounts::view::tests::c2_the_available_margin_is_the_brokers_net_margin_available
+      engine accounts::reads::tests::c2_c3_the_first_read_is_due_at_once_then_every_15_s_or_10_s
+      service: c2_the_margin_is_read_at_login_and_the_last_one_stays_after_log_out_and_a_restart
+      service: c2_c3_the_screen_reads_the_margin_every_15_s_and_the_book_every_10_s_for_the_...
+      UI: c2 the margin card: available margin = net margin available, with cash, collateral, ...
+  C2a The broker allows the balance, order book and positions calls once a second each; the app
+      runs one read of a kind at a time per account and starts two of a kind at least 2 s apart.
+      The screen counts as open for 15 s after its last ask [XTS, build].
+      engine accounts::reads::tests::c2_two_reads_of_a_kind_never_start_within_2_s
+  C2b A failed read keeps the last values, says since when, and is tried again after 15 s, then
+      30 s, then every minute (at least 30 s after "too many requests"); Try now reads at once. A
+      read that finds the session refused ends it as the minute check does (B6). A session log
+      line is written only when the reason is new [build].
+      engine accounts::reads::tests::c2_a_failed_read_is_tried_again_after_15_s_30_s_then_every_minute
+      engine accounts::reads::tests::c2_a_new_session_drops_the_reads_but_keeps_the_last_margin_and_check
+      engine accounts::view::tests::c2_a_failed_read_shows_the_latest_failure_and_the_earliest_retry
+      engine accounts::words::tests::c2_a_failed_read_says_why_in_words
+      service: c2_a_failed_read_keeps_the_last_values_and_is_tried_again_after_15_s_or_30_s_...
+      service: b6_a_read_that_finds_the_session_refused_ends_it_with_one_alert
+      UI: c2 a failed refresh: the old values stay, each card says from when, and Try now
+  B6a The minute session check is the balance call itself, so its answer is also a margin read.
+      A margin read under way (started within its 10 s time limit), or one that worked under 2 s
+      ago, stands for the check: the broker gets one balance call, not two [build].
+      engine accounts::reads::tests::b6_only_a_read_started_within_its_time_limit_stands_for_the_...
+      service: b6_the_minute_check_counts_a_margin_read_under_way_so_the_broker_gets_one_balance_call
+  C3  Order book and net positions, read-only, as the broker reports them for this client (a
+      dealer key's reads name its client), every 10 s while the screen is open and on Try now.
+      Contracts are named from the day's instrument list ("NIFTY 22 Dec 2026 24300 PE"); a row
+      the list does not hold shows the broker's segment and id. Newest order first; units with
+      lots [PICK 10, addendum F.5].
+      engine brokers::xts::book::tests::c3_... (6 tests) and broker_times_are_ist_unless_...
+      domain instruments::contracts::tests::c3_... (2 tests)
+      engine accounts::view::tests::c3_orders_are_named_from_the_days_list_newest_first
+      engine accounts::view::tests::c3_positions_total_the_brokers_mtm_when_every_row_has_one
+      UI: brokerWords orders and positions (rule C3), 4 tests
+  C4  Until step 5 places orders, every broker order and position shows as "Not from" the app
+      and counts for no strategy [addendum C.10].
+      engine accounts::view::tests::c4_every_order_and_position_is_not_from_the_app_until_step_5
+      UI: c3 c4 the order book and positions, newest first, each "Not from ...", with no order
+      action anywhere
+  C5  The position match needs strategy runs: "No strategy runs on this account yet" until step 5
+      [plan rule 6].
+      UI: c5 c6 the position match waits for strategy runs; the session log lists the account's
+      lines
+  C6  The session log on the screen: the account's lines with IST times (today: the time; this
+      week: the weekday and time; older: the date and time). The day's last session check (15:45)
+      writes the margin read then [PICK 11].
+      service: c6_the_days_last_session_check_writes_the_margin_to_the_session_log
+      UI: brokerWords the session log (rule C6), 2 tests
+  D1a The Dashboard's Interactive API signal says what the Broker light says, in words: Not set
+      up, Log in needed, Logging in, No session, Logged in (with the number of accounts), No
+      trading today; each account's state in its detail [PICK 13].
+      UI: Interactive API: the client accounts' sessions in words, each account in the detail
+  E1  No order call: the pretend XTS answers POST, PUT and DELETE on its order routes with 404 or
+      405, and the app has none [addendum B.2].
+      service: e1_the_pretend_broker_has_no_order_calls
 
 FAILURE HANDLING ACROSS RULES (safety rules 1, 3-5; addendum C.9, C.13)
   Safety rule 1, margin short before an entry, a reverse, a roll or a hedge: nothing is sent,

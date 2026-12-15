@@ -267,3 +267,34 @@ NOTES: K-22 to K-27 added. WebDriver cannot reach the private login window on We
   e2e uses fake-xts --auto-login; a WebDriver element click reaches no pointer event on Base UI's
   menu button in WebKitGTK (the e2e opens menus from the keyboard). The login window's catch of
   the return address is in src-tauri/src/login_window.rs (navigation_handler).
+
+DATE: 2026-12-15   AGENT/PERSON: Claude   TASKS: ALG-6 (part 6b)
+DONE: Part 6b built, checked and committed on the owner's word ("Commit and push" card,
+  2026-12-15 07:52 UTC). Part 6a was committed and pushed on the owner's word (5453e14, afbe366).
+  Engine: reads.rs schedules the margin (15 s), order book and positions (10 s) while the
+  Interactive API screen watches an account (15 s lease), one read of a kind at a time, starts
+  2 s apart, retries after 15 s, 30 s, then every minute (30 s at least after "too many
+  requests"); a refused session ends it (B6); a margin read under way stands for the minute's
+  balance check. view.rs builds the screen's view (contracts named from the day's list,
+  positions total). xts/book.rs reads the order book and NetWise positions (UNVERIFIED, K-28).
+  Migration 0004 keeps the last margin per account. Commands: interactive_view, account_log,
+  account_check_margin, account_refresh_now; BrokerRead event. Pretend XTS: sample book,
+  --empty-book, no order routes. UI: Interactive API screen (Ctrl 5), Dashboard signal, status
+  bar line, Log out question (also on Client accounts), Client accounts links pick the account.
+  Tests: domain 207, engine 137 + accounts_service 22 + market_data_service 19 + xts_client 13 +
+  alert_intake 8, scenarios 10, fake-xts 8, desktop 6, devtool 6, UI 180, end-to-end 5. Full
+  just check green. Screenshots at 1366 x 768 and 1920 x 1080 of 14 states, 16 pairs with the
+  preview; three fixes came from the comparison (a new login drops the old session's check, the
+  reminder names Interactive API, no "(os error N)" in failure words).
+IN PROGRESS: none.
+NEXT STEP: the ALG-7 brief (strategies and alert mapping; needs Q-5), from the plan first and
+  then one question at a time for what it leaves open (decision 0026).
+BLOCKERS / WAITING ON: for real broker checks: the owner's first login
+  (K-24) and opening Interactive API after it (K-28). Still open: the owner's XTS recording
+  (K-18), Q-12, the 2027 holiday circulars.
+DECISIONS MADE: none new (judgement calls J1-J16 in the owner's project files:
+  build/ALG-6b_REPORT_2026-12-15.txt).
+NOTES: K-28, K-29 added, K-26 updated. Screenshot states were reached the real way: stopping
+  the account's pretend broker (refresh failed), restarting it without the session (ended), an
+  empty book (no orders yet); a second pretend XTS served Market Data so prices stayed live.
+  DROP DATABASE in the engine's test files retries while an autovacuum worker holds it.

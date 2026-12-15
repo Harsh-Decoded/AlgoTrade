@@ -4,7 +4,9 @@
 // and the live prices show in the Spot prices card and the header, and Check now runs every check (part 5c). A client
 // account is added and logs in through the login window on the pretend broker page, logs out and logs in again (brief
 // ALG-6 part 6a). The login window is a private window, which WebDriver cannot reach on Linux, so the pretend page logs
-// in by itself (fake-xts --auto-login) as a person would type: the test sees the app catch the broker's return.
+// in by itself (fake-xts --auto-login) as a person would type: the test sees the app catch the broker's return. The
+// Interactive API page then shows that account's margin, the broker's order book and positions from the pretend broker,
+// the Dashboard's Interactive API signal says it is logged in, and Log out asks first (part 6b).
 //
 // Run them with "just e2e", which builds the app and the pretend XTS first. Needs "just db-up", tauri-driver ("cargo
 // install tauri-driver --locked") and, on Linux, WebKitWebDriver on PATH (package webkit2gtk-driver or the WebKitGTK
@@ -28,6 +30,10 @@ const FAKE_SECRET = 'pretend-secret'
 /** The pretend XTS's made-up Interactive API key and secret of its investor user PRETEND01. */
 const FAKE_INTERACTIVE_KEY = 'pretend-interactive-key'
 const FAKE_INTERACTIVE_SECRET = 'pretend-interactive-secret'
+/** The product's name, as the screens show it (brand/brand.json, decision 0022). */
+const PRODUCT = JSON.parse(readFileSync(join(ROOT, 'brand', 'brand.json'), 'utf8')).product
+/** The pretend broker's balance of PRETEND01: its net margin available, as the app shows it. */
+const FAKE_MARGIN = '₹5,74,999.50'
 const WAIT_MS = 30_000
 /** The WebDriver key code of Enter. */
 const ENTER = '\uE007'
@@ -114,8 +120,9 @@ const headerText = "return document.querySelector('[data-region=topbar]').innerT
 const dialogText = "return document.querySelector('[role=dialog]')?.innerText ?? ''"
 const lightLabels = "return [...document.querySelectorAll('header [role=img]')].map((e) => e.getAttribute('aria-label'))"
 /**
- * Opens the page with this Ctrl number (Ctrl 2 Market Data, Ctrl 3 Instruments, Ctrl 4 Client accounts), once the app
- * shell is up, so that a test run on its own does not press the keys before the app listens for them.
+ * Opens the page with this Ctrl number (Ctrl 1 Dashboard, Ctrl 2 Market Data, Ctrl 3 Instruments, Ctrl 4 Client
+ * accounts, Ctrl 5 Interactive API), once the app shell is up, so that a test run on its own does not press the keys
+ * before the app listens for them.
  */
 async function openPage(digit) {
   await waitFor('the app shell', () => browser.script("return !!document.querySelector('[data-region=topbar]')"))
@@ -124,6 +131,18 @@ async function openPage(digit) {
 /** Presses the enabled button with exactly this label; false when there is none. */
 const pressButton = (label) =>
   browser.script("const b = [...document.querySelectorAll('button')].find((e) => e.innerText.trim() === arguments[0] && !e.disabled); b?.click(); return !!b", [label])
+/** Presses the open dialog's enabled button with exactly this label; false when there is none. */
+const pressDialogButton = (label) =>
+  browser.script(
+    "const b = [...document.querySelectorAll('[role=dialog] button')].find((e) => e.innerText.trim() === arguments[0] && !e.disabled); b?.click(); return !!b",
+    [label],
+  )
+/** The texts of the body rows of the table with this accessible name. */
+const rowsOf = (table) =>
+  browser.script("return [...document.querySelectorAll('table')].filter((t) => t.getAttribute('aria-label') === arguments[0]).flatMap((t) => [...t.querySelectorAll('tbody tr')]).map((r) => r.innerText)", [table])
+/** Clicks the open menu's item with exactly this label; false when there is none. */
+const pressMenuItem = (label) =>
+  browser.script("const m = [...document.querySelectorAll('[role=menuitem]')].find((e) => e.innerText.trim() === arguments[0]); m?.click(); return !!m", [label])
 
 let driver
 let browser
@@ -327,14 +346,13 @@ test('Client accounts: CLIENT-04 added against the pretend XTS logs in through t
   assert.doesNotMatch(page, new RegExp(`${FAKE_INTERACTIVE_KEY}|${FAKE_INTERACTIVE_SECRET}|pretend-access|pretend-session`), 'no key, secret or token is shown')
   assert.match(page, /Account history[\s\S]*Logged in[\s\S]*Account added/)
 
-  // Log out from the row's menu, then Log in again with the saved keys. The menu opens from the keyboard: a WebDriver
-  // element click reaches no pointer event on this button in WebKitGTK, while key presses do.
+  // Log out from the row's menu, which asks first (part 6b), then Log in again with the saved keys. The menu opens from
+  // the keyboard: a WebDriver element click reaches no pointer event on this button in WebKitGTK, while key presses do.
   await browser.type('[aria-label^="More for CLIENT-04"]', ENTER)
   await waitFor('the account menu', async () => (await browser.script(pageText)).includes('Log in again'))
-  assert.ok(
-    await browser.script("const m = [...document.querySelectorAll('[role=menuitem]')].find((e) => e.innerText.trim() === 'Log out'); m?.click(); return !!m"),
-    'the menu has Log out',
-  )
+  assert.ok(await pressMenuItem('Log out'), 'the menu has Log out')
+  await waitFor('the Log out question', async () => (await browser.script(dialogText)).includes('Log out of CLIENT-04?'))
+  assert.ok(await pressDialogButton('Log out'), 'the question has its Log out button')
   await waitFor('CLIENT-04 logged out', async () => {
     const text = await accountRow('CLIENT-04')
     return text && !/Logged in/.test(text)
@@ -345,4 +363,55 @@ test('Client accounts: CLIENT-04 added against the pretend XTS logs in through t
   assert.ok(await pressButton('Done'), 'the second finished login has Done')
   await waitFor('CLIENT-04 logged in again', async () => /Logged in/.test((await accountRow('CLIENT-04')) ?? ''))
   t.diagnostic(`row: ${(await accountRow('CLIENT-04')).replace(/\s+/g, ' ')}`)
+})
+
+test('Interactive API: CLIENT-04’s margin, the broker’s order book and positions, the Dashboard signal, and Log out asks first', async (t) => {
+  await openPage(5)
+  let last = ''
+  const text = await waitFor('the margin, the order book and the positions of CLIENT-04', async () => {
+    last = await browser.script(pageText)
+    return last.includes('Available margin') && last.includes(FAKE_MARGIN) && /Total/.test(last) && last.includes(`Not from ${PRODUCT}`) ? last : null
+  }).catch((error) => {
+    t.diagnostic(`the page said: ${last}`)
+    throw error
+  })
+  assert.match(text, /Interactive API/)
+  assert.match(text, /Read-only: orders come only from strategy runs/)
+  assert.match(text, /No strategy runs on this account yet/)
+  assert.doesNotMatch(text, new RegExp(`${FAKE_INTERACTIVE_KEY}|${FAKE_INTERACTIVE_SECRET}|pretend-access|pretend-session`), 'no key, secret or token is shown')
+
+  // the pretend broker's sample book: three orders and two positions, none placed by the app
+  const orders = await rowsOf('Broker order book')
+  assert.equal(orders.length, 3, orders.join(' | '))
+  assert.ok(orders.every((row) => row.includes(`Not from ${PRODUCT}`)), orders.join(' | '))
+  const positions = await rowsOf('Broker positions')
+  assert.ok(positions.length >= 2, positions.join(' | '))
+  t.diagnostic(`orders: ${orders.length}, position rows: ${positions.length}`)
+
+  // Check margin reads it now; the button waits for the answer
+  assert.ok(await pressButton('Check margin'), 'the page has Check margin')
+  await waitFor('Check margin done', async () => (await browser.script("return [...document.querySelectorAll('button')].some((e) => e.innerText.trim() === 'Check margin' && !e.disabled)")) || null)
+  assert.ok((await browser.script(pageText)).includes(FAKE_MARGIN))
+
+  // Log out asks first; Cancel keeps the session
+  await browser.type('[aria-label^="More for CLIENT-04"]', ENTER)
+  await waitFor('the page’s menu', async () => (await browser.script("return document.querySelectorAll('[role=menuitem]').length")) > 0)
+  assert.ok(await pressMenuItem('Log out'), 'the menu has Log out')
+  const question = await waitFor('the Log out question', async () => {
+    const dialog = await browser.script(dialogText)
+    return dialog.includes('Log out of CLIENT-04?') ? dialog : null
+  })
+  assert.match(question, /needs your password and TOTP/)
+  assert.match(question, /trading terminal stays as it is/)
+  assert.ok(await pressDialogButton('Cancel'), 'the question has Cancel')
+  await waitFor('the question closed', async () => (await browser.script(dialogText)) === '')
+  const broker = (await browser.script(lightLabels)).find((label) => label.startsWith('Broker:'))
+  assert.match(String(broker), /^Broker: CLIENT-04 logged in today at \d\d:\d\d:\d\d IST$/)
+
+  await openPage(1)
+  const signals = await waitFor('the Interactive API signal', async () => {
+    const health = await browser.script("return document.querySelector('[role=group][aria-label=Health]')?.innerText ?? ''")
+    return /Interactive API\s+(Logged in · 1 account|No trading today)/.test(health) ? health : null
+  })
+  t.diagnostic(signals.replace(/\s+/g, ' '))
 })

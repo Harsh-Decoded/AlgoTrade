@@ -1,6 +1,7 @@
 //! The accounts service task: its state, its loop and what it publishes. The daily login is in `login`; sessions,
-//! checks, reminders, log out and unlink are in `session`.
+//! checks, reminders, log out and unlink are in `session`; the reads of the account at the broker in `reads`.
 
+use std::collections::HashMap;
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
@@ -13,8 +14,10 @@ use domain::accounts::{AlertGate, SESSION_LASTS, next_reminder, next_session_che
 use domain::market_time::{MarketMoment, ist_timestamp};
 
 use super::login::Login;
+use super::reads::{CheckResult, LastCheck, ReadTasks, Reads};
 use super::records::{self, AccountRow, LogLine};
 use super::status::{AccountState, AccountView, AccountsStatus, CheckFailed, LoginOutcome};
+use super::view::ReadsSnapshot;
 use super::words;
 use super::{AccountsDeps, Command, Published};
 use crate::brokers::xts::interactive::{ApiSession, InteractiveClient};
@@ -27,6 +30,8 @@ use crate::problem::Problem;
 /// An open API session of an account (rule B4).
 #[derive(Debug, Clone)]
 pub(super) struct Session {
+    /// New with each login and each session read back at start-up: a read of an earlier session is dropped.
+    pub session_id: Uuid,
     pub api: ApiSession,
     pub user_id: String,
     pub logged_in_at: Timestamp,
@@ -56,6 +61,8 @@ pub(super) struct Account {
     pub check_failed: Option<CheckFailed>,
     /// The Interactive client for the account's server, made when first needed.
     pub client: Option<InteractiveClient>,
+    /// The margin, order book and positions read from the broker, and the last session check (rules B6, C2, C3).
+    pub reads: Reads,
 }
 
 impl Account {
@@ -69,6 +76,7 @@ impl Account {
             last_login_at,
             check_failed: None,
             client: None,
+            reads: Reads::default(),
         }
     }
 
@@ -113,6 +121,8 @@ pub(super) struct Service {
     pub next_reminder_at: Timestamp,
     /// Rule D2: each reason alerts once per account per 10 minutes.
     pub alerts: AlertGate<(Uuid, &'static str)>,
+    /// The reads under way (rules C2 and C3).
+    pub read_tasks: ReadTasks,
 }
 
 impl std::fmt::Debug for Service {
@@ -133,7 +143,7 @@ impl Service {
             light: words::light(&words::LightInput { accounts: &[], login: None, moment, load_problem: None }),
             revision: 0,
         };
-        let (published, receiver) = watch::channel(Published { status });
+        let (published, receiver) = watch::channel(Published { status, reads: HashMap::new() });
         let next_check_at = next_session_check(now, &deps.calendar.trading);
         let next_reminder_at = next_reminder(now, &deps.calendar.trading).0;
         let service = Self {
@@ -150,6 +160,7 @@ impl Service {
             next_check_at,
             next_reminder_at,
             alerts: AlertGate::default(),
+            read_tasks: ReadTasks::default(),
         };
         (service, receiver)
     }
@@ -170,8 +181,12 @@ impl Service {
                         break;
                     }
                 }
+                Some((of, result)) = self.read_tasks.next(), if !self.read_tasks.is_empty() => {
+                    self.read_ended(of, result).await;
+                }
                 () = clock.sleep_until(wake_at) => self.on_timer().await,
             }
+            self.start_due_reads().await;
             self.publish();
         }
         tracing::info!(event = "client_account.service_stopped", "Client accounts stopped");
@@ -200,8 +215,14 @@ impl Service {
                 return;
             }
         };
+        let mut margins = records::load_margins(&self.deps.pool).await.unwrap_or_else(|e| {
+            tracing::warn!(event = "broker.margins_unreadable", trace_id = %trace_id.simple(), error = %e, "Could not read the last margins; they show again after the next read");
+            HashMap::new()
+        });
         for (row, last_login_at) in rows {
-            self.accounts.push(Account::new(row, last_login_at));
+            let mut account = Account::new(row, last_login_at);
+            account.reads.last_margin = margins.remove(&account.id());
+            self.accounts.push(account);
         }
         for index in 0..self.accounts.len() {
             if self.accounts[index].is_linked() {
@@ -220,6 +241,7 @@ impl Service {
 
     /// Checks each restored session with the broker (rule B4), then sends the start-up reminders (rule B5).
     async fn start_up_checks(&mut self, trace_id: Uuid) {
+        self.note_no_sessions();
         for index in 0..self.accounts.len() {
             let Some(logged_in_at) = self.accounts[index].session.as_ref().map(|session| session.logged_in_at) else {
                 continue;
@@ -272,6 +294,26 @@ impl Service {
                 let result = self.unlink(account_id, trace_id).await;
                 self.answer(reply, result);
             }
+            Command::Watch { account_id } => self.watch(account_id),
+            Command::ReadNow { account_id, kinds, trace_id, reply } => {
+                match self.index_of(account_id) {
+                    None => self.answer(reply, Err(super::session::not_found(trace_id))),
+                    Some(index) if self.accounts[index].session.is_none() => {
+                        let name = self.accounts[index].name().to_owned();
+                        self.answer(reply, Err(not_logged_in(&name, trace_id)));
+                    }
+                    Some(index) => {
+                        let ends = self.read_now(index, kinds).await;
+                        // answered when the reads end (each has a time limit), without holding up the service
+                        tokio::spawn(async move {
+                            for end in ends {
+                                let _ = end.await;
+                            }
+                            let _ = reply.send(Ok(()));
+                        });
+                    }
+                }
+            }
             Command::Stop { reply } => {
                 self.shut_down().await;
                 self.publish();
@@ -305,6 +347,7 @@ impl Service {
             Some(self.next_reminder_at),
             self.login.as_ref().map(|login| login.deadline),
             session_ends,
+            self.next_read_at(),
             Some(next_day),
         ]
         .into_iter()
@@ -325,7 +368,11 @@ impl Service {
         }
         if self.next_check_at <= now {
             self.next_check_at = next_session_check(now, &self.deps.calendar.trading);
-            self.check_sessions(Uuid::new_v4()).await;
+            let trace_id = Uuid::new_v4();
+            self.check_sessions(trace_id).await;
+            if words::ist_date(self.next_check_at) != words::ist_date(now) {
+                self.log_day_end_margins(trace_id).await;
+            }
         }
     }
 
@@ -378,7 +425,8 @@ impl Service {
             self.revision += 1;
             status.revision = self.revision;
         }
-        self.published.send_replace(Published { status: status.clone() });
+        let reads = self.accounts.iter().map(|account| (account.id(), snapshot(&account.reads))).collect();
+        self.published.send_replace(Published { status: status.clone(), reads });
         if changed {
             self.deps.bus.publish(EngineEvent::Accounts { status: Box::new(status) });
         }
@@ -464,4 +512,57 @@ impl Service {
 /// "08:50:14 IST".
 fn words_time(at: Timestamp) -> String {
     format!("{} IST", crate::market_data::words::ist_time(at))
+}
+
+/// An account's reads as the screens get them.
+fn snapshot(reads: &Reads) -> ReadsSnapshot {
+    ReadsSnapshot {
+        margin: reads.margin.clone(),
+        last_margin: reads.last_margin.clone(),
+        orders: reads.orders.clone(),
+        positions: reads.positions.clone(),
+        last_check: reads.last_check.clone(),
+        failures: reads.failures().into_iter().map(|(kind, failure)| (kind, failure.clone())).collect(),
+        running: reads.running(),
+    }
+}
+
+fn not_logged_in(name: &str, trace_id: Uuid) -> Problem {
+    Problem::new(
+        409,
+        "accounts.not_logged_in",
+        format!("{name} is not logged in. Log in first: the login needs your password and TOTP."),
+        trace_id,
+    )
+}
+
+impl Service {
+    /// Rule B6: a linked account without a session has nothing to check; the screen says when that was last seen. An
+    /// ended session keeps its "the broker refused the session" until the next login or market day.
+    pub fn note_no_sessions(&mut self) {
+        let now = self.now();
+        for account in &mut self.accounts {
+            if account.is_linked() && account.session.is_none() && account.ended.is_none() {
+                account.reads.last_check = Some(LastCheck { at: now, result: CheckResult::NoSession });
+            }
+        }
+    }
+
+    /// At the day's last session check (15:45 IST): each logged-in account's margin goes to the session log, so the
+    /// day's last value can be found later (rule C6).
+    async fn log_day_end_margins(&mut self, trace_id: Uuid) {
+        let today = self.day;
+        for index in 0..self.accounts.len() {
+            let account = &self.accounts[index];
+            let Some(margin) = account.reads.margin.as_ref().filter(|margin| words::ist_date(margin.at) == today)
+            else {
+                continue;
+            };
+            if account.session.is_none() {
+                continue;
+            }
+            let detail = words::day_end_margin(margin.value.net_margin_available);
+            self.log_account(index, "broker_session.margin_read", &detail, trace_id).await;
+        }
+    }
 }

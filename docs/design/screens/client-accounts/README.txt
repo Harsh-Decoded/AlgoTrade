@@ -27,8 +27,9 @@ differences (known issue K-26):
 - The login window is a real window, 960 x 720, centred over the app, so it covers the waiting
   dialog; the preview drew its frame beside it. Its title reads "Log in to CLIENT-04 — <page
   address without the part after ?>".
-- "Open Interactive API" (finished login) and the row's "Interactive API" appear once part 6b
-  builds that screen.
+- "Open Interactive API" (finished login) and the row's "Interactive API" appear since part 6b
+  built that screen (2026-12-15); each opens it for that account. Log out asks first since 6b
+  (the Interactive API preview's Log out question).
 - Notes use the app's bordered note box, as on the Market Data screen; the preview's are grey.
 - With several accounts needing a login, each has its own banner.
 - "in AlgoTrade's login window" instead of "in an AlgoTrade login window": the product name is

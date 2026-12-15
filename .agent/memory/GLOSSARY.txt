@@ -96,3 +96,20 @@ Log in needed: an account without a session good for today on a trading day; rem
 Unlink / Link again: Unlink logs out and removes the key, secret and session; the account and
   its records stay, marked unlinked. Link again asks for the key and secret and a new login.
 Broker light: the header light for the client accounts' sessions (off, green, amber, red).
+
+Terms added by the account at the broker (ALG-6 part 6b, 2026-12-15):
+available margin: the broker's "net margin available" for the account (cash available plus
+  collateral minus margin used), read from the balance call; every order's margin is checked
+  against it from step 5 (safety rule 1).
+MTM (broker): the mark-to-market profit or loss the broker reports for the account or for a
+  position; shown as the broker gives it, not worked out by the app.
+order book (broker order book): today's orders at the broker for the account's client, from any
+  app or terminal, read-only on the Interactive API screen.
+net position: bought minus sold for one contract and product, as the broker reports it;
+  positive is long, negative short.
+Not from AlgoTrade: an order or position without the app's strategy tag; never counted as a
+  strategy's position (addendum C.10). Until step 5 places orders, every row is one.
+position match: the minute's comparison of the broker's positions with what each strategy run
+  should hold (plan rule 6); comes with strategy runs (step 5).
+session log: the account's lines of logins, reminders, session checks that failed, ended
+  sessions, logouts, failed refreshes and the day's last margin, with IST times.

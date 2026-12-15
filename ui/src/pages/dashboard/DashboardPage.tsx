@@ -5,8 +5,9 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useDashboard } from '@/lib/engine/dashboard'
 import { useHealth } from '@/lib/engine/health'
 import { newestUpdate } from '@/components/app/marketWords'
+import { useAccounts } from '@/lib/engine/accounts'
 import { useMarketData, useTickers } from '@/lib/engine/marketData'
-import type { DashboardSnapshot, Health, MarketDataStatus } from '@/lib/engine/types'
+import type { AccountsStatus, DashboardSnapshot, Health, MarketDataStatus } from '@/lib/engine/types'
 import { useDensity, type Density } from '@/lib/prefs'
 import { AlertsCard } from './AlertsCard'
 import { SignalRow } from './SignalRow'
@@ -42,10 +43,12 @@ export type DashboardViewProps = {
   marketData?: MarketDataStatus | null
   /** The newest spot update from the header's tickers; null without prices. */
   newestPrice?: string | null
+  /** The client accounts, for the Interactive API signal; null until they have loaded. */
+  accounts?: AccountsStatus | null
 }
 
 /** The page without its data sources, so every state can be drawn from plain values (tests). */
-export function DashboardView({ health, data, isPending, error, onRetry, density, marketData = null, newestPrice = null }: DashboardViewProps) {
+export function DashboardView({ health, data, isPending, error, onRetry, density, marketData = null, newestPrice = null, accounts = null }: DashboardViewProps) {
   return (
     <div className="flex w-full flex-col gap-4 p-4">
       <h1 className="sr-only">Dashboard</h1>
@@ -53,7 +56,7 @@ export function DashboardView({ health, data, isPending, error, onRetry, density
         <Loading />
       ) : (
         <>
-          <SignalRow health={health} marketData={marketData} newestPrice={newestPrice} />
+          <SignalRow health={health} marketData={marketData} newestPrice={newestPrice} accounts={accounts} />
           <AlertsCard data={data} error={error} onRetry={onRetry} health={health} density={density} />
         </>
       )}
@@ -66,6 +69,7 @@ export function DashboardPage() {
   const q = useDashboard()
   const marketData = useMarketData().data ?? null
   const newestPrice = useTickers((t) => newestUpdate(t.tickers)).data ?? null
+  const accounts = useAccounts().data ?? null
   const [density] = useDensity('normal')
   return (
     <DashboardView
@@ -78,6 +82,7 @@ export function DashboardPage() {
       density={density}
       marketData={marketData}
       newestPrice={newestPrice}
+      accounts={accounts}
     />
   )
 }

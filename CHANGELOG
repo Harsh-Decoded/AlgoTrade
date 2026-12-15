@@ -89,3 +89,27 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
     `just e2e` adds a client account that logs in through the login window.
   - Docs: docs/xts/XTS_INTERACTIVE_NOTES.txt (what the login relies on, and what the first
     real login checks).
+- The account at the broker (ALG-6 part 6b, decision 0028):
+  - Interactive API screen (Connections, Ctrl+5) for the account the header picks: the session
+    (status, client code, last check, segments, where the keys are), the available margin (the
+    broker's net margin available, with cash, collateral, margin used and the broker's MTM), the
+    broker's order book and net positions (read-only, named from the day's instrument list,
+    units with lots, each "Not from AlgoTrade" until strategy runs place orders), the position
+    match (from step 5) and the account's session log.
+  - Reads while the screen is open: the margin every 15 s, the order book and positions every
+    10 s; the margin also at login, with every minute's session check and on Check margin. The
+    broker's one-call-a-second limits are kept (one read of a kind at a time, starts 2 s apart).
+    A failed refresh keeps the last values, says since when and tries again (15 s, 30 s, then
+    every minute; Try now reads at once); a refusal of the session ends it as the minute check
+    does. The last margin is kept in the database and shown while logged out.
+  - Log out asks first (Interactive API and Client accounts). The Dashboard's Interactive API
+    signal says how the accounts' sessions stand; the status bar shows margin reads and failed
+    refreshes. The day's last session check writes the margin to the session log.
+  - The pretend XTS serves an order book and positions (the preview's sample, or none with
+    --empty-book) and still has no order call.
+### Changed
+- The morning login reminder says "Log in from Client accounts or Interactive API".
+- Broker connection failures leave out the system's error number ("Connection refused", not
+  "Connection refused (os error 111)"), in the Market Data log too.
+- "Interactive API" on a Client accounts row and "Open Interactive API" after a login open the
+  screen for that account (it becomes the account the header picks).

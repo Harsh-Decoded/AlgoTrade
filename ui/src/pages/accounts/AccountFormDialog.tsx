@@ -17,7 +17,7 @@ import { DangerAlert, WarningAlert } from '@/components/app/surfaces'
 import { brand } from '@/lib/brand'
 import type { AccountForm } from '@/lib/engine/api'
 import type { AccountsStatus, LoginOutcome } from '@/lib/engine/types'
-import type { FormError, FormField, FormMode } from './dialogState'
+import type { FormError, FormField, FormMode } from '@/lib/accountDialog'
 
 const TITLE: Record<FormMode, (name: string) => string> = {
   add: () => 'Add a client account',

@@ -2,6 +2,11 @@
 import type {
   AccountView,
   AccountsStatus,
+  BrokerView,
+  ContractView,
+  MarginView,
+  OrderRow,
+  PositionRow,
   CheckReport,
   DashboardSnapshot,
   DecisionSummary,
@@ -414,6 +419,118 @@ export function accountsStatus(over: Partial<AccountsStatus> = {}): AccountsStat
     last_login: null,
     light: { level: 'ok', text: 'Broker: CLIENT-04 logged in today at 08:52:14 IST', code: 'logged_in' },
     revision: 1,
+    ...over,
+  }
+}
+
+/** NIFTY 22 Dec 2026 options from the day's list (lot 65). */
+export const niftyOption = (strike: string, option: 'CE' | 'PE'): ContractView => ({
+  instrument: 'NIFTY',
+  exchange: 'NSE',
+  expiry: '2026-12-22',
+  strike,
+  option,
+  lot_size: 65,
+})
+
+/** The broker's balance at 11:24:25 IST on Tue 15 Dec: ₹5,74,999.50 available. */
+export function marginView(over: Partial<MarginView> = {}): MarginView {
+  return {
+    read_at: '2026-12-15T05:54:25Z',
+    available: '574999.50',
+    cash_available: '500000.00',
+    collateral: '200000.00',
+    margin_used: '125000.50',
+    mtm: '848.25',
+    ...over,
+  }
+}
+
+/** An order of the broker's order book; defaults to a filled market buy of one lot, not placed by the app. */
+export function orderRow(over: Partial<OrderRow> = {}): OrderRow {
+  return {
+    order_id: '1210483327',
+    placed_at: '2026-12-15T04:42:44Z',
+    contract: niftyOption('24300.00', 'CE'),
+    segment: 'NSEFO',
+    instrument_id: 35021,
+    side: 'buy',
+    order_type: 'Market',
+    price: null,
+    stop_price: null,
+    quantity: 65,
+    filled_quantity: 65,
+    average_price: '164.90',
+    status: 'Filled',
+    reason: '',
+    from_app: false,
+    ...over,
+  }
+}
+
+/** A net position at the broker; defaults to one lot of the 24300 CE bought at 164.90. */
+export function positionRow(over: Partial<PositionRow> = {}): PositionRow {
+  return {
+    contract: niftyOption('24300.00', 'CE'),
+    symbol: 'NIFTY26DEC24300CE',
+    segment: 'NSEFO',
+    instrument_id: 35021,
+    product: 'NRML',
+    net_quantity: 65,
+    buy_average: '164.90',
+    sell_average: null,
+    mtm: '419.25',
+    from_app: false,
+    ...over,
+  }
+}
+
+/** The Interactive API view of CLIENT-04 at 11:24:31 IST: the preview's sample orders and positions, all fresh. */
+export function brokerView(over: Partial<BrokerView> = {}): BrokerView {
+  return {
+    account_id: '0b6c7d1e-2f3a-4b5c-8d9e-0f1a2b3c4d5e',
+    last_check: { at: '2026-12-15T05:54:14Z', result: 'valid' },
+    margin: marginView(),
+    last_margin: marginView(),
+    orders: {
+      read_at: '2026-12-15T05:54:30Z',
+      rows: [
+        orderRow({ order_id: '1210483328', placed_at: '2026-12-15T04:42:45Z', contract: niftyOption('24300.00', 'PE'), instrument_id: 35022, side: 'sell', average_price: '201.70' }),
+        orderRow(),
+        orderRow({
+          order_id: '1210471190',
+          placed_at: '2026-12-15T04:11:03Z',
+          contract: niftyOption('24100.00', 'PE'),
+          instrument_id: 35010,
+          order_type: 'Limit',
+          price: '118.00',
+          quantity: 130,
+          filled_quantity: 0,
+          average_price: null,
+          status: 'Cancelled',
+          reason: 'Cancelled by user',
+        }),
+      ],
+    },
+    positions: {
+      read_at: '2026-12-15T05:54:30Z',
+      rows: [
+        positionRow(),
+        positionRow({
+          contract: niftyOption('24300.00', 'PE'),
+          symbol: 'NIFTY26DEC24300PE',
+          instrument_id: 35022,
+          net_quantity: -65,
+          buy_average: null,
+          sell_average: '201.70',
+          mtm: '429.00',
+        }),
+      ],
+      total_mtm: '848.25',
+    },
+    refresh_failed: null,
+    reading: [],
+    contracts_named: true,
     ...over,
   }
 }

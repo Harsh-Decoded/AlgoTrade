@@ -200,6 +200,12 @@ export function sessionLine(row: Pick<SessionLogRow, 'event' | 'detail' | 'accou
       return { text: row.detail === 'the account was unlinked' ? `${name} unlinked` : `${name} logged out` }
     case 'client_account.cannot_trade_segment':
       return { text: `${name}: ${row.detail}`, tone: 'warn' }
+    case 'broker.read_failed': {
+      const next = /next try (\d{2}:\d{2}:\d{2})$/.exec(row.detail)?.[1]
+      return { text: `${name} refresh failed${next ? `, next try ${next}` : ''}`, tone: 'warn' }
+    }
+    case 'broker_session.margin_read':
+      return { text: `${name} margin, ${row.detail}` }
     default:
       return { text: row.detail ? `${name}: ${row.detail}` : `${name}: ${row.event}` }
   }

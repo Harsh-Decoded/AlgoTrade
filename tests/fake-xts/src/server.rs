@@ -45,6 +45,10 @@ pub enum Call {
     InteractiveLogout,
     /// Interactive: the balance read (the session check).
     Balance,
+    /// Interactive: the order book read.
+    Orders,
+    /// Interactive: the positions read.
+    Positions,
 }
 
 /// How the next answer to a call goes wrong.

@@ -1,6 +1,7 @@
 //! The pretend XTS Interactive login (brief ALG-6, addendum G.3): the host lookup, a pretend login page with made-up
-//! users, the API session, its logout and the balance read, in the shapes of the owner's Interactive API document.
-//! There is no order call of any kind (rule E1): nothing here can place, change or cancel an order.
+//! users, the API session, its logout, and the balance, order book and positions reads, in the shapes of the owner's
+//! Interactive API document. There is no order call of any kind (rule E1): nothing here can place, change or cancel an
+//! order, and the order book only ever shows the made-up orders below.
 
 use std::collections::{HashMap, HashSet};
 
@@ -10,9 +11,11 @@ use axum::extract::{RawQuery, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
+use jiff::civil::{Date, Time};
 use serde_json::{Value, json};
 use url::Url;
 
+use crate::dataset::{Contract, Dataset};
 use crate::server::{Call, Shared, before, error, lock, session_error, success, token};
 
 /// The host lookup's fixed password, as the document gives it.
@@ -68,6 +71,18 @@ pub enum ReturnForm {
     NoToken,
 }
 
+/// What the pretend order book and positions hold (brief ALG-6 rule C3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Book {
+    /// As in the approved Interactive API preview: a NIFTY call bought and the put of the same strike sold (both
+    /// filled, 65 each), a cancelled limit order, and the two open positions with MTM +419.25 and +429.00. Made up;
+    /// none was placed by the app.
+    #[default]
+    Sample,
+    /// No orders and no positions today, so no margin used and no MTM (the preview's "No orders yet").
+    Empty,
+}
+
 /// What the pretend Interactive API has seen, for tests.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InteractiveStats {
@@ -80,6 +95,10 @@ pub struct InteractiveStats {
     pub balance_reads: u32,
     /// The client each balance read named (`clientID`), `None` when it named none.
     pub balance_clients: Vec<Option<String>>,
+    pub order_book_reads: u32,
+    pub position_reads: u32,
+    /// The client each order book and positions read named, `None` when it named none.
+    pub book_clients: Vec<Option<String>>,
 }
 
 /// The pretend Interactive API's state.
@@ -98,6 +117,7 @@ pub(crate) struct Desk {
     /// The user the login page logs in by itself, as a person would type them (end-to-end tests: the app's login
     /// window is a private window that the test's WebDriver cannot type into).
     pub(crate) auto_login: Option<&'static str>,
+    pub(crate) book: Book,
     pub(crate) stats: InteractiveStats,
 }
 
@@ -112,6 +132,7 @@ impl Desk {
             return_form: ReturnForm::Query,
             segments: ["NSECM", "NSEFO", "BSECM", "BSEFO"].map(str::to_owned).to_vec(),
             auto_login: None,
+            book: Book::Sample,
             stats: InteractiveStats::default(),
         }
     }
@@ -178,6 +199,8 @@ pub(crate) fn routes() -> Router<Shared> {
         .route("/interactive/thirdparty/login", post(page_login))
         .route("/interactive/user/session", post(open_session).delete(log_out))
         .route("/interactive/user/balance", get(balance))
+        .route("/interactive/orders", get(order_book))
+        .route("/interactive/portfolio/positions", get(positions))
 }
 
 async fn host_lookup(State(shared): State<Shared>, body: Bytes) -> Response {
@@ -351,6 +374,11 @@ async fn balance(State(shared): State<Shared>, headers: HeaderMap, RawQuery(quer
     if pretend.dealer && !client.as_deref().is_some_and(|client| pretend.clients.contains(&client)) {
         return error(400, "e-balance-0002", "clientID is mandatory for a dealer and must be one of its clients");
     }
+    // the sample book's two open legs use margin and carry MTM; an empty book uses none
+    let (used, available, mtm) = match desk.book {
+        Book::Sample => ("125000.50", "574999.50", "848.25"),
+        Book::Empty => ("0.00", "700000.00", "0"),
+    };
     success(
         "s-user-0003",
         "Balance retrieved",
@@ -361,10 +389,10 @@ async fn balance(State(shared): State<Shared>, headers: HeaderMap, RawQuery(quer
                     "RMSSubLimits": {
                         "cashAvailable": "500000.00",
                         "collateral": "200000.00",
-                        "marginUtilized": "125000.50",
-                        "netMarginAvailable": "574999.50",
-                        "MTM": "848.25",
-                        "UnrealizedMTM": "848.25",
+                        "marginUtilized": used,
+                        "netMarginAvailable": available,
+                        "MTM": mtm,
+                        "UnrealizedMTM": mtm,
                         "RealizedMTM": "0"
                     },
                     "AccountID": client.unwrap_or_else(|| pretend.clients[0].to_owned())
@@ -374,8 +402,162 @@ async fn balance(State(shared): State<Shared>, headers: HeaderMap, RawQuery(quer
     )
 }
 
+/// Which pretend book read is answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BookRead {
+    Orders,
+    Positions,
+}
+
+async fn order_book(State(shared): State<Shared>, headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
+    book_read(&shared, &headers, query.as_deref(), BookRead::Orders).await
+}
+
+async fn positions(State(shared): State<Shared>, headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
+    book_read(&shared, &headers, query.as_deref(), BookRead::Positions).await
+}
+
+/// The order book or positions of the session's client (a dealer key names it with `clientID`).
+async fn book_read(shared: &Shared, headers: &HeaderMap, query: Option<&str>, read: BookRead) -> Response {
+    let call = match read {
+        BookRead::Orders => Call::Orders,
+        BookRead::Positions => Call::Positions,
+    };
+    if let Some(failed) = before(shared, call).await {
+        return failed;
+    }
+    let pairs = query_pairs(query);
+    let client = pairs.get("clientID").cloned();
+    let mut world = lock(shared);
+    let sample = SampleContracts::find(&world.dataset);
+    let desk = &mut world.interactive;
+    let Some(pretend) = desk.session_key(token(headers)) else {
+        return session_error();
+    };
+    match read {
+        BookRead::Orders => desk.stats.order_book_reads += 1,
+        BookRead::Positions => desk.stats.position_reads += 1,
+    }
+    desk.stats.book_clients.push(client.clone());
+    if pretend.dealer && !client.as_deref().is_some_and(|client| pretend.clients.contains(&client)) {
+        return error(400, "e-portfolio-0002", "clientID is mandatory for a dealer and must be one of its clients");
+    }
+    if read == BookRead::Positions && !pairs.get("dayOrNet").is_some_and(|value| value.eq_ignore_ascii_case("NetWise"))
+    {
+        return error(400, "e-portfolio-0001", "dayOrNet must be DayWise or NetWise");
+    }
+    let client = client.unwrap_or_else(|| pretend.clients[0].to_owned());
+    let sample = sample.filter(|_| desk.book == Book::Sample);
+    match read {
+        BookRead::Orders => {
+            let rows = sample.map_or_else(Vec::new, |sample| sample.orders(pretend.user_id, &client));
+            success("s-orders-0001", "Success order book", Value::Array(rows))
+        }
+        BookRead::Positions => {
+            let rows = sample.map_or_else(Vec::new, |sample| sample.positions(&client));
+            success("s-portfolio-0001", "Success position", Value::Array(rows))
+        }
+    }
+}
+
+/// The NIFTY contracts of the sample book: its first expiry more than a day after the list's trading day (so the
+/// orders are not on an expiry about to roll), strikes 24300 and 24100.
+#[derive(Debug, Clone, Copy)]
+struct SampleContracts {
+    trading_day: Date,
+    call_24300: Contract,
+    put_24300: Contract,
+    put_24100: Contract,
+}
+
+impl SampleContracts {
+    fn find(dataset: &Dataset) -> Option<Self> {
+        let nifty = dataset.underlyings.iter().position(|underlying| underlying.name == "NIFTY")?;
+        let after = dataset.trading_day.tomorrow().ok()?;
+        let expiry = *dataset.underlyings[nifty].expiries.iter().find(|expiry| **expiry > after)?;
+        let contracts = dataset.contracts();
+        let contract = |strike: i64, is_call: bool| {
+            contracts
+                .iter()
+                .copied()
+                .find(|c| c.underlying == nifty && c.expiry == expiry && c.strike == strike && c.is_call == is_call)
+        };
+        Some(Self {
+            trading_day: dataset.trading_day,
+            call_24300: contract(24300, true)?,
+            put_24300: contract(24300, false)?,
+            put_24100: contract(24100, false)?,
+        })
+    }
+
+    /// "15-12-2026 10:12:45": the document's form of an IST time on the trading day.
+    fn time(&self, hour: i8, minute: i8, second: i8) -> String {
+        self.trading_day.to_datetime(Time::constant(hour, minute, second, 0)).strftime("%d-%m-%Y %H:%M:%S").to_string()
+    }
+
+    fn orders(&self, user_id: &str, client: &str) -> Vec<Value> {
+        let order = |id: u64, contract: &Contract, side: &str, kind: &str, quantity: u32, filled: bool| {
+            let (price, average, status) = match (kind, filled) {
+                ("Limit", false) => (json!(118.0), json!(0), "Cancelled"),
+                (_, true) if side == "BUY" => (json!(0), json!(164.9), "Filled"),
+                _ => (json!(0), json!(201.7), "Filled"),
+            };
+            let placed = match id {
+                1_210_483_328 => self.time(10, 12, 45),
+                1_210_483_327 => self.time(10, 12, 44),
+                _ => self.time(9, 41, 3),
+            };
+            json!({
+                "LoginID": user_id, "ClientID": client, "AppOrderID": id, "OrderReferenceID": "",
+                "GeneratedBy": "TWSAPI", "ExchangeOrderID": format!("1300000{id}"), "OrderCategoryType": "NORMAL",
+                "ExchangeSegment": "NSEFO", "ExchangeInstrumentID": contract.id, "OrderSide": side, "OrderType": kind,
+                "ProductType": "NRML", "TimeInForce": "DAY", "OrderPrice": price, "OrderQuantity": quantity,
+                "OrderStopPrice": 0, "OrderStatus": status, "OrderAverageTradedPrice": average,
+                "LeavesQuantity": if filled { 0 } else { quantity }, "CumulativeQuantity": if filled { quantity } else { 0 },
+                "OrderDisclosedQuantity": 0, "OrderGeneratedDateTime": placed, "ExchangeTransactTime": placed,
+                "LastUpdateDateTime": placed, "OrderExpiryDate": "01-01-1980 00:00:00", "CancelRejectReason": "",
+                "OrderUniqueIdentifier": "", "OrderLegStatus": "SingleOrderLeg", "BoLegDetails": 0, "IsSpread": false,
+                "BoEntryOrderId": "", "MessageCode": 9004, "MessageVersion": 4, "TokenID": 0, "ApplicationType": 0,
+                "SequenceNumber": 0
+            })
+        };
+        vec![
+            order(1_210_483_328, &self.put_24300, "SELL", "Market", 65, true),
+            order(1_210_483_327, &self.call_24300, "BUY", "Market", 65, true),
+            order(1_210_471_190, &self.put_24100, "BUY", "Limit", 130, false),
+        ]
+    }
+
+    fn positions(&self, client: &str) -> Vec<Value> {
+        let symbol = |contract: &Contract| {
+            let kind = if contract.is_call { "CE" } else { "PE" };
+            let expiry = contract.expiry;
+            format!("NIFTY{}{:02}{:02}{}{kind}", expiry.year() % 100, expiry.month(), expiry.day(), contract.strike)
+        };
+        let position = |contract: &Contract, bought: u32, sold: u32, average: f64, mtm: f64| {
+            let amount = average * 65.0;
+            let (buy_average, sell_average) = if bought > 0 { (average, 0.0) } else { (0.0, average) };
+            let (buy_amount, sell_amount) = if bought > 0 { (amount, 0.0) } else { (0.0, amount) };
+            json!({
+                "AccountID": client, "TradingSymbol": symbol(contract), "ExchangeSegment": "NSEFO",
+                "ExchangeInstrumentID": contract.id, "ProductType": "NRML", "Marketlot": contract.lot_size,
+                "Multiplier": 1, "BuyAveragePrice": buy_average, "SellAveragePrice": sell_average,
+                "OpenBuyQuantity": bought, "OpenSellQuantity": sold, "Quantity": i64::from(bought) - i64::from(sold),
+                "BuyAmount": buy_amount, "SellAmount": sell_amount, "NetAmount": sell_amount - buy_amount,
+                "UnrealizedMTM": mtm, "RealizedMTM": 0, "MTM": mtm, "BEP": average,
+                "SumOfTradedQuantityAndPriceBuy": buy_amount, "SumOfTradedQuantityAndPriceSell": sell_amount,
+                "statisticsLevel": "ParentLevel", "isInterOpPosition": "false", "MessageCode": 9002,
+                "MessageVersion": 1, "TokenID": 0, "ApplicationType": 0, "SequenceNumber": 0
+            })
+        };
+        vec![position(&self.call_24300, 65, 0, 164.9, 419.25), position(&self.put_24300, 0, 65, 201.7, 429.0)]
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use jiff::civil::date;
+
     use super::*;
 
     #[test]
@@ -391,6 +573,21 @@ mod tests {
         assert!(fragment.fragment().unwrap().starts_with("!/logIn?accessToken=pretend-access-"));
         assert!(desk.return_address(INVESTOR.key, "https://broker-login.invalid/return", "SOMEONE").is_err());
         assert!(desk.return_address("unknown", "https://broker-login.invalid/return", "PRETEND01").is_err());
+    }
+
+    #[test]
+    fn the_sample_book_is_nifty_on_its_first_expiry_more_than_a_day_away() {
+        let sample = SampleContracts::find(&Dataset::standard(date(2026, 12, 14))).unwrap();
+        assert_eq!(sample.call_24300.expiry, date(2026, 12, 22), "not Tue 15 Dec, the next day");
+        assert_eq!((sample.call_24300.strike, sample.call_24300.is_call), (24300, true));
+        assert_eq!((sample.put_24300.strike, sample.put_24100.strike), (24300, 24100));
+        let orders = sample.orders("PRETEND01", "PRETEND01");
+        assert_eq!(orders.len(), 3);
+        assert_eq!(orders[0]["OrderGeneratedDateTime"], "14-12-2026 10:12:45");
+        let positions = sample.positions("PRETEND01");
+        let total: f64 = positions.iter().map(|position| position["MTM"].as_f64().unwrap()).sum();
+        assert!((total - 848.25).abs() < 1e-9, "the balance's MTM");
+        assert_eq!(positions[1]["Quantity"], -65);
     }
 
     #[test]

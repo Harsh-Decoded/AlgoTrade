@@ -1,5 +1,5 @@
-//! The XTS Interactive API's login and session calls (brief ALG-6 rules B1, B2, B6, B8 and C7; decision 0028), from
-//! the "User" section of the owner's Trimmed Interactive API document:
+//! The XTS Interactive API's login, session and read calls (brief ALG-6 rules B1, B2, B6, B8, C2, C3 and C7; decision
+//! 0028), from the "User" section of the owner's Trimmed Interactive API document:
 //!
 //! 1. the host lookup (`POST <server>/hostlookup`) gives the API's address (`connectionString`) and a unique key;
 //! 2. the broker's own login page, `<connectionString>/thirdparty?appKey=..&returnURL=..`, opens in the app's login
@@ -9,9 +9,9 @@
 //!    opens the API session: a token valid for at most 24 hours, the client codes and the exchange segments.
 //!
 //! The document's order puts the host lookup after the login page; the app also makes one before it, only to learn
-//! the page's address (the API's path differs between brokers, such as `/interactive` or `/1interactive`). What the
-//! document leaves unclear is marked UNVERIFIED and is checked at the owner's first login. No order call exists here
-//! (rule E1).
+//! the page's address (the API's path differs between brokers, such as `/interactive` or `/1interactive`). With the
+//! session, the balance, the order book and the positions are read (the last two in `book`). What the document leaves
+//! unclear is marked UNVERIFIED and is checked at the owner's first login. No order call exists here (rule E1).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,6 +22,7 @@ use rustls::ClientConfig;
 use serde_json::{Value, json};
 use url::Url;
 
+use super::book::{BrokerOrder, BrokerPosition, NET_POSITIONS, read_order_book, read_positions};
 use super::rest::{CALL_TIMEOUT, Call, XtsError, bad, http_client, send, session};
 use crate::brokers::ServerAddress;
 use crate::platform::config::Secret;
@@ -30,8 +31,9 @@ use crate::platform::config::Secret;
 /// version `interactive_1.0.1`, the code examples `interactive_1.0.2`.
 const HOST_LOOKUP_PASSWORD: &str = "2021HostLookUpAccess";
 const HOST_LOOKUP_VERSION: &str = "interactive_1.0.2";
-/// Session checks are made once a minute (rule B6): one try each, the next check is the retry.
-const CHECK_TIMEOUT: Duration = Duration::from_secs(10);
+/// Session checks (once a minute, rule B6) and the screen's reads (rules C2 and C3): one try each, the next check or
+/// read is the retry.
+pub const CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 /// The longest broker message kept from a return address that carries an error instead of a token.
 const MAX_BROKER_WORDS: usize = 200;
 
@@ -230,19 +232,40 @@ impl InteractiveClient {
     }
 
     /// The account's balance (rules B6 and C2): read with every session check, so a refusal that names the session
-    /// or token means the broker ended it. One try: the caller checks again a minute later.
+    /// or token means the broker ended it. One try: the caller checks or reads again later.
     pub async fn balance(&self, session: &ApiSession) -> Result<Balance, XtsError> {
-        let mut url = session.api.join("/user/balance");
-        if let Some(client) = &session.dealer_client {
-            url.query_pairs_mut().append_pair("clientID", client);
+        let result = self.read(session, "/user/balance", &[]).await?;
+        read_balance(&result)
+    }
+
+    /// The account's order book at the broker (rule C3): today's orders, read-only, with how many could not be read.
+    /// One try: the screen reads it again 10 s later.
+    pub async fn order_book(&self, session: &ApiSession) -> Result<(Vec<BrokerOrder>, usize), XtsError> {
+        let result = self.read(session, "/orders", &[]).await?;
+        read_order_book(&result)
+    }
+
+    /// The account's net positions at the broker (rule C3), read-only, with how many could not be read.
+    pub async fn positions(&self, session: &ApiSession) -> Result<(Vec<BrokerPosition>, usize), XtsError> {
+        let result = self.read(session, "/portfolio/positions", &[("dayOrNet", NET_POSITIONS)]).await?;
+        read_positions(&result)
+    }
+
+    /// A read with the session's token; a dealer key's read names its client (`clientID`). A refusal that names the
+    /// session or token means the broker ended it.
+    async fn read(&self, session: &ApiSession, path: &str, pairs: &[(&str, &str)]) -> Result<Value, XtsError> {
+        let mut url = session.api.join(path);
+        let client = session.dealer_client.as_deref().map(|client| ("clientID", client));
+        let pairs: Vec<(&str, &str)> = pairs.iter().copied().chain(client).collect();
+        if !pairs.is_empty() {
+            url.query_pairs_mut().extend_pairs(pairs);
         }
-        let result = send(
+        send(
             &self.http,
             Call { method: Method::GET, url, token: Some(&session.token), body: None, timeout: CHECK_TIMEOUT },
         )
         .await
-        .map_err(session_ended)?;
-        read_balance(&result)
+        .map_err(session_ended)
     }
 }
 
@@ -329,7 +352,7 @@ pub fn read_balance(result: &Value) -> Result<Balance, XtsError> {
 
 /// A JSON number or numeric text as a decimal, from its written digits (never through binary floating point,
 /// standard 5.14).
-fn decimal(value: &Value) -> Option<Decimal> {
+pub(super) fn decimal(value: &Value) -> Option<Decimal> {
     let text = match value {
         Value::Number(number) => number.to_string(),
         Value::String(text) => text.trim().to_owned(),

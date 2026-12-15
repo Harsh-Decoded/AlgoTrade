@@ -31,13 +31,15 @@ end-to-end test on Windows needs Microsoft Edge Driver of the same version as Ed
     just db-up      # dev PostgreSQL 18 in .dev/postgres on 127.0.0.1:54329
     just run        # the desktop app; UI changes reload at once
     just send-alert # in a second terminal: a DEMO NIFTY Long alert for the last minute
-    just fake-xts   # a pretend XTS (Market Data, client account login) on 127.0.0.1:18080
+    just fake-xts   # a pretend XTS (Market Data, client account login and book) on 127.0.0.1:18080
 
 `just send-alert --same` repeats the last alert (ignored as a duplicate), `--wrong-secret`
 is rejected, `--side short|flat` changes the side. `just db-down` stops the database.
 `just fake-xts` prints the server address, key and secret to enter in the app under
 Connections > Market Data, and the keys and made-up users for Connections > Client accounts:
-"Log in" opens its pretend login page in the login window. On a computer without a key store,
+"Log in" opens its pretend login page in the login window; Connections > Interactive API then
+shows the account's margin and a made-up order book and positions (`just fake-xts --empty-book`
+for none). On a computer without a key store,
 set `key_store = "memory"` under `[market_data]` and `[accounts]` in `.dev/settings.toml` (the
 keys and the day's session are then forgotten when the app stops).
 
@@ -56,7 +58,8 @@ folder named in `brand/brand.json` (Linux `~/.local/share/<folder>`, Windows
     just e2e        # builds the app, starts it through tauri-driver: sends an alert and sees its
                     # row, sets up Market Data against the pretend XTS, opens Instruments,
                     # sees live prices on the Market Data screen and the header, runs Check now,
-                    # adds a client account that logs in through the login window
+                    # adds a client account that logs in through the login window and
+                    # shows its margin, order book and positions on Interactive API
     just check      # everything before a commit: format, lint, types, tests, build,
                     # licence and advisory checks, secret scan
 
@@ -67,13 +70,15 @@ There is no hosted CI (decision 0014): run `just check` before every commit.
     crates/domain    pure trading rules (no I/O); docs/rules/trading-rules.txt lists them
     crates/engine    settings, logging, database, alert receiver, decisions, audit, Market Data,
                      daily instrument list, trading calendar (calendar/<year>.toml), client
-                     accounts and the daily broker login
+                     accounts, the daily broker login and the broker's margin, order book and
+                     positions (read-only)
     src-tauri        desktop shell: window, start-up checks, the broker's login window, commands
                      for the UI
     ui               Vite + React + shadcn (Base UI) screens, ported from PrimeRMS ui-new
     scripts/devtool  the Rust tool behind the just commands
     tests/scenarios  whole trading days replayed through the rules (scenario suite)
-    tests/fake-xts   pretend XTS (Market Data, Interactive login) for development and tests
+    tests/fake-xts   pretend XTS (Market Data, Interactive login and book; no order calls) for
+                     development and tests
     brand            product name and logo: the only place the visible brand lives
     config           example settings
     docs             decisions, designs, the trading rule list and XTS notes (docs/xts)

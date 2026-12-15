@@ -1,16 +1,19 @@
 //! The words client accounts show: the Broker light's text (rule D1), the alerts (rule D2), the session log details
-//! (rule C6) and the account history's details, with times in IST (addendum F.6). One place, so the screens, the logs
+//! (rule C6), why a read at the broker failed (rules C2 and C3) and the account history's details, with times in IST
+//! (addendum F.6) and amounts in rupees with Indian digit grouping (addendum F.5). One place, so the screens, the logs
 //! and the alerts say the same thing.
 
 use jiff::Timestamp;
 use jiff::civil::Date;
+use rust_decimal::{Decimal, RoundingStrategy};
 use serde_json::Value;
 
 use domain::accounts::{BrokerLevel, LightAccount, Reminder, Standing, broker_level};
 use domain::market_time::{MARKET_OPEN, MarketMoment, market_time_zone};
 
 use super::status::{AccountState, AccountView, CancelReason, LoginView};
-use crate::market_data::words::{AlertLevel, ist_time};
+use crate::brokers::xts::rest::XtsError;
+use crate::market_data::words::{AlertLevel, indian, ist_time};
 use crate::market_data::{Light, LightLevel};
 
 /// The F&O segments v1 trades (decision 0001): an account without one of them cannot trade it (rule C7, PICK 12).
@@ -72,6 +75,50 @@ pub fn cancelled_detail(reason: CancelReason) -> &'static str {
     }
 }
 
+/// Why the broker no longer accepts a session (rule B6), as the account's state and the session log say it.
+pub fn session_refused(code: &str, description: &str) -> String {
+    format!("the broker refused the session token: “{description}” (code {code})")
+}
+
+/// Why a read at the broker failed, for "Could not refresh at 11:24:40 IST: the broker did not answer within 10 s."
+pub fn read_failure(error: &XtsError) -> String {
+    match error {
+        XtsError::Timeout { secs } => format!("the broker did not answer within {secs} s"),
+        XtsError::TooManyRequests => "the broker answered “too many requests”".to_owned(),
+        XtsError::Unreachable(cause) => format!("cannot reach the broker: {cause}"),
+        XtsError::Refused { code, description, .. } | XtsError::SessionEnded { code, description }
+            if code.is_empty() =>
+        {
+            format!("the broker refused the read: “{description}”")
+        }
+        XtsError::Refused { code, description, .. } | XtsError::SessionEnded { code, description } => {
+            format!("the broker refused the read: “{description}” (code {code})")
+        }
+        XtsError::BadAnswer(cause) => format!("the broker’s answer could not be read: {cause}"),
+    }
+}
+
+/// The session log line of a failed read: "no answer within 10 s; next try 11:24:55".
+pub fn read_failed_detail(error: &XtsError, next_try_at: Timestamp) -> String {
+    format!("{error}; next try {}", ist_time(next_try_at))
+}
+
+/// The session log line at the day's last session check: "last read of the day: ₹6,12,430.25 available".
+pub fn day_end_margin(available: Decimal) -> String {
+    format!("last read of the day: {} available", rupees(available))
+}
+
+/// An amount in rupees with Indian digit grouping and two decimals, cut (not rounded) as the screens show prices:
+/// ₹5,74,999.50, −₹1,250.00.
+pub fn rupees(amount: Decimal) -> String {
+    let cut = amount.round_dp_with_strategy(2, RoundingStrategy::ToZero);
+    let text = format!("{:.2}", cut.abs());
+    let (whole, fraction) = text.split_once('.').unwrap_or((&text, "00"));
+    let grouped = whole.parse::<usize>().map_or_else(|_| whole.to_owned(), indian);
+    let sign = if cut.is_sign_negative() && !cut.is_zero() { "−" } else { "" };
+    format!("{sign}₹{grouped}.{fraction}")
+}
+
 /// "Mon 14 Dec’s session is no longer valid".
 pub fn expired_detail(logged_in_at: Timestamp) -> String {
     format!("{}’s session is no longer valid", short_day(ist_date(logged_in_at)))
@@ -119,7 +166,8 @@ pub fn reminder_alert(
                 Some(day) => format!("The broker ended {}’s session.", short_day(day)),
                 None => "The broker ends every API session before the next trading day.".to_owned(),
             };
-            (AlertLevel::Warning, title, format!("{ended} Log in from Client accounts."))
+            // part 6b: the Interactive API screen logs in too (approved preview's words)
+            (AlertLevel::Warning, title, format!("{ended} Log in from Client accounts or Interactive API."))
         }
         Reminder::MarketOpen => (
             AlertLevel::Error,
@@ -466,10 +514,10 @@ mod tests {
         let (level, title, text) =
             reminder_alert("CLIENT-04", Reminder::BeforeOpen, Some(date(2026, 12, 14)), false, tue);
         assert_eq!((level, title.as_str()), (AlertLevel::Warning, "Log in to CLIENT-04 before 09:15"));
-        assert_eq!(text, "The broker ended yesterday’s session. Log in from Client accounts.");
+        assert_eq!(text, "The broker ended yesterday’s session. Log in from Client accounts or Interactive API.");
         let (_, _, older) =
             reminder_alert("CLIENT-04", Reminder::BeforeOpen, Some(date(2026, 12, 11)), false, date(2026, 12, 14));
-        assert_eq!(older, "The broker ended Fri 11 Dec’s session. Log in from Client accounts.");
+        assert_eq!(older, "The broker ended Fri 11 Dec’s session. Log in from Client accounts or Interactive API.");
         let (level, title, _) = reminder_alert("CLIENT-04", Reminder::MarketOpen, None, false, tue);
         assert_eq!((level, title.as_str()), (AlertLevel::Error, "CLIENT-04 is not logged in and the market is open"));
         let (level, title, text) = ended_alert("CLIENT-04", at(tue, 11, 2, 7), true);
@@ -498,5 +546,31 @@ mod tests {
             "name CLIENT-04 → CLIENT-05; return URL changed"
         );
         assert_eq!(history_detail("broker.logged_out", &json!({"reason": "operator"})), "you logged out");
+    }
+    #[test]
+    fn f5_amounts_show_in_rupees_with_indian_grouping_cut_to_two_decimals() {
+        use rust_decimal_macros::dec;
+        assert_eq!(rupees(dec!(574999.50)), "₹5,74,999.50");
+        assert_eq!(rupees(dec!(612430.258)), "₹6,12,430.25", "cut, not rounded");
+        assert_eq!(rupees(dec!(-1250)), "−₹1,250.00");
+        assert_eq!(rupees(dec!(99999999949541.72)), "₹9,99,99,99,99,49,541.72");
+        assert_eq!(rupees(dec!(-0.001)), "₹0.00");
+        assert_eq!(day_end_margin(dec!(612430.25)), "last read of the day: ₹6,12,430.25 available");
+    }
+
+    #[test]
+    fn c2_a_failed_read_says_why_in_words() {
+        let at = domain::market_time::ist_timestamp(date(2026, 12, 15), time(11, 24, 55, 0));
+        let timeout = XtsError::Timeout { secs: 10 };
+        assert_eq!(read_failure(&timeout), "the broker did not answer within 10 s");
+        assert_eq!(read_failed_detail(&timeout, at), "no answer within 10 s; next try 11:24:55");
+        let refused =
+            XtsError::Refused { status: 400, code: "e-orders-0005".into(), description: "Bad request".into() };
+        assert_eq!(read_failure(&refused), "the broker refused the read: “Bad request” (code e-orders-0005)");
+        assert_eq!(read_failure(&XtsError::TooManyRequests), "the broker answered “too many requests”");
+        assert_eq!(
+            session_refused("e-session-0007", "Invalid Token"),
+            "the broker refused the session token: “Invalid Token” (code e-session-0007)"
+        );
     }
 }
