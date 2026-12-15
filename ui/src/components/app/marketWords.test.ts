@@ -87,6 +87,10 @@ describe('connection log', () => {
     expect(logLine({ event: 'market_data.logged_in', detail: 'session valid until 08:25 IST tomorrow' })).toBe('Market Data logged in, session valid until 08:25 IST tomorrow')
     expect(logLine({ event: 'instrument_list.downloaded', detail: '' })).toBe('Instrument list downloaded')
   })
+
+  it('keeps a word in capitals as it is inside the sentence', () => {
+    expect(logLine({ event: 'market_data.clock_behind', detail: 'price times run 5 s ahead of the PC clock' })).toBe('Market Data PC clock behind, price times run 5 s ahead of the PC clock')
+  })
 })
 
 describe('changes since the last list', () => {

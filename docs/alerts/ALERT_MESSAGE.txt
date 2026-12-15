@@ -1,0 +1,160 @@
+THE ALERT MESSAGE: WHAT EACH STRATEGY'S TRADINGVIEW SCRIPT SENDS
+For the script author. Feature ALG-7 (brief .agent/briefs/ALG-7_STRATEGIES_ALERT_MAPPING.txt,
+rules B1-B5 and C1-C10; decisions 0029 and 0030). Source: the plan, p.7 (what each message
+carries) and p.20 safety rules 9 and 10.
+Updated: 2026-12-15
+
+The strategy's rules live and run in its TradingView script; the app never works out Buy or
+Sell (plan p.6). The script tells the app the strategy's current side at every finished candle,
+and the app keeps each strategy run's position matched to it (from build step 5).
+
+
+1. WHEN THE SCRIPT SENDS (B1)
+
+  One message at the close of every candle of the strategy's candle length, with the current
+  side even when nothing changed, and only once the candle has finished.
+
+  Candles count from 09:15 IST, as TradingView draws NSE and BSE charts (A7): a 10-minute
+  strategy's candles start at 09:15, 09:25 ... 15:25, and the day's last candle ends at 15:30
+  even when it is shorter. A candle is named by its start: a 1-minute strategy's 10:00 candle
+  ends at 10:01, and its message comes just after 10:01.
+
+
+2. HOW THE SCRIPT SENDS IT (B3; TradingView's documents, read 2026-12-15)
+
+  - The script builds the message text and calls alert(message, alert.freq_once_per_bar_close).
+  - One TradingView alert per instrument, on that instrument's own chart with the strategy's
+    candle length (D1): condition = the script, "Any alert() function call". The message comes
+    from the script; the alert's own message box is not used.
+  - In the alert's notifications, turn on Webhook URL and paste the alert address from the
+    Strategies screen. Until part 7b gives the address on your own domain, only this PC can send
+    messages, to http://127.0.0.1:8443/hooks/tradingview ([receiver] port in settings.toml).
+  - TradingView sends the message as JSON when it is valid JSON, only to ports 80 and 443, gives
+    up after 3 seconds, and allows webhooks only with two-factor sign-in on the TradingView
+    account.
+
+
+3. THE SCRIPT'S THREE SETTINGS (B3)
+
+  Typed in when the script is added to the chart. TradingView keeps them inside each alert, so
+  after a new secret code or a new candle length the alerts must be made again.
+
+    Strategy name     the strategy's name on the Strategies screen, such as ADC TF
+    Instrument name   the alert row's "name in messages", such as NIFTY (M&M becomes M_M)
+    Secret code       the strategy's secret code: "Copy" on the Strategies screen. Never in the
+                      script's text: a script copy that holds it is refused.
+
+
+4. THE FIELDS (B2)
+
+  The message is one JSON object with these fields. Any other field is ignored; a missing or
+  invalid one rejects the message, naming the field (addendum C.5).
+
+    field              what it holds                                   example
+    strategy           the strategy's name (any letter case)           "ADC TF"
+    instrument         the instrument's name in messages               "NIFTY"
+    side               the current side: long, short or flat           "long"
+    previous_side      the side before the last change                 "short"
+    side_since         when the current side began, with its offset    "2026-12-14T09:42:00+05:30"
+    side_since_price   the price then: a number above 0, at most 4     "24180.55"
+                       decimals (written as a number or as text)
+    candle_time        the candle that just finished, by its start,    "2026-12-14T10:00:00+05:30"
+                       with its offset
+    script_version     the script's version label, 1 to 32             "2026-12-14.1"
+                       characters, the same as its script copy (E4)
+    secret             the strategy's secret code
+
+  - Sides in any letter case (Long, LONG and long are the same).
+  - Times with their offset: +05:30, +0530 or Z. side_since may not be after the candle's end.
+  - The whole body at most 4 KB.
+  - In Pine, str.format_time(time) writes the bar's start in the chart's exchange time zone in
+    ISO 8601, with the offset written like +0530 (TradingView's "Time" page shows such output as
+    2023-12-31T17:00:00-0500); the app reads that form.
+
+
+5. AN EXAMPLE
+
+  ADC TF's message for NIFTY's 10:00 candle on 14 Dec 2026, sent just after 10:01 IST:
+
+    {
+      "strategy": "ADC TF",
+      "instrument": "NIFTY",
+      "side": "long",
+      "previous_side": "short",
+      "side_since": "2026-12-14T09:42:00+05:30",
+      "side_since_price": "24180.55",
+      "candle_time": "2026-12-14T10:00:00+05:30",
+      "script_version": "2026-12-14.1",
+      "secret": "(the strategy's secret code)"
+    }
+
+  The Strategies screen shows the same example for each strategy ("Message format"), on that
+  strategy's own candles and with its newest script copy's version; never the secret code.
+
+
+6. WHAT THE APP DOES WITH EACH MESSAGE (C1-C10)
+
+  Every request is recorded with its outcome (accepted, ignored or rejected), the reason, its
+  body with the secret removed, the sender's address and the time taken (C1). The checks run in
+  this order and the first that fails decides:
+
+    C2  Not a JSON object, over 4 KB, or a field missing or invalid      rejected, field named
+    C3  Unknown strategy, retired strategy or wrong secret code           rejected, one answer
+        for all three, so a guesser learns nothing; the secret is compared in constant time and
+        never stored or logged. A side the strategy does not send         rejected
+    C4  No alert row for this instrument on the strategy ("not mapped")   rejected, and one
+        alert in the app (and on the desktop when the window is not in front) at most once per
+        strategy and instrument in 10 minutes, with a link to add the row
+    C5  09:15-15:30 IST: a candle time that is not one of the strategy's candles
+                                                                          ignored "not on the
+        strategy's candles" (the alert was probably made on a chart with other candles)
+    C6  Arrived more than 20 seconds before its candle ends              ignored "candle not
+        finished" (the 20 seconds allow for this PC's clock being a little behind TradingView's)
+    C7  Arrived more than one candle length after its candle ended       ignored "late"
+        (ADC TF: 1 minute, EMA Band: 10 minutes)
+    C8  The same strategy, instrument and candle again                    ignored "duplicate"
+        A candle older than the newest one accepted                      ignored "older candle"
+    C9  Otherwise                                                         accepted: stored with
+        its decision number (D-...) for every run of the strategy on that instrument. Until
+        runs exist (build step 5) the decision is "No action: no strategy runs yet".
+
+  Only accepted messages turn an alert row's light green and count for the missing-signal watch
+  (C10). A script_version that differs from the strategy's newest script copy, or any version
+  while the strategy has no copy, raises one alert at most every 10 minutes per strategy, saying
+  to add a copy of the script that sends it; the message is checked and followed as usual (E4).
+
+
+7. THE ANSWER THE SENDER GETS
+
+  TradingView does not act on the answer; the app's records (Dashboard, Strategies) show each
+  message. For tests and "just send-alert":
+
+    200  {"result": "accepted", "alert_id": ..., "decision_id": ..., "trace_id": ...}
+    200  {"result": "ignored", "reason": "duplicate", "decision_id": ..., "trace_id": ...}
+         (reasons: duplicate, older_candle, not_on_candles, candle_not_finished, late)
+    4xx  application/problem+json {"type", "title", "status", "detail", "code", "trace_id"}:
+         400 signals.invalid_json, signals.missing_field, signals.invalid_field,
+             signals.unreadable_body
+         401 signals.not_authorised (unknown strategy, retired strategy or wrong secret code)
+         413 signals.body_too_large
+         422 signals.side_not_sent, signals.not_mapped
+    503  signals.database_unavailable, signals.store_failed, signals.store_timeout: the database
+         is not reachable, so the alert is refused (TradingView shows it in its alert log)
+
+
+8. TRYING IT ON THIS PC
+
+  "just send-alert" posts a message to the running app's own receiver, through the same checks.
+  By default it is the DEMO strategy's message for NIFTY on the 1-minute candle that just ended
+  (development builds only, rule A13). Options:
+
+    --strategy NAME --instrument CODE   another strategy or instrument
+    --secret                            read that strategy's secret code from the input (paste it
+                                        after "Copy" on the Strategies screen; it stays out of the
+                                        shell history)
+    --side long|short|flat, --previous long|short|flat, --version V
+    --candle-minutes N                  the strategy's candle length (1, 2, 3, 5, 10, 15, 30, 60)
+    --early | --late | --same           the running candle (C6), three candles back (C7), the
+                                        last candle again (C8)
+    --wrong-secret                      a made-up code (C3)
+    --candle T, --port P

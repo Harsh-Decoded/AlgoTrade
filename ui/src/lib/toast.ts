@@ -1,5 +1,5 @@
-// Toasts, through shadcn's Base UI toast (as PrimeRMS ui-new). A toast with `href` gets an "Open" action that follows
-// the link in-app, `secondary` a second button. Failures are announced assertively, the rest politely; they pause
+// Toasts, through shadcn's Base UI toast (as PrimeRMS ui-new). A toast with `href` gets an action that follows the link
+// in-app ("Open", or its own words, such as "Add alert"), `secondary` a second button. Failures are announced assertively, the rest politely; they pause
 // while hovered or focused (Base UI).
 import { toast as manager } from '@/components/ui/toast'
 
@@ -11,6 +11,8 @@ export type Toast = {
   title: string
   body?: string
   href?: string
+  /** the words of the `href` button; "Open" when not given */
+  actionLabel?: string
   /** a second button */
   secondary?: { label: string; onClick: () => void }
 }
@@ -33,7 +35,7 @@ export const toast = {
       timeout: ms,
       actionProps: href
         ? {
-            children: 'Open',
+            children: t.actionLabel ?? 'Open',
             onClick: () => {
               if (navigate) navigate(href)
               else window.location.assign(href)

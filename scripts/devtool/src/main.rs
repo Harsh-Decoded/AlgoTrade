@@ -4,7 +4,8 @@
 //!   devtool setup                  write .env (random secrets) and .dev/settings.toml when missing
 //!   devtool db-up                  create (first time) and start the dev PostgreSQL in .dev/postgres
 //!   devtool db-down                stop the dev PostgreSQL
-//!   devtool send-alert [options]   post a test alert to the running app's alert receiver
+//!   devtool send-alert [options]   post a test message to the running app's local receiver (DEMO strategy by
+//!                                  default; --secret reads another strategy's secret code from the input)
 //!   devtool test-db create|drop    a throwaway database for one end-to-end test run
 //!   devtool icons                  make the app icons from brand/mark.svg
 //!   devtool xts-record --server URL [--minutes 5]
@@ -42,9 +43,10 @@ fn main() -> ExitCode {
     }
 }
 
-const USAGE: &str = "usage: devtool <setup | db-up | db-down | send-alert [--side long|short|flat] [--same] \
-[--wrong-secret] [--candle <RFC 3339 time>] [--strategy CODE] [--instrument CODE] [--port N] | test-db create | \
-test-db drop NAME | icons | xts-record --server URL [--minutes N] [--yes]>";
+const USAGE: &str = "usage: devtool <setup | db-up | db-down | send-alert [--strategy NAME] [--instrument CODE] \
+[--side long|short|flat] [--previous long|short|flat] [--version V] [--candle-minutes N] [--early | --late | --same | \
+--candle <RFC 3339 time>] [--secret | --wrong-secret] [--port N] | test-db create | test-db drop NAME | icons | \
+xts-record --server URL [--minutes N] [--yes]>";
 
 /// Reads an environment variable that `just` loads from .env.
 fn env_var(name: &str) -> Result<String, String> {

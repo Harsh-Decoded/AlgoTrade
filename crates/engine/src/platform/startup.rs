@@ -4,7 +4,7 @@
 //! settings; it fails only in a broken build.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 use serde_json::json;
@@ -27,9 +27,9 @@ use crate::health::DatabaseHealth;
 use crate::instruments::calendar::Calendar;
 use crate::market_data::{MarketData, MarketDataDeps};
 use crate::signals::decisions::DecisionWorker;
-use crate::signals::intake::IntakeContext;
+use crate::signals::intake::{IntakeContext, NoticeGates};
 use crate::signals::receiver::{self, ReceiverState};
-use crate::signals::strategies::StrategyBook;
+use crate::strategies::{Strategies, StrategiesDeps};
 
 /// Version details shown in "About this copy" and written on every log line.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -52,7 +52,12 @@ pub struct EngineOptions {
     /// The product's name from the brand file, for the key store entry ("AlgoTrade Market Data"); the engine itself
     /// holds no brand (decision 0022).
     pub product: String,
+    /// The clock the engine reads. `None` (the desktop app) is the computer's clock; tests give a clock they move.
+    pub clock: Option<Arc<dyn Clock>>,
 }
+
+/// The build environment in which the DEMO strategy may be made (brief ALG-7 rule A13).
+const DEVELOPMENT_BUILD: &str = "dev";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -167,7 +172,7 @@ async fn run_checks(options: &EngineOptions, paths: &AppPaths, report: &mut Star
                 log_level = settings.log_level.as_str(),
                 database = %settings.database.address(),
                 alert_receiver = %settings.receiver.display(),
-                strategies = settings.strategies.len(),
+                demo_secret = settings.demo_secret.is_some(),
                 "Settings loaded"
             );
             Some(settings)
@@ -247,9 +252,11 @@ async fn open(
         }
     };
 
-    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let clock: Arc<dyn Clock> = options.clock.clone().unwrap_or_else(|| Arc::new(SystemClock));
     let started_at = clock.now();
     calendar.log_status(calendar.trading.moment(started_at).date);
+    let calendar = Arc::new(calendar);
+    let demo = demo_secret(options, &settings);
     let start_entry = AuditEntry {
         at: started_at,
         actor: Actor::System,
@@ -263,7 +270,7 @@ async fn open(
             "commit": options.version.commit,
             "environment": options.version.environment,
             "alert_receiver": settings.receiver.display(),
-            "strategies": settings.strategies.len(),
+            "demo_strategy": demo.is_some(),
         }),
     };
     let audited = match pool.acquire().await {
@@ -297,15 +304,36 @@ async fn open(
     .spawn();
     let (decisions, decision_task) =
         DecisionWorker { pool: pool.clone(), bus: bus.clone(), clock: clock.clone(), mode: settings.mode }.spawn();
-    let strategies = StrategyBook::new(settings.strategies.clone());
-    if strategies.is_empty() {
-        tracing::warn!(
-            event = "strategies.none",
-            "No strategy secret is set, so every alert will be rejected as unknown"
-        );
-    }
-    let intake =
-        Arc::new(IntakeContext { pool: pool.clone(), strategies, mode: settings.mode, bus: bus.clone(), decisions });
+    let strategies = Strategies::start(StrategiesDeps {
+        pool: pool.clone(),
+        clock: clock.clone(),
+        calendar: Arc::clone(&calendar),
+        keys: KeyStore::for_strategies(settings.strategies.key_store, &options.product),
+        bus: bus.clone(),
+        mode: settings.mode,
+        demo,
+        receiver: receiver_address.clone(),
+    })
+    .await;
+    let strategies = match strategies {
+        Ok(strategies) => strategies,
+        Err(e) => {
+            let _ = stop_health.send(true);
+            pool.close().await;
+            let detail = format!("Connected, but the strategies cannot be read: {}.", db::describe(&e));
+            report.set(CheckName::Database, CheckState::Failed, detail);
+            report.set(CheckName::AlertReceiver, CheckState::Skipped, waits);
+            return Err(());
+        }
+    };
+    let intake = Arc::new(IntakeContext {
+        pool: pool.clone(),
+        strategies: strategies.book(),
+        mode: settings.mode,
+        bus: bus.clone(),
+        decisions,
+        notices: Arc::new(Mutex::new(NoticeGates::default())),
+    });
     let state =
         ReceiverState { intake, health: health.clone(), wake_health: wake_health.clone(), clock: clock.clone() };
     let receiver = match receiver::serve(listener, state) {
@@ -340,7 +368,6 @@ async fn open(
         log_folder: paths.log_dir.clone(),
         log_file,
     };
-    let calendar = Arc::new(calendar);
     let tls = tls::client_config().map_err(|e| {
         tracing::error!(event = "market_data.no_certificates", error = %e, "The system's certificates cannot be used, so Market Data and the broker logins stay off");
         e.to_string()
@@ -376,6 +403,22 @@ async fn open(
         calendar,
         market_data,
         accounts,
+        strategies,
         running,
     }))
+}
+
+/// Rule A13: APP_DEMO_SECRET makes the DEMO strategy only in a development build; an installed copy ignores it and
+/// says so in the log.
+fn demo_secret(options: &EngineOptions, settings: &Settings) -> Option<config::Secret> {
+    let secret = settings.demo_secret.clone()?;
+    if options.version.environment == DEVELOPMENT_BUILD {
+        return Some(secret);
+    }
+    tracing::warn!(
+        event = "strategy.demo_ignored",
+        environment = options.version.environment,
+        "APP_DEMO_SECRET is set, but this is not a development build, so no DEMO strategy is made"
+    );
+    None
 }

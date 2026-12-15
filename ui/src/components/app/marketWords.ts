@@ -132,10 +132,13 @@ const LOG_TITLE: Record<string, string> = {
 /** The connection log's Event column; an event this version does not know keeps its code. */
 export const logTitle = (event: string) => LOG_TITLE[event] ?? event
 
+/** A title inside a sentence: "Logged in" reads "logged in"; a word in capitals such as "PC" keeps them. */
+const midSentence = (title: string) => (/^[A-Z]{2}/.test(title) ? title : `${title.charAt(0).toLowerCase()}${title.slice(1)}`)
+
 /** The status bar's latest event for a connection log line: "Market Data logged in, session valid until …". */
 export function logLine(row: { event: string; detail: string }): string {
   const title = logTitle(row.event)
-  const what = row.event.startsWith('market_data.') ? `Market Data ${title.charAt(0).toLowerCase()}${title.slice(1)}` : title
+  const what = row.event.startsWith('market_data.') ? `Market Data ${midSentence(title)}` : title
   return row.detail ? `${what}, ${row.detail}` : what
 }
 

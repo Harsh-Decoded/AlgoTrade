@@ -414,7 +414,7 @@ impl Service {
             return;
         }
         let (level, title, text) = alert;
-        self.deps.bus.publish(EngineEvent::Notice { level: level.as_str(), title, text, at: now });
+        self.deps.bus.publish(EngineEvent::Notice { level: level.as_str(), title, text, at: now, link: None });
     }
 
     pub fn publish(&mut self) {

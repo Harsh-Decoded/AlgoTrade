@@ -7,6 +7,8 @@ Decision 0027.
 Sections M and N: feature ALG-6 parts 6a (client accounts and the daily broker login) and 6b
 (the account at the broker: the Interactive API screen). Brief:
 .agent/briefs/ALG-6_CLIENT_ACCOUNT_BROKER_LOGIN.txt. Decision 0028.
+Section O: feature ALG-7 part 7a (strategies and the alert mapping). Brief:
+.agent/briefs/ALG-7_STRATEGIES_ALERT_MAPPING.txt. Decisions 0029 and 0030.
 Updated: 2026-12-15
 
 How to read this file
@@ -628,6 +630,148 @@ N. THE ACCOUNT AT THE BROKER: THE INTERACTIVE API SCREEN (ALG-6 part 6b; addendu
   E1  No order call: the pretend XTS answers POST, PUT and DELETE on its order routes with 404 or
       405, and the app has none [addendum B.2].
       service: e1_the_pretend_broker_has_no_order_calls
+
+O. STRATEGIES AND THE ALERT MAPPING (ALG-7 part 7a; addendum B.1: alert intake; rules A-E of the
+   brief; the message itself, for the script author: docs/alerts/ALERT_MESSAGE.txt)
+  Where the tests are: domain strategy::tests and alert::tests; engine signals::body::,
+  signals::strategies::, strategies:: and strategies::view:: unit tests; service:
+  crates/engine/tests/alert_intake.rs and crates/engine/tests/strategies_service.rs; UI:
+  strategyWords.test.ts, StrategiesView.test.tsx, words.test.ts, lights.test.ts,
+  DashboardView.test.tsx; end-to-end: ui/e2e/app.e2e.mjs ("Strategies: ADC TF added ...").
+  A1-A4 A short record per strategy and no rules: name, candle length, sides it sends, the two
+      missing-signal times (defaults for new runs: ADC TF 1 min 30 s and 5 min, EMA Band 11 min
+      and 30 min), secret code [plan p.6-7, p.10, p.23, decisions 14, 15, 19].
+      service: a5_a10_adds_a_strategy_whose_code_is_kept_only_in_the_key_store_and_audits_it
+  A5  Add strategy starts from ADC TF, EMA Band (the plan's values) or Other (blank) [PICK 1].
+      domain strategy::tests::a5_the_presets_fill_the_plans_strategies_and_other_is_blank
+      UI: a preset's values pass and become the settings the engine gets
+  A6  Name: 1 to 32 letters, digits, spaces, - or _, unique whatever the letter case, fixed once
+      saved [PICK 2].
+      domain strategy::tests::a6_a_name_holds_letters_digits_spaces_dashes_and_underscores_...
+      domain strategy::tests::a6_a_name_is_refused_when_empty_too_long_or_holding_other_characters
+      domain strategy::tests::a6_names_are_matched_whatever_their_letter_case
+      engine signals::strategies::tests::a6_finds_a_strategy_whatever_the_letter_case_of_its_name
+      service: a5_a9_refuses_a_name_taken_in_any_case_and_settings_outside_the_rules
+  A7  Candle length 1, 2, 3, 5, 10, 15, 30 or 60 minutes, counted from 09:15 IST and named by
+      their start; the day's last candle ends at 15:30 (ADC TF 375 a day, last 15:29; EMA Band
+      38, last 15:25, 5 minutes long). A new length asks first [PICK 3].
+      domain strategy::tests::a7_candle_lengths_are_the_eight_minute_charts
+      domain strategy::tests::a7_messages_per_day_and_the_last_candle_from_the_09_15_open
+      domain strategy::tests::a7_a_candle_ends_one_length_later_and_the_last_one_at_15_30
+      domain alert::tests::a7_ema_bands_15_25_candle_ends_at_15_30_and_its_message_at_15_30_...
+      service: a7_a9_an_edit_is_audited_with_before_and_after_and_the_next_message_follows_it
+  A8  Sides sent: Long, Short and Flat by default, never none; another side is rejected [PICK 4].
+      domain strategy::tests::a8_sides_sent_are_all_three_by_default_and_never_none
+      domain alert::tests::c3_rejects_a_side_the_strategy_does_not_send
+  A9  The alert time is over one candle, the square-off time over the alert time, both at most
+      120 minutes [PICK 5].
+      domain strategy::tests::a9_the_missing_signal_times_must_exceed_one_candle_then_each_...
+      engine strategies::tests::a9_settings_are_checked_with_the_domain_rules
+      UI: a9 the times: readable, at most 120 minutes, the alert longer than a candle, ...
+  A10 The secret code: 32 random letters and digits made by the app, kept only in this
+      computer's key store; the screen shows dots and Copy; New code asks first and stops the old
+      code at once. A code missing from the key store rejects messages until a new one is made
+      [decided 0019, PICK 6].
+      domain strategy::tests::a10_a_secret_code_is_32_letters_and_digits
+      engine strategies::tests::a10_a_new_secret_code_is_32_random_letters_and_digits
+      service: a10_a_new_code_stops_the_old_one_at_once
+      service: a10_a_code_missing_from_the_key_store_rejects_messages_until_a_new_code_is_made
+      UI: a10 a code missing from the key store says so and offers a new one
+  A11 Retire instead of delete; Use again keeps the name, code, rows and records [PICK 7].
+      service: a11_retire_and_use_again_keep_the_name_code_rows_and_records
+      UI: a10 retired: the banner, Use again, no steps, the code kept for Use again, ...
+  A12 Every change is in the audit log with before and after, never the secret code [addendum D.3].
+      engine strategies::view::tests::a12_history_lines_in_words
+      service: a7_a9_an_edit_is_audited_with_before_and_after_and_the_next_message_follows_it
+  A13 DEMO only in a development build with APP_DEMO_SECRET set: 1-minute candles, alert row
+      NIFTY, read-only, its code never given [decided 0023, PICK 8].
+      service: a13_the_demo_strategy_is_read_only_and_its_code_is_not_given
+      service: a13_an_installed_copy_ignores_the_development_secret_and_makes_no_demo_strategy
+  B1-B5 The message: one JSON object at each finished candle with strategy, instrument, side,
+      previous_side, side_since, side_since_price, candle_time, script_version and secret; sides
+      in any letter case, times with +05:30, +0530 or Z, the price above 0 with at most 4
+      decimals [plan p.7, Q-5, PICK 9, PICK 10].
+      domain alert::tests::b2_reads_a_complete_message_and_keeps_the_secret_apart
+      domain alert::tests::b2_sides_in_any_letter_case_and_times_with_any_written_offset
+      domain alert::tests::b2_the_price_is_a_plain_number_above_0_with_at_most_4_decimals
+      domain alert::tests::b2_side_since_may_not_be_after_the_candles_end
+      UI: b2 the example message is on the strategy's own candles, carries its newest copy's ...
+  C1  Every request is recorded with its outcome, reason, body without the secret, sender and
+      time taken [decided 0012, 0023].
+      engine signals::body::tests::removes_a_secret_found_anywhere_in_the_body
+      engine signals::body::tests::keeps_no_secret_sent_in_another_field
+      service: g3_refuses_to_change_or_delete_any_record
+  C2  Not a JSON object, over 4 KB, or a field missing or invalid: rejected, the field named
+      [addendum C.5].
+      domain alert::tests::c2_rejects_a_message_with_a_missing_field_and_names_it
+      domain alert::tests::c2_rejects_an_invalid_field_and_names_it
+      service: c2_rejects_a_body_that_is_not_json_too_large_or_missing_a_field_and_keeps_a_receipt
+  C3  Unknown strategy, retired strategy or wrong secret: rejected with one answer (401), the
+      secret compared in constant time and never kept [plan p.20 rule 10, addendum C.4].
+      service: c3_rejects_a_wrong_code_an_unknown_strategy_and_a_retired_one_alike_and_keeps_...
+      service: b2_c3_rejects_a_side_the_strategy_does_not_send_and_a_side_since_after_the_candle
+  C4  No alert row for the instrument: rejected "not mapped", one alert per strategy and
+      instrument in 10 minutes [PICK 11].
+      domain alert::tests::c4_rejects_an_instrument_without_an_alert_row
+      engine signals::strategies::tests::c4_a_strategy_knows_the_rows_of_its_instruments
+      service: c4_rejects_a_message_without_an_alert_row_and_raises_one_notice_in_ten_minutes
+      UI: c4 not mapped: the rejected instrument under the rows with Add alert and the hint
+  C5  09:15-15:30 IST: a candle time off the strategy's candles is ignored; outside those hours
+      any whole minute passes [PICK 12].
+      domain strategy::tests::c5_candles_start_at_09_15_and_every_candle_length_after_it
+      domain strategy::tests::c5_outside_09_15_to_15_30_any_whole_minute_passes_and_a_part_...
+      domain alert::tests::c5_ignores_ema_bands_09_20_candle_as_not_on_its_candles
+  C6  More than 20 s before its candle ends: ignored "candle not finished" [plan p.20 rule 9,
+      PICK 13].
+      domain alert::tests::c6_ignores_adc_tfs_10_00_candle_at_10_00_30_and_accepts_it_from_10_00_40
+  C7  More than one candle length after its candle ended: ignored "late" [plan p.7, Q-14].
+      domain alert::tests::c7_adc_tfs_10_00_candle_is_accepted_at_10_02_00_and_late_at_10_02_01
+      domain alert::tests::c7_ema_bands_10_05_candle_is_accepted_at_10_25_00_and_late_at_10_25_01
+      service: c5_c6_c7_ignores_a_message_off_its_candles_before_its_candle_ends_or_late
+  C8  The same candle again: ignored "duplicate"; an older candle: ignored "older candle"
+      [plan p.20 rule 10, addendum C.4].
+      domain alert::tests::c8_accepts_the_first_message_and_a_later_candle
+      domain alert::tests::c8_ignores_the_same_candle_again_and_an_older_candle
+      service: c8_ignores_the_same_candle_again_and_an_older_candle
+  C9  Otherwise accepted with its decision number; until runs exist: "No action: no strategy
+      runs yet". The checks run in order and the first that fails decides [addendum C.6, D.1].
+      domain alert::tests::the_checks_run_in_order_and_the_first_that_fails_decides
+      domain alert::tests::c9_the_brief_example_arriving_at_10_01_02_goes_on_to_be_accepted
+      service: c10_accepts_a_message_and_links_alert_decision_and_audit_by_one_decision_id
+  C10 Only accepted messages light a row green and count for the watch [Q-14, PICK 14].
+      service: c10_d3_d4_the_view_counts_todays_messages_per_row_and_lights_the_row_from_...
+  D1-D3 One alert row per strategy and instrument, picked from the latest instrument list; the
+      name in messages is the list's name with other characters turned into "_" [PICK 15, 16].
+      domain strategy::tests::d2_the_name_in_messages_turns_other_characters_into_underscores
+      service: d2_d5_alert_rows_come_from_the_latest_list_and_a_removed_row_keeps_its_records
+      UI: d2 finds instruments by name, the exact match first, then picked ones, then by name
+  D3a A message whose strategy and instrument name a row is counted on that row whatever its
+      secret code, so a wrong code shows as "not followed" where its alert is; a message for an
+      instrument without a row counts under "not mapped" [build].
+      service: c10_d3_d4_the_view_counts_todays_messages_per_row_and_lights_the_row_from_...
+  D4  The on-time light: green while the last accepted message is younger than the alert time,
+      amber after that or with none since the open, grey outside market hours [PICK 17].
+      domain strategy::tests::d4_a_row_is_green_while_its_last_accepted_message_is_younger_...
+      domain strategy::tests::d4_a_row_without_a_message_since_the_open_turns_amber_after_...
+      UI: d4 is green while the last accepted message is inside the alert time (and the amber
+      and grey cases); d4 a row late: amber light with the time, the list says "1 late" ...
+  D5  Remove asks first; the received alerts stay in the records [PICK 18].
+      service: d2_d5_alert_rows_come_from_the_latest_list_and_a_removed_row_keeps_its_records
+  E1-E3 Dated script copies, record only: text or a .pine/.txt file of at most 1 MB, a version
+      label of 1 to 32 characters and up to 50 values; never changed or deleted; the newest is
+      in use; a copy holding the secret code is refused [plan p.7, PICK 19].
+      domain strategy::tests::e3_a_version_label_is_1_to_32_characters_without_control_characters
+      domain strategy::tests::e3_a_script_copy_keeps_its_label_text_file_name_and_filled_values
+      domain strategy::tests::e3_a_script_copy_is_refused_without_text_over_1_mb_or_with_odd_...
+      service: e1_e3_script_copies_are_kept_newest_first_and_a_copy_holding_the_code_is_refused
+  E4  A script_version other than the newest copy's, or any while there is no copy: one alert per
+      strategy in 10 minutes, shown on the row and in the settings; trading goes on [Q-5].
+      domain strategy::tests::e4_a_version_that_differs_from_the_newest_copy_or_no_copy_at_all_...
+      service: e4_a_script_version_without_its_copy_raises_one_notice_in_ten_minutes_and_trading_...
+      UI: e4 version differs: the row names the version, Settings says it is not the newest copy, ...
+  H1  The header's TradingView light in part 7a: red while the database is down, else grey "This
+      PC only" (no alert address until part 7b), with the last alert's time [PICK 26].
+      UI: lights.test.ts, HeaderLights.test.tsx
 
 FAILURE HANDLING ACROSS RULES (safety rules 1, 3-5; addendum C.9, C.13)
   Safety rule 1, margin short before an entry, a reverse, a roll or a hedge: nothing is sent,

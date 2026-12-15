@@ -107,9 +107,40 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
     refreshes. The day's last session check writes the margin to the session log.
   - The pretend XTS serves an order book and positions (the preview's sample, or none with
     --empty-book) and still has no order call.
+- Strategies and the alert mapping (ALG-7 part 7a, decisions 0029 and 0030):
+  - Strategies screen (Trading, Ctrl+6): add a strategy from ADC TF, EMA Band (the plan's
+    values) or Other, with its candle length, the sides it sends and the missing-signal times
+    for new runs; Edit (a new candle length asks first), Retire and Use again (records stay),
+    and the strategy's history from the audit log.
+  - Each strategy's secret code is made by the app and kept only in the system key store:
+    dots on the screen, Copy, and New code (asks first, the old code stops at once).
+  - Alert rows: one per strategy and instrument, picked from the latest instrument list, with
+    the name messages carry, the last accepted message, today's accepted and not-followed
+    counts and the on-time light (green, amber when quiet past the alert time, grey when the
+    market is closed); Remove asks first.
+  - The TradingView steps per instrument (the script's three settings with Copy) and the
+    message format with an example; dated script copies with their values (record only).
+  - Every message is checked against its strategy (rules C1-C10): all the plan's fields,
+    the secret code, the sides it sends, the alert row ("not mapped" raises one alert in 10
+    minutes), the strategy's candles, a candle not finished, late, duplicate and older
+    candles. A script version other than the newest copy's raises one alert in 10 minutes;
+    trading goes on.
+  - The header's TradingView light and the Dashboard's Alert receiver signal say alerts reach
+    this PC only until the alert address on your domain (part 7b).
+  - Docs: docs/alerts/ALERT_MESSAGE.txt (for the script author); rules section O.
 ### Changed
 - The morning login reminder says "Log in from Client accounts or Interactive API".
 - Broker connection failures leave out the system's error number ("Connection refused", not
   "Connection refused (os error 111)"), in the Market Data log too.
 - "Interactive API" on a Client accounts row and "Open Interactive API" after a login open the
   screen for that account (it becomes the account the header picks).
+- Alert messages carry every field of the plan's table (previous side, side since, its price,
+  script version): a message without one is rejected, naming it. `just send-alert` sends them,
+  and takes --strategy, --instrument, --secret (another strategy's code, from the input),
+  --version, --candle-minutes, --early and --late. The DEMO strategy is a stored strategy of
+  development builds (read-only); installed copies never have it.
+- The status bar names the strategy and instrument of a rejected alert, in red.
+- Toasts put their buttons under the words, with an amber or red edge for warnings and
+  failures (as the approved Strategies preview).
+### Fixed
+- The status bar wrote "Market Data pC clock behind"; it keeps "PC" in capitals.

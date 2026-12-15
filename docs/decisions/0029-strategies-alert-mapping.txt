@@ -1,0 +1,98 @@
+DECISION 0029: Strategies and alert mapping (ALG-7): the late limit, the script version in every message, the certificate, twenty-six small picks
+DATE: 2026-12-15
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+Owner answers (decision cards, 2026-12-15; the plan is silent on each, rule of decision 0026):
+  1. Q-14 (08:13 UTC, "Until the next candle closes"): a TradingView message is followed up to
+     one candle length after its candle ended (ADC TF 1 minute, EMA Band 10 minutes); a later one
+     is ignored as "late", logged, and does not turn the alert row's light green.
+     Option not chosen: 30 seconds after its candle ended, for every strategy.
+  2. Q-5 follow-up (08:26 UTC, "Yes, alert on a mismatch"): every message names its script
+     version (script_version). A version that differs from the newest dated script copy, or any
+     version while the strategy has no copy, raises one alert (at most once per strategy in 10
+     minutes) and shows on the strategy; the message is checked and followed as usual.
+     Options not chosen: no version in the message; a mismatch also stops new trades.
+  3. Q-15 (08:30 UTC, "Let's Encrypt, renewed by the app"): the alert address on the owner's
+     domain gets its HTTPS certificate from Let's Encrypt, got and renewed by the app through
+     public port 443 with the TLS-ALPN-01 check (RFC 8737). The owner approves Let's Encrypt as a
+     new outside service (decision 0025 asks for new services). Agreeing to its Subscriber
+     Agreement is a step on the Setup tab; no email address is given.
+     Option not chosen: the owner's own certificate files, renewed by the owner.
+
+Approved with the brief (2026-12-15 09:23 UTC, "Approve all (7a and 7b)"):
+  PICK 1  Add strategy offers ADC TF and EMA Band filled from the plan, and Other.
+  PICK 2  The name messages carry: 1-32 letters, digits, spaces, "-" or "_", unique without
+          regard to letter case; fixed once saved.
+  PICK 3  Candle lengths 1, 2, 3, 5, 10, 15, 30, 60 minutes, counted from 09:15 IST, the day's
+          last candle ending at 15:30; candles named by their start.
+  PICK 4  Sides it sends (Long, Short and Flat by default); a message with another side is
+          rejected.
+  PICK 5  Missing-signal times: alert time over one candle, square-off time over the alert time,
+          both at most 120 minutes.
+  PICK 6  Secret code: 32 random letters and digits made by the app, in the key store only, shown
+          as dots with Copy; New code asks first and replaces it at once.
+  PICK 7  Retire instead of delete; Use again brings the strategy back unchanged.
+  PICK 8  The DEMO strategy for development only, from APP_DEMO_SECRET, read-only.
+  PICK 9  The message fields and their formats (brief rule B2): strategy, instrument, side,
+          previous_side, side_since, side_since_price, candle_time, script_version, secret. This
+          settles Q-5 (the alert payload).
+  PICK 10 The message format document for the script author (docs/alerts/ALERT_MESSAGE.txt),
+          also shown on the Strategies screen.
+  PICK 11 A message for an instrument with no alert row: rejected "not mapped", one alert per
+          strategy and instrument in 10 minutes.
+  PICK 12 Between 09:15 and 15:30 IST the candle time must fall on the strategy's candles.
+  PICK 13 A message more than 20 seconds before its candle ends: ignored "candle not finished".
+  PICK 14 Only accepted messages turn the light green and count for the missing-signal watch.
+  PICK 15 Alert rows from today's instrument list; the name in messages is the list's name with
+          any character other than a letter, digit, "-" or "_" turned into "_"; rows for
+          instruments not picked on the Instruments screen are allowed.
+  PICK 16 What each alert row shows, and its menu.
+  PICK 17 The row's on-time light shows only; no alerts from it in this step.
+  PICK 18 Removing an alert row asks first and keeps the records.
+  PICK 19 Script copies: paste or a .pine/.txt file of at most 1 MB, a version label, up to 50
+          values; never changed or deleted; the newest is "in use".
+  PICK 20 The alert address is HTTPS only on public port 443; the owner chooses the port on this
+          PC (8443 by default) (decision 0030).
+  PICK 21 Allowed senders: TradingView's four addresses by default, editable, audited.
+  PICK 22 The local receiver moves to 127.0.0.1:8442.
+  PICK 23 What the Setup tab checks from this PC (DNS, the port, the certificate, the last
+          message); it cannot test from outside.
+  PICK 24 Renewal when a third of the certificate's life is left or when Let's Encrypt's renewal
+          information asks; retries every 6 hours; one alert a day under 14 days left; the
+          certificate's private key and the Let's Encrypt account key in the key store.
+  PICK 25 Internet listener limits: POST /hooks/tradingview only, 2 seconds, 4 KB, 8 connections,
+          120 requests a minute per sender.
+  PICK 26 The header's TradingView light and the Dashboard's "Alert receiver" signal: red while
+          alerts are refused or the saved address is not working; grey "This PC only" while no
+          address is saved; amber while the first certificate is got, an alert row is quiet past
+          its strategy's alert time in market hours, or renewal fails with under 14 days left;
+          green otherwise, with the last message time.
+  Built in two parts, each committed only on the owner's word: 7a strategy records, alert rows,
+  script copies, the message checks, the Strategies screen, the light and the Dashboard signal;
+  7b the alert address on the owner's domain (decision 0030), the certificate and the TradingView
+  alerts screen.
+
+Also recorded: the brief's list "settled from the plan and earlier decisions" (rules run in
+TradingView and the app never decides Buy or Sell; name, candle length and secret code kept per
+strategy; one alert per strategy and instrument serves every run; dated script copies as a
+record; one message at every finished candle; missing-signal defaults per strategy; genuine
+alerts only; the TradingView alerts screen of plan p.22; a Strategies screen of its own; secrets
+in the key store; alerts in the app and on the desktop) restates the plan and earlier decisions;
+nothing in it is new.
+
+WHY / SOURCE:
+Owner rule 2026-12-14 16:10 UTC: "Rules to be confirmed from AlgoTrade doc only if that not
+satisfied then ask on screen one by one". Plan p.6-7 (strategy record, message parts, "old or
+late messages are ignored" without a limit), p.10, p.20 rules 9 and 10, p.22. TradingView's
+webhook and Pine Script alert documents and Let's Encrypt's documents (read 2026-12-15). Brief
+.agent/briefs/ALG-7_STRATEGIES_ALERT_MAPPING.txt with its two previews
+(docs/design/screens/strategies, tradingview-alerts; shown in the chat as three widgets),
+approved 2026-12-15 09:23 UTC ("Approve all (7a and 7b)"). Questions Q-5, Q-14, Q-15.
+
+REVISIT WHEN:
+The first paper days show TradingView sending the day's last candle late (brief, edge cases);
+the script author needs another message format; this PC's clock proves unreliable for the late
+and early limits (K-30); Let's Encrypt changes its checks, certificate lifetime or agreement;
+TradingView changes its webhook ports or addresses.

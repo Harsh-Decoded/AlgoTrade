@@ -32,6 +32,7 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(tauri::generate_handler![
             commands::app_state,
             commands::retry_startup,
@@ -69,6 +70,18 @@ pub fn run() {
             commands::account_log,
             commands::account_check_margin,
             commands::account_refresh_now,
+            commands::strategies_view,
+            commands::strategy_instruments,
+            commands::strategy_add,
+            commands::strategy_edit,
+            commands::strategy_retire,
+            commands::strategy_use_again,
+            commands::strategy_new_code,
+            commands::strategy_copy_secret,
+            commands::strategy_alert_add,
+            commands::strategy_alert_remove,
+            commands::strategy_script_add,
+            commands::strategy_script,
         ])
         .setup(move |app| {
             let handle = app.handle();

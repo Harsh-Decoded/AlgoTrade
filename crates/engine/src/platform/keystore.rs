@@ -1,8 +1,9 @@
 //! The computer's own key store (decision 0019): Windows Credential Manager or the Linux Secret Service, through the
-//! keyring crates. It keeps the Market Data key and secret (brief ALG-5 rule K2) and each client account's key, secret
-//! and day's session (brief ALG-6 rules A4 and B4), each under its own entry name. Never a file, the database, a log
-//! or a screen. For development and tests the settings can choose a store in memory instead (`key_store = "memory"`
-//! under `[market_data]` or `[accounts]`), which forgets everything when the app closes.
+//! keyring crates. It keeps the Market Data key and secret (brief ALG-5 rule K2), each client account's key, secret
+//! and day's session (brief ALG-6 rules A4 and B4) and each strategy's secret code (brief ALG-7 rule A10), each under
+//! its own entry name. Never a file, the database, a log or a screen. For development and tests the settings can
+//! choose a store in memory instead (`key_store = "memory"` under `[market_data]`, `[accounts]` or `[strategies]`),
+//! which forgets everything when the app closes.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -96,6 +97,11 @@ impl KeyStore {
     /// The client accounts' store ("<product> Client accounts"): each account's keys and day's session.
     pub fn for_accounts(kind: KeyStoreKind, product: &str) -> Self {
         Self::named(kind, format!("{product} Client accounts"))
+    }
+
+    /// The strategies' store ("<product> Strategies"): each strategy's secret code.
+    pub fn for_strategies(kind: KeyStoreKind, product: &str) -> Self {
+        Self::named(kind, format!("{product} Strategies"))
     }
 
     fn named(kind: KeyStoreKind, service: String) -> Self {

@@ -15,6 +15,7 @@ pub mod market_data;
 pub mod platform;
 pub mod problem;
 pub mod signals;
+pub mod strategies;
 
 pub use engine::{About, Engine};
 pub use platform::startup::{Check, CheckName, CheckState, EngineOptions, StartupReport, VersionInfo, start};

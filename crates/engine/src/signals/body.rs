@@ -1,5 +1,6 @@
 //! Reads an alert body: the claimed fields for the checks, and a copy with every secret removed for the records
-//! (decision 0023, pick 8; rule C.5: unknown fields are ignored, missing fields reject).
+//! (decision 0023, pick 8; rule C.5: unknown fields are ignored, missing fields reject; brief ALG-7 rule B2: the
+//! message's fields).
 
 use domain::alert::AlertFields;
 use domain::secret::SecretText;
@@ -54,7 +55,11 @@ pub fn read(bytes: &[u8], secrets: &[&str]) -> ReadBody {
         strategy: text("strategy"),
         instrument: text("instrument"),
         side: text("side"),
+        previous_side: text("previous_side"),
+        side_since: text("side_since"),
+        side_since_price: text("side_since_price"),
         candle_time: text("candle_time"),
+        script_version: text("script_version"),
         secret: text("secret").map(SecretText::new),
     };
     let mut redacted = Value::Object(object);
@@ -121,11 +126,15 @@ mod tests {
     #[test]
     fn reads_the_fields_and_keeps_no_secret() {
         let body = format!(
-            r#"{{"strategy":"DEMO","instrument":"NIFTY","side":"Long","candle_time":"2026-12-14T11:23:00+05:30","secret":"{SECRET}","note":"x"}}"#
+            r#"{{"strategy":"ADC TF","instrument":"NIFTY","side":"Long","previous_side":"short","side_since":"2026-12-14T09:42:00+05:30","side_since_price":24180.55,"candle_time":"2026-12-14T11:23:00+05:30","script_version":"2026-12-14.1","secret":"{SECRET}","note":"x"}}"#
         );
         let read = read(body.as_bytes(), &[SECRET]);
         let fields = read.fields.unwrap();
-        assert_eq!(fields.strategy.as_deref(), Some("DEMO"));
+        assert_eq!(fields.strategy.as_deref(), Some("ADC TF"));
+        assert_eq!(fields.previous_side.as_deref(), Some("short"));
+        assert_eq!(fields.side_since.as_deref(), Some("2026-12-14T09:42:00+05:30"));
+        assert_eq!(fields.side_since_price.as_deref(), Some("24180.55"), "a number is read as its text");
+        assert_eq!(fields.script_version.as_deref(), Some("2026-12-14.1"));
         assert!(fields.secret.unwrap().matches(SECRET));
         assert_eq!(read.claimed.candle_time, Some("2026-12-14T05:53:00Z".parse().unwrap()));
         assert!(!read.stored.contains(SECRET), "{}", read.stored);

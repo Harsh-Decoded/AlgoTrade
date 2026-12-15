@@ -61,10 +61,18 @@ mod tests {
             "accesspassword",
             "return_address",
             "returnAddress",
+            // a strategy's secret code (brief ALG-7 rule A10)
+            "secret_code",
+            "secretCode",
+            "demo_secret",
         ] {
             assert!(is_sensitive_key(name), "{name}");
         }
         for name in ["strategy", "instrument", "side", "candle_time", "footprint", "spinner", "options"] {
+            assert!(!is_sensitive_key(name), "{name}");
+        }
+        // the message fields of brief ALG-7 rule B2 other than the secret
+        for name in ["previous_side", "side_since", "side_since_price", "script_version", "name_in_messages"] {
             assert!(!is_sensitive_key(name), "{name}");
         }
     }

@@ -10,7 +10,7 @@ import { useHealth } from '@/lib/engine/health'
 import { isBool, usePref, useSidebarMode } from '@/lib/prefs'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
-import { workspace } from '@/workspace/controller'
+import { splitLink, workspace } from '@/workspace/controller'
 import { PAGES, routeOf } from '@/workspace/pages'
 import { AccountDialogs } from '@/pages/accounts/AccountDialogs'
 import { Workspace } from '@/workspace/Workspace'
@@ -55,10 +55,10 @@ function ShellBody() {
   // every page open goes through the router; toasts with a link open their page the same way
   useEffect(() => {
     workspace.bind(
-      (to) => navigate({ to }),
+      (to, search) => navigate({ to, search: search ?? {} }),
       (path) => !!routeOf(path),
     )
-    toast.setNavigate((to) => (routeOf(to) ? workspace.open(to) : navigate({ to })))
+    toast.setNavigate((to) => (routeOf(splitLink(to).path) ? workspace.openLink(to) : navigate({ to })))
     return () => {
       workspace.bind(undefined)
       toast.setNavigate(null)

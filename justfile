@@ -30,7 +30,9 @@ db-down:
 run:
     npm --prefix ui run tauri -- dev
 
-# Post a test alert to the running app: [--side long|short|flat] [--same] [--wrong-secret] [--candle TIME]
+# Post a test message to the running app (DEMO, NIFTY, the candle that just ended): [--strategy NAME] [--instrument CODE]
+# [--side S] [--previous S] [--version V] [--candle-minutes N] [--early | --late | --same | --candle TIME]
+# [--secret (paste the strategy's secret code) | --wrong-secret]
 send-alert *ARGS:
     cargo run -q -p devtool -- send-alert {{ ARGS }}
 

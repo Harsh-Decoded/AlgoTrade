@@ -298,3 +298,66 @@ NOTES: K-28, K-29 added, K-26 updated. Screenshot states were reached the real w
   the account's pretend broker (refresh failed), restarting it without the session (ended), an
   empty book (no orders yet); a second pretend XTS served Market Data so prices stayed live.
   DROP DATABASE in the engine's test files retries while an autovacuum worker holds it.
+
+DATE: 2026-12-15   AGENT/PERSON: Claude (with Smit)   TASKS: ALG-7 (brief and previews)
+DONE: ALG-7 brief drafted from the plan (p.6-7, 10-14, 20, 22-23, 26-27) and the screen flow
+  (C1, C2): .agent/briefs/ALG-7_STRATEGIES_ALERT_MAPPING.txt (DRAFT). Part 7a: strategy records,
+  alert rows, the message checks and the Strategies screen. Part 7b: the alert address on the
+  owner's domain with a Let's Encrypt certificate, and the TradingView alerts screen. What the
+  plan leaves open was asked one card at a time and answered (OPEN_QUESTIONS): Q-14 (a message
+  is followed until the next candle closes), Q-5 follow-up (each message names its script
+  version; a mismatch alerts and trading goes on), Q-15 (Let's Encrypt, got and renewed by the
+  app through port 443). Two screen previews drawn with every state and dialog at 1366 x 768 and
+  1920 x 1080: Strategies, and TradingView alerts (Setup, Received, Dashboard signal). They are
+  in the owner's project files under design/ALG-7/, with chat-ready copies (chat-widgets/) and
+  their sources (src/); README.txt there says how to rebuild them.
+IN PROGRESS: none in this entry. The brief and the three chat previews (Strategies states,
+  Strategies dialogs, TradingView alerts; the chat refuses widget code over 64 KiB, so the
+  Strategies preview went out in two parts) were shown with an approval card, and the owner
+  approved all on 2026-12-15 at 09:23 UTC ("Approve all (7a and 7b)"): the brief, the three
+  previews, PICK 1-26 and the two-part build. Recorded: decisions 0029 (ALG-7, with the Q-14,
+  Q-5 and Q-15 answers; Q-5 closed) and 0030 (alerts come straight to this PC, replacing
+  decision 0012's tunnel), the brief marked APPROVED, the previews saved under
+  docs/design/screens/strategies and tradingview-alerts with a README each.
+NEXT STEP: build part 7a (next entry). The owner (2026-12-15 08:58 UTC): after ALG-7's commit
+  its thread is resolved and the next feature (ALG-8) starts in a new thread.
+BLOCKERS / WAITING ON: none for ALG-7. Still open: the owner's first real broker login (K-24,
+  K-28), the XTS recording (K-18), Q-12, the 2027 holiday circulars.
+DECISIONS MADE: 0029, 0030.
+NOTES: ALG-6 part 6b was committed and pushed as 2c35248. Message results use the plan's word
+  "rejected" (addendum C.1); a database that is not reachable keeps ALG-3's "refusing alerts".
+  Facts checked on 2026-12-15 and cited in the brief: TradingView webhooks (ports 80 and 443
+  only, four sender IPv4 addresses, 3 s timeout, two-factor sign-in); Let's Encrypt (64-day
+  certificates from 2027-02-10, no expiry emails since 2025, ARI renewals clear of rate limits).
+
+DATE: 2026-12-15   AGENT/PERSON: Claude (with Smit)   TASKS: ALG-7 part 7a
+DONE: part 7a built and checked (report /mnt/project-files/build/ALG-7a_REPORT_2026-12-15.txt on
+  the owner's project files, PASS-WITH-GAPS). Domain: strategy.rs (names, candles from 09:15,
+  sides, missing-signal times, presets, secret codes, script copies, the row light) and the
+  message of alert.rs (every field of the plan's table, checks C2-C9 in order). Engine:
+  migration 0005 (strategy, strategy_alert, strategy_script; receipts and alerts carry the
+  strategy, row and script version), strategies/ (records, rows, view, activity, problems),
+  signals/ (the strategy book with codes from the key store, the new body, intake with the
+  not-mapped and version notices at most once in 10 minutes), the DEMO strategy of development
+  builds. Desktop commands for the screen and Copy secret code (clipboard plugin). UI:
+  Strategies screen (Ctrl+6) with its dialogs, the TradingView light and the Dashboard's Alert
+  receiver signal, strategyWords. Docs: docs/alerts/ALERT_MESSAGE.txt, rules section O, README,
+  CHANGELOG, K-30, K-31 (R-2 resolved by 0030). After comparing with the preview: side chips,
+  long dialogs scroll in a small window, the instrument tick before its name, toasts with their
+  buttons under the words and a coloured edge, a rejected alert named in red on the status bar,
+  "PC" kept in capitals there; send-alert takes a strategy name with spaces through just.
+  Checks: just check parts all pass (Rust tests, UI tests, e2e 6 of 6, deny, licences,
+  gitleaks); screenshots and 36 preview-above-built pairs in the project files
+  (build/screens-ALG-7a-2026-12-15/).
+  Committed and pushed on the owner's word ("Commit and push" card, 2026-12-15 12:25 UTC) as
+  one commit "feat(strategies): build strategies and the alert mapping (ALG-7 7a)" on main.
+IN PROGRESS: part 7b (brief section "PART 7b").
+NEXT STEP: part 7b: the alert address on the owner's domain, Let's Encrypt certificate renewed
+  by the app, TradingView's sender addresses, the TradingView alerts screen.
+BLOCKERS / WAITING ON: none.
+DECISIONS MADE: none new (0029 and 0030 at approval).
+NOTES: The screenshot runs move the app's clock with libfaketime (an offset file read by both
+  the app and the pretend XTS, so price times match the app's clock). The cmdk instrument box
+  gives itself its own id: tests find it by [cmdk-input] and its name comes from the Command's
+  label. just splits quoted words, so send-alert joins the words after --strategy up to the
+  next option.

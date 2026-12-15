@@ -1,5 +1,6 @@
 // Status bar: the latest event on the left (the newest alert, Market Data event, broker session event or read at the
-// broker, that is a margin read or a failed refresh; one that needs attention in its colour); the IST date and clock and "About this copy" (i) on the right. While the database is lost,
+// broker, that is a margin read or a failed refresh; one that needs attention in its colour, such as a rejected alert in
+// red); the IST date and clock and "About this copy" (i) on the right. While the database is lost,
 // the left side says since when (decision 0023, pick 7). Shown or hidden from the app menu.
 import { useEffect, useState } from 'react'
 import { CircleXIcon, InfoIcon, TriangleAlertIcon } from 'lucide-react'
@@ -53,6 +54,7 @@ function LatestEvent() {
     candidates.push({
       at: receipt.received_at,
       text: eventLine(receipt),
+      tone: receipt.outcome === 'rejected' ? 'bad' : undefined,
       ref: receipt.outcome === 'accepted' && receipt.decision_id !== null ? decisionRef(receipt.decision_id) : undefined,
     })
   if (marketLog) candidates.push({ at: marketLog.at, text: logLine(marketLog) })

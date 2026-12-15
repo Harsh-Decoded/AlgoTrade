@@ -265,6 +265,7 @@ impl Service {
                 title,
                 text,
                 at: moment.at,
+                link: None,
             });
             self.log_account(index, "broker_login.reminder", &words::reminder_log(&name, reminder), trace_id).await;
             tracing::info!(event = "broker_login.reminder", trace_id = %trace_id.simple(), account_id = %account_id, reminder = reason, "Login reminder sent");

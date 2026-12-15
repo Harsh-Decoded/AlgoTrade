@@ -7,18 +7,16 @@ use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use domain::code::Code;
 use serde::Deserialize;
 
 use super::keystore::KeyStoreKind;
 
 /// The database password (secret).
 pub const DB_PASSWORD_VAR: &str = "APP_DB_PASSWORD";
-/// The secret code of the DEMO strategy used to try the alert path in development (decision 0023, pick 3).
+/// The secret code of the DEMO strategy used to try the alert path in development builds (decision 0023, pick 3;
+/// brief ALG-7 rule A13).
 pub const DEMO_SECRET_VAR: &str = "APP_DEMO_SECRET";
-/// The strategy code the DEMO secret belongs to.
-pub const DEMO_STRATEGY: &str = "DEMO";
-/// The shortest strategy secret accepted; `just setup` writes 32 random hexadecimal characters.
+/// The shortest DEMO secret accepted; `just setup` writes 32 random hexadecimal characters.
 pub const MIN_SECRET_LEN: usize = 16;
 
 /// A secret value from the environment. `Debug` never shows it.
@@ -92,10 +90,18 @@ pub struct Settings {
     pub log_level: LogLevel,
     pub database: DatabaseSettings,
     pub receiver: ReceiverSettings,
-    /// Strategies whose alerts are accepted, with their secrets. Only DEMO, from the environment, in this version.
-    pub strategies: Vec<StrategySecret>,
+    /// Rule A13 (brief ALG-7): the DEMO strategy's secret code, from the environment; used only by development builds.
+    pub demo_secret: Option<Secret>,
     pub market_data: MarketDataSettings,
     pub accounts: AccountsSettings,
+    pub strategies: StrategiesSettings,
+}
+
+/// Strategy settings (brief ALG-7). The strategies themselves are entered on the Strategies screen, not here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StrategiesSettings {
+    /// Where each strategy's secret code is kept (rule A10).
+    pub key_store: KeyStoreKind,
 }
 
 /// Client account settings (brief ALG-6). The accounts themselves, their servers and keys are entered on the Client
@@ -145,12 +151,6 @@ impl ReceiverSettings {
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct StrategySecret {
-    pub code: Code,
-    pub secret: Secret,
-}
-
 /// Why the settings cannot be used. Shown on the start-up check screen, so the words are for the person.
 #[derive(Debug, thiserror::Error)]
 pub enum SettingsError {
@@ -185,9 +185,12 @@ struct SettingsFile {
     /// Optional, so settings files written before client accounts existed still load.
     #[serde(default)]
     accounts: KeyStoreFile,
+    /// Optional, so settings files written before strategies existed still load.
+    #[serde(default)]
+    strategies: KeyStoreFile,
 }
 
-/// A section that only chooses a key store: `[market_data]` and `[accounts]`.
+/// A section that only chooses a key store: `[market_data]`, `[accounts]` and `[strategies]`.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct KeyStoreFile {
@@ -291,40 +294,47 @@ pub fn parse(text: &str, env: &dyn Fn(&str) -> Option<String>) -> Result<Setting
     if accounts_key_store.is_none() {
         problems.push("accounts.key_store must be \"system\" or \"memory\"".to_owned());
     }
+    let strategies_key_store = KeyStoreKind::parse(&file.strategies.key_store);
+    if strategies_key_store.is_none() {
+        problems.push("strategies.key_store must be \"system\" or \"memory\"".to_owned());
+    }
 
-    let mut strategies = Vec::new();
+    let mut demo_secret = None;
     if let Some(secret) = env(DEMO_SECRET_VAR).filter(|s| !s.is_empty()) {
         if secret.chars().count() < MIN_SECRET_LEN {
             problems.push(format!(
                 "the environment variable {DEMO_SECRET_VAR} must be at least {MIN_SECRET_LEN} characters"
             ));
         } else {
-            let code = Code::parse(DEMO_STRATEGY).expect("DEMO is a valid code");
-            strategies.push(StrategySecret { code, secret: Secret::new(secret) });
+            demo_secret = Some(Secret::new(secret));
         }
     }
 
-    match (mode, log_level, password, receiver_ip, key_store.zip(accounts_key_store)) {
-        (Some(mode), Some(log_level), Some(password), Some(ip), Some((key_store, accounts_key_store)))
-            if problems.is_empty() =>
-        {
-            Ok(Settings {
-                mode,
-                log_level,
-                database: DatabaseSettings {
-                    host: db.host.trim().to_owned(),
-                    port: db.port,
-                    name: db.name.clone(),
-                    user: db.user.clone(),
-                    password: Secret::new(password),
-                    connect_timeout: Duration::from_secs(db.connect_timeout_secs),
-                },
-                receiver: ReceiverSettings { address: SocketAddr::new(ip, file.alert_receiver.port) },
-                strategies,
-                market_data: MarketDataSettings { key_store },
-                accounts: AccountsSettings { key_store: accounts_key_store },
-            })
-        }
+    let key_stores = key_store.zip(accounts_key_store).zip(strategies_key_store);
+    match (mode, log_level, password, receiver_ip, key_stores) {
+        (
+            Some(mode),
+            Some(log_level),
+            Some(password),
+            Some(ip),
+            Some(((key_store, accounts_key_store), strategies_key_store)),
+        ) if problems.is_empty() => Ok(Settings {
+            mode,
+            log_level,
+            database: DatabaseSettings {
+                host: db.host.trim().to_owned(),
+                port: db.port,
+                name: db.name.clone(),
+                user: db.user.clone(),
+                password: Secret::new(password),
+                connect_timeout: Duration::from_secs(db.connect_timeout_secs),
+            },
+            receiver: ReceiverSettings { address: SocketAddr::new(ip, file.alert_receiver.port) },
+            demo_secret,
+            market_data: MarketDataSettings { key_store },
+            accounts: AccountsSettings { key_store: accounts_key_store },
+            strategies: StrategiesSettings { key_store: strategies_key_store },
+        }),
         _ => Err(problems),
     }
 }
@@ -354,7 +364,8 @@ mod tests {
         assert_eq!(settings.mode, TradingMode::Paper);
         assert_eq!(settings.database.address(), "127.0.0.1:54329");
         assert_eq!(settings.receiver.display(), "127.0.0.1:8443/hooks/tradingview");
-        assert_eq!(settings.strategies.len(), 1);
+        assert!(settings.demo_secret.is_some());
+        assert_eq!(settings.strategies.key_store, KeyStoreKind::System);
         assert_eq!(settings.database.password.expose(), "pw");
     }
 
@@ -404,6 +415,23 @@ mod tests {
         );
         let file = format!("{before}[accounts]{}", after.replace("key_store = \"system\"", "key_store = \"file\""));
         assert!(parse(&file, &env).unwrap_err()[0].contains("accounts.key_store"));
+    }
+
+    #[test]
+    fn a10_the_strategies_key_store_defaults_to_the_system_store_and_is_chosen_apart() {
+        let env = env_with(&[(DB_PASSWORD_VAR, "pw")]);
+        let without = EXAMPLE.split("[strategies]").next().unwrap();
+        assert_eq!(parse(without, &env).unwrap().strategies.key_store, KeyStoreKind::System, "older files still load");
+        let (before, after) = EXAMPLE.split_once("[strategies]").unwrap();
+        let memory =
+            format!("{before}[strategies]{}", after.replace("key_store = \"system\"", "key_store = \"memory\""));
+        let settings = parse(&memory, &env).unwrap();
+        assert_eq!(
+            (settings.strategies.key_store, settings.accounts.key_store),
+            (KeyStoreKind::Memory, KeyStoreKind::System)
+        );
+        let file = format!("{before}[strategies]{}", after.replace("key_store = \"system\"", "key_store = \"file\""));
+        assert!(parse(&file, &env).unwrap_err()[0].contains("strategies.key_store"));
     }
 
     #[test]

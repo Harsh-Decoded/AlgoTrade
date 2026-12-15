@@ -11,7 +11,10 @@ use engine::instruments::screen::{InstrumentDetails, InstrumentsView};
 use engine::market_data::{CheckReport, LogRow, MarketDataStatus, PricesView, SetUp, TickersView};
 use engine::platform::config::Secret;
 use engine::problem::Problem;
+use engine::strategies::view::StrategiesView;
+use engine::strategies::{InstrumentOptions, ScriptForm, ScriptText, SettingsForm, StrategyForm};
 use tauri::{AppHandle, State};
+use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_opener::OpenerExt;
 use uuid::Uuid;
 
@@ -350,4 +353,95 @@ pub async fn account_check_margin(shared: State<'_, Shared>, account_id: Uuid) -
 #[tauri::command]
 pub async fn account_refresh_now(shared: State<'_, Shared>, account_id: Uuid) -> Result<(), Problem> {
     shared.engine().ok_or_else(not_running)?.accounts().refresh_now(account_id).await
+}
+
+/// The Strategies screen (brief ALG-7 rules A4-A13, C4, C10, D2-D4, E3, E4).
+#[tauri::command]
+pub async fn strategies_view(shared: State<'_, Shared>) -> Result<StrategiesView, Problem> {
+    shared.engine().ok_or_else(not_running)?.strategies().view().await
+}
+
+/// The instruments Add alert offers: the latest instrument list's (rule D2).
+#[tauri::command]
+pub async fn strategy_instruments(shared: State<'_, Shared>) -> Result<InstrumentOptions, Problem> {
+    shared.engine().ok_or_else(not_running)?.strategies().instrument_options().await
+}
+
+/// Add strategy (rules A5-A10): answers the new strategy's id. Its secret code is made and kept in the key store.
+#[tauri::command]
+pub async fn strategy_add(shared: State<'_, Shared>, form: StrategyForm) -> Result<Uuid, Problem> {
+    shared.engine().ok_or_else(not_running)?.strategies().add(form).await
+}
+
+/// Edit (rules A7-A9): the next message is checked with the new settings.
+#[tauri::command]
+pub async fn strategy_edit(shared: State<'_, Shared>, strategy_id: Uuid, form: SettingsForm) -> Result<(), Problem> {
+    shared.engine().ok_or_else(not_running)?.strategies().edit(strategy_id, form).await
+}
+
+/// Retire (rule A11), after the window has asked.
+#[tauri::command]
+pub async fn strategy_retire(shared: State<'_, Shared>, strategy_id: Uuid) -> Result<(), Problem> {
+    shared.engine().ok_or_else(not_running)?.strategies().retire(strategy_id).await
+}
+
+/// Use again (rule A11): back with its name and secret code.
+#[tauri::command]
+pub async fn strategy_use_again(shared: State<'_, Shared>, strategy_id: Uuid) -> Result<(), Problem> {
+    shared.engine().ok_or_else(not_running)?.strategies().use_again(strategy_id).await
+}
+
+/// New code (rule A10), after the window has asked: the old code stops working at once.
+#[tauri::command]
+pub async fn strategy_new_code(shared: State<'_, Shared>, strategy_id: Uuid) -> Result<(), Problem> {
+    shared.engine().ok_or_else(not_running)?.strategies().new_code(strategy_id).await
+}
+
+/// Copy beside the dots (rule A10): the secret code goes from the key store to the clipboard here, so it never passes
+/// through the window and is never shown.
+#[tauri::command]
+pub async fn strategy_copy_secret(app: AppHandle, shared: State<'_, Shared>, strategy_id: Uuid) -> Result<(), Problem> {
+    let code = shared.engine().ok_or_else(not_running)?.strategies().secret_code(strategy_id).await?;
+    app.clipboard().write_text(code.expose()).map_err(|e| {
+        let trace_id = Uuid::new_v4();
+        tracing::warn!(event = "ui.clipboard_failed", trace_id = %trace_id.simple(), strategy_id = %strategy_id, error = %e, "Could not put the secret code on the clipboard");
+        Problem::new(500, "desktop.clipboard_failed", format!("The secret code could not be put on the clipboard: {e}."), trace_id)
+    })
+}
+
+/// Add alert (rule D2): an alert row for an instrument of the latest list; answers the row's id.
+#[tauri::command]
+pub async fn strategy_alert_add(
+    shared: State<'_, Shared>,
+    strategy_id: Uuid,
+    exchange: String,
+    instrument: String,
+) -> Result<Uuid, Problem> {
+    shared.engine().ok_or_else(not_running)?.strategies().add_alert(strategy_id, &exchange, &instrument).await
+}
+
+/// Remove (rule D5), after the window has asked: its records stay.
+#[tauri::command]
+pub async fn strategy_alert_remove(
+    shared: State<'_, Shared>,
+    strategy_id: Uuid,
+    alert_row_id: Uuid,
+) -> Result<(), Problem> {
+    shared.engine().ok_or_else(not_running)?.strategies().remove_alert(strategy_id, alert_row_id).await
+}
+
+/// Add script copy (rule E3); answers the copy's id.
+#[tauri::command]
+pub async fn strategy_script_add(
+    shared: State<'_, Shared>,
+    strategy_id: Uuid,
+    form: ScriptForm,
+) -> Result<Uuid, Problem> {
+    shared.engine().ok_or_else(not_running)?.strategies().add_script(strategy_id, form).await
+}
+
+/// View a script copy with its text (rule E3).
+#[tauri::command]
+pub async fn strategy_script(shared: State<'_, Shared>, script_id: Uuid) -> Result<ScriptText, Problem> {
+    shared.engine().ok_or_else(not_running)?.strategies().script(script_id).await
 }

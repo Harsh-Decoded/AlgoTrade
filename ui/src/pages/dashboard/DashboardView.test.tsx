@@ -34,7 +34,7 @@ describe('Dashboard stub', () => {
   it('first start: every signal in words, and an empty alerts card naming where alerts arrive', () => {
     const { text } = draw(healthy, snapshot([]))
     expect(text).toContain('Database Up : PostgreSQL 18.7 on 127.0.0.1:54329')
-    expect(text).toContain('Alert receiver Listening : 127.0.0.1:8443/hooks/tradingview')
+    expect(text).toContain('Alert receiver This PC only : Listening on 127.0.0.1:8443 only')
     expect(text).toContain('Market Data Not set up')
     expect(text).toContain('Interactive API Not set up')
     expect(text).toContain('No alerts yet')

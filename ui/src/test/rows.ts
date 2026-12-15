@@ -1,5 +1,6 @@
 // Test data builders for the engine's rows (standard 13.8). Fake values only.
 import type {
+  AlertRowView,
   AccountView,
   AccountsStatus,
   BrokerView,
@@ -15,13 +16,22 @@ import type {
   Health,
   InstrumentDetails,
   InstrumentRow,
+  InstrumentOption,
+  InstrumentOptions,
   InstrumentsView,
+  LastMessageView,
   MarketDataStatus,
   PickView,
+  PresetView,
   PricesView,
   ReceiptRow,
+  ScriptCopyView,
   SpotRow,
+  StrategiesView,
+  StrategyHistoryRow,
+  StrategyView,
   StrikeRowView,
+  ValueView,
 } from '@/lib/engine/types'
 
 let next = 0
@@ -531,6 +541,241 @@ export function brokerView(over: Partial<BrokerView> = {}): BrokerView {
     refresh_failed: null,
     reading: [],
     contracts_named: true,
+    ...over,
+  }
+}
+
+// ---- Strategies (brief ALG-7 part 7a): the approved preview's sample, Tue 15 Dec 2026 at 11:24 IST unless said ----
+
+const uuid = (n: number) => `0190a4c2-7e1d-7000-8000-${String(n).padStart(12, '0')}`
+
+/** The ADC TF preset's six script values (rule E2). */
+export const ADC_VALUES: ValueView[] = [
+  { name: 'Slow view candles', value: '30 minutes' },
+  { name: 'Lead factor', value: '1.27' },
+  { name: 'Slow average', value: '63 candles of HLC3' },
+  { name: 'Fast view averages', value: '14, from 5 to 300 candles' },
+  { name: 'Base average', value: '113 candles' },
+  { name: 'Trend average', value: 'last 30 calendar days' },
+]
+
+/** The EMA Band preset's six script values. */
+export const EMA_VALUES: ValueView[] = [
+  { name: 'Band averages', value: '14 candles of highs and of lows' },
+  { name: 'Signal line', value: '5 candles of closes' },
+  { name: 'Trend candles', value: '30 minutes' },
+  { name: 'Trend average', value: '100 candles' },
+  { name: 'Lock switches on', value: 'at 2.5% profit' },
+  { name: 'Lock keeps', value: '65% of the best profit' },
+]
+
+/** ADC TF's newest accepted NIFTY message: Long for the 11:23 candle at 11:24:01, as D-404. */
+export function lastMessage(over: Partial<LastMessageView> = {}): LastMessageView {
+  return {
+    side: 'long',
+    candle_time: '2026-12-15T05:53:00Z',
+    received_at: '2026-12-15T05:54:01.214Z',
+    script_version: '2026-12-14.1',
+    decision_id: 404,
+    from_this_pc: false,
+    version_differs: false,
+    ...over,
+  }
+}
+
+/** ADC TF's NIFTY alert row: on time, 129 messages accepted today and 2 ignored as the same candle again. */
+export function alertRowView(over: Partial<AlertRowView> = {}): AlertRowView {
+  return {
+    alert_row_id: uuid(101),
+    exchange: 'NSE',
+    instrument: 'NIFTY',
+    name_in_messages: 'NIFTY',
+    kind: 'index',
+    listed: 'today',
+    picked: true,
+    added_at: '2026-12-14T11:03:12Z',
+    last: lastMessage(),
+    accepted_today: 129,
+    not_followed_today: 2,
+    not_followed: [
+      { received_at: '2026-12-15T05:50:01Z', outcome: 'ignored', reason: 'duplicate', candle_time: '2026-12-15T05:49:00Z', decision_id: 400 },
+      { received_at: '2026-12-15T04:37:03Z', outcome: 'ignored', reason: 'duplicate', candle_time: '2026-12-15T04:36:00Z', decision_id: 314 },
+    ],
+    light: { state: 'on_time' },
+    ...over,
+  }
+}
+
+/** A script copy of ADC TF, 2026-12-14.1, saved Mon 14 Dec at 16:35 IST. */
+export function scriptCopyView(over: Partial<ScriptCopyView> = {}): ScriptCopyView {
+  return { script_id: uuid(201), added_at: '2026-12-14T11:05:40Z', version: '2026-12-14.1', file_name: 'adc_tf.pine', bytes: 18_432, values: ADC_VALUES, ...over }
+}
+
+const history = (audit_id: number, at: string, event: string, what: string, detail: string): StrategyHistoryRow => ({ audit_id, at, event, what, detail })
+
+/** ADC TF, added from its preset on Mon 14 Dec at 16:31 IST, with its NIFTY alert and one script copy. */
+export function strategyView(over: Partial<StrategyView> = {}): StrategyView {
+  return {
+    strategy_id: uuid(1),
+    name: 'ADC TF',
+    preset: 'adc_tf',
+    candle_minutes: 1,
+    messages_per_day: 375,
+    last_candle: '15:29',
+    last_candle_minutes: 1,
+    sides: ['long', 'short', 'flat'],
+    alert_after_secs: 90,
+    square_off_after_secs: 300,
+    development: false,
+    added_at: '2026-12-14T11:01:05Z',
+    retired_at: null,
+    secret: { state: 'kept' },
+    rows: [alertRowView()],
+    not_mapped: [],
+    copies: [scriptCopyView()],
+    message_version: { version: '2026-12-14.1', since: '2026-12-15T03:46:01Z', matches_newest_copy: true },
+    history: [
+      history(14, '2026-12-14T11:05:40Z', 'strategy_script.added', 'Script copy added', '2026-12-14.1, 6 values'),
+      history(13, '2026-12-14T11:03:12Z', 'strategy_alert.added', 'Alert added', 'NIFTY (NSE), name in messages NIFTY'),
+      history(12, '2026-12-14T11:01:05Z', 'strategy.secret_made', 'Secret code made', 'kept in this computer’s key store'),
+      history(11, '2026-12-14T11:01:05Z', 'strategy.added', 'Strategy added', 'from the ADC TF preset: 1-minute candles; Long, Short, Flat; 1 min 30 s and 5 min'),
+    ],
+    ...over,
+  }
+}
+
+/** EMA Band: 10-minute candles, NIFTY and BANKNIFTY, both on time. */
+export function emaBandView(over: Partial<StrategyView> = {}): StrategyView {
+  return strategyView({
+    strategy_id: uuid(2),
+    name: 'EMA Band',
+    preset: 'ema_band',
+    candle_minutes: 10,
+    messages_per_day: 38,
+    last_candle: '15:25',
+    last_candle_minutes: 5,
+    alert_after_secs: 660,
+    square_off_after_secs: 1800,
+    added_at: '2026-12-14T11:11:02Z',
+    rows: [
+      alertRowView({
+        alert_row_id: uuid(102),
+        added_at: '2026-12-14T11:12:30Z',
+        last: lastMessage({ candle_time: '2026-12-15T05:35:00Z', received_at: '2026-12-15T05:45:02Z', decision_id: 389 }),
+        accepted_today: 12,
+        not_followed_today: 0,
+        not_followed: [],
+      }),
+      alertRowView({
+        alert_row_id: uuid(103),
+        instrument: 'BANKNIFTY',
+        name_in_messages: 'BANKNIFTY',
+        added_at: '2026-12-14T11:12:51Z',
+        last: lastMessage({ side: 'flat', candle_time: '2026-12-15T05:35:00Z', received_at: '2026-12-15T05:45:03Z', decision_id: 390 }),
+        accepted_today: 11,
+        not_followed_today: 1,
+        not_followed: [{ received_at: '2026-12-15T05:26:20Z', outcome: 'ignored', reason: 'late', candle_time: '2026-12-15T05:05:00Z', decision_id: null }],
+      }),
+    ],
+    copies: [scriptCopyView({ script_id: uuid(202), added_at: '2026-12-14T11:14:18Z', file_name: 'ema_band.pine', bytes: 9_216, values: EMA_VALUES })],
+    history: [history(21, '2026-12-14T11:11:02Z', 'strategy.added', 'Strategy added', 'from the EMA Band preset: 10-minute candles; Long, Short, Flat; 11 min and 30 min')],
+    ...over,
+  })
+}
+
+/** TREND 15: retired Mon 14 Dec at 16:58 IST, Long and Flat only, one NIFTY alert, no script copy. */
+export function trendView(over: Partial<StrategyView> = {}): StrategyView {
+  return strategyView({
+    strategy_id: uuid(3),
+    name: 'TREND 15',
+    preset: 'other',
+    candle_minutes: 15,
+    messages_per_day: 25,
+    last_candle: '15:15',
+    last_candle_minutes: 15,
+    sides: ['long', 'flat'],
+    alert_after_secs: 1200,
+    square_off_after_secs: 2700,
+    added_at: '2026-12-14T11:20:31Z',
+    retired_at: '2026-12-14T11:28:44Z',
+    rows: [alertRowView({ alert_row_id: uuid(104), added_at: '2026-12-14T11:22:10Z', last: null, accepted_today: 0, not_followed_today: 0, not_followed: [], light: { state: 'retired' } })],
+    copies: [],
+    message_version: null,
+    history: [
+      history(34, '2026-12-14T11:28:44Z', 'strategy.retired', 'Retired', 'its messages are rejected from now on'),
+      history(31, '2026-12-14T11:20:31Z', 'strategy.added', 'Strategy added', 'Other: 15-minute candles; Long and Flat; 20 min and 45 min'),
+    ],
+    ...over,
+  })
+}
+
+/** DEMO: made at start-up from the development settings; its messages come from "just send-alert". */
+export function demoView(over: Partial<StrategyView> = {}): StrategyView {
+  return strategyView({
+    strategy_id: uuid(4),
+    name: 'DEMO',
+    preset: 'other',
+    development: true,
+    added_at: '2026-12-15T03:10:12Z',
+    secret: { state: 'development' },
+    rows: [
+      alertRowView({
+        alert_row_id: uuid(105),
+        added_at: '2026-12-15T03:10:12Z',
+        last: lastMessage({ side: 'short', received_at: '2026-12-15T05:54:00Z', script_version: null, decision_id: 403, from_this_pc: true }),
+        accepted_today: 7,
+        not_followed_today: 2,
+        not_followed: [
+          { received_at: '2026-12-15T05:40:00Z', outcome: 'rejected', reason: 'wrong_secret', candle_time: '2026-12-15T05:39:00Z', decision_id: null },
+          { received_at: '2026-12-15T05:30:00Z', outcome: 'ignored', reason: 'duplicate', candle_time: '2026-12-15T05:29:00Z', decision_id: 371 },
+        ],
+      }),
+    ],
+    copies: [],
+    message_version: null,
+    history: [history(41, '2026-12-15T03:10:12Z', 'strategy.added', 'Made at start-up', 'from the development settings (APP_DEMO_SECRET)')],
+    ...over,
+  })
+}
+
+/** Add strategy's three presets (rule A5). */
+export const PRESETS: PresetView[] = [
+  { preset: 'adc_tf', label: 'ADC TF', name: 'ADC TF', candle_minutes: 1, sides: ['long', 'short', 'flat'], alert_after_secs: 90, square_off_after_secs: 300, values: ADC_VALUES },
+  { preset: 'ema_band', label: 'EMA Band', name: 'EMA Band', candle_minutes: 10, sides: ['long', 'short', 'flat'], alert_after_secs: 660, square_off_after_secs: 1800, values: EMA_VALUES },
+  { preset: 'other', label: 'Other', name: '', candle_minutes: null, sides: ['long', 'short', 'flat'], alert_after_secs: null, square_off_after_secs: null, values: [] },
+]
+
+/** The Strategies screen on Tue 15 Dec 2026 at 11:24:31 IST: ADC TF, EMA Band and the retired TREND 15. */
+export function strategiesView(over: Partial<StrategiesView> = {}): StrategiesView {
+  return {
+    as_of: '2026-12-15T05:54:31Z',
+    strategies: [strategyView(), emaBandView(), trendView()],
+    presets: PRESETS,
+    key_store: 'system',
+    receiver: '127.0.0.1:8443/hooks/tradingview',
+    market_open: true,
+    next_open: '2026-12-16T03:45:00Z',
+    ...over,
+  }
+}
+
+/** An instrument Add alert offers. */
+export function instrumentOption(over: Partial<InstrumentOption> = {}): InstrumentOption {
+  return { exchange: 'NSE', name: 'NIFTY', kind: 'index', picked: true, name_in_messages: 'NIFTY', ...over }
+}
+
+/** Today's list as Add alert offers it: three indices and two stocks. */
+export function instrumentOptions(over: Partial<InstrumentOptions> = {}): InstrumentOptions {
+  return {
+    list_day: '2026-12-15',
+    is_today: true,
+    instruments: [
+      instrumentOption(),
+      instrumentOption({ name: 'BANKNIFTY', name_in_messages: 'BANKNIFTY' }),
+      instrumentOption({ name: 'FINNIFTY', name_in_messages: 'FINNIFTY', picked: false }),
+      instrumentOption({ exchange: 'BSE', name: 'SENSEX', name_in_messages: 'SENSEX' }),
+      instrumentOption({ name: 'RELIANCE', kind: 'stock', picked: false, name_in_messages: 'RELIANCE' }),
+    ],
     ...over,
   }
 }

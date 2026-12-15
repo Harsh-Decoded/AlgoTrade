@@ -30,6 +30,20 @@ describe('reasonWords', () => {
     expect(why('invalid_side')).toBe('bad side')
     expect(why('something_new')).toBe('something new')
   })
+  it('words the checks of strategies and their alert rows (brief ALG-7 rules C3 to C7)', () => {
+    expect(why('retired_strategy')).toBe('retired strategy')
+    expect(why('no_secret_code')).toBe('secret code not on this PC')
+    expect(why('side_not_sent')).toBe('side not sent')
+    expect(why('not_mapped')).toBe('not mapped')
+    expect(why('not_on_candles')).toBe('not on the strategy’s candles')
+    expect(why('candle_not_finished')).toBe('candle not finished')
+    expect(why('late')).toBe('late')
+    expect(why('missing_script_version')).toBe('no script version')
+    expect(why('invalid_script_version')).toBe('bad script version')
+    expect(why('missing_side_since')).toBe('no side since')
+    expect(why('invalid_side_since_price')).toBe('bad side since price')
+    expect(why('missing_previous_side')).toBe('no previous side')
+  })
 })
 
 describe('resultOf and eventLine', () => {
@@ -48,5 +62,9 @@ describe('resultOf and eventLine', () => {
     const wrong = receipt({ outcome: 'rejected', reason: 'wrong_secret' })
     expect(resultOf(wrong)).toEqual({ badge: 'Rejected', tone: 'destructive', why: 'wrong secret code' })
     expect(eventLine(wrong)).toBe('alert rejected, wrong secret code')
+  })
+  it('names the strategy and instrument a rejected alert named', () => {
+    expect(eventLine(receipt({ outcome: 'rejected', reason: 'not_mapped', strategy: 'ADC TF', instrument: 'BANKNIFTY' }))).toBe('alert rejected, ADC TF BANKNIFTY not mapped')
+    expect(eventLine(receipt({ outcome: 'rejected', reason: 'wrong_secret', strategy: 'ADC TF', instrument: null }))).toBe('alert rejected, ADC TF wrong secret code')
   })
 })

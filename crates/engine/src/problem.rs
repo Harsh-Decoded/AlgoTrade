@@ -49,6 +49,7 @@ const fn status_phrase(status: u16) -> &'static str {
         404 => "Not Found",
         409 => "Conflict",
         413 => "Content Too Large",
+        422 => "Unprocessable Content",
         500 => "Internal Server Error",
         503 => "Service Unavailable",
         _ => "Error",

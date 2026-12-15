@@ -150,7 +150,7 @@ async fn handle_alert(
 /// Database down: answer 503 and keep the alert in the app log only (decision 0023, pick 2).
 fn refuse(state: &ReceiverState, arrival: &Arrival, request: &Body) -> Response {
     let stored = match request {
-        Body::Read(bytes) => body::read(bytes, &state.intake.strategies.secret_values()).stored,
+        Body::Read(bytes) => body::read(bytes, &state.intake.book().secret_values()).stored,
         Body::TooLarge => body::too_large_body(),
     };
     tracing::warn!(
@@ -203,6 +203,7 @@ mod tests {
     use crate::clock::SystemClock;
     use crate::events::EventBus;
     use crate::platform::config::TradingMode;
+    use crate::signals::intake::NoticeGates;
     use crate::signals::strategies::StrategyBook;
 
     #[tokio::test]
@@ -212,12 +213,14 @@ mod tests {
         let (decisions, _queue) = mpsc::channel(1);
         let bus = EventBus::new();
         let mut events = bus.subscribe();
+        let (_book, strategies) = watch::channel(Arc::new(StrategyBook::default()));
         let intake = Arc::new(IntakeContext {
             pool,
-            strategies: StrategyBook::default(),
+            strategies,
             mode: TradingMode::Paper,
             bus,
             decisions,
+            notices: Arc::new(std::sync::Mutex::new(NoticeGates::default())),
         });
         let down = DatabaseHealth::Down { since: jiff::Timestamp::now(), problem: "connection refused".to_owned() };
         let (_keep, health) = watch::channel(down);

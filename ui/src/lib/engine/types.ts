@@ -26,7 +26,11 @@ export type ReceiptRow = {
   receipt_id: string
   received_at: string
   outcome: Outcome
-  /** accepted, duplicate, older_candle, wrong_secret, unknown_strategy, invalid_json, body_too_large, missing_<field>, invalid_<field> */
+  /**
+   * accepted; ignored: duplicate, older_candle, not_on_candles, candle_not_finished, late; rejected: unknown_strategy,
+   * retired_strategy, wrong_secret, no_secret_code, side_not_sent, not_mapped, invalid_json, body_too_large,
+   * missing_<field>, invalid_<field>
+   */
   reason: string
   strategy: string | null
   instrument: string | null
@@ -60,8 +64,12 @@ export type EngineEvent =
   | { kind: 'instruments' }
   | { kind: 'accounts'; status: AccountsStatus }
   | { kind: 'accounts_log'; row: SessionLogRow }
-  | { kind: 'notice'; level: 'warning' | 'error'; title: string; text: string; at: string }
+  | { kind: 'notice'; level: 'warning' | 'error'; title: string; text: string; at: string; link: NoticeLink | null }
+  | { kind: 'strategies' }
   | BrokerReadEvent
+
+/** An in-app alert's button: its words and the app page it opens ("/strategies?strategy=…&add_alert=NIFTY"). */
+export type NoticeLink = { label: string; href: string }
 
 // ---- Market Data and instruments (brief ALG-5 part 5b). Dates are "2026-12-14" (IST calendar days); prices and
 // strike gaps are decimal strings such as "24238.65", never binary floats (standard 5.14).
@@ -567,3 +575,128 @@ export type BrokerReadEvent = {
   failed: string | null
   next_try_at: string | null
 }
+
+// ---- Strategies and the alert mapping (brief ALG-7 part 7a). A strategy's secret code never reaches the window: the
+// view says only where it stands, and "Copy secret code" puts it on the clipboard from the engine.
+
+/** A side as the engine names it. */
+export type SideName = 'long' | 'short' | 'flat'
+
+/** What Add strategy started from (rule A5). */
+export type PresetName = 'adc_tf' | 'ema_band' | 'other'
+
+/** Where a strategy's secret code stands; never the code itself (rule A10). */
+export type SecretState = { state: 'kept' } | { state: 'missing' } | { state: 'unreadable'; problem: string } | { state: 'development' }
+
+/** Whether the instrument list holds an alert row's instrument. */
+export type Listing = 'today' | 'last_list' | 'not_listed' | 'no_list'
+
+export type LastMessageView = {
+  side: string
+  candle_time: string
+  received_at: string
+  script_version: string | null
+  decision_id: number
+  /** sent from this PC (127.0.0.1), such as by "just send-alert" */
+  from_this_pc: boolean
+  /** rule E4: its script version is not the newest copy's */
+  version_differs: boolean
+}
+
+export type NotFollowedView = { received_at: string; outcome: 'ignored' | 'rejected'; reason: string; candle_time: string | null; decision_id: number | null }
+
+/** Rule D4: an alert row's on-time light. */
+export type RowLightView = { state: 'market_closed' } | { state: 'on_time' } | { state: 'quiet'; last_today: string | null } | { state: 'retired' }
+
+/** One alert row (rule D3). */
+export type AlertRowView = {
+  alert_row_id: string
+  exchange: Exchange
+  instrument: string
+  name_in_messages: string
+  /** from the latest instrument list; null when that list does not hold it */
+  kind: 'index' | 'stock' | null
+  listed: Listing
+  picked: boolean
+  added_at: string
+  last: LastMessageView | null
+  accepted_today: number
+  not_followed_today: number
+  /** the newest few of today's messages that were not followed, newest first */
+  not_followed: NotFollowedView[]
+  light: RowLightView
+}
+
+/** Rule C4: an instrument its messages named today without an alert row. */
+export type NotMappedView = { instrument: string; count: number; last_at: string }
+
+export type ValueView = { name: string; value: string }
+
+export type ScriptCopyView = { script_id: string; added_at: string; version: string; file_name: string | null; bytes: number; values: ValueView[] }
+
+/** Rule E4: the script version its newest accepted message named. */
+export type MessageVersionView = { version: string; since: string; matches_newest_copy: boolean }
+
+/** One line of a strategy's history, from the audit log; never the secret code. */
+export type StrategyHistoryRow = { audit_id: number; at: string; event: string; what: string; detail: string }
+
+export type StrategyView = {
+  strategy_id: string
+  name: string
+  preset: PresetName
+  candle_minutes: number
+  /** rule A7: the messages expected per day and the day's last candle, by its start ("15:29") */
+  messages_per_day: number
+  last_candle: string
+  /** shorter than a candle when the session ends first (EMA Band's 15:25 candle lasts 5 minutes) */
+  last_candle_minutes: number
+  /** in the order long, short, flat */
+  sides: SideName[]
+  alert_after_secs: number
+  square_off_after_secs: number
+  development: boolean
+  added_at: string
+  retired_at: string | null
+  secret: SecretState
+  rows: AlertRowView[]
+  not_mapped: NotMappedView[]
+  /** newest first; the first is in use (rule E3) */
+  copies: ScriptCopyView[]
+  message_version: MessageVersionView | null
+  /** newest first */
+  history: StrategyHistoryRow[]
+}
+
+/** A preset of Add strategy (rule A5); Other leaves the name, candle length and times empty. */
+export type PresetView = {
+  preset: PresetName
+  label: string
+  name: string
+  candle_minutes: number | null
+  sides: SideName[]
+  alert_after_secs: number | null
+  square_off_after_secs: number | null
+  values: ValueView[]
+}
+
+/** The Strategies screen. */
+export type StrategiesView = {
+  as_of: string
+  /** the DEMO strategy first, then active strategies oldest first, then retired ones, the latest retired first */
+  strategies: StrategyView[]
+  presets: PresetView[]
+  key_store: 'system' | 'memory'
+  /** where the local receiver listens, "127.0.0.1:8443/hooks/tradingview" */
+  receiver: string
+  market_open: boolean
+  next_open: string
+}
+
+/** A script copy with its text (View, rule E3). */
+export type ScriptText = ScriptCopyView & { strategy_id: string; in_use: boolean; text: string }
+
+/** An instrument Add alert offers (rule D2). */
+export type InstrumentOption = { exchange: Exchange; name: string; kind: 'index' | 'stock'; picked: boolean; name_in_messages: string }
+
+/** The instruments Add alert offers: the latest list's; `list_day` null when no list was ever downloaded. */
+export type InstrumentOptions = { list_day: Day | null; is_today: boolean; instruments: InstrumentOption[] }

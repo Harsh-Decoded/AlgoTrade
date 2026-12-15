@@ -33,6 +33,15 @@ impl Side {
             Side::Flat => "flat",
         }
     }
+
+    /// The word the plan and the alert messages use: Long, Short or Flat.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Side::Long => "Long",
+            Side::Short => "Short",
+            Side::Flat => "Flat",
+        }
+    }
 }
 
 impl fmt::Display for Side {
@@ -89,6 +98,14 @@ mod tests {
         assert_eq!(Side::parse("Long"), Ok(Side::Long));
         assert_eq!(Side::parse(" SHORT "), Ok(Side::Short));
         assert_eq!(Side::parse("flat"), Ok(Side::Flat));
+    }
+
+    #[test]
+    fn each_side_has_the_plans_word_and_reads_back_from_it() {
+        for side in [Side::Long, Side::Short, Side::Flat] {
+            assert_eq!(Side::parse(side.label()), Ok(side));
+        }
+        assert_eq!(Side::Flat.label(), "Flat");
     }
 
     #[test]

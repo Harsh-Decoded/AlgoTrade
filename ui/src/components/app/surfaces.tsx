@@ -1,7 +1,9 @@
 // Boxes with an app-specific ground or edge, each wrapped over its stock shadcn component (components/ui stays as
-// shadcn ships it): the alert callouts and the shell's page panel.
+// shadcn ships it): the alert callouts, the shell's page panel and the dialog box that scrolls when it is taller than
+// the window.
 import type { ComponentProps } from 'react'
 import { Alert } from '@/components/ui/alert'
+import { DialogContent } from '@/components/ui/dialog'
 import { SidebarInset } from '@/components/ui/sidebar'
 import { cn } from '@/lib/utils'
 
@@ -21,4 +23,10 @@ export function DangerAlert({ className, ...props }: ComponentProps<typeof Alert
  */
 export function PagePanel({ className, ...props }: ComponentProps<typeof SidebarInset>) {
   return <SidebarInset className={cn('overflow-clip rounded-xl', className)} {...props} />
+}
+
+/** A dialog box that scrolls inside the window when it is taller than the window (a long form on a 1366 x 768 screen,
+ *  less the taskbar), so its heading and buttons stay reachable. The stock box is centred and would be cut at both ends. */
+export function TallDialogContent({ className, ...props }: ComponentProps<typeof DialogContent>) {
+  return <DialogContent className={cn('max-h-[calc(100dvh-2rem)] overflow-y-auto', className)} {...props} />
 }

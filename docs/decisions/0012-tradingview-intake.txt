@@ -1,6 +1,6 @@
 DECISION 0012: tradingview intake
 DATE: 2026-12-14
-STATUS: accepted
+STATUS: accepted; the tunnel superseded by decision 0030 (2026-12-15)
 DECIDED BY: Smit (owner)
 
 DECISION:

@@ -516,7 +516,7 @@ impl Service {
 
     /// An in-app alert (rules K4, K7, L7 and L8).
     pub fn alert(&self, level: words::AlertLevel, title: String, text: String) {
-        self.deps.bus.publish(EngineEvent::Notice { level: level.as_str(), title, text, at: self.now() });
+        self.deps.bus.publish(EngineEvent::Notice { level: level.as_str(), title, text, at: self.now(), link: None });
     }
 
     pub fn publish(&mut self) {

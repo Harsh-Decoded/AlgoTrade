@@ -28,6 +28,7 @@ use crate::platform::config::TradingMode;
 use crate::platform::db;
 use crate::problem::Problem;
 use crate::signals::receiver::ReceiverHandle;
+use crate::strategies::Strategies;
 
 /// How long shutdown waits for queued decisions.
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
@@ -68,6 +69,7 @@ struct Inner {
     calendar: Arc<Calendar>,
     market_data: MarketData,
     accounts: Accounts,
+    strategies: Strategies,
     running: Mutex<Option<Running>>,
 }
 
@@ -95,6 +97,7 @@ pub(crate) struct Parts {
     pub calendar: Arc<Calendar>,
     pub market_data: MarketData,
     pub accounts: Accounts,
+    pub strategies: Strategies,
     pub running: Running,
 }
 
@@ -112,6 +115,7 @@ impl Engine {
                 calendar: parts.calendar,
                 market_data: parts.market_data,
                 accounts: parts.accounts,
+                strategies: parts.strategies,
                 running: Mutex::new(Some(parts.running)),
             }),
         }
@@ -147,6 +151,11 @@ impl Engine {
     /// The client accounts, their daily broker login and sessions (brief ALG-6 part 6a).
     pub fn accounts(&self) -> &Accounts {
         &self.inner.accounts
+    }
+
+    /// The strategies, their alert rows and script copies (brief ALG-7 part 7a).
+    pub fn strategies(&self) -> &Strategies {
+        &self.inner.strategies
     }
 
     /// The time on the engine's clock.

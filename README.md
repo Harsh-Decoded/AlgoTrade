@@ -34,7 +34,10 @@ end-to-end test on Windows needs Microsoft Edge Driver of the same version as Ed
     just fake-xts   # a pretend XTS (Market Data, client account login and book) on 127.0.0.1:18080
 
 `just send-alert --same` repeats the last alert (ignored as a duplicate), `--wrong-secret`
-is rejected, `--side short|flat` changes the side. `just db-down` stops the database.
+is rejected, `--side short|flat` changes the side, `--late` and `--early` send a late or an
+unfinished candle. For a strategy added under Trading > Strategies (Ctrl+6),
+`just send-alert --strategy "ADC TF" --secret` asks for its secret code (paste it after Copy);
+every option is in `docs/alerts/ALERT_MESSAGE.txt`. `just db-down` stops the database.
 `just fake-xts` prints the server address, key and secret to enter in the app under
 Connections > Market Data, and the keys and made-up users for Connections > Client accounts:
 "Log in" opens its pretend login page in the login window; Connections > Interactive API then
@@ -59,7 +62,8 @@ folder named in `brand/brand.json` (Linux `~/.local/share/<folder>`, Windows
                     # row, sets up Market Data against the pretend XTS, opens Instruments,
                     # sees live prices on the Market Data screen and the header, runs Check now,
                     # adds a client account that logs in through the login window and
-                    # shows its margin, order book and positions on Interactive API
+                    # shows its margin, order book and positions on Interactive API, adds a
+                    # strategy with an alert and sees messages counted on its row
     just check      # everything before a commit: format, lint, types, tests, build,
                     # licence and advisory checks, secret scan
 
@@ -68,8 +72,9 @@ There is no hosted CI (decision 0014): run `just check` before every commit.
 ## Layout
 
     crates/domain    pure trading rules (no I/O); docs/rules/trading-rules.txt lists them
-    crates/engine    settings, logging, database, alert receiver, decisions, audit, Market Data,
-                     daily instrument list, trading calendar (calendar/<year>.toml), client
+    crates/engine    settings, logging, database, alert receiver and its message checks,
+                     strategies and their alert rows, decisions, audit, Market Data, daily
+                     instrument list, trading calendar (calendar/<year>.toml), client
                      accounts, the daily broker login and the broker's margin, order book and
                      positions (read-only)
     src-tauri        desktop shell: window, start-up checks, the broker's login window, commands
@@ -81,7 +86,8 @@ There is no hosted CI (decision 0014): run `just check` before every commit.
                      development and tests
     brand            product name and logo: the only place the visible brand lives
     config           example settings
-    docs             decisions, designs, the trading rule list and XTS notes (docs/xts)
+    docs             decisions, designs, the trading rule list, XTS notes (docs/xts) and the
+                     alert message for the script author (docs/alerts)
     .agent           standard, project addendum, project memory, feature briefs
 
 To rename the product, follow `brand/README.txt`.

@@ -1,12 +1,14 @@
-// The Dashboard's health signals (decision 0023, pick 7): the database, the alert receiver, Market Data (brief ALG-5,
-// with the time of the newest spot price while prices are fresh) and the Interactive API (brief ALG-6 part 6b: the
-// client accounts' sessions). Each is a name and its state in words on its tone; the detail shows on hover and is read
+// The Dashboard's health signals (decision 0023, pick 7): the database, the alert receiver (brief ALG-7 rule H1: "This
+// PC only" while no alert address is saved, red while alerts are refused), Market Data (brief ALG-5, with the time of
+// the newest spot price while prices are fresh) and the Interactive API (brief ALG-6 part 6b: the client accounts'
+// sessions). Each is a name and its state in words on its tone; the detail shows on hover and is read
 // out with the name.
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { StatusBadge, type Tone } from '@/components/app/badges'
 import { interactiveSignal } from '@/components/app/brokerWords'
 import { marketDataSignal } from '@/components/app/marketWords'
 import type { AccountsStatus, Health, MarketDataStatus } from '@/lib/engine/types'
+import { hostPort } from '@/lib/engine/words'
 import { fmtClock } from '@/lib/format'
 
 type Signal = { name: string; word: string; tone: Tone; detail: string }
@@ -28,8 +30,8 @@ export function signalsOf(
       : { name: 'Database', word: 'Down', tone: 'destructive', detail: `Not reachable since ${fmtClock(db.since)}: ${db.problem}` }
   const receiver: Signal =
     health.receiver === 'listening'
-      ? { name: 'Alert receiver', word: 'Listening', tone: 'success', detail: health.receiver_address }
-      : { name: 'Alert receiver', word: 'Refusing alerts', tone: 'warning', detail: 'Alerts are refused until the database is back' }
+      ? { name: 'Alert receiver', word: 'This PC only', tone: 'neutral', detail: `Listening on ${hostPort(health.receiver_address)} only` }
+      : { name: 'Alert receiver', word: 'Refusing alerts', tone: 'destructive', detail: 'The database is not reachable' }
   return [database, receiver, { name: 'Market Data', ...marketDataSignal(marketData, newestPrice) }, { name: 'Interactive API', ...interactiveSignal(accounts) }]
 }
 

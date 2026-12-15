@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TradingView alerts: approved preview v1 (2026-12-15)</title>
+<!-- The chat widget took these light-theme colours from its host page; they are set here so the file opens on its own. -->
+<style>:root{--text-primary:#1f1f1f;--text-secondary:#5f6368;--text-muted:#80868b;--text-accent:#1967d2;--text-success:#188038;--text-warning:#b06000;--text-danger:#d93025;--border:#dadce0;--surface-1:#ffffff;--surface-0:#f8f9fa}body{margin:16px;background:#fff}</style>
+</head>
+<body>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.3.0/latin-400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.3.0/latin-500.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.3.0/latin-600.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/roboto-mono@5.3.0/latin-400.css">
+<style>
+#atv{font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:var(--text-primary);font-size:13px;line-height:1.45}
+#atv *{box-sizing:border-box}
+#atv svg.ic{width:16px;height:16px;flex:none;display:inline-block;vertical-align:middle}
+#atv svg.ic *{fill:none!important;stroke:currentColor!important}
+#atv svg.s12{width:12px;height:12px}#atv svg.s14{width:14px;height:14px}
+#atv .ctl{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:0 0 8px}
+#atv .ctl.try{margin:8px 0 0}
+#atv .grp{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+#atv .l{color:var(--text-secondary);font-size:12px;margin-right:2px}
+#atv button.chip{font:inherit;font-size:12px;line-height:1.3;padding:3px 9px;border-radius:999px;border:1px solid var(--border);background:transparent;color:var(--text-secondary);cursor:pointer;margin:0}
+#atv button.chip:hover{color:var(--text-primary)}
+#atv button.chip[aria-pressed=true]{background:color-mix(in srgb,var(--text-accent) 14%,transparent);border-color:color-mix(in srgb,var(--text-accent) 55%,transparent);color:var(--text-primary)}
+#atv .stage{position:relative;overflow:hidden;border-radius:10px;border:1px solid var(--border)}
+#atv .stage.real{overflow:auto}
+#atv .note{margin:8px 0 0;color:var(--text-secondary);font-size:12px}
+/* the app window: theme roles mapped onto this chat's colours */
+#atv .cv{--fg:var(--text-primary);--mf:var(--text-secondary);--ff:var(--text-muted);--pr:var(--text-accent);--ok:var(--text-success);--wa:var(--text-warning);--er:var(--text-danger);--bd:var(--border);
+ --card:var(--surface-1);--page:color-mix(in srgb,var(--text-primary) 4%,var(--surface-1));--ground:color-mix(in srgb,var(--text-primary) 10%,var(--surface-1));
+ --mut:color-mix(in srgb,var(--text-primary) 7%,var(--surface-1));--edge:color-mix(in srgb,var(--text-primary) 45%,transparent);--pfg:var(--surface-1);
+ --hov:color-mix(in srgb,var(--text-primary) 8%,transparent);--scrim:color-mix(in srgb,var(--text-primary) 22%,transparent);--lookL:var(--surface-1);--lookD:var(--text-primary);
+ --ring:color-mix(in srgb,var(--text-primary) 11%,transparent);--shadow:color-mix(in srgb,var(--text-primary) 16%,transparent);
+ position:relative;transform-origin:0 0;overflow:hidden;font-size:12px;line-height:1.5;color:var(--fg);background:var(--ground);display:flex}
+#atv .cv[data-mode=dark]{--card:color-mix(in srgb,var(--text-primary) 8%,var(--surface-1));--page:color-mix(in srgb,var(--text-primary) 4%,var(--surface-1));--ground:var(--surface-1);
+ --mut:color-mix(in srgb,var(--text-primary) 12%,var(--surface-1));--scrim:color-mix(in srgb,var(--surface-1) 62%,transparent);--lookL:var(--text-primary);--lookD:var(--surface-1);--shadow:color-mix(in srgb,var(--surface-1) 70%,transparent)}
+#atv .cv .mono{font-family:'Roboto Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums slashed-zero}
+#atv .cv .mf{color:var(--mf)}#atv .cv .ff{color:var(--ff)}
+#atv .cv .sp{flex:1}
+#atv .cv .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+#atv .cv .app{display:flex;width:100%;height:100%;position:relative}
+#atv .cv .mark{width:32px;height:32px;border-radius:9px;background:var(--pr);color:var(--pfg);display:flex;align-items:center;justify-content:center;flex:none}
+#atv .cv .mark svg.ic{width:20px;height:20px}
+#atv .cv .ib{width:32px;height:32px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;color:var(--fg);cursor:pointer;flex:none;position:relative}
+#atv .cv .ib:hover,#atv .cv .ib.act{background:var(--hov)}
+#atv .cv .ib.sm{width:28px;height:28px}
+#atv .cv .ib.xs{width:20px;height:20px;border-radius:4px}#atv .cv .ib.xs svg.ic{width:12px;height:12px}
+/* sidebar: rail and full list */
+#atv .cv .rail{width:66px;flex:none;display:flex;flex-direction:column;align-items:center;padding:8px 0;position:relative;z-index:5}
+#atv .cv .groups{margin:auto 0;display:flex;flex-direction:column;gap:14px;width:100%}
+#atv .cv .gb{display:flex;flex-direction:column;align-items:center;gap:4px;padding:4px 0;cursor:pointer;position:relative}
+#atv .cv .pill{width:48px;height:28px;border-radius:999px;display:flex;align-items:center;justify-content:center;color:var(--fg)}
+#atv .cv .pill svg.ic{width:20px;height:20px}
+#atv .cv .gb:hover .pill,#atv .cv .gb.open .pill{background:var(--hov)}
+#atv .cv .gb.on .pill{background:var(--pr);color:var(--pfg)}
+#atv .cv .gl{font-size:10.2px;line-height:1.2;color:var(--fg)}
+#atv .cv .gb.on .gl{color:var(--pr);font-weight:500}
+#atv .cv .full{width:256px;flex:none;display:flex;flex-direction:column;padding:8px;gap:8px}
+#atv .cv .brand{display:flex;align-items:center;gap:8px;padding:4px}
+#atv .cv .bn{display:grid;line-height:1.25}#atv .cv .bn b{font-size:14px;font-weight:500}#atv .cv .bn small{font-size:12px;color:var(--mf)}
+#atv .cv .glist{flex:1;overflow:hidden;display:flex;flex-direction:column;gap:1px}
+#atv .cv .gh{display:flex;align-items:center;height:28px;padding:0 8px;color:var(--mf);margin-top:6px}
+#atv .cv .gh svg.ic{margin-left:auto;width:14px;height:14px}
+#atv .cv .mi{height:30px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:6px;white-space:nowrap;position:relative;cursor:default}
+#atv .cv .mi.pg{height:28px}
+#atv .cv .mi:hover,#atv .cv .mi.hl{background:var(--hov)}
+#atv .cv .mi.on,#atv .cv .mi.on:hover{background:var(--pr);color:var(--pfg)}
+#atv .cv .mi.dis{opacity:.5}
+#atv .cv .mi.er{color:var(--er)}
+#atv .cv .mi .k{margin-left:auto;color:var(--mf);font-size:11px}
+#atv .cv .mh{padding:6px 8px 3px;font-size:11px;color:var(--mf)}
+#atv .cv .sep{height:1px;background:var(--bd);margin:4px -4px}
+#atv .cv .foot{padding:4px}#atv .cv .foot.f{padding:0}
+/* top bar */
+#atv .cv .col{flex:1;min-width:0;display:flex;flex-direction:column}
+#atv .cv .tb{height:40px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px;position:relative;z-index:6}
+#atv .cv .tick{display:flex;gap:6px;align-items:baseline;white-space:nowrap}
+#atv .cv .tick .tl{color:var(--mf)}#atv .cv .tick .tv{color:var(--ff);margin-right:14px}
+#atv .cv .acct{height:28px;width:180px;display:flex;align-items:center;gap:6px;padding:0 8px;border:1px solid var(--bd);border-radius:6px;color:var(--mf);opacity:.75}
+#atv .cv .acct .chev{margin-left:auto}
+#atv .cv .lights{display:flex;gap:2px}
+#atv .cv .lt{height:28px;display:inline-flex;align-items:center;gap:5px;padding:0 7px;border-radius:6px;cursor:default}
+#atv .cv .lt:hover{background:var(--hov)}
+#atv .cv .lt svg.ic{width:14px;height:14px}
+#atv .cv .lt.ok svg.ic{color:var(--ok)}#atv .cv .lt.off svg.ic{color:var(--ff)}#atv .cv .lt.warn svg.ic{color:var(--wa)}#atv .cv .lt.bad svg.ic{color:var(--er)}
+#atv .cv .paper{height:26px;display:inline-flex;align-items:center;padding:0 12px;border:1.5px dashed var(--edge);border-radius:6px;background:var(--mut);font-weight:600;letter-spacing:.08em;font-size:12px;color:var(--fg)}
+#atv .cv .paper.sm{height:22px;padding:0 8px;font-size:11px}
+/* page panel */
+#atv .cv .panel{flex:1;min-height:0;margin-right:8px;border-radius:14px;background:var(--page);overflow:hidden;display:flex;flex-direction:column}
+#atv .cv .scroll{flex:1;min-height:0;overflow:hidden}
+#atv .cv .dash{max-width:1280px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:16px}
+#atv .cv .badge{height:18px;display:inline-flex;align-items:center;padding:0 8px;border-radius:999px;font-size:10px;font-weight:500;white-space:nowrap;line-height:1}
+#atv .cv .badge.ok{background:color-mix(in srgb,var(--ok) 13%,transparent);color:var(--ok)}
+#atv .cv .badge.wa{background:color-mix(in srgb,var(--wa) 13%,transparent);color:var(--wa)}
+#atv .cv .badge.er{background:color-mix(in srgb,var(--er) 11%,transparent);color:var(--er)}
+#atv .cv .badge.nt{background:color-mix(in srgb,var(--fg) 8%,transparent);color:var(--fg)}
+#atv .cv .card{background:var(--card);border-radius:10px;box-shadow:0 0 0 1px var(--ring);padding:16px 0 4px;display:flex;flex-direction:column;gap:12px}
+#atv .cv .ch{padding:0 16px;display:grid;grid-template-columns:1fr auto;gap:3px 16px}
+#atv .cv .ct{font-size:14px;font-weight:500}
+#atv .cv .cd{color:var(--mf);grid-column:1}
+#atv .cv .ca{grid-row:1/3;grid-column:2;display:flex;gap:14px;align-items:center;color:var(--mf)}
+#atv .cv .ca .mono{color:var(--fg)}
+#atv .cv .wa-t{color:var(--wa)}#atv .cv .er-t{color:var(--er);display:inline-flex;align-items:center;gap:5px}
+#atv .cv table.t{width:100%;border-collapse:collapse;font-size:12px}
+#atv .cv .t th{font-weight:500;color:var(--mf);text-align:left;height:30px;padding:0 10px;border-bottom:1px solid var(--bd);white-space:nowrap;background:transparent}
+#atv .cv .t td{height:31px;padding:0 10px;border-bottom:1px solid var(--bd);white-space:nowrap;background:transparent}
+#atv .cv .t th:first-child,#atv .cv .t td:first-child{padding-left:16px}
+#atv .cv .t th:last-child,#atv .cv .t td:last-child{padding-right:16px}
+#atv .cv .t tr:last-child td{border-bottom:none}
+#atv .cv .t .r{text-align:right}
+#atv .cv .t.stale tbody{opacity:.62}
+/* status bar */
+#atv .cv .sb{height:28px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px;white-space:nowrap;position:relative;z-index:6}
+/* banner, buttons */
+#atv .cv .ban{margin:0 8px 8px 0;border-radius:10px;border:1px solid color-mix(in srgb,var(--er) 35%,transparent);background:var(--card);color:var(--er);padding:10px 12px;display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:start}
+#atv .cv .ban .bt{font-weight:500}#atv .cv .ban .bd{color:color-mix(in srgb,var(--er) 80%,var(--fg))}
+#atv .cv .btn{height:28px;display:inline-flex;align-items:center;gap:5px;padding:0 10px;border-radius:6px;border:1px solid var(--bd);background:var(--card);color:var(--fg);font-weight:500;cursor:default;white-space:nowrap}
+#atv .cv .btn.sm{height:24px;padding:0 8px}
+#atv .cv .btn.pri{background:var(--pr);color:var(--pfg);border-color:transparent}
+#atv .cv .btn.gh{border-color:transparent;background:transparent}
+/* overlays */
+#atv .cv .scrim{position:absolute;inset:0;background:var(--scrim);z-index:20}
+#atv .cv .pop{position:absolute;z-index:30;background:var(--card);color:var(--fg);border-radius:10px;box-shadow:0 0 0 1px var(--ring),0 10px 28px var(--shadow);padding:4px;text-align:left}
+#atv .cv .dlg{position:absolute;z-index:30;left:50%;top:96px;transform:translateX(-50%);width:560px;background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--ring),0 16px 40px var(--shadow);overflow:hidden}
+#atv .cv .si{height:44px;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid var(--bd);font-size:13px}
+#atv .cv .sl{padding:4px}
+#atv .cv .sf{padding:8px 14px;border-top:1px solid var(--bd);font-size:11px}
+#atv .cv .sh-h{padding:16px;display:flex;flex-direction:column;gap:2px;position:relative}
+#atv .cv .sh-t{font-size:14px;font-weight:500}
+#atv .cv .sh-b{padding:0 16px 16px;display:flex;flex-direction:column;gap:14px;overflow:hidden}
+
+#atv .cv .pgs{flex:1;min-height:0;overflow:auto}
+#atv .cv .pg{max-width:1280px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:16px}
+#atv .cv .phd{display:flex;align-items:flex-start;gap:16px}
+#atv .cv .phd h1{font-size:18px;font-weight:600;margin:0 0 2px;line-height:1.3}
+#atv .cv .acts{margin-left:auto;display:flex;gap:6px;align-items:center;flex:none}
+#atv .cv .g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:stretch}
+#atv .cv .g2{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px;align-items:start}
+#atv .cv .g2e{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+#atv .cv .kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:7px 14px;padding:0 16px 12px;margin:0}
+#atv .cv .kv dt{color:var(--mf);margin:0}
+#atv .cv .kv dd{margin:0;min-width:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#atv .cv .meter{display:block;position:relative;height:6px;border-radius:3px;background:var(--mut);overflow:hidden;width:120px}
+#atv .cv .meter i,#atv .cv .meter b{position:absolute;left:0;top:0;bottom:0}
+#atv .cv .meter i{background:var(--pr)}
+#atv .cv .meter b{background:color-mix(in srgb,var(--pr) 35%,transparent)}
+#atv .cv .meter.wa i{background:var(--wa)}
+#atv .cv .meter.wa b{background:color-mix(in srgb,var(--wa) 40%,transparent)}
+#atv .cv .pban{border-radius:10px;border:1px solid color-mix(in srgb,var(--er) 35%,transparent);background:var(--card);color:var(--er);padding:10px 12px;display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:start}
+#atv .cv .pban .bt{font-weight:500}
+#atv .cv .pban .bd{color:color-mix(in srgb,var(--er) 75%,var(--fg))}
+#atv .cv .pban.wa{border-color:color-mix(in srgb,var(--wa) 45%,transparent);color:var(--wa)}
+#atv .cv .pban.wa .bd{color:color-mix(in srgb,var(--wa) 70%,var(--fg))}
+#atv .cv .pban svg.ic{margin-top:1px}
+#atv .cv .msg{display:grid;grid-template-columns:auto 1fr;gap:8px;padding:10px 12px;border-radius:8px;background:color-mix(in srgb,var(--er) 8%,transparent);color:color-mix(in srgb,var(--er) 80%,var(--fg))}
+#atv .cv .msg>svg.ic{color:var(--er);margin-top:1px}
+#atv .cv .msg.wa{background:color-mix(in srgb,var(--wa) 10%,transparent);color:color-mix(in srgb,var(--wa) 70%,var(--fg))}
+#atv .cv .msg.wa>svg.ic{color:var(--wa)}
+#atv .cv .msg.in{background:var(--mut);color:var(--fg)}
+#atv .cv .msg.in>svg.ic{color:var(--mf)}
+#atv .cv .msg b{font-weight:500}
+#atv .cv .mx{margin:0 16px}
+#atv .cv .form{display:flex;flex-direction:column;gap:14px;padding:0 16px 16px}
+#atv .cv .fld label{display:block;font-weight:500;margin-bottom:5px}
+#atv .cv .inp{height:30px;border:1px solid var(--bd);border-radius:6px;display:flex;align-items:center;padding:0 9px;gap:6px;background:var(--card);max-width:440px}
+#atv .cv .inp .phx{color:var(--ff)}
+#atv .cv .inp.err{border-color:var(--er)}
+#atv .cv .inp svg.ic{color:var(--mf)}
+#atv .cv .inp .end{margin-left:auto}
+#atv .cv .help{color:var(--mf);font-size:11px;margin-top:4px}
+#atv .cv .frow{display:flex;gap:8px;align-items:center}
+#atv .cv .steps{margin:0;padding:0 16px 14px 34px;color:var(--mf);display:flex;flex-direction:column;gap:4px}
+#atv .cv .seg{display:inline-flex;border:1px solid var(--bd);border-radius:7px;padding:2px;gap:2px;background:var(--card)}
+#atv .cv .seg span{height:22px;padding:0 10px;border-radius:5px;display:inline-flex;align-items:center;gap:5px;color:var(--mf);white-space:nowrap}
+#atv .cv .seg span.on{background:var(--mut);color:var(--fg);font-weight:500}
+#atv .cv .tabs{display:flex;gap:2px;border-bottom:1px solid var(--bd);padding:0 16px}
+#atv .cv .tab{height:32px;display:inline-flex;align-items:center;gap:6px;padding:0 10px;color:var(--mf);border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+#atv .cv .tab.on{color:var(--fg);border-bottom-color:var(--pr);font-weight:500}
+#atv .cv .tbar{display:flex;gap:8px;align-items:center;padding:0 16px;flex-wrap:wrap}
+#atv .cv .info{padding:0 16px;color:var(--mf);display:flex;gap:6px 16px;flex-wrap:wrap}
+#atv .cv .info b{color:var(--fg);font-weight:500}
+#atv .cv .t tr.hl td{background:color-mix(in srgb,var(--ok) 10%,transparent)}
+#atv .cv .t tr.dim td{color:var(--ff)}
+#atv .cv .t tr.sel td{background:color-mix(in srgb,var(--pr) 9%,transparent)}
+#atv .cv .t td.st{font-weight:600}
+#atv .cv .t th.c,#atv .cv .t td.c{text-align:center}
+#atv .cv .t.dense td{height:29px}
+#atv .cv .pos{color:var(--ok)}#atv .cv .neg{color:var(--er)}
+#atv .cv .lnk{color:var(--pr)}
+#atv .cv .cf{padding:2px 16px 10px;color:var(--mf);display:flex;gap:10px;align-items:center}
+#atv .cv .pin{color:var(--pr)}
+#atv .cv .tick .tv{color:var(--fg);margin-right:0}
+#atv .cv .tick .tc{margin-right:14px}
+#atv .cv .tick .tv.no{color:var(--ff);margin-right:14px}
+#atv .cv .tick .ago{color:var(--ff);margin-right:14px}
+#atv .cv .empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:40px 16px 44px;text-align:center}
+#atv .cv .em{width:40px;height:40px;border-radius:10px;background:color-mix(in srgb,var(--fg) 7%,transparent);display:flex;align-items:center;justify-content:center}
+#atv .cv .et{font-size:14px;font-weight:500}#atv .cv .ed{color:var(--mf);max-width:470px}
+#atv .cv .modal{position:absolute;z-index:30;left:50%;top:150px;transform:translateX(-50%);width:470px;background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--ring),0 16px 40px var(--shadow);padding:20px;display:flex;flex-direction:column;gap:12px}
+#atv .cv .modal h2{font-size:15px;font-weight:600;margin:0}
+#atv .cv .modal .mfoot{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}
+#atv .cv .btn.dan{background:var(--er);color:var(--pfg);border-color:transparent}
+#atv .cv .det .dh{display:flex;align-items:center;gap:8px;padding:0 16px;flex-wrap:wrap}
+#atv .cv .det .dn{font-size:18px;font-weight:600;margin-right:2px}
+#atv .cv .det .dsub{padding:0 16px;color:var(--mf);margin-top:-6px}
+#atv .cv .sub{font-size:12px;font-weight:500;padding:0 16px;margin-bottom:-4px}
+#atv .cv .hlist{display:flex;flex-direction:column;padding:0 16px 12px;gap:4px}
+#atv .cv .hlist div{display:grid;grid-template-columns:96px 1fr;gap:10px}
+#atv .cv .t.dense th,#atv .cv .t.dense td{padding-left:8px;padding-right:8px}
+#atv .cv .t.dense th:first-child,#atv .cv .t.dense td:first-child{padding-left:16px}
+#atv .cv .t.dense th:last-child,#atv .cv .t.dense td:last-child{padding-right:16px}
+
+
+#atv .cv .acct.on{opacity:1;color:var(--fg)}
+#atv .cv .big-n{display:flex;flex-direction:column;gap:2px;padding:0 16px}
+#atv .cv .big{font-size:22px;font-weight:600;letter-spacing:-.01em}
+#atv .cv .note-in{padding:0 16px 12px;color:var(--mf);font-size:11px}
+#atv .cv .empty.sm{padding:14px 16px 20px;gap:6px}
+#atv .cv .empty.sm .em{width:32px;height:32px}
+#atv .cv .side.buy{color:var(--ok);font-weight:500}#atv .cv .side.sell{color:var(--er);font-weight:500}
+#atv .cv .t tr.tot td{font-weight:500}
+#atv .cv .dash{max-width:1280px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:16px}
+#atv .cv .sig{display:flex;flex-wrap:wrap;gap:6px}
+#atv .cv .sbtn{height:24px;display:inline-flex;align-items:center;gap:6px;padding:0 3px 0 8px;border:1px solid var(--bd);border-radius:6px;background:var(--card);cursor:default}
+#atv .cv .toast{position:absolute;right:16px;bottom:40px;z-index:50;background:var(--card);border-radius:10px;box-shadow:0 0 0 1px var(--ring),0 10px 28px var(--shadow);padding:10px 12px;display:flex;gap:10px;width:400px;border-left:4px solid var(--er)}
+#atv .cv .toast>svg.ic{color:var(--er);margin-top:2px}
+#atv .cv .toast.wa{border-left-color:var(--wa)}#atv .cv .toast.wa>svg.ic{color:var(--wa)}
+#atv .cv .modal.wide{width:560px}
+#atv .cv .modal .fld{display:flex;flex-direction:column}
+#atv .cv .modal .inp{max-width:none}
+#atv .cv .acpop{position:absolute;top:36px;z-index:40;width:260px}
+#atv .cv .acpop .mi .k{margin-left:auto}
+#atv .cv .lw{position:absolute;z-index:45;left:50%;top:70px;transform:translateX(-50%);width:620px;height:560px;background:var(--card);border-radius:10px;box-shadow:0 0 0 1px var(--ring),0 24px 60px var(--shadow);display:flex;flex-direction:column;overflow:hidden}
+#atv .cv .lw-t{height:34px;flex:none;display:flex;align-items:center;gap:8px;padding:0 6px 0 12px;border-bottom:1px solid var(--bd);background:var(--mut)}
+#atv .cv .lw-t .ttl{font-weight:500;white-space:nowrap;flex:none}
+#atv .cv .lw-b{flex:1;display:flex;align-items:center;justify-content:center;padding:24px}
+#atv .cv .lw-ph{width:100%;height:100%;border:1.5px dashed var(--edge);border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;color:var(--mf);padding:24px}
+#atv .cv .lw-ph b{color:var(--fg);font-size:14px;font-weight:500}
+#atv .cv .wait{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;padding:8px 0}
+#atv .cv .spin{width:28px;height:28px;border-radius:50%;border:3px solid color-mix(in srgb,var(--pr) 22%,transparent);border-top-color:var(--pr)}
+#atv .cv .radio-row{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--bd);border-radius:8px}
+#atv .cv .radio-row.on{border-color:var(--pr);background:color-mix(in srgb,var(--pr) 6%,transparent)}
+#atv .cv .rdot{width:14px;height:14px;border-radius:50%;border:1.5px solid var(--edge);flex:none}
+#atv .cv .radio-row.on .rdot{border:4px solid var(--pr)}
+#atv .cv .acrow td{height:44px}
+#atv .cv .acname{font-weight:500}
+#atv .cv .mform{display:flex;flex-direction:column;gap:12px}
+#atv .cv .fgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+#atv .cv .cellflex{display:inline-flex;align-items:center;gap:6px}
+#atv .cv .rowacts{display:inline-flex;align-items:center;gap:4px;justify-content:flex-end;position:relative}
+#atv .cv .rowmenu{right:0;top:30px;width:190px}
+#atv .cv .lw-u{color:var(--mf);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;font-size:11px}
+#atv .cv .modal h2.okh{display:flex;align-items:center;gap:8px}#atv .cv .modal h2.okh svg.ic{color:var(--ok)}
+#atv .cv .rlist{display:flex;flex-direction:column;gap:6px}
+#atv .cv .acpop{left:0}
+#atv .cv .acpop .mi{gap:8px}
+/* TradingView alerts screen */
+#atv .cv .addr{display:flex;align-items:center;gap:12px;padding:0 16px 12px;flex-wrap:wrap}
+#atv .cv .addr .copyf{flex:1;min-width:360px;height:36px;font-size:14px}
+#atv .cv .copyf{display:flex;align-items:center;gap:6px;height:28px;border:1px solid var(--bd);border-radius:6px;padding:0 3px 0 10px;background:var(--card);min-width:0}
+#atv .cv .copyf .v{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#atv .cv .copyf.off{background:var(--mut);color:var(--ff)}
+#atv .cv .steps7{display:flex;flex-direction:column;padding:0 0 4px}
+#atv .cv .st7{display:grid;grid-template-columns:22px 150px minmax(0,1fr) auto;gap:4px 12px;align-items:start;padding:10px 16px;border-top:1px solid var(--bd)}
+#atv .cv .st7:first-child{border-top:none}
+#atv .cv .st7 .n{font-weight:500}
+#atv .cv .st7 .d{display:flex;flex-direction:column;gap:3px;min-width:0}
+#atv .cv .st7 .d .mf{font-size:11px}
+#atv .cv .st7 .a{display:flex;gap:6px;align-items:center}
+#atv .cv .st7 svg.ic.s{width:18px;height:18px;margin-top:1px}
+#atv .cv .st7.ok svg.ic.s{color:var(--ok)}#atv .cv .st7.wa svg.ic.s{color:var(--wa)}#atv .cv .st7.er svg.ic.s{color:var(--er)}#atv .cv .st7.off svg.ic.s{color:var(--ff)}#atv .cv .st7.run svg.ic.s{color:var(--pr)}
+#atv .cv .st7 .inp{max-width:320px}
+#atv .cv .spin.sm{width:16px;height:16px;border-width:2px;margin:2px 0 0 1px}
+#atv .cv .cbx{display:inline-flex;align-items:flex-start;gap:8px}
+#atv .cv .cbx i{width:14px;height:14px;border-radius:3px;border:1.5px solid var(--edge);display:inline-flex;align-items:center;justify-content:center;font-style:normal;flex:none;margin-top:2px}
+#atv .cv .cbx.on i{background:var(--pr);border-color:var(--pr);color:var(--pfg)}
+#atv .cv .cbx.on i svg.ic{width:11px;height:11px}
+#atv .cv ol.chk{margin:0;padding:0 16px 12px 34px;display:flex;flex-direction:column;gap:6px}
+#atv .cv ol.chk li::marker{color:var(--mf)}
+#atv .cv .chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+#atv .cv .fchip{height:26px;display:inline-flex;align-items:center;gap:6px;padding:0 10px;border-radius:999px;border:1px solid var(--bd);color:var(--mf);white-space:nowrap}
+#atv .cv .fchip.on{background:color-mix(in srgb,var(--pr) 12%,transparent);border-color:color-mix(in srgb,var(--pr) 50%,transparent);color:var(--fg);font-weight:500}
+#atv .cv .fchip.dis{opacity:.5}
+#atv .cv .fchip .mono{font-size:11px}
+#atv .cv .side.long{color:var(--ok);font-weight:500}#atv .cv .side.short{color:var(--er);font-weight:500}#atv .cv .side.flat{font-weight:500}
+#atv .cv .t td.why{color:var(--mf)}
+#atv .cv .sheet{position:absolute;z-index:30;right:8px;top:40px;bottom:28px;width:470px;background:var(--card);border-radius:12px 0 0 12px;box-shadow:0 0 0 1px var(--ring),-12px 0 32px var(--shadow);display:flex;flex-direction:column;overflow:hidden}
+#atv .cv .sheet .sh-h{border-bottom:1px solid var(--bd)}
+#atv .cv .sheet .sh-b{padding:14px 16px;overflow:hidden}
+#atv .cv .sheet .kv{padding:0}
+#atv .cv .code{font-family:'Roboto Mono',ui-monospace,monospace;font-size:11px;line-height:1.55;background:var(--mut);border-radius:8px;padding:10px 12px;white-space:pre-wrap;word-break:break-word;color:var(--fg);margin:0}
+#atv .cv .okl{display:flex;flex-direction:column;gap:4px}
+#atv .cv .okl div{display:flex;gap:6px;align-items:center}
+#atv .cv .okl svg.ic{width:14px;height:14px;color:var(--ok)}
+#atv .cv .t.stale tbody{opacity:.62}
+#atv .cv .bigst{display:inline-flex;align-items:center;gap:6px;font-weight:500;white-space:nowrap}
+#atv .cv .bigst svg.ic{width:18px;height:18px}
+#atv .cv .bigst.ok{color:var(--ok)}#atv .cv .bigst.wa{color:var(--wa)}#atv .cv .bigst.er{color:var(--er)}#atv .cv .bigst.off{color:var(--mf)}
+#atv .cv .dcol{display:flex;flex-direction:column;gap:16px;min-width:0}
+#atv .cv .sigt td{height:40px}
+#atv .cv .ipl{display:flex;flex-direction:column;gap:6px}
+#atv .cv .ipl .row{display:flex;align-items:center;gap:8px}
+#atv .cv .ipl .inp{flex:1;max-width:none}
+</style><div id="atv">
+  <div class="ctl"></div>
+  <div class="stage"><div class="cv" aria-label="AlgoTrade window preview"></div></div>
+  <p class="note"></p>
+  <p class="note tail">Sample data only: the domain, the addresses on this side, the codes and the times are made up (alerts.yourdomain.example and 203.0.113.24 are reserved example names); the four sender addresses are TradingView’s published ones. Pick a state above; Window switches between the two screen sizes. Colours follow this chat’s light or dark theme for each theme role; the app itself uses the PrimeRMS theme unchanged.</p>
+</div>
+<script>
+(() => {
+  const root = document.getElementById('atv');
+  const IC = {"activity":"<path d=\"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2\"/>","arrow-left-right":"<path d=\"M8 3 4 7l4 4\"/><path d=\"M4 7h16\"/><path d=\"m16 21 4-4-4-4\"/><path d=\"M20 17H4\"/>","bell":"<path d=\"M10.268 21a2 2 0 0 0 3.464 0\"/><path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\"/>","cable":"<path d=\"M17 19a1 1 0 0 1-1-1v-2a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2a1 1 0 0 1-1 1z\"/><path d=\"M17 21v-2\"/><path d=\"M19 14V6.5a1 1 0 0 0-7 0v11a1 1 0 0 1-7 0V10\"/><path d=\"M21 21v-2\"/><path d=\"M3 5V3\"/><path d=\"M4 10a2 2 0 0 1-2-2V6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2a2 2 0 0 1-2 2z\"/><path d=\"M7 5V3\"/>","chart-candlestick":"<path d=\"M9 5v4\"/><rect width=\"4\" height=\"6\" x=\"7\" y=\"9\" rx=\"1\"/><path d=\"M9 15v2\"/><path d=\"M17 3v2\"/><rect width=\"4\" height=\"8\" x=\"15\" y=\"5\" rx=\"1\"/><path d=\"M17 13v3\"/><path d=\"M3 3v16a2 2 0 0 0 2 2h16\"/>","chart-line":"<path d=\"M3 3v16a2 2 0 0 0 2 2h16\"/><path d=\"m19 9-5 5-4-4-3 3\"/>","check":"<path d=\"M20 6 9 17l-5-5\"/>","chevron-down":"<path d=\"m6 9 6 6 6-6\"/>","chevron-right":"<path d=\"m9 18 6-6-6-6\"/>","circle-check":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m16 9-5.5 5.5L8 12\"/>","circle-dashed":"<path d=\"M10.1 2.182a10 10 0 0 1 3.8 0\"/><path d=\"M13.9 21.818a10 10 0 0 1-3.8 0\"/><path d=\"M17.609 3.721a10 10 0 0 1 2.69 2.7\"/><path d=\"M2.182 13.9a10 10 0 0 1 0-3.8\"/><path d=\"M20.279 17.609a10 10 0 0 1-2.7 2.69\"/><path d=\"M21.818 10.1a10 10 0 0 1 0 3.8\"/><path d=\"M3.721 6.391a10 10 0 0 1 2.7-2.69\"/><path d=\"M6.391 20.279a10 10 0 0 1-2.69-2.7\"/>","circle-plus":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M8 12h8\"/><path d=\"M12 8v8\"/>","circle-x":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m15 9-6 6\"/><path d=\"m9 9 6 6\"/>","clipboard-list":"<rect width=\"8\" height=\"4\" x=\"8\" y=\"2\" rx=\"1\" ry=\"1\"/><path d=\"M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2\"/><path d=\"M12 11h4\"/><path d=\"M12 16h4\"/><path d=\"M8 11h.01\"/><path d=\"M8 16h.01\"/>","ellipsis-vertical":"<circle cx=\"12\" cy=\"12\" r=\"1\"/><circle cx=\"12\" cy=\"5\" r=\"1\"/><circle cx=\"12\" cy=\"19\" r=\"1\"/>","flask-conical":"<path d=\"M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2\"/><path d=\"M6.453 15h11.094\"/><path d=\"M8.5 2h7\"/>","info":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 16v-4\"/><path d=\"M12 8h.01\"/>","layers":"<path d=\"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z\"/><path d=\"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12\"/><path d=\"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17\"/>","layout-dashboard":"<rect width=\"7\" height=\"9\" x=\"3\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"5\" x=\"14\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"9\" x=\"14\" y=\"12\" rx=\"1\"/><rect width=\"7\" height=\"5\" x=\"3\" y=\"16\" rx=\"1\"/>","list":"<path d=\"M3 5h.01\"/><path d=\"M3 12h.01\"/><path d=\"M3 19h.01\"/><path d=\"M8 5h13\"/><path d=\"M8 12h13\"/><path d=\"M8 19h13\"/>","notebook-pen":"<path d=\"M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4\"/><path d=\"M2 6h4\"/><path d=\"M2 10h4\"/><path d=\"M2 14h4\"/><path d=\"M2 18h4\"/><path d=\"M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z\"/>","panel-left-open":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M9 3v18\"/><path d=\"m14 9 3 3-3 3\"/>","plug-zap":"<path d=\"M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z\"/><path d=\"m2 22 3-3\"/><path d=\"M7.5 13.5 10 11\"/><path d=\"M10.5 16.5 13 14\"/><path d=\"m18 3-4 4h6l-4 4\"/>","rotate-cw":"<path d=\"M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8\"/><path d=\"M21 3v5h-5\"/>","scroll-text":"<path d=\"M15 12h-5\"/><path d=\"M15 8h-5\"/><path d=\"M19 17V5a2 2 0 0 0-2-2H4\"/><path d=\"M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3\"/>","search":"<path d=\"m21 21-4.34-4.34\"/><circle cx=\"11\" cy=\"11\" r=\"8\"/>","settings":"<path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>","settings-2":"<path d=\"M14 17H5\"/><path d=\"M19 7h-9\"/><circle cx=\"17\" cy=\"17\" r=\"3\"/><circle cx=\"7\" cy=\"7\" r=\"3\"/>","users":"<path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"/><path d=\"M16 3.128a4 4 0 0 1 0 7.744\"/><path d=\"M22 21v-2a4 4 0 0 0-3-3.87\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/>","webhook":"<path d=\"M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 0 1 2 17c.01-.7.2-1.4.57-2\"/><path d=\"m6 17 3.13-5.78c.53-.97.1-2.18-.5-3.1a4 4 0 1 1 6.89-4.06\"/><path d=\"m12 6 3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 0 8\"/>","workflow":"<rect width=\"8\" height=\"8\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M7 11v4a2 2 0 0 0 2 2h4\"/><rect width=\"8\" height=\"8\" x=\"13\" y=\"13\" rx=\"2\"/>","x":"<path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/>","key-round":"<path d=\"M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z\"/><circle cx=\"16.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"/>","server":"<rect width=\"20\" height=\"8\" x=\"2\" y=\"2\" rx=\"2\" ry=\"2\"/><rect width=\"20\" height=\"8\" x=\"2\" y=\"14\" rx=\"2\" ry=\"2\"/><line x1=\"6\" x2=\"6.01\" y1=\"6\" y2=\"6\"/><line x1=\"6\" x2=\"6.01\" y1=\"18\" y2=\"18\"/>","unplug":"<path d=\"m19 5 3-3\"/><path d=\"m2 22 3-3\"/><path d=\"M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z\"/><path d=\"M7.5 13.5 10 11\"/><path d=\"M10.5 16.5 13 14\"/><path d=\"m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z\"/>","refresh-cw":"<path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\"/><path d=\"M21 3v5h-5\"/><path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\"/><path d=\"M8 16H3v5\"/>","wifi-off":"<path d=\"M12 20h.01\"/><path d=\"M8.5 16.429a5 5 0 0 1 7 0\"/><path d=\"M5 12.859a10 10 0 0 1 5.17-2.69\"/><path d=\"M19 12.859a10 10 0 0 0-2.007-1.523\"/><path d=\"M2 8.82a15 15 0 0 1 4.177-2.643\"/><path d=\"M22 8.82a15 15 0 0 0-11.288-3.764\"/><path d=\"m2 2 20 20\"/>","pin":"<path d=\"M12 17v5\"/><path d=\"M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z\"/>","pin-off":"<path d=\"M12 17v5\"/><path d=\"M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89\"/><path d=\"m2 2 20 20\"/><path d=\"M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11\"/>","calendar-days":"<path d=\"M8 2v3\"/><path d=\"M16 2v3\"/><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"/><path d=\"M3 9h18\"/><path d=\"M8 13h.01\"/><path d=\"M12 13h.01\"/><path d=\"M16 13h.01\"/><path d=\"M8 17h.01\"/><path d=\"M12 17h.01\"/><path d=\"M16 17h.01\"/>","clock":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 6v6l4 2\"/>","lock":"<rect width=\"18\" height=\"11\" x=\"3\" y=\"11\" rx=\"2\" ry=\"2\"/><path d=\"M7 11V7a5 5 0 0 1 10 0v4\"/>","shield-check":"<path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\"/><path d=\"m9 12 2 2 4-4\"/>","download":"<path d=\"M12 15V3\"/><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><path d=\"m7 10 5 5 5-5\"/>","eye-off":"<path d=\"M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49\"/><path d=\"M14.084 14.158a3 3 0 0 1-4.242-4.242\"/><path d=\"M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143\"/><path d=\"m2 2 20 20\"/>","list-checks":"<path d=\"M13 5h8\"/><path d=\"M13 12h8\"/><path d=\"M13 19h8\"/><path d=\"m3 17 2 2 4-4\"/><path d=\"m3 7 2 2 4-4\"/>","octagon-x":"<path d=\"m15 9-6 6\"/><path d=\"M2.586 16.726A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2h6.624a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586z\"/><path d=\"m9 9 6 6\"/>","copy":"<rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\"/><path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\"/>","folder-open":"<path d=\"m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2\"/>","history":"<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/><path d=\"M3 3v5h5\"/><path d=\"M12 7v5l4 2\"/>","triangle-alert":"<path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\"/><path d=\"M12 9v4\"/><path d=\"M12 17h.01\"/>","wallet":"<path d=\"M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1\"/><path d=\"M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4\"/>","log-in":"<path d=\"m10 17 5-5-5-5\"/><path d=\"M15 12H3\"/><path d=\"M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4\"/>","log-out":"<path d=\"m16 17 5-5-5-5\"/><path d=\"M21 12H9\"/><path d=\"M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4\"/>","git-compare-arrows":"<circle cx=\"5\" cy=\"6\" r=\"3\"/><path d=\"M12 6h5a2 2 0 0 1 2 2v7\"/><path d=\"m15 9-3-3 3-3\"/><circle cx=\"19\" cy=\"18\" r=\"3\"/><path d=\"M12 18H7a2 2 0 0 1-2-2V9\"/><path d=\"m9 15 3 3-3 3\"/>","arrow-right":"<path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/>","user-plus":"<path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/><line x1=\"19\" x2=\"19\" y1=\"8\" y2=\"14\"/><line x1=\"22\" x2=\"16\" y1=\"11\" y2=\"11\"/>","pencil":"<path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\"/><path d=\"m15 5 4 4\"/>","unlink":"<path d=\"m18.84 12.25 1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71\"/><path d=\"m5.17 11.75-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71\"/><line x1=\"8\" x2=\"8\" y1=\"2\" y2=\"5\"/><line x1=\"2\" x2=\"5\" y1=\"8\" y2=\"8\"/><line x1=\"16\" x2=\"16\" y1=\"19\" y2=\"22\"/><line x1=\"19\" x2=\"22\" y1=\"16\" y2=\"16\"/>","external-link":"<path d=\"M15 3h6v6\"/><path d=\"M10 14 21 3\"/><path d=\"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6\"/>","globe":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20\"/><path d=\"M2 12h20\"/>","app-window":"<rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\"/><path d=\"M10 4v4\"/><path d=\"M2 8h20\"/><path d=\"M6 4v4\"/>","user-round-check":"<path d=\"M2 21a8 8 0 0 1 13.292-6\"/><circle cx=\"10\" cy=\"8\" r=\"5\"/><path d=\"m16 19 2 2 4-4\"/>","circle-alert":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><line x1=\"12\" x2=\"12\" y1=\"8\" y2=\"12\"/><line x1=\"12\" x2=\"12.01\" y1=\"16\" y2=\"16\"/>","minus":"<path d=\"M5 12h14\"/>","square":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/>","trash-2":"<path d=\"M10 11v6\"/><path d=\"M14 11v6\"/><path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\"/><path d=\"M3 6h18\"/><path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\"/>","file-code":"<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\"/><path d=\"M14 2v5a1 1 0 0 0 1 1h5\"/><path d=\"M10 12.5 8 15l2 2.5\"/><path d=\"m14 12.5 2 2.5-2 2.5\"/>","eye":"<path d=\"M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>","upload":"<path d=\"M12 3v12\"/><path d=\"m17 8-5-5-5 5\"/><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/>","archive":"<rect width=\"20\" height=\"5\" x=\"2\" y=\"3\" rx=\"1\"/><path d=\"M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8\"/><path d=\"M10 12h4\"/>","rotate-ccw":"<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/><path d=\"M3 3v5h5\"/>","braces":"<path d=\"M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1\"/><path d=\"M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1\"/>","square-check":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"m16 9-5.5 5.5L8 12\"/>","file-text":"<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\"/><path d=\"M14 2v5a1 1 0 0 0 1 1h5\"/><path d=\"M10 9H8\"/><path d=\"M16 13H8\"/><path d=\"M16 17H8\"/>","router":"<rect width=\"20\" height=\"8\" x=\"2\" y=\"14\" rx=\"2\"/><path d=\"M6.01 18H6\"/><path d=\"M10.01 18H10\"/><path d=\"M15 10v4\"/><path d=\"M17.84 7.17a4 4 0 0 0-5.66 0\"/><path d=\"M20.66 4.34a8 8 0 0 0-11.31 0\"/>","network":"<rect x=\"16\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\"/><rect x=\"2\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\"/><rect x=\"9\" y=\"2\" width=\"6\" height=\"6\" rx=\"1\"/><path d=\"M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3\"/><path d=\"M12 12V8\"/>","shield":"<path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\"/>","funnel":"<path d=\"M10 20a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14z\"/>","layers-2":"<path d=\"M13 13.74a2 2 0 0 1-2 0L2.5 8.87a1 1 0 0 1 0-1.74L11 2.26a2 2 0 0 1 2 0l8.5 4.87a1 1 0 0 1 0 1.74z\"/><path d=\"m20 14.285 1.5.845a1 1 0 0 1 0 1.74L13 21.74a2 2 0 0 1-2 0l-8.5-4.87a1 1 0 0 1 0-1.74l1.5-.845\"/>","radio":"<path d=\"M16.247 7.761a6 6 0 0 1 0 8.478\"/><path d=\"M19.075 4.933a10 10 0 0 1 0 14.134\"/><path d=\"M4.925 19.067a10 10 0 0 1 0-14.134\"/><path d=\"M7.753 16.239a6 6 0 0 1 0-8.478\"/><circle cx=\"12\" cy=\"12\" r=\"2\"/>","plus":"<path d=\"M5 12h14\"/><path d=\"M12 5v14\"/>","square-dashed":"<path d=\"M5 3a2 2 0 0 0-2 2\"/><path d=\"M19 3a2 2 0 0 1 2 2\"/><path d=\"M21 19a2 2 0 0 1-2 2\"/><path d=\"M5 21a2 2 0 0 1-2-2\"/><path d=\"M9 3h1\"/><path d=\"M9 21h1\"/><path d=\"M14 3h1\"/><path d=\"M14 21h1\"/><path d=\"M3 9v1\"/><path d=\"M21 9v1\"/><path d=\"M3 14v1\"/><path d=\"M21 14v1\"/>","circle":"<circle cx=\"12\" cy=\"12\" r=\"10\"/>"};
+  const ic = (n, c = '') => IC[n] ? `<svg class="ic ${c}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>` : '';
+  const badge = (tone, text) => `<span class="badge ${tone}">${text}</span>`;
+  const btn = (label, icon = '', cls = '') => `<span class="btn ${cls}">${icon ? ic(icon, 's14') : ''}${label}</span>`;
+  const kv = (rows, style = '') => `<dl class="kv" style="${style}">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+  const card = (title, desc, body, aside = '', cls = '') => `<section class="card ${cls}"><div class="ch"><div class="ct">${title}</div>${desc ? `<div class="cd">${desc}</div>` : ''}${aside ? `<div class="ca">${aside}</div>` : ''}</div>${body}</section>`;
+  const sideW = (s) => s ? `<span class="side ${s.toLowerCase()}">${s}</span>` : '<span class="mf">none</span>';
+  const copyf = (value, o = {}) => `<span class="copyf${o.off ? ' off' : ''}"><span class="v mono">${value}</span>${o.off ? '' : `<span class="btn sm gh" title="Copy">${ic('copy', 's14')}Copy</span>`}</span>`;
+  const DOTS = '••••••••••••••••';
+  const DOMAIN = 'alerts.yourdomain.example';
+  const ADDRESS = `https://${DOMAIN}/hooks/tradingview`;
+  const SENDERS = ['52.89.214.238', '34.212.75.30', '54.218.53.128', '52.32.178.7'];
+
+  const GROUPS = [
+    { id: 'trading', label: 'Trading', icon: 'chart-candlestick' },
+    { id: 'records', label: 'Records', icon: 'history' },
+    { id: 'connections', label: 'Connections', icon: 'cable' },
+    { id: 'testing', label: 'Testing', icon: 'flask-conical' },
+    { id: 'settings', label: 'Settings', icon: 'settings-2' },
+  ];
+
+  // ---------- Setup ----------
+  const ICON = { ok: 'circle-check', wa: 'triangle-alert', er: 'circle-x', off: 'circle-dashed' };
+  const step = (tone, name, detail, action = '') => `<div class="st7 ${tone}">${tone === 'run' ? '<span class="spin sm" aria-hidden="true"></span>' : ic(ICON[tone], 's')}<span class="n">${name}</span><div class="d">${detail}</div><div class="a">${action}</div></div>`;
+  function stepsCard(v) {
+    const S = {};
+    const set = v !== 'notset';
+    S.domain = set
+      ? step('ok', 'Alert domain', `<span class="mono">${DOMAIN}</span><span class="mf">Points to 203.0.113.24 (DNS A record). It must be your static IPv4 address; TradingView does not send to IPv6.</span>`, btn('Change', 'pencil', 'sm'))
+      : step('off', 'Alert domain', `<div class="inp"><span class="phx">Such as ${DOMAIN}</span></div><span class="mf">A name under your own domain with an A record to your static IPv4 address (not shared with others by your provider). TradingView does not send to IPv6.</span>`);
+    S.port = set
+      ? step('ok', 'Port on this PC', `<span><span class="mono">8443</span> · ${['ready', 'getting', 'failed'].includes(v) ? 'listening since 16:10:30; until the certificate is in place it answers only Let’s Encrypt’s check' : v === 'nomsg' ? 'listening for HTTPS since 16:12:07' : 'listening for HTTPS since 08:40:15'}</span><span class="mf">TradingView sends only to port 443 (or 80, which would carry the secret codes unencrypted), so the public port is 443.</span>`, btn('Change', 'pencil', 'sm'))
+      : step('off', 'Port on this PC', `<div class="inp" style="max-width:120px"><span class="mono">8443</span></div><span class="mf">Any free port from 1024 to 65535; the router forwards public port 443 to it.</span>`);
+    const routerTxt = `Forward public TCP <span class="mono">443</span> to this PC, <span class="mono">192.168.1.20:8443</span>`;
+    const fwTxt = 'Allow inbound TCP <span class="mono">8443</span> on this PC';
+    const proved = '<span class="mf">Proved by Let’s Encrypt’s check, Mon 14 Dec 16:12</span>';
+    if (v === 'notset' || v === 'ready') {
+      S.router = step('off', 'Router', `<span>${routerTxt}</span><span class="mf">On your internet router; Let’s Encrypt’s check proves it.</span>`);
+      S.fw = step('off', 'Firewall', `<span>${fwTxt}</span><span class="mf">Windows asks the first time AlgoTrade listens; allow it for your network.</span>`);
+    } else if (v === 'getting') {
+      S.router = step('run', 'Router', `<span>${routerTxt}</span><span class="mf">Being checked by Let’s Encrypt now</span>`);
+      S.fw = step('run', 'Firewall', `<span>${fwTxt}</span><span class="mf">Being checked by Let’s Encrypt now</span>`);
+    } else if (v === 'failed') {
+      S.router = step('wa', 'Router', `<span>${routerTxt}</span><span class="mf">Not proved: check this rule on your router</span>`);
+      S.fw = step('wa', 'Firewall', `<span>${fwTxt}</span><span class="mf">Not proved: check this PC’s firewall</span>`);
+    } else {
+      S.router = step('ok', 'Router', `<span>${routerTxt}</span>${proved}`);
+      S.fw = step('ok', 'Firewall', `<span>${fwTxt}</span>${proved}`);
+    }
+    const agree = `<span class="cbx on"><i>${ic('check')}</i><span>I agree to <span class="lnk">Let’s Encrypt’s Subscriber Agreement ${ic('external-link', 's12')}</span></span></span>`;
+    S.cert = {
+      notset: step('off', 'Certificate', '<span class="mf">From Let’s Encrypt, once the domain and port are saved.</span>'),
+      ready: step('off', 'Certificate', `<span>From Let’s Encrypt, free. AlgoTrade gets it and renews it through port 443.</span>${agree}<span class="mf">No email is needed: AlgoTrade itself alerts you about renewals.</span>`, btn('Get certificate', 'shield-check', 'pri sm')),
+      getting: step('run', 'Certificate', '<span>Asking Let’s Encrypt for a certificate for <span class="mono">' + DOMAIN + '</span></span><span class="mf">Let’s Encrypt now connects to it on port 443 from several places to check that it reaches this PC. Usually under a minute.</span>', btn('Cancel', '', 'sm')),
+      failed: step('er', 'Certificate', '<span>Let’s Encrypt could not reach <span class="mono">' + DOMAIN + '</span>: “Timeout during connect (likely firewall problem)” <span class="mf">(sample)</span></span><span class="mf">Check the router and firewall rules above, then try again. Let’s Encrypt allows 5 failed checks an hour for one domain (1 used); AlgoTrade does not retry on its own.</span>', btn('Get certificate', 'shield-check', 'pri sm')),
+      renewfail: step('wa', 'Certificate', '<span>Valid until Sun 14 Mar 2027 16:12 IST: <b style="font-weight:500">9 days left</b>. Renewal failing since Fri 12 Feb: could not reach Let’s Encrypt from this PC (connection timed out).</span><span class="mf">AlgoTrade retries every 6 hours (next at 16:00) and alerts once a day. Alerts keep arriving while the certificate is valid.</span>', btn('Renew now', 'refresh-cw', 'sm')),
+      ok: step('ok', 'Certificate', '<span>Let’s Encrypt · valid until Sun 14 Mar 2027 16:12 IST</span><span class="mf">Renews from Fri 12 Feb 2027, or earlier if Let’s Encrypt asks.</span>', btn('Renew now', 'refresh-cw', 'sm gh')),
+    }[['notset', 'ready', 'getting', 'failed', 'renewfail'].includes(v) ? v : 'ok'];
+    S.tv = v === 'nomsg'
+      ? step('off', 'TradingView', '<span>In each TradingView alert: Webhook URL = the alert address above</span><span class="mf">No message yet. Messages start with the 09:15 candle, at 09:16 IST tomorrow. Webhooks need two-factor sign-in on your TradingView account.</span>')
+      : ['notset', 'ready', 'getting', 'failed'].includes(v)
+        ? step('off', 'TradingView', '<span>In each TradingView alert: Webhook URL = the alert address above</span><span class="mf">Webhooks need two-factor sign-in on your TradingView account.</span>')
+        : step('ok', 'TradingView', '<span>In each TradingView alert: Webhook URL = the alert address above</span><span class="mf">First message Tue 15 Dec 09:16:01 (ADC TF, NIFTY)</span>');
+    const aside = v === 'notset' ? btn('Save', 'check', 'pri sm') : btn('Check again', 'refresh-cw', 'sm');
+    return card('Set-up steps', 'What this PC can check. It cannot test from outside: Let’s Encrypt’s check proves the domain, router and firewall, and TradingView’s first alert proves the rest.', `<div class="steps7">${S.domain}${S.port}${S.router}${S.fw}${S.cert}${S.tv}</div>`, aside);
+  }
+  function addressCard(v) {
+    const st = {
+      notset: ['off', 'circle-dashed', 'Not set up', 'Until it is, alerts reach AlgoTrade only from this PC (127.0.0.1:8442, for development tools).'],
+      ready: ['off', 'circle-dashed', 'Waiting for the certificate', 'Get the certificate in step 5; TradingView can send once it is in place.'],
+      getting: ['wa', 'triangle-alert', 'Getting the certificate', 'TradingView can send once the certificate is in place.'],
+      failed: ['er', 'circle-x', 'Not working', 'No certificate yet: Let’s Encrypt could not reach the address (step 5).'],
+      renewfail: ['wa', 'triangle-alert', 'Working · renewal failing', 'Last message 10:02:01 IST (ADC TF, NIFTY). The certificate runs out on Sun 14 Mar 2027.'],
+      nomsg: ['ok', 'circle-check', 'Ready', 'No message yet; messages start at 09:16 IST tomorrow.'],
+      ok: ['ok', 'circle-check', 'Working', 'Last message 11:24:01 IST (ADC TF, NIFTY), answered in 3 ms.'],
+    }[['notset', 'ready', 'getting', 'failed', 'renewfail', 'nomsg'].includes(v) ? v : 'ok'];
+    const off = ['notset'].includes(v);
+    return card('Alert address', 'Paste it into the Webhook URL of every TradingView alert. Each strategy’s secret code goes into its script’s settings (below and on Strategies).', `<div class="addr">${copyf(off ? `https://your-alert-domain/hooks/tradingview` : ADDRESS, { off })}<span class="bigst ${st[0]}">${ic(st[1])}${st[2]}</span></div><div class="note-in" style="margin-top:-6px">${st[3]}</div>`);
+  }
+  function certCard(v) {
+    if (['notset', 'ready', 'getting', 'failed'].includes(v)) return '';
+    const renew = v === 'renewfail'
+      ? `${badge('wa', 'Failing since Fri 12 Feb')}<span class="mf">next try 16:00</span>`
+      : '<span>from Fri 12 Feb 2027</span><span class="mf">or earlier if Let’s Encrypt asks</span>';
+    return card('Certificate', '', kv([
+      ['Issued by', 'Let’s Encrypt'],
+      ['For', `<span class="mono">${DOMAIN}</span>`],
+      ['Valid', '<span>Mon 14 Dec 2026 16:12 to Sun 14 Mar 2027 16:12 IST</span><span class="mf">90 days</span>'],
+      ['Renewal', renew],
+      ['Private key', `${ic('lock', 's14')}<span>in this computer’s key store</span>`],
+      ['Let’s Encrypt account', '<span>made Mon 14 Dec 2026 16:11; Subscriber Agreement agreed then</span>'],
+    ]));
+  }
+  function sendersCard(v) {
+    const last = ['11:24:01', '11:20:01', '11:23:01', '11:18:01'];
+    const rows = SENDERS.map((ip, i) => `<tr><td class="mono">${ip}</td><td>TradingView</td><td class="mono mf">${['notset', 'ready', 'getting', 'failed', 'nomsg'].includes(v) ? '' : v === 'renewfail' ? (i === 0 ? '10:02:01' : '09:55:00') : last[i]}</td></tr>`).join('');
+    return card('Allowed senders', 'Only these may send to the alert address; any other is dropped before its request is read.', `<table class="t dense"><thead><tr><th>Address</th><th>Who</th><th>Last message</th></tr></thead><tbody>${rows}</tbody></table><div class="cf">${ic('info', 's14')}<span>${['notset', 'ready', 'getting', 'failed', 'nomsg'].includes(v) ? 'TradingView’s four published addresses.' : 'Dropped today from other addresses: <span class="mono">41</span>, from 7 addresses (logged once an hour per address).'} While a certificate is being got, Let’s Encrypt’s checks are let through for that handshake only.</span></div>`, btn('Edit list', 'pencil', 'sm'));
+  }
+  function checksCard() {
+    const items = [
+      'From an allowed sender, over HTTPS, at most 4 KB, answered within 2 seconds.',
+      'A JSON message with every field: strategy, instrument, side, previous side, side since and its price, candle time, script version, secret code.',
+      'A known, active strategy with its right secret code, and a side that strategy sends. A wrong code, a retired strategy and an unknown one get the same answer.',
+      'An instrument with an alert on that strategy.',
+      'A candle on the strategy’s candles that has finished (from 20 s before its end) and is not late (up to one candle length after its end).',
+      'Not a candle already received, and not older than the newest one.',
+    ];
+    return card('What AlgoTrade checks on every message', 'In this order; the first check that fails decides, and the message is recorded with the reason.', `<ol class="chk">${items.map((t) => `<li>${t}</li>`).join('')}</ol><div class="note-in">Accepted messages go to every run of that strategy on that instrument. Until strategy runs come (step 5), each ends in “No action: no strategy runs yet”.</div>`);
+  }
+  function strategiesCard() {
+    const row = (name, candle, alerts) => `<tr><td style="font-weight:500">${name}</td><td class="mono">${candle}</td><td>${alerts}</td><td><span class="cellflex"><span class="mono">${DOTS}</span>${btn('Copy', 'copy', 'sm gh')}</span></td></tr>`;
+    return card('Strategies and their secret codes', 'Each strategy has its own code, kept in this computer’s key store. Add, change or retire strategies on Strategies.', `<table class="t dense"><thead><tr><th>Strategy</th><th>Candles</th><th>Alerts</th><th>Secret code</th></tr></thead><tbody>${row('ADC TF', '1 min', 'NIFTY')}${row('EMA Band', '10 min', 'NIFTY, BANKNIFTY')}</tbody></table>`, btn('Open Strategies', 'arrow-right', 'sm gh'));
+  }
+  function setupPage(v) {
+    const right = certCard(v) + sendersCard(v);
+    return `${addressCard(v)}<div class="g2">${stepsCard(v)}<div class="dcol">${right}</div></div><div class="g2e">${checksCard()}${strategiesCard()}</div>`;
+  }
+
+  // ---------- Received ----------
+  const R = [
+    ['11:24:01.087', 0, 'ADC TF', 'NIFTY', 'Long', '11:23', 'na', 'D-404'],
+    ['11:23:01.122', 2, 'ADC TF', 'NIFTY', 'Long', '11:22', 'na', 'D-403'],
+    ['11:22:01.301', 2, 'ADC TF', 'NIFTY', 'Long', '11:21', 'na', 'D-402'],
+    ['11:21:01.004', 2, 'ADC TF', 'NIFTY', 'Long', '11:20', 'na', 'D-401'],
+    ['11:20:01.950', 0, 'ADC TF', 'NIFTY', 'Long', '11:19', 'ig', 'same candle as D-400'],
+    ['11:20:01.006', 1, 'ADC TF', 'NIFTY', 'Long', '11:19', 'na', 'D-400'],
+    ['11:19:01.211', 0, 'ADC TF', 'NIFTY', 'Long', '11:18', 'na', 'D-399'],
+    ['11:18:01.067', 3, 'ADC TF', 'NIFTY', 'Long', '11:17', 'na', 'D-398'],
+    ['11:17:01.140', 0, 'ADC TF', 'NIFTY', 'Long', '11:16', 'na', 'D-397'],
+    ['11:16:01.093', 2, 'ADC TF', 'NIFTY', 'Long', '11:15', 'na', 'D-396'],
+    ['11:15:03.441', 1, 'EMA Band', 'BANKNIFTY', 'Flat', '11:05', 'na', 'D-395'],
+    ['11:15:02.902', 0, 'EMA Band', 'NIFTY', 'Long', '11:05', 'na', 'D-394'],
+    ['11:15:01.118', 2, 'ADC TF', 'NIFTY', 'Long', '11:14', 'na', 'D-393'],
+    ['11:15:00.877', 3, 'TREND 15', 'NIFTY', 'Flat', '11:00', 'rj', 'retired strategy'],
+    ['10:56:20.412', 1, 'EMA Band', 'BANKNIFTY', 'Flat', '10:35', 'ig', 'late: 11 min 20 s after its candle ended'],
+  ];
+  function resultCell(kind, ref) {
+    if (kind === 'na') return [badge('nt', 'No action'), 'no strategy runs yet', `<span class="mono lnk">${ref}</span>`];
+    if (kind === 'ig') return [badge('wa', 'Ignored'), ref, ''];
+    return [badge('er', 'Rejected'), ref, ''];
+  }
+  function receivedTable(o = {}) {
+    const rows = (o.down ? R.slice(4) : R).map(([at, s, strat, inst, side, candle, kind, ref], i) => {
+      const [res, why, dec] = resultCell(kind, ref);
+      return `<tr class="${o.sel && i === 0 ? 'sel' : ''}"><td class="mono">${at}</td><td class="mono mf">${SENDERS[s]}</td><td>${strat}</td><td>${inst}</td><td>${sideW(side)}</td><td class="mono">${candle}</td><td>${res}</td><td class="why">${why}</td><td>${dec}</td><td class="r"><span class="ib xs" title="Details">${ic('chevron-right')}</span></td></tr>`;
+    }).join('');
+    return `<table class="t dense${o.down ? ' stale' : ''}"><thead><tr><th>Received (IST)</th><th>From</th><th>Strategy</th><th>Instrument</th><th>Side</th><th>Candle</th><th>Result</th><th>Why</th><th>Decision</th><th class="r"><span class="sr">Details</span></th></tr></thead><tbody>${rows}</tbody></table>`;
+  }
+  function receivedPage(v) {
+    if (v === 'nomsg') return card('Received', '', `<div class="empty"><div class="em">${ic('webhook')}</div><div class="et">No alerts received yet</div><div class="ed">Make a TradingView alert with the alert address as its Webhook URL. Every message then shows here with its result, the reason and its decision.</div></div>`);
+    const down = v === 'dbdown';
+    const chips = `<div class="chips"><span class="fchip on">All <span class="mono">${down ? '159' : '163'}</span></span><span class="fchip" title="Comes with strategy runs (step 5)" style="opacity:.5">Traded <span class="mono">0</span></span><span class="fchip">No action <span class="mono">${down ? '148' : '152'}</span></span><span class="fchip">Ignored <span class="mono">3</span></span><span class="fchip">Rejected <span class="mono">8</span></span><span class="sp"></span><div class="inp" style="width:260px">${ic('search', 's14')}<span class="phx">Strategy, instrument or decision</span></div></div>`;
+    return card('Received', `Every message from TradingView, newest first, with its result. Today ${down ? 'as of 11:20:14 IST' : 'since 09:15'}; older days stay in the records.`, `<div class="tbar">${chips}</div>${receivedTable({ sel: v === 'detail', down })}<div class="cf">${ic('info', 's14')}<span>Messages from senders that are not allowed do not show here; Allowed senders on the Setup tab counts them.</span></div>`);
+  }
+  function detailSheet() {
+    const body = `{
+  "strategy": "ADC TF",
+  "instrument": "NIFTY",
+  "side": "long",
+  "previous_side": "short",
+  "side_since": "2026-12-15T09:42:00+05:30",
+  "side_since_price": "24180.55",
+  "candle_time": "2026-12-15T11:23:00+05:30",
+  "script_version": "2026-12-14.1",
+  "secret": "(removed)"
+}`;
+    const checks = ['From an allowed sender (TradingView)', 'Every field present and valid', 'ADC TF, active; right secret code; Long is a side it sends', 'NIFTY has an alert on ADC TF', 'On ADC TF’s candles; finished at 11:24:00; came 1.1 s later', 'A new candle (the newest before it was 11:22, D-403)'];
+    return `<aside class="sheet" role="dialog" aria-label="Alert received at 11:24:01"><div class="sh-h"><div class="sh-t">Alert received 11:24:01.087 IST</div><div class="mf">ADC TF · NIFTY · ${badge('nt', 'No action')}</div><span class="ib sm" style="position:absolute;right:10px;top:12px" title="Close">${ic('x')}</span></div><div class="sh-b">${kv([
+      ['From', '<span class="mono">52.89.214.238</span><span class="mf">TradingView</span>'],
+      ['Answered', '<span>in 3 ms, HTTP 200</span>'],
+      ['Side', `${sideW('Long')}<span class="mf">was Short; Long since 09:42 at 24,180.55</span>`],
+      ['Candle', '<span class="mono">11:23</span><span class="mf">ended 11:24:00</span>'],
+      ['Script version', `<span class="mono">2026-12-14.1</span>${badge('ok', 'the newest copy')}`],
+      ['Decision', '<span class="mono lnk">D-404</span><span>No action: no strategy runs yet</span>'],
+    ])}<div class="sub" style="padding:0;margin:0">Checks passed</div><div class="okl">${checks.map((c) => `<div>${ic('check')}<span>${c}</span></div>`).join('')}</div><div class="sub" style="padding:0;margin:0">Message as received, secret code removed</div><pre class="code">${body}</pre></div></aside>`;
+  }
+
+  // ---------- Dashboard signal ----------
+  function dashPage() {
+    const sig = (name, [word, tone, title]) => `<span class="sbtn" title="${title}">${name}<span class="badge ${tone}">${word}</span></span>`;
+    const row = `<div class="sig">${sig('Database', ['Up', 'ok', 'PostgreSQL 18.7 on 127.0.0.1:54329'])}${sig('Alert receiver', ['Receiving · <span class="mono">11:24:01</span>', 'ok', `${DOMAIN}; last message 11:24:01 IST`])}${sig('Market Data', ['Fresh · <span class="mono">11:24:31</span>', 'ok', 'Connected; time of the last price update (IST)'])}${sig('Interactive API', ['Logged in · 1 account', 'ok', 'CLIENT-04: logged in at 08:52:14 IST'])}</div>`;
+    const states = [
+      ['Working: the last message time', ['Receiving · <span class="mono">11:24:01</span>', 'ok', `${DOMAIN}; last message 11:24:01 IST`], 'ok', 'TradingView: alerts arrive at alerts.yourdomain.example; last message 11:24:01 IST'],
+      ['An alert row quiet past its strategy’s alert time (market hours)', ['Late · EMA Band BANKNIFTY', 'wa', 'No accepted message since 11:05:02 IST'], 'warn', 'TradingView: EMA Band BANKNIFTY has sent no message since 11:05:02 IST'],
+      ['Certificate renewal failing, under 14 days left', ['Certificate · 9 days left', 'wa', 'Renewal failing since Fri 12 Feb'], 'warn', 'TradingView: certificate renewal failing, valid 9 more days'],
+      ['Getting the first certificate', ['Getting certificate', 'wa', 'Let’s Encrypt is checking the address'], 'warn', 'TradingView: getting the certificate for alerts.yourdomain.example'],
+      ['Set up, but not working (no certificate, or the port cannot listen)', ['Not working', 'er', 'Let’s Encrypt could not reach the address'], 'bad', 'TradingView: the alert address is not working'],
+      ['Database not reachable', ['Refusing alerts', 'er', 'The database is not reachable'], 'bad', 'TradingView: refusing alerts, the database is not reachable'],
+      ['Alert address not set up (as today)', ['This PC only', 'nt', 'Listening on 127.0.0.1:8442 only'], 'off', 'TradingView: listening on this PC only (127.0.0.1:8442)'],
+    ];
+    const lightCell = (tone, title) => `<span class="lt ${tone}" title="${title}">${ic(tone === 'ok' ? 'circle-check' : tone === 'warn' ? 'triangle-alert' : tone === 'bad' ? 'circle-x' : 'circle-dashed')}<span>TradingView</span></span>`;
+    const reasons = [['not mapped', 'the instrument has no alert on that strategy'], ['side not sent', 'a side the strategy does not send'], ['not on the strategy’s candles', 'a candle time off its candles'], ['candle not finished', 'more than 20 s before its candle ends'], ['late', 'more than one candle length after its candle ended'], ['retired strategy', 'a retired strategy’s message'], ['no script version / bad script version', 'from the field check, like the other fields']];
+    return `<div class="dash"><h1 class="sr">Dashboard</h1>${row}<section class="card"><div class="ch"><div class="ct">The Alert receiver signal and the header light in each state</div><div class="cd">Only this signal changes on the Dashboard; the header’s TradingView light says the same, with the detail on hover.</div></div><table class="t sigt"><thead><tr><th>When</th><th>Dashboard signal</th><th>Header light</th><th>Its detail</th></tr></thead><tbody>${states.map(([when, s, tone, title]) => `<tr><td style="width:360px;white-space:normal">${when}</td><td>${sig('Alert receiver', s)}</td><td>${lightCell(tone, title)}</td><td class="mf" style="white-space:normal">${title}</td></tr>`).join('')}</tbody></table></section><section class="card"><div class="ch"><div class="ct">New reasons in the “Alerts and decisions” card</div><div class="cd">Beside the reasons it shows today (same candle, older candle, wrong secret code, unknown strategy, not JSON, body over 4 KB, a missing or bad field).</div></div><table class="t dense"><tbody>${reasons.map(([w, d]) => `<tr><td style="width:300px;font-weight:500">${w}</td><td class="mf">${d}</td></tr>`).join('')}</tbody></table></section></div>`;
+  }
+
+  // ---------- dialogs and toasts ----------
+  function sendersDialog() {
+    const row = (ip) => `<div class="row"><div class="inp"><span class="mono">${ip}</span></div><span class="mf" style="width:84px">TradingView</span><span class="ib sm" title="Remove">${ic('trash-2', 's14')}</span></div>`;
+    return `<div class="scrim"></div><div class="modal" style="top:110px;width:520px" role="dialog" aria-label="Allowed senders"><h2>Allowed senders</h2><div class="mf">Only these IPv4 addresses may send to the alert address. TradingView publishes the four it sends from; change the list only if TradingView announces new ones.</div><div class="ipl">${SENDERS.map(row).join('')}<div class="row"><div class="inp"><span class="phx">Add an IPv4 address</span></div>${btn('Add', 'plus', 'sm')}</div></div><div class="msg in">${ic('info')}<div>Saving writes the old and new lists to the audit log.</div></div><div class="mfoot"><span class="lnk" style="margin-right:auto;align-self:center">Reset to TradingView’s four</span>${btn('Cancel')}${btn('Save', 'check', 'pri')}</div></div>`;
+  }
+  function toast(v) {
+    if (v === 'renewfail') return `<div class="toast wa" role="status">${ic('triangle-alert')}<div><div style="font-weight:500">Certificate renewal failing: 9 days left</div><div class="mf">AlgoTrade could not reach Let’s Encrypt from this PC since Fri 12 Feb. Alerts keep arriving until Sun 14 Mar 2027 16:12 IST; after that TradingView cannot send. Check this PC’s internet access to Let’s Encrypt. Shown once a day.</div><div style="margin-top:8px">${btn('Renew now', 'refresh-cw', 'sm')}</div></div><span class="ib xs" title="Close">${ic('x')}</span></div>`;
+    if (v === 'failed') return `<div class="toast" role="status">${ic('circle-x')}<div><div style="font-weight:500">No certificate: Let’s Encrypt could not reach ${DOMAIN}</div><div class="mf">Check that the router forwards public TCP 443 to 192.168.1.20:8443 and that this PC’s firewall allows TCP 8443, then press Get certificate again.</div></div><span class="ib xs" title="Close">${ic('x')}</span></div>`;
+    return '';
+  }
+
+  // ---------- states ----------
+  const SETUP = [['working', 'Working'], ['notset', 'Not set up'], ['ready', 'Ready for the certificate'], ['getting', 'Getting the certificate'], ['failed', 'Certificate failed'], ['renewfail', 'Renewal failing'], ['senders', 'Edit allowed senders']];
+  const RECEIVED = [['received', 'Received'], ['detail', 'Alert details'], ['nomsg', 'No alerts yet'], ['dbdown', 'Database down']];
+  const OTHER = [['dash', 'Dashboard signal']];
+  const MON = ['notset', 'ready', 'getting', 'failed', 'nomsg'];
+  const CLOCK = { notset: '15:58:12', ready: '16:10:41', getting: '16:11:06', failed: '16:11:49', nomsg: '16:20:30', renewfail: '10:02:44' };
+  const DATE = (v) => (MON.includes(v) ? 'Mon 14 Dec 2026' : v === 'renewfail' ? 'Fri 5 Mar 2027' : 'Tue 15 Dec 2026');
+  const TICKS = {
+    live: { rows: [['NIFTY 50', '24,238.65', '+0.42%', 'pos'], ['SENSEX', '79,912.40', '+0.38%', 'pos']] },
+    closed: { rows: [['NIFTY 50', '24,137.25', '−0.18%', 'neg'], ['SENSEX', '79,610.25', '−0.12%', 'neg']], note: 'Close', title: 'Market closed: closing prices' },
+    mar: { rows: [['NIFTY 50', '24,611.30', '+0.21%', 'pos'], ['SENSEX', '81,034.75', '+0.19%', 'pos']] },
+  };
+  const DATA = { live: ['ok', 'circle-check', 'Data', 'Market Data: connected, prices fresh, today’s list in use'], closed: ['ok', 'circle-check', 'Data', 'Market Data: connected, market closed, today’s list in use'] };
+  const TV = {
+    ok: ['ok', 'circle-check', 'TradingView: alerts arrive at alerts.yourdomain.example; last message 11:24:01 IST'],
+    off: ['off', 'circle-dashed', 'TradingView: listening on this PC only (127.0.0.1:8442)'],
+    getting: ['warn', 'triangle-alert', 'TradingView: getting the certificate for alerts.yourdomain.example'],
+    failed: ['bad', 'circle-x', 'TradingView: the alert address is not working: Let’s Encrypt could not reach it'],
+    renew: ['warn', 'triangle-alert', 'TradingView: certificate renewal failing, valid 9 more days; last message 10:02:01 IST'],
+    nomsg: ['ok', 'circle-check', 'TradingView: alerts arrive at alerts.yourdomain.example; no message yet'],
+    down: ['bad', 'circle-x', 'TradingView: refusing alerts, the database is not reachable'],
+  };
+  function pageCtx(v) {
+    const tab = RECEIVED.some(([k]) => k === v) ? 'received' : 'setup';
+    const head = `<div class="phd"><div><h1>TradingView alerts</h1><div class="mf">The address TradingView sends alerts to, straight to this PC on your own domain, and every alert received with its result.</div></div></div>`;
+    const tabs = `<div class="tabs" style="padding:0"><span class="tab${tab === 'setup' ? ' on' : ''}">${ic('settings-2', 's14')}Setup</span><span class="tab${tab === 'received' ? ' on' : ''}">${ic('list', 's14')}Received <span class="badge nt">${MON.includes(v) ? '0' : v === 'dbdown' ? '159' : '163'}</span></span></div>`;
+    const banner = v === 'dbdown' ? `<div class="pban" role="alert">${ic('circle-x')}<div><div class="bt">The database is not reachable, so TradingView alerts are refused.</div><div class="bd">TradingView shows each refused alert in its alert log; none of them is followed. AlgoTrade keeps trying; shown as of 11:20:14 IST. <span class="mono">Trace id 7c41e0a95b2d33f8</span></div></div>${btn('Try again', 'refresh-cw', 'sm')}</div>` : '';
+    let page;
+    if (v === 'dash') page = dashPage();
+    else page = `<div class="pg">${head}${banner}${tabs}${tab === 'setup' ? setupPage(v === 'senders' ? 'working' : v) : receivedPage(v)}</div>`;
+    const over = (v === 'senders' ? sendersDialog() : '') + (v === 'detail' ? detailSheet() : '') + toast(v);
+    const latest = {
+      notset: '<span class="mf">Latest</span><span>15:41:10 IST · alert DEMO NIFTY Long, no action (this PC)</span>',
+      ready: '<span class="mf">Latest</span><span>16:10:30 IST · alert address saved: alerts.yourdomain.example, port 8443</span>',
+      getting: '<span class="mf">Latest</span><span>16:11:02 IST · asking Let’s Encrypt for a certificate</span>',
+      failed: `<span class="er-t">${ic('circle-x', 's14')}16:11:48 IST · certificate refused: Let’s Encrypt could not reach the address</span>`,
+      nomsg: '<span class="mf">Latest</span><span>16:12:07 IST · certificate got, valid until Sun 14 Mar 2027</span>',
+      renewfail: '<span class="wa-t">10:02:01 IST · alert ADC TF NIFTY Long, no action; certificate renewal failing</span>',
+      dbdown: `<span class="er-t">${ic('circle-x', 's14')}11:20:14 IST · database not reachable, alerts refused</span>`,
+    }[v] || '<span class="mf">Latest</span><span>11:24:01 IST · alert ADC TF NIFTY Long, no action</span>';
+    const notes = {
+      working: 'Tue 15 Dec 2026, 11:24 IST: the alert address works, with its certificate from Let’s Encrypt; ADC TF and EMA Band send at every finished candle.',
+      notset: 'Before the alert address is set up (as today): alerts reach AlgoTrade only from this PC. The header light stays grey, not red.',
+      ready: 'Domain and port saved: DNS and the listener are checked from here. Agree once to Let’s Encrypt’s Subscriber Agreement, then Get certificate.',
+      getting: 'Let’s Encrypt checks the address through public port 443 (the TLS-ALPN-01 check). Only its checks get through the sender list while this runs.',
+      failed: 'Let’s Encrypt could not reach the address; its own words are shown (the text here is a sample). Each press of Get certificate is one try: Let’s Encrypt allows 5 failed checks an hour for one domain.',
+      renewfail: 'A later day (Fri 5 Mar 2027): renewals have failed for three weeks and 9 days are left. The light turns amber under 14 days, with one alert a day; alerts still arrive.',
+      senders: 'The sender list, editable; every change goes to the audit log.',
+      received: 'Every message with its result and why, newest first; filters by result. “Traded” starts with strategy runs (step 5).',
+      detail: 'One message: who sent it, how fast it was answered, each check, the body with the secret code removed, and its decision.',
+      nomsg: 'The certificate is in place and nothing has arrived yet (Monday after the close).',
+      dbdown: 'The database stops answering: alerts are refused (TradingView logs each failure), the header light turns red, and the list dims under the time it was last up to date.',
+      dash: 'The Dashboard’s Alert receiver signal and the header’s TradingView light in each state; and the reason words the Dashboard adds.',
+    };
+    const tv = { notset: TV.off, ready: TV.off, getting: TV.getting, failed: TV.failed, renewfail: TV.renew, nomsg: TV.nomsg, dbdown: TV.down }[v] || TV.ok;
+    const mon = MON.includes(v);
+    return { clock: CLOCK[v] || '11:24:31', date: DATE(v), data: mon ? DATA.closed : DATA.live, broker: ['ok', 'circle-check', mon ? 'Broker: CLIENT-04 logged in today at 16:20:03 IST' : 'Broker: CLIENT-04 logged in today at 08:52:14 IST'], tv, tickers: mon ? TICKS.closed : v === 'renewfail' ? TICKS.mar : TICKS.live, page, over, latest, active: v === 'dash' ? 'Dashboard' : 'TradingView alerts', group: v === 'dash' ? 'trading' : 'connections', note: notes[v] };
+  }
+
+  // ---------- window ----------
+  const S = { view: 'working', size: '1366', zoom: 'fit', mode: 'light' };
+  const chips = (key, items) => items.map(([v, l]) => `<button class="chip" data-${key}="${v}">${l}</button>`).join('');
+  root.querySelector('.ctl').innerHTML =
+    `<div class="grp"><span class="l">Setup</span>${chips('view', SETUP)}</div>` +
+    `<div class="grp"><span class="l">Received</span>${chips('view', RECEIVED)}</div>` +
+    `<div class="grp"><span class="l">Other</span>${chips('view', OTHER)}</div>` +
+    `<div class="grp"><span class="l">Window</span>${chips('size', [['1366', '1366 × 768'], ['1920', '1920 × 1080']])}</div>` +
+    `<div class="grp"><span class="l">Zoom</span>${chips('zoom', [['fit', 'Fit'], ['100', '100%']])}</div>`;
+  const light = (cls, icon, label, title) => `<span class="lt ${cls}" title="${title}">${ic(icon)}<span>${label}</span></span>`;
+  function rail(c) {
+    return `<aside class="rail" aria-label="Pages"><div class="mark" title="AlgoTrade">${ic('chart-candlestick')}</div><nav class="groups">${GROUPS.map((g) => `<div class="gb${g.id === c.group ? ' on' : ''}" title="${g.label}"><span class="pill">${ic(g.icon)}</span><span class="gl">${g.label}</span></div>`).join('')}</nav><div class="foot"><span class="ib sm" title="Show page names">${ic('panel-left-open')}</span></div></aside>`;
+  }
+  function tickers(kind) {
+    return `<div class="tick" title="${kind.title || 'Spot prices from Market Data'}">${kind.rows.map(([n, v, c, tone]) => `<span class="tl">${n}</span><span class="tv mono">${v}</span><span class="tc mono ${tone}">${c}</span>`).join('')}${kind.note ? `<span class="ago">${kind.note}</span>` : ''}</div>`;
+  }
+  function topbar(c) {
+    return `<header class="tb">${tickers(c.tickers)}<span class="sp"></span>
+      <span class="ib" title="Search pages and actions (Ctrl K)">${ic('search')}</span>
+      <span class="acct on" title="Client account: filters every screen; the Dashboard shows all accounts">${ic('users', 's14')}<span>CLIENT-04</span>${ic('chevron-down', 's14 chev')}</span>
+      <span class="lights">${light(...c.data)}${light(c.broker[0], c.broker[1], 'Broker', c.broker[2])}${light(c.tv[0], c.tv[1], 'TradingView', c.tv[2])}</span>
+      <span class="paper" title="Paper trading: orders are simulated and none goes to the broker">PAPER</span>
+      <span class="ib" title="Menu">${ic('ellipsis-vertical')}</span></header>`;
+  }
+  function statusbar(c) {
+    return `<footer class="sb">${c.latest}<span class="sp"></span><span>${c.date}</span><span class="mono">${c.clock} IST</span><span class="ib xs" title="About this copy">${ic('info')}</span></footer>`;
+  }
+  function render() {
+    const c = pageCtx(S.view);
+    const cv = root.querySelector('.cv');
+    cv.dataset.mode = S.mode;
+    cv.innerHTML = `<div class="app">${rail(c)}<div class="col">${topbar(c)}<main class="panel" aria-label="${c.active}"><div class="pgs">${c.page}</div></main>${statusbar(c)}</div>${c.over || ''}</div>`;
+    root.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === S.view)));
+    root.querySelectorAll('[data-size]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.size === S.size)));
+    root.querySelectorAll('[data-zoom]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.zoom === S.zoom)));
+    root.querySelector('.note').innerHTML = c.note || '';
+    fit();
+  }
+  function fit() {
+    const W = S.size === '1920' ? 1920 : 1366, H = S.size === '1920' ? 1080 : 768;
+    const stage = root.querySelector('.stage'), cv = root.querySelector('.cv');
+    cv.style.width = W + 'px';
+    cv.style.height = H + 'px';
+    if (S.zoom === 'fit') {
+      const s = Math.min(1, (stage.clientWidth || W) / W);
+      cv.style.transform = `scale(${s})`;
+      stage.style.height = Math.ceil(H * s) + 'px';
+      stage.classList.remove('real');
+    } else {
+      cv.style.transform = 'none';
+      stage.style.height = 'auto';
+      stage.classList.add('real');
+    }
+  }
+  function detectMode() {
+    const p = document.createElement('span');
+    p.style.color = 'var(--text-primary)';
+    root.appendChild(p);
+    const col = getComputedStyle(p).color;
+    p.remove();
+    const n = (col.match(/-?[\d.]+/g) || []).map(Number);
+    let lum = 0;
+    if (/^rgb/.test(col)) lum = (0.2126 * n[0] + 0.7152 * n[1] + 0.0722 * n[2]) / 255;
+    else if (/^color\(/.test(col)) lum = 0.2126 * n[0] + 0.7152 * n[1] + 0.0722 * n[2];
+    else if (n.length) lum = n[0] > 1 ? n[0] / 100 : n[0];
+    S.mode = lum > 0.5 ? 'dark' : 'light';
+  }
+  root.addEventListener('click', (e) => {
+    const b = e.target.closest('button.chip');
+    if (!b) return;
+    if (b.dataset.view) S.view = b.dataset.view;
+    if (b.dataset.size) S.size = b.dataset.size;
+    if (b.dataset.zoom) S.zoom = b.dataset.zoom;
+    render();
+  });
+  if (window.ResizeObserver) new ResizeObserver(() => fit()).observe(root.querySelector('.stage'));
+  detectMode();
+  render();
+  if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { detectMode(); render(); });
+})();
+</script>
+</body>
+</html>

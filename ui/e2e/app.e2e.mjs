@@ -6,7 +6,10 @@
 // ALG-6 part 6a). The login window is a private window, which WebDriver cannot reach on Linux, so the pretend page logs
 // in by itself (fake-xts --auto-login) as a person would type: the test sees the app catch the broker's return. The
 // Interactive API page then shows that account's margin, the broker's order book and positions from the pretend broker,
-// the Dashboard's Interactive API signal says it is logged in, and Log out asks first (part 6b).
+// the Dashboard's Interactive API signal says it is logged in, and Log out asks first (part 6b). On Strategies, ADC TF
+// is added from its preset with a NIFTY alert; a message with a wrong secret code and one for an instrument without
+// an alert are rejected and counted where they belong; the DEMO strategy is marked, and the Dashboard's Alert receiver
+// signal says This PC only (brief ALG-7 part 7a).
 //
 // Run them with "just e2e", which builds the app and the pretend XTS first. Needs "just db-up", tauri-driver ("cargo
 // install tauri-driver --locked") and, on Linux, WebKitWebDriver on PATH (package webkit2gtk-driver or the WebKitGTK
@@ -80,6 +83,31 @@ function lastClosedMinuteIst() {
   return `${ist.toISOString().slice(0, 16)}:00+05:30`
 }
 
+/**
+ * Posts a strategy's message for the candle that just ended to the app's receiver, in the format of brief ALG-7 rule B2
+ * (made-up side values), and returns the status and the reply.
+ */
+async function sendMessage({ strategy = 'DEMO', instrument = 'NIFTY', side = 'Long', secret = process.env.APP_DEMO_SECRET } = {}) {
+  const candle = lastClosedMinuteIst()
+  const response = await fetch(`http://127.0.0.1:${receiverPort}/hooks/tradingview`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      strategy,
+      instrument,
+      side,
+      previous_side: 'Flat',
+      side_since: candle,
+      side_since_price: '24180.55',
+      candle_time: candle,
+      script_version: 'dev',
+      secret,
+    }),
+    signal: AbortSignal.timeout(5_000),
+  })
+  return { status: response.status, reply: await response.json() }
+}
+
 /** A minimal W3C WebDriver client for one session. */
 function webdriver(port) {
   const base = `http://127.0.0.1:${port}`
@@ -121,8 +149,8 @@ const dialogText = "return document.querySelector('[role=dialog]')?.innerText ??
 const lightLabels = "return [...document.querySelectorAll('header [role=img]')].map((e) => e.getAttribute('aria-label'))"
 /**
  * Opens the page with this Ctrl number (Ctrl 1 Dashboard, Ctrl 2 Market Data, Ctrl 3 Instruments, Ctrl 4 Client
- * accounts, Ctrl 5 Interactive API), once the app shell is up, so that a test run on its own does not press the keys
- * before the app listens for them.
+ * accounts, Ctrl 5 Interactive API, Ctrl 6 Strategies), once the app shell is up, so that a test run on its own does
+ * not press the keys before the app listens for them.
  */
 async function openPage(digit) {
   await waitFor('the app shell', () => browser.script("return !!document.querySelector('[data-region=topbar]')"))
@@ -199,23 +227,11 @@ test('an alert sent to the running app shows on the Dashboard with its decision 
   assert.match(text, /PAPER/)
   assert.match(text, new RegExp(`127\\.0\\.0\\.1:${receiverPort}`))
   const lights = await browser.script(lightLabels)
-  assert.ok(lights.some((label) => label.startsWith(`TradingView: listening on 127.0.0.1:${receiverPort}`)), lights.join(' | '))
+  assert.ok(lights.includes(`TradingView: listening on this PC only (127.0.0.1:${receiverPort}); last alert none`), lights.join(' | '))
 
   const sentAt = Date.now()
-  const response = await fetch(`http://127.0.0.1:${receiverPort}/hooks/tradingview`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      strategy: 'DEMO',
-      instrument: 'NIFTY',
-      side: 'Long',
-      candle_time: lastClosedMinuteIst(),
-      secret: process.env.APP_DEMO_SECRET,
-    }),
-    signal: AbortSignal.timeout(5_000),
-  })
-  assert.equal(response.status, 200)
-  const reply = await response.json()
+  const { status, reply } = await sendMessage()
+  assert.equal(status, 200)
   assert.equal(reply.result, 'accepted')
   const ref = `D-${reply.decision_id}`
 
@@ -412,6 +428,84 @@ test('Interactive API: CLIENT-04’s margin, the broker’s order book and posit
   const signals = await waitFor('the Interactive API signal', async () => {
     const health = await browser.script("return document.querySelector('[role=group][aria-label=Health]')?.innerText ?? ''")
     return /Interactive API\s+(Logged in · 1 account|No trading today)/.test(health) ? health : null
+  })
+  t.diagnostic(signals.replace(/\s+/g, ' '))
+})
+
+test('Strategies: ADC TF added from its preset with a NIFTY alert, messages checked on its rows, DEMO marked, and the Dashboard says This PC only', async (t) => {
+  await openPage(6)
+  // the DEMO strategy of this development build, with the message of the first test on its NIFTY row
+  const demo = await waitFor('DEMO and its NIFTY row', async () => {
+    const rows = await rowsOf('Alerts mapped to DEMO')
+    return rows.find((row) => row.startsWith('NIFTY') && /from this PC/.test(row)) ?? null
+  })
+  assert.match(demo, /Long\s+\d\d:\d\d candle, at\s+\d\d:\d\d:\d\d/)
+  assert.match(await browser.script(pageText), /DEMO\s+Development only/)
+
+  // Add strategy starts from the ADC TF preset: every field filled from the plan
+  assert.ok(await pressButton('Add strategy'), 'the page has Add strategy')
+  await waitFor('the Add dialog', async () => (await browser.script(dialogText)).includes('Add a strategy'))
+  const values = await browser.script(
+    "return ['strategy-name', 'strategy-candle', 'strategy-alert-after', 'strategy-square-off-after'].map((id) => document.getElementById(id)?.value)",
+  )
+  assert.deepEqual(values, ['ADC TF', '1', '1 min 30 s', '5 min'])
+  assert.match(await browser.script(dialogText), /keeps it in memory only/)
+  assert.ok(await pressDialogButton('Save strategy'), 'the Add dialog has Save strategy')
+  const savedAt = Date.now()
+  await waitFor('ADC TF added and picked', async () => /ADC TF\s+Active/.test(await browser.script(pageText)))
+  t.diagnostic(`ADC TF shown ${Date.now() - savedAt} ms after Save strategy`)
+  const page = await browser.script(pageText)
+  assert.match(page, /Secret code\s+•+\s+Copy/)
+  // Copy puts the code on the clipboard from the engine's side: the page never holds it (rule A10)
+  assert.ok(await browser.script("const b = document.querySelector('[aria-label=\"Copy the secret code\"]'); b?.click(); return !!b"), 'the steps have Copy for the secret code')
+  await waitFor('the secret code copied', async () => (await browser.script(pageText)).includes('Secret code copied'))
+  assert.match(page, /History[\s\S]*Secret code made[\s\S]*Strategy added\s+from the ADC TF preset: 1-minute candles; Long, Short, Flat; 1 min 30 s and 5 min/)
+
+  // Add alert: NIFTY from the instrument list (Market Data was set up by an earlier test)
+  assert.ok(await pressButton('Add alert'), 'the new strategy offers Add alert')
+  const options = await waitFor('the instrument list in Add alert', async () => {
+    const text = await browser.script(dialogText)
+    return /NIFTY|No instrument list yet/.test(text) ? text : null
+  })
+  if (/No instrument list yet/.test(options)) {
+    t.diagnostic('no instrument list today: the alert row is checked on a trading day after 08:30 IST')
+    assert.ok(await pressDialogButton('Cancel'))
+  } else {
+    await browser.type('[role=dialog] [cmdk-input]', 'NIFTY')
+    await waitFor('NIFTY chosen', async () => (await browser.script("return document.getElementById('alert-name-in-messages')?.value")) === 'NIFTY')
+    assert.ok(await pressDialogButton('Add alert'), 'the dialog has Add alert')
+    await waitFor('the NIFTY row', async () => (await rowsOf('Alerts mapped to ADC TF')).some((row) => /^NIFTY[\s\S]*No message yet/.test(row)))
+
+    // a message with a wrong secret code is rejected and counted on the row as not followed
+    const wrongAt = Date.now()
+    const wrong = await sendMessage({ strategy: 'ADC TF', secret: 'not-the-code-'.padEnd(40, 'x') })
+    assert.deepEqual([wrong.status, wrong.reply.code], [401, 'signals.not_authorised'])
+    const row = await waitFor('the rejected message on the NIFTY row', async () => {
+      const rows = await rowsOf('Alerts mapped to ADC TF')
+      return rows.find((r) => /0 accepted · 1 not followed/.test(r)) ?? null
+    })
+    t.diagnostic(`ADC TF NIFTY, ${Date.now() - wrongAt} ms after sending: ${row.replace(/\s+/g, ' ')}`)
+  }
+
+  // DEMO's message for BANKNIFTY, which has no alert row: rejected as not mapped, listed under DEMO's rows
+  const unmappedAt = Date.now()
+  const unmapped = await sendMessage({ instrument: 'BANKNIFTY' })
+  assert.deepEqual([unmapped.status, unmapped.reply.code], [422, 'signals.not_mapped'])
+  await browser.script("[...document.querySelectorAll('nav[aria-label=Strategies] button')].find((b) => b.innerText.startsWith('DEMO'))?.click()")
+  const notMapped = await waitFor('BANKNIFTY not mapped under DEMO', async () => {
+    const rows = await rowsOf('Alerts mapped to DEMO')
+    return rows.find((r) => r.startsWith('BANKNIFTY') && /not mapped/.test(r)) ?? null
+  })
+  assert.match(notMapped, /1 rejected · last \d\d:\d\d:\d\d/)
+  t.diagnostic(`DEMO BANKNIFTY not mapped, shown ${Date.now() - unmappedAt} ms after sending`)
+
+  // the header light and the Dashboard signal: no alert address yet, so this PC only (brief H1)
+  const tradingView = (await browser.script(lightLabels)).find((label) => label.startsWith('TradingView:'))
+  assert.match(String(tradingView), new RegExp(`^TradingView: listening on this PC only \\(127\\.0\\.0\\.1:${receiverPort}\\); last alert \\d\\d:\\d\\d:\\d\\d IST$`))
+  await openPage(1)
+  const signals = await waitFor('the Alert receiver signal', async () => {
+    const health = await browser.script("return document.querySelector('[role=group][aria-label=Health]')?.innerText ?? ''")
+    return /Alert receiver\s+This PC only/.test(health) ? health : null
   })
   t.diagnostic(signals.replace(/\s+/g, ' '))
 })

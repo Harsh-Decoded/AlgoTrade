@@ -11,7 +11,7 @@ NUMBER | DATE | TITLE | STATUS
 0009 | 2026-12-14 | modular monolith layout | accepted
 0010 | 2026-12-14 | logging design | accepted
 0011 | 2026-12-14 | human alerts | accepted
-0012 | 2026-12-14 | tradingview intake | accepted
+0012 | 2026-12-14 | tradingview intake | accepted; its tunnel superseded by 0030 (2026-12-15)
 0013 | 2026-12-14 | version control | accepted
 0014 | 2026-12-14 | ci local checks | accepted
 0015 | 2026-12-14 | licence mpl transitive | accepted
@@ -28,3 +28,5 @@ NUMBER | DATE | TITLE | STATUS
 0026 | 2026-12-14 | trading rules core: plan readings, answers, tie-breaks | accepted
 0027 | 2026-12-14 | Market Data, instrument list and trading calendar: special sessions, 2026 holiday file, picks | accepted
 0028 | 2026-12-15 | client account and broker login: daily login in an app window, picks | accepted
+0029 | 2026-12-15 | strategies and alert mapping: late limit, script version, certificate, picks | accepted
+0030 | 2026-12-15 | TradingView alerts straight to this PC on the owner's domain (replaces 0012's tunnel) | accepted

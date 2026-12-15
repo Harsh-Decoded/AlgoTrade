@@ -17,15 +17,15 @@ describe('HeaderLights', () => {
   it('starting', () => {
     expect(lights(null)).toEqual(['off Market Data: not set up', 'off Broker: no client account yet', 'off TradingView: starting'])
   })
-  it('running', () => {
-    expect(lights(healthy)[2]).toBe('ok TradingView: listening on 127.0.0.1:8443; last alert none')
+  it('running, before an alert address is saved (brief ALG-7 rule H1): grey, this PC only', () => {
+    expect(lights(healthy)[2]).toBe('off TradingView: listening on this PC only (127.0.0.1:8443); last alert none')
   })
   it('Market Data: the engine’s light, red for its error level', () => {
     expect(lights(healthy, { level: 'error', text: 'Market Data: login refused', code: 'login_refused' })[0]).toBe('bad Market Data: login refused')
     expect(lights(healthy, { level: 'ok', text: 'Market Data: connected, market closed today', code: 'market_closed_today' })[0]).toBe('ok Market Data: connected, market closed today')
   })
-  it('database lost', () => {
-    expect(lights(databaseLost)[2]).toBe('warn TradingView: refusing alerts, the database is not reachable')
+  it('database lost: red', () => {
+    expect(lights(databaseLost)[2]).toBe('bad TradingView: refusing alerts, the database is not reachable')
   })
 })
 

@@ -40,8 +40,9 @@ pub struct ReceiptRow {
     pub receipt_id: Uuid,
     pub received_at: Timestamp,
     pub outcome: Outcome,
-    /// `accepted`, `duplicate`, `older_candle`, `wrong_secret`, `unknown_strategy`, `invalid_json`, `body_too_large`,
-    /// `missing_<field>` or `invalid_<field>`.
+    /// `accepted`; ignored: `duplicate`, `older_candle`, `not_on_candles`, `candle_not_finished`, `late`; rejected:
+    /// `unknown_strategy`, `retired_strategy`, `wrong_secret`, `no_secret_code`, `side_not_sent`, `not_mapped`,
+    /// `invalid_json`, `body_too_large`, `missing_<field>` or `invalid_<field>`.
     pub reason: String,
     pub strategy: Option<String>,
     pub instrument: Option<String>,
@@ -102,14 +103,26 @@ pub enum EngineEvent {
         /// When a failed read is tried again.
         next_try_at: Option<Timestamp>,
     },
-    /// An in-app alert (brief ALG-5: rules K4, K7, L7 and L8; brief ALG-6 rule D2).
+    /// An in-app alert (brief ALG-5: rules K4, K7, L7 and L8; brief ALG-6 rule D2; brief ALG-7 rules C4 and E4).
     Notice {
         /// `warning` or `error`.
         level: &'static str,
         title: String,
         text: String,
         at: Timestamp,
+        /// A page of the app that deals with it, shown as the alert's button.
+        link: Option<NoticeLink>,
     },
+    /// A strategy, its alert rows or its script copies changed (brief ALG-7): the Strategies screen reads its view
+    /// again.
+    Strategies,
+}
+
+/// The button of an in-app alert: its words and the app page it opens, such as "/strategies?strategy=...".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NoticeLink {
+    pub label: String,
+    pub href: String,
 }
 
 /// Fans engine events out to every listener (the desktop shell forwards them to the window). A slow listener loses

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { databaseLost, healthy } from '@/test/rows'
-import { headerLights, hostPort } from './lights'
+import { hostPort } from '@/lib/engine/words'
+import { headerLights } from './lights'
 import { retryInSecs } from './Overlays'
 
 describe('headerLights (decision 0023, pick 7)', () => {
@@ -15,11 +16,11 @@ describe('headerLights (decision 0023, pick 7)', () => {
     expect(broker('warn', 'Broker: CLIENT-04 needs today’s login; the market opens at 09:15 IST').tone).toBe('warn')
     expect(broker('error', 'Broker: CLIENT-04 is not logged in and the market is open').tone).toBe('bad')
   })
-  it('shows TradingView off while starting, green while listening and amber while refusing alerts', () => {
+  it('h1 shows TradingView grey "this PC only" while no alert address is saved, red while alerts are refused', () => {
     expect(headerLights(null, null)[2]).toMatchObject({ tone: 'off', detail: 'TradingView: starting' })
-    expect(headerLights(healthy, null)[2]).toMatchObject({ tone: 'ok', detail: 'TradingView: listening on 127.0.0.1:8443; last alert none' })
-    expect(headerLights(healthy, '2026-12-14T05:54:05.112Z')[2]!.detail).toBe('TradingView: listening on 127.0.0.1:8443; last alert 11:24:05 IST')
-    expect(headerLights(databaseLost, null)[2]).toMatchObject({ tone: 'warn', detail: 'TradingView: refusing alerts, the database is not reachable' })
+    expect(headerLights(healthy, null)[2]).toMatchObject({ tone: 'off', detail: 'TradingView: listening on this PC only (127.0.0.1:8443); last alert none' })
+    expect(headerLights(healthy, '2026-12-14T05:54:05.112Z')[2]!.detail).toBe('TradingView: listening on this PC only (127.0.0.1:8443); last alert 11:24:05 IST')
+    expect(headerLights(databaseLost, null)[2]).toMatchObject({ tone: 'bad', detail: 'TradingView: refusing alerts, the database is not reachable' })
   })
   it('shows the receiver as host and port', () => {
     expect(hostPort('127.0.0.1:8443/hooks/tradingview')).toBe('127.0.0.1:8443')

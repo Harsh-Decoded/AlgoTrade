@@ -1,0 +1,32 @@
+DECISION 0030: TradingView alerts come straight to this PC on the owner's domain (replaces the tunnel of decision 0012)
+DATE: 2026-12-15
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+TradingView alerts reach the app straight on this PC, at https://<the owner's alert
+domain>/hooks/tradingview, with no tunnel and no outside relay:
+  - HTTPS only, on public port 443: TradingView sends only to ports 80 and 443, and port 80
+    would carry the secret codes in plain text (standard 10.8). The owner's router forwards
+    public TCP 443 to a port on this PC that the owner chooses (8443 by default).
+  - The certificate comes from Let's Encrypt, got and renewed by the app through that port with
+    the TLS-ALPN-01 check (decision 0029, Q-15).
+  - Only TradingView's four published sender addresses may send (52.89.214.238, 34.212.75.30,
+    54.218.53.128, 52.32.178.7); the list is editable and audited (decision 0029, PICK 21).
+  - The alert domain's A record points to the owner's static public IPv4 address, which must not
+    be shared by the provider (no carrier-grade NAT); TradingView does not send to IPv6.
+  - The receiver on 127.0.0.1 stays for the development tools and tests, moved to port 8442
+    (decision 0029, PICK 22). It still answers within milliseconds, as decision 0012 set.
+This replaces decision 0012's tunnel (ngrok for paper trading, later a domain with Cloudflare
+Tunnel). The rest of decision 0012 stands.
+
+WHY / SOURCE:
+Owner's screen flow answer 4 (2026-12-14): alerts direct to this PC on his own domain, no tunnel
+wanted; the owner has his own domain (2026-12-14). Approved with the ALG-7 brief on 2026-12-15
+at 09:23 UTC ("Approve all (7a and 7b)"), rules F1 to F10. TradingView's webhook document (read
+2026-12-15): ports 80 and 443 only, the four sender addresses, a 3-second limit, two-factor
+sign-in needed for webhooks. Built in ALG-7 part 7b.
+
+REVISIT WHEN:
+The owner's internet line has no static IPv4 of its own; TradingView changes its ports or sender
+addresses; the app moves off the owner's PC; going live needs another way in.

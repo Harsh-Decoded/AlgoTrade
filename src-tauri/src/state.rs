@@ -52,6 +52,7 @@ impl Shared {
                 data_dir,
                 version: version.clone(),
                 product: product.to_owned(),
+                clock: None,
             }),
             home,
             version,

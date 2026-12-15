@@ -11,11 +11,15 @@ import type {
   InstrumentDetails,
   InstrumentsView,
   HistoryRow,
+  InstrumentOptions,
   LogRow,
   MarketDataStatus,
+  PresetName,
   PricesView,
   Problem,
+  ScriptText,
   SessionLogRow,
+  StrategiesView,
   TickersView,
 } from './types'
 
@@ -89,7 +93,45 @@ export const engine = {
   checkMargin: (accountId: string) => call<null>('account_check_margin', { accountId }),
   /** "Try now" after a failed read: the margin, order book and positions, read at once. */
   refreshNow: (accountId: string) => call<null>('account_refresh_now', { accountId }),
+  /** The Strategies screen (brief ALG-7 part 7a). */
+  strategies: () => call<StrategiesView>('strategies_view'),
+  /** The instruments Add alert offers: the latest instrument list's (rule D2). */
+  strategyInstruments: () => call<InstrumentOptions>('strategy_instruments'),
+  /** Add strategy (rules A5-A10): answers the new strategy's id; the engine makes its secret code. */
+  addStrategy: (form: StrategyForm) => call<string>('strategy_add', { form }),
+  /** Edit (rules A7-A9): the name stays. */
+  editStrategy: (strategyId: string, form: StrategySettings) => call<null>('strategy_edit', { strategyId, form }),
+  retireStrategy: (strategyId: string) => call<null>('strategy_retire', { strategyId }),
+  useStrategyAgain: (strategyId: string) => call<null>('strategy_use_again', { strategyId }),
+  /** New code (rule A10): the old code stops working at once. */
+  newSecretCode: (strategyId: string) => call<null>('strategy_new_code', { strategyId }),
+  /** The engine puts the strategy's secret code on the clipboard; the window never holds it. */
+  copySecretCode: (strategyId: string) => call<null>('strategy_copy_secret', { strategyId }),
+  /** Add alert (rule D2): answers the new row's id. */
+  addAlertRow: (strategyId: string, exchange: Exchange, instrument: string) => call<string>('strategy_alert_add', { strategyId, exchange, instrument }),
+  /** Remove (rule D5): the row's records stay. */
+  removeAlertRow: (strategyId: string, alertRowId: string) => call<null>('strategy_alert_remove', { strategyId, alertRowId }),
+  /** Add script copy (rule E3): answers the new copy's id. */
+  addScriptCopy: (strategyId: string, form: ScriptForm) => call<string>('strategy_script_add', { strategyId, form }),
+  /** One script copy with its text (View). */
+  scriptCopy: (scriptId: string) => call<ScriptText>('strategy_script', { scriptId }),
 }
 
 /** The Add, Edit and Link again dialogs' fields. */
 export type AccountForm = { provider: string; name: string; server: string; key: string; secret: string; returnUrl: string }
+
+/** Edit's fields (rules A7-A9), as the engine reads them. */
+export type StrategySettings = {
+  candle_minutes: number
+  sends_long: boolean
+  sends_short: boolean
+  sends_flat: boolean
+  alert_after_secs: number
+  square_off_after_secs: number
+}
+
+/** Add strategy's fields (rules A5-A9). */
+export type StrategyForm = StrategySettings & { preset: PresetName; name: string }
+
+/** Add script copy's fields (rule E3). */
+export type ScriptForm = { version: string; text: string; file_name: string | null; values: { name: string; value: string }[] }

@@ -6,8 +6,8 @@
 # Secrets never go in this file (standard 10.2). They come from environment variables, which `just setup` writes to
 # the git-ignored `.env` file in development:
 #   APP_DB_PASSWORD   database password for `database.user` (required, secret)
-#   APP_DEMO_SECRET   secret code of the DEMO strategy, used only to try the alert path (optional, secret,
-#                     at least 16 characters; without it every alert is rejected as an unknown strategy)
+#   APP_DEMO_SECRET   secret code of the DEMO strategy, used only by development builds to try the alert path
+#                     with "just send-alert" (optional, secret, at least 16 characters; installed copies ignore it)
 #   APP_LOG           optional log filter for developers, such as "debug,sqlx=info"; overrides logging.level
 #   APP_DATA_DIR      optional data folder, set to `.dev` by the justfile; installed copies use the user data folder
 
@@ -50,4 +50,13 @@ key_store = "system"
 #             client account can be added: the keys are never written to a file, the database or a log instead.
 #   "memory"  kept only while the app runs, then forgotten (development and tests). The accounts, their servers
 #             and keys themselves are entered on the Client accounts screen.
+key_store = "system"
+
+[strategies]
+# Where each strategy's secret code is kept (brief ALG-7 rule A10; decision 0029). Optional; default "system". Same
+# choices as market_data.key_store:
+#   "system"  this computer's key store (Windows Credential Manager, or the Linux Secret Service). Without one, no
+#             strategy can be added: the codes are never written to a file, the database or a log instead.
+#   "memory"  kept only while the app runs, then forgotten (development and tests): after a restart each strategy
+#             needs a new code. The strategies themselves are entered on the Strategies screen.
 key_store = "system"

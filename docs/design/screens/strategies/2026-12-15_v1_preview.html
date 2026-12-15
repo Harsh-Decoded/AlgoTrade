@@ -1,0 +1,764 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Strategies: approved preview v1 (2026-12-15)</title>
+<!-- The chat widget took these light-theme colours from its host page; they are set here so the file opens on its own. -->
+<style>:root{--text-primary:#1f1f1f;--text-secondary:#5f6368;--text-muted:#80868b;--text-accent:#1967d2;--text-success:#188038;--text-warning:#b06000;--text-danger:#d93025;--border:#dadce0;--surface-1:#ffffff;--surface-0:#f8f9fa}body{margin:16px;background:#fff}</style>
+</head>
+<body>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.3.0/latin-400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.3.0/latin-500.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.3.0/latin-600.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/roboto-mono@5.3.0/latin-400.css">
+<style>
+#ast{font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:var(--text-primary);font-size:13px;line-height:1.45}
+#ast *{box-sizing:border-box}
+#ast svg.ic{width:16px;height:16px;flex:none;display:inline-block;vertical-align:middle}
+#ast svg.ic *{fill:none!important;stroke:currentColor!important}
+#ast svg.s12{width:12px;height:12px}#ast svg.s14{width:14px;height:14px}
+#ast .ctl{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:0 0 8px}
+#ast .ctl.try{margin:8px 0 0}
+#ast .grp{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+#ast .l{color:var(--text-secondary);font-size:12px;margin-right:2px}
+#ast button.chip{font:inherit;font-size:12px;line-height:1.3;padding:3px 9px;border-radius:999px;border:1px solid var(--border);background:transparent;color:var(--text-secondary);cursor:pointer;margin:0}
+#ast button.chip:hover{color:var(--text-primary)}
+#ast button.chip[aria-pressed=true]{background:color-mix(in srgb,var(--text-accent) 14%,transparent);border-color:color-mix(in srgb,var(--text-accent) 55%,transparent);color:var(--text-primary)}
+#ast .stage{position:relative;overflow:hidden;border-radius:10px;border:1px solid var(--border)}
+#ast .stage.real{overflow:auto}
+#ast .note{margin:8px 0 0;color:var(--text-secondary);font-size:12px}
+/* the app window: theme roles mapped onto this chat's colours */
+#ast .cv{--fg:var(--text-primary);--mf:var(--text-secondary);--ff:var(--text-muted);--pr:var(--text-accent);--ok:var(--text-success);--wa:var(--text-warning);--er:var(--text-danger);--bd:var(--border);
+ --card:var(--surface-1);--page:color-mix(in srgb,var(--text-primary) 4%,var(--surface-1));--ground:color-mix(in srgb,var(--text-primary) 10%,var(--surface-1));
+ --mut:color-mix(in srgb,var(--text-primary) 7%,var(--surface-1));--edge:color-mix(in srgb,var(--text-primary) 45%,transparent);--pfg:var(--surface-1);
+ --hov:color-mix(in srgb,var(--text-primary) 8%,transparent);--scrim:color-mix(in srgb,var(--text-primary) 22%,transparent);--lookL:var(--surface-1);--lookD:var(--text-primary);
+ --ring:color-mix(in srgb,var(--text-primary) 11%,transparent);--shadow:color-mix(in srgb,var(--text-primary) 16%,transparent);
+ position:relative;transform-origin:0 0;overflow:hidden;font-size:12px;line-height:1.5;color:var(--fg);background:var(--ground);display:flex}
+#ast .cv[data-mode=dark]{--card:color-mix(in srgb,var(--text-primary) 8%,var(--surface-1));--page:color-mix(in srgb,var(--text-primary) 4%,var(--surface-1));--ground:var(--surface-1);
+ --mut:color-mix(in srgb,var(--text-primary) 12%,var(--surface-1));--scrim:color-mix(in srgb,var(--surface-1) 62%,transparent);--lookL:var(--text-primary);--lookD:var(--surface-1);--shadow:color-mix(in srgb,var(--surface-1) 70%,transparent)}
+#ast .cv .mono{font-family:'Roboto Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums slashed-zero}
+#ast .cv .mf{color:var(--mf)}#ast .cv .ff{color:var(--ff)}
+#ast .cv .sp{flex:1}
+#ast .cv .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+#ast .cv .app{display:flex;width:100%;height:100%;position:relative}
+#ast .cv .mark{width:32px;height:32px;border-radius:9px;background:var(--pr);color:var(--pfg);display:flex;align-items:center;justify-content:center;flex:none}
+#ast .cv .mark svg.ic{width:20px;height:20px}
+#ast .cv .ib{width:32px;height:32px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;color:var(--fg);cursor:pointer;flex:none;position:relative}
+#ast .cv .ib:hover,#ast .cv .ib.act{background:var(--hov)}
+#ast .cv .ib.sm{width:28px;height:28px}
+#ast .cv .ib.xs{width:20px;height:20px;border-radius:4px}#ast .cv .ib.xs svg.ic{width:12px;height:12px}
+/* sidebar: rail and full list */
+#ast .cv .rail{width:66px;flex:none;display:flex;flex-direction:column;align-items:center;padding:8px 0;position:relative;z-index:5}
+#ast .cv .groups{margin:auto 0;display:flex;flex-direction:column;gap:14px;width:100%}
+#ast .cv .gb{display:flex;flex-direction:column;align-items:center;gap:4px;padding:4px 0;cursor:pointer;position:relative}
+#ast .cv .pill{width:48px;height:28px;border-radius:999px;display:flex;align-items:center;justify-content:center;color:var(--fg)}
+#ast .cv .pill svg.ic{width:20px;height:20px}
+#ast .cv .gb:hover .pill,#ast .cv .gb.open .pill{background:var(--hov)}
+#ast .cv .gb.on .pill{background:var(--pr);color:var(--pfg)}
+#ast .cv .gl{font-size:10.2px;line-height:1.2;color:var(--fg)}
+#ast .cv .gb.on .gl{color:var(--pr);font-weight:500}
+#ast .cv .full{width:256px;flex:none;display:flex;flex-direction:column;padding:8px;gap:8px}
+#ast .cv .brand{display:flex;align-items:center;gap:8px;padding:4px}
+#ast .cv .bn{display:grid;line-height:1.25}#ast .cv .bn b{font-size:14px;font-weight:500}#ast .cv .bn small{font-size:12px;color:var(--mf)}
+#ast .cv .glist{flex:1;overflow:hidden;display:flex;flex-direction:column;gap:1px}
+#ast .cv .gh{display:flex;align-items:center;height:28px;padding:0 8px;color:var(--mf);margin-top:6px}
+#ast .cv .gh svg.ic{margin-left:auto;width:14px;height:14px}
+#ast .cv .mi{height:30px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:6px;white-space:nowrap;position:relative;cursor:default}
+#ast .cv .mi.pg{height:28px}
+#ast .cv .mi:hover,#ast .cv .mi.hl{background:var(--hov)}
+#ast .cv .mi.on,#ast .cv .mi.on:hover{background:var(--pr);color:var(--pfg)}
+#ast .cv .mi.dis{opacity:.5}
+#ast .cv .mi.er{color:var(--er)}
+#ast .cv .mi .k{margin-left:auto;color:var(--mf);font-size:11px}
+#ast .cv .mh{padding:6px 8px 3px;font-size:11px;color:var(--mf)}
+#ast .cv .sep{height:1px;background:var(--bd);margin:4px -4px}
+#ast .cv .foot{padding:4px}#ast .cv .foot.f{padding:0}
+/* top bar */
+#ast .cv .col{flex:1;min-width:0;display:flex;flex-direction:column}
+#ast .cv .tb{height:40px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px;position:relative;z-index:6}
+#ast .cv .tick{display:flex;gap:6px;align-items:baseline;white-space:nowrap}
+#ast .cv .tick .tl{color:var(--mf)}#ast .cv .tick .tv{color:var(--ff);margin-right:14px}
+#ast .cv .acct{height:28px;width:180px;display:flex;align-items:center;gap:6px;padding:0 8px;border:1px solid var(--bd);border-radius:6px;color:var(--mf);opacity:.75}
+#ast .cv .acct .chev{margin-left:auto}
+#ast .cv .lights{display:flex;gap:2px}
+#ast .cv .lt{height:28px;display:inline-flex;align-items:center;gap:5px;padding:0 7px;border-radius:6px;cursor:default}
+#ast .cv .lt:hover{background:var(--hov)}
+#ast .cv .lt svg.ic{width:14px;height:14px}
+#ast .cv .lt.ok svg.ic{color:var(--ok)}#ast .cv .lt.off svg.ic{color:var(--ff)}#ast .cv .lt.warn svg.ic{color:var(--wa)}#ast .cv .lt.bad svg.ic{color:var(--er)}
+#ast .cv .paper{height:26px;display:inline-flex;align-items:center;padding:0 12px;border:1.5px dashed var(--edge);border-radius:6px;background:var(--mut);font-weight:600;letter-spacing:.08em;font-size:12px;color:var(--fg)}
+#ast .cv .paper.sm{height:22px;padding:0 8px;font-size:11px}
+/* page panel */
+#ast .cv .panel{flex:1;min-height:0;margin-right:8px;border-radius:14px;background:var(--page);overflow:hidden;display:flex;flex-direction:column}
+#ast .cv .scroll{flex:1;min-height:0;overflow:hidden}
+#ast .cv .dash{max-width:1280px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:16px}
+#ast .cv .badge{height:18px;display:inline-flex;align-items:center;padding:0 8px;border-radius:999px;font-size:10px;font-weight:500;white-space:nowrap;line-height:1}
+#ast .cv .badge.ok{background:color-mix(in srgb,var(--ok) 13%,transparent);color:var(--ok)}
+#ast .cv .badge.wa{background:color-mix(in srgb,var(--wa) 13%,transparent);color:var(--wa)}
+#ast .cv .badge.er{background:color-mix(in srgb,var(--er) 11%,transparent);color:var(--er)}
+#ast .cv .badge.nt{background:color-mix(in srgb,var(--fg) 8%,transparent);color:var(--fg)}
+#ast .cv .card{background:var(--card);border-radius:10px;box-shadow:0 0 0 1px var(--ring);padding:16px 0 4px;display:flex;flex-direction:column;gap:12px}
+#ast .cv .ch{padding:0 16px;display:grid;grid-template-columns:1fr auto;gap:3px 16px}
+#ast .cv .ct{font-size:14px;font-weight:500}
+#ast .cv .cd{color:var(--mf);grid-column:1}
+#ast .cv .ca{grid-row:1/3;grid-column:2;display:flex;gap:14px;align-items:center;color:var(--mf)}
+#ast .cv .ca .mono{color:var(--fg)}
+#ast .cv .wa-t{color:var(--wa)}#ast .cv .er-t{color:var(--er);display:inline-flex;align-items:center;gap:5px}
+#ast .cv table.t{width:100%;border-collapse:collapse;font-size:12px}
+#ast .cv .t th{font-weight:500;color:var(--mf);text-align:left;height:30px;padding:0 10px;border-bottom:1px solid var(--bd);white-space:nowrap;background:transparent}
+#ast .cv .t td{height:31px;padding:0 10px;border-bottom:1px solid var(--bd);white-space:nowrap;background:transparent}
+#ast .cv .t th:first-child,#ast .cv .t td:first-child{padding-left:16px}
+#ast .cv .t th:last-child,#ast .cv .t td:last-child{padding-right:16px}
+#ast .cv .t tr:last-child td{border-bottom:none}
+#ast .cv .t .r{text-align:right}
+#ast .cv .t.stale tbody{opacity:.62}
+/* status bar */
+#ast .cv .sb{height:28px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px;white-space:nowrap;position:relative;z-index:6}
+/* banner, buttons */
+#ast .cv .ban{margin:0 8px 8px 0;border-radius:10px;border:1px solid color-mix(in srgb,var(--er) 35%,transparent);background:var(--card);color:var(--er);padding:10px 12px;display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:start}
+#ast .cv .ban .bt{font-weight:500}#ast .cv .ban .bd{color:color-mix(in srgb,var(--er) 80%,var(--fg))}
+#ast .cv .btn{height:28px;display:inline-flex;align-items:center;gap:5px;padding:0 10px;border-radius:6px;border:1px solid var(--bd);background:var(--card);color:var(--fg);font-weight:500;cursor:default;white-space:nowrap}
+#ast .cv .btn.sm{height:24px;padding:0 8px}
+#ast .cv .btn.pri{background:var(--pr);color:var(--pfg);border-color:transparent}
+#ast .cv .btn.gh{border-color:transparent;background:transparent}
+/* overlays */
+#ast .cv .scrim{position:absolute;inset:0;background:var(--scrim);z-index:20}
+#ast .cv .pop{position:absolute;z-index:30;background:var(--card);color:var(--fg);border-radius:10px;box-shadow:0 0 0 1px var(--ring),0 10px 28px var(--shadow);padding:4px;text-align:left}
+#ast .cv .dlg{position:absolute;z-index:30;left:50%;top:96px;transform:translateX(-50%);width:560px;background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--ring),0 16px 40px var(--shadow);overflow:hidden}
+#ast .cv .si{height:44px;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid var(--bd);font-size:13px}
+#ast .cv .sl{padding:4px}
+#ast .cv .sf{padding:8px 14px;border-top:1px solid var(--bd);font-size:11px}
+#ast .cv .sh-h{padding:16px;display:flex;flex-direction:column;gap:2px;position:relative}
+#ast .cv .sh-t{font-size:14px;font-weight:500}
+#ast .cv .sh-b{padding:0 16px 16px;display:flex;flex-direction:column;gap:14px;overflow:hidden}
+
+#ast .cv .pgs{flex:1;min-height:0;overflow:auto}
+#ast .cv .pg{max-width:1280px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:16px}
+#ast .cv .phd{display:flex;align-items:flex-start;gap:16px}
+#ast .cv .phd h1{font-size:18px;font-weight:600;margin:0 0 2px;line-height:1.3}
+#ast .cv .acts{margin-left:auto;display:flex;gap:6px;align-items:center;flex:none}
+#ast .cv .g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:stretch}
+#ast .cv .g2{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px;align-items:start}
+#ast .cv .g2e{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+#ast .cv .kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:7px 14px;padding:0 16px 12px;margin:0}
+#ast .cv .kv dt{color:var(--mf);margin:0}
+#ast .cv .kv dd{margin:0;min-width:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#ast .cv .meter{display:block;position:relative;height:6px;border-radius:3px;background:var(--mut);overflow:hidden;width:120px}
+#ast .cv .meter i,#ast .cv .meter b{position:absolute;left:0;top:0;bottom:0}
+#ast .cv .meter i{background:var(--pr)}
+#ast .cv .meter b{background:color-mix(in srgb,var(--pr) 35%,transparent)}
+#ast .cv .meter.wa i{background:var(--wa)}
+#ast .cv .meter.wa b{background:color-mix(in srgb,var(--wa) 40%,transparent)}
+#ast .cv .pban{border-radius:10px;border:1px solid color-mix(in srgb,var(--er) 35%,transparent);background:var(--card);color:var(--er);padding:10px 12px;display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:start}
+#ast .cv .pban .bt{font-weight:500}
+#ast .cv .pban .bd{color:color-mix(in srgb,var(--er) 75%,var(--fg))}
+#ast .cv .pban.wa{border-color:color-mix(in srgb,var(--wa) 45%,transparent);color:var(--wa)}
+#ast .cv .pban.wa .bd{color:color-mix(in srgb,var(--wa) 70%,var(--fg))}
+#ast .cv .pban svg.ic{margin-top:1px}
+#ast .cv .msg{display:grid;grid-template-columns:auto 1fr;gap:8px;padding:10px 12px;border-radius:8px;background:color-mix(in srgb,var(--er) 8%,transparent);color:color-mix(in srgb,var(--er) 80%,var(--fg))}
+#ast .cv .msg>svg.ic{color:var(--er);margin-top:1px}
+#ast .cv .msg.wa{background:color-mix(in srgb,var(--wa) 10%,transparent);color:color-mix(in srgb,var(--wa) 70%,var(--fg))}
+#ast .cv .msg.wa>svg.ic{color:var(--wa)}
+#ast .cv .msg.in{background:var(--mut);color:var(--fg)}
+#ast .cv .msg.in>svg.ic{color:var(--mf)}
+#ast .cv .msg b{font-weight:500}
+#ast .cv .mx{margin:0 16px}
+#ast .cv .form{display:flex;flex-direction:column;gap:14px;padding:0 16px 16px}
+#ast .cv .fld label{display:block;font-weight:500;margin-bottom:5px}
+#ast .cv .inp{height:30px;border:1px solid var(--bd);border-radius:6px;display:flex;align-items:center;padding:0 9px;gap:6px;background:var(--card);max-width:440px}
+#ast .cv .inp .phx{color:var(--ff)}
+#ast .cv .inp.err{border-color:var(--er)}
+#ast .cv .inp svg.ic{color:var(--mf)}
+#ast .cv .inp .end{margin-left:auto}
+#ast .cv .help{color:var(--mf);font-size:11px;margin-top:4px}
+#ast .cv .frow{display:flex;gap:8px;align-items:center}
+#ast .cv .steps{margin:0;padding:0 16px 14px 34px;color:var(--mf);display:flex;flex-direction:column;gap:4px}
+#ast .cv .seg{display:inline-flex;border:1px solid var(--bd);border-radius:7px;padding:2px;gap:2px;background:var(--card)}
+#ast .cv .seg span{height:22px;padding:0 10px;border-radius:5px;display:inline-flex;align-items:center;gap:5px;color:var(--mf);white-space:nowrap}
+#ast .cv .seg span.on{background:var(--mut);color:var(--fg);font-weight:500}
+#ast .cv .tabs{display:flex;gap:2px;border-bottom:1px solid var(--bd);padding:0 16px}
+#ast .cv .tab{height:32px;display:inline-flex;align-items:center;gap:6px;padding:0 10px;color:var(--mf);border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+#ast .cv .tab.on{color:var(--fg);border-bottom-color:var(--pr);font-weight:500}
+#ast .cv .tbar{display:flex;gap:8px;align-items:center;padding:0 16px;flex-wrap:wrap}
+#ast .cv .info{padding:0 16px;color:var(--mf);display:flex;gap:6px 16px;flex-wrap:wrap}
+#ast .cv .info b{color:var(--fg);font-weight:500}
+#ast .cv .t tr.hl td{background:color-mix(in srgb,var(--ok) 10%,transparent)}
+#ast .cv .t tr.dim td{color:var(--ff)}
+#ast .cv .t tr.sel td{background:color-mix(in srgb,var(--pr) 9%,transparent)}
+#ast .cv .t td.st{font-weight:600}
+#ast .cv .t th.c,#ast .cv .t td.c{text-align:center}
+#ast .cv .t.dense td{height:29px}
+#ast .cv .pos{color:var(--ok)}#ast .cv .neg{color:var(--er)}
+#ast .cv .lnk{color:var(--pr)}
+#ast .cv .cf{padding:2px 16px 10px;color:var(--mf);display:flex;gap:10px;align-items:center}
+#ast .cv .pin{color:var(--pr)}
+#ast .cv .tick .tv{color:var(--fg);margin-right:0}
+#ast .cv .tick .tc{margin-right:14px}
+#ast .cv .tick .tv.no{color:var(--ff);margin-right:14px}
+#ast .cv .tick .ago{color:var(--ff);margin-right:14px}
+#ast .cv .empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:40px 16px 44px;text-align:center}
+#ast .cv .em{width:40px;height:40px;border-radius:10px;background:color-mix(in srgb,var(--fg) 7%,transparent);display:flex;align-items:center;justify-content:center}
+#ast .cv .et{font-size:14px;font-weight:500}#ast .cv .ed{color:var(--mf);max-width:470px}
+#ast .cv .modal{position:absolute;z-index:30;left:50%;top:150px;transform:translateX(-50%);width:470px;background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--ring),0 16px 40px var(--shadow);padding:20px;display:flex;flex-direction:column;gap:12px}
+#ast .cv .modal h2{font-size:15px;font-weight:600;margin:0}
+#ast .cv .modal .mfoot{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}
+#ast .cv .btn.dan{background:var(--er);color:var(--pfg);border-color:transparent}
+#ast .cv .det .dh{display:flex;align-items:center;gap:8px;padding:0 16px;flex-wrap:wrap}
+#ast .cv .det .dn{font-size:18px;font-weight:600;margin-right:2px}
+#ast .cv .det .dsub{padding:0 16px;color:var(--mf);margin-top:-6px}
+#ast .cv .sub{font-size:12px;font-weight:500;padding:0 16px;margin-bottom:-4px}
+#ast .cv .hlist{display:flex;flex-direction:column;padding:0 16px 12px;gap:4px}
+#ast .cv .hlist div{display:grid;grid-template-columns:96px 1fr;gap:10px}
+#ast .cv .t.dense th,#ast .cv .t.dense td{padding-left:8px;padding-right:8px}
+#ast .cv .t.dense th:first-child,#ast .cv .t.dense td:first-child{padding-left:16px}
+#ast .cv .t.dense th:last-child,#ast .cv .t.dense td:last-child{padding-right:16px}
+
+
+#ast .cv .acct.on{opacity:1;color:var(--fg)}
+#ast .cv .big-n{display:flex;flex-direction:column;gap:2px;padding:0 16px}
+#ast .cv .big{font-size:22px;font-weight:600;letter-spacing:-.01em}
+#ast .cv .note-in{padding:0 16px 12px;color:var(--mf);font-size:11px}
+#ast .cv .empty.sm{padding:14px 16px 20px;gap:6px}
+#ast .cv .empty.sm .em{width:32px;height:32px}
+#ast .cv .side.buy{color:var(--ok);font-weight:500}#ast .cv .side.sell{color:var(--er);font-weight:500}
+#ast .cv .t tr.tot td{font-weight:500}
+#ast .cv .dash{max-width:1280px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:16px}
+#ast .cv .sig{display:flex;flex-wrap:wrap;gap:6px}
+#ast .cv .sbtn{height:24px;display:inline-flex;align-items:center;gap:6px;padding:0 3px 0 8px;border:1px solid var(--bd);border-radius:6px;background:var(--card);cursor:default}
+#ast .cv .toast{position:absolute;right:16px;bottom:40px;z-index:50;background:var(--card);border-radius:10px;box-shadow:0 0 0 1px var(--ring),0 10px 28px var(--shadow);padding:10px 12px;display:flex;gap:10px;width:400px;border-left:4px solid var(--er)}
+#ast .cv .toast>svg.ic{color:var(--er);margin-top:2px}
+#ast .cv .toast.wa{border-left-color:var(--wa)}#ast .cv .toast.wa>svg.ic{color:var(--wa)}
+#ast .cv .modal.wide{width:560px}
+#ast .cv .modal .fld{display:flex;flex-direction:column}
+#ast .cv .modal .inp{max-width:none}
+#ast .cv .acpop{position:absolute;top:36px;z-index:40;width:260px}
+#ast .cv .acpop .mi .k{margin-left:auto}
+#ast .cv .lw{position:absolute;z-index:45;left:50%;top:70px;transform:translateX(-50%);width:620px;height:560px;background:var(--card);border-radius:10px;box-shadow:0 0 0 1px var(--ring),0 24px 60px var(--shadow);display:flex;flex-direction:column;overflow:hidden}
+#ast .cv .lw-t{height:34px;flex:none;display:flex;align-items:center;gap:8px;padding:0 6px 0 12px;border-bottom:1px solid var(--bd);background:var(--mut)}
+#ast .cv .lw-t .ttl{font-weight:500;white-space:nowrap;flex:none}
+#ast .cv .lw-b{flex:1;display:flex;align-items:center;justify-content:center;padding:24px}
+#ast .cv .lw-ph{width:100%;height:100%;border:1.5px dashed var(--edge);border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;color:var(--mf);padding:24px}
+#ast .cv .lw-ph b{color:var(--fg);font-size:14px;font-weight:500}
+#ast .cv .wait{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;padding:8px 0}
+#ast .cv .spin{width:28px;height:28px;border-radius:50%;border:3px solid color-mix(in srgb,var(--pr) 22%,transparent);border-top-color:var(--pr)}
+#ast .cv .radio-row{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--bd);border-radius:8px}
+#ast .cv .radio-row.on{border-color:var(--pr);background:color-mix(in srgb,var(--pr) 6%,transparent)}
+#ast .cv .rdot{width:14px;height:14px;border-radius:50%;border:1.5px solid var(--edge);flex:none}
+#ast .cv .radio-row.on .rdot{border:4px solid var(--pr)}
+#ast .cv .acrow td{height:44px}
+#ast .cv .acname{font-weight:500}
+#ast .cv .mform{display:flex;flex-direction:column;gap:12px}
+#ast .cv .fgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+#ast .cv .cellflex{display:inline-flex;align-items:center;gap:6px}
+#ast .cv .rowacts{display:inline-flex;align-items:center;gap:4px;justify-content:flex-end;position:relative}
+#ast .cv .rowmenu{right:0;top:30px;width:190px}
+#ast .cv .lw-u{color:var(--mf);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;font-size:11px}
+#ast .cv .modal h2.okh{display:flex;align-items:center;gap:8px}#ast .cv .modal h2.okh svg.ic{color:var(--ok)}
+#ast .cv .rlist{display:flex;flex-direction:column;gap:6px}
+#ast .cv .acpop{left:0}
+#ast .cv .acpop .mi{gap:8px}
+/* Strategies screen */
+#ast .cv .split{display:grid;grid-template-columns:256px minmax(0,1fr);gap:16px;align-items:start}
+#ast .cv .slist{padding:14px 0 8px;gap:8px}
+#ast .cv .slist .ch{padding:0 14px}
+#ast .cv .sls{display:flex;flex-direction:column;gap:2px}
+#ast .cv .sli{display:flex;flex-direction:column;gap:3px;padding:8px 10px;margin:0 6px;border-radius:8px;cursor:default}
+#ast .cv .sli:hover{background:var(--hov)}
+#ast .cv .sli.on{background:color-mix(in srgb,var(--pr) 10%,transparent);box-shadow:inset 3px 0 0 var(--pr)}
+#ast .cv .sli.ret{opacity:.62}
+#ast .cv .sli-t{display:flex;align-items:center;gap:8px}
+#ast .cv .sli-t b{font-weight:500;font-size:13px}
+#ast .cv .sli-t .mono{margin-left:auto;color:var(--mf);font-size:11px}
+#ast .cv .sli-s{display:flex;align-items:center;gap:4px 8px;font-size:11px;color:var(--mf);flex-wrap:wrap}
+#ast .cv .slist .mh{padding:8px 16px 2px}
+#ast .cv .lamp{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+#ast .cv .lamp svg.ic{width:13px;height:13px}
+#ast .cv .lamp.ok{color:var(--ok)}#ast .cv .lamp.wa{color:var(--wa)}#ast .cv .lamp.off{color:var(--mf)}#ast .cv .lamp.er{color:var(--er)}
+#ast .cv .dcol{display:flex;flex-direction:column;gap:16px;min-width:0}
+#ast .cv .dhead{display:flex;align-items:flex-start;gap:12px}
+#ast .cv .dhead .dn{font-size:20px;font-weight:600;line-height:1.25}
+#ast .cv .dhead .dt{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#ast .cv .dhead .dsub{color:var(--mf);margin-top:2px}
+#ast .cv .code{font-family:'Roboto Mono',ui-monospace,monospace;font-size:11px;line-height:1.55;background:var(--mut);border-radius:8px;padding:10px 12px;white-space:pre-wrap;word-break:break-word;color:var(--fg);margin:0 16px 12px}
+#ast .cv .copyf{display:flex;align-items:center;gap:6px;height:28px;border:1px solid var(--bd);border-radius:6px;padding:0 3px 0 9px;background:var(--card);min-width:0}
+#ast .cv .copyf .v{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ast .cv .cgrid{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 10px;align-items:center;margin:8px 0 2px}
+#ast .cv .cgrid>span{color:var(--mf)}
+#ast .cv ol.tv{margin:0;padding:0 16px 6px 34px;display:flex;flex-direction:column;gap:10px}
+#ast .cv ol.tv li::marker{color:var(--mf)}
+#ast .cv .skel{display:block;height:10px;border-radius:5px;background:var(--mut)}
+#ast .cv .cbxs{display:flex;gap:6px;flex-wrap:wrap}
+#ast .cv .cbx{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px 0 7px;border:1px solid var(--bd);border-radius:6px}
+#ast .cv .cbx i{width:14px;height:14px;border-radius:3px;border:1.5px solid var(--edge);display:inline-flex;align-items:center;justify-content:center;font-style:normal}
+#ast .cv .cbx.on{border-color:color-mix(in srgb,var(--pr) 60%,transparent);background:color-mix(in srgb,var(--pr) 6%,transparent)}
+#ast .cv .cbx.on i{background:var(--pr);border-color:var(--pr);color:var(--pfg)}
+#ast .cv .cbx.on i svg.ic{width:11px;height:11px}
+#ast .cv .ta{border:1px solid var(--bd);border-radius:6px;padding:8px 10px;background:var(--card);font-family:'Roboto Mono',ui-monospace,monospace;font-size:11px;line-height:1.5;white-space:pre;overflow:hidden;color:var(--fg)}
+#ast .cv .lbx{border:1px solid var(--bd);border-radius:8px;margin-top:4px;padding:4px;display:flex;flex-direction:column;gap:2px}
+#ast .cv .lbx .mi{height:34px}
+#ast .cv .lbx .mi.on{background:color-mix(in srgb,var(--pr) 12%,transparent);color:var(--fg)}
+#ast .cv .t tr.nm td{background:color-mix(in srgb,var(--er) 6%,transparent)}
+#ast .cv .t td.ell{max-width:0;width:100%;overflow:hidden;text-overflow:ellipsis}
+#ast .cv .side.long{color:var(--ok);font-weight:500}#ast .cv .side.short{color:var(--er);font-weight:500}#ast .cv .side.flat{font-weight:500}
+#ast .cv .inp.dis{opacity:.6}
+#ast .cv .modal.xwide{width:640px}
+#ast .cv .r3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#ast .cv .vt{width:100%;border-collapse:collapse}
+#ast .cv .vt td{padding:3px 0;vertical-align:middle}
+#ast .cv .vt td:first-child{padding-right:8px;width:52%}
+#ast .cv .vt .inp{height:26px}
+#ast .cv .cf.wa{color:var(--wa)}
+#ast .cv .cf.wa svg.ic{flex:none}
+#ast .cv .hl2{display:inline-flex;align-items:center;gap:6px}
+#ast .cv .kv dd .mf{font-size:11px}
+#ast .cv .card.dim,#ast .cv .dcol.dim .card{opacity:.62}
+#ast .cv .modal .ta{max-width:none}
+</style><div id="ast">
+  <div class="ctl"></div>
+  <div class="stage"><div class="cv" aria-label="AlgoTrade window preview"></div></div>
+  <p class="note"></p>
+  <p class="note tail">Sample data only: strategy names from the plan, everything else (codes, prices, times, the domain) made up. Pick a state or a dialog above; Window switches between the two screen sizes. Colours follow this chat’s light or dark theme for each theme role; the app itself uses the PrimeRMS theme unchanged.</p>
+</div>
+<script>
+(() => {
+  const root = document.getElementById('ast');
+  const IC = {"activity":"<path d=\"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2\"/>","arrow-left-right":"<path d=\"M8 3 4 7l4 4\"/><path d=\"M4 7h16\"/><path d=\"m16 21 4-4-4-4\"/><path d=\"M20 17H4\"/>","bell":"<path d=\"M10.268 21a2 2 0 0 0 3.464 0\"/><path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\"/>","cable":"<path d=\"M17 19a1 1 0 0 1-1-1v-2a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2a1 1 0 0 1-1 1z\"/><path d=\"M17 21v-2\"/><path d=\"M19 14V6.5a1 1 0 0 0-7 0v11a1 1 0 0 1-7 0V10\"/><path d=\"M21 21v-2\"/><path d=\"M3 5V3\"/><path d=\"M4 10a2 2 0 0 1-2-2V6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2a2 2 0 0 1-2 2z\"/><path d=\"M7 5V3\"/>","chart-candlestick":"<path d=\"M9 5v4\"/><rect width=\"4\" height=\"6\" x=\"7\" y=\"9\" rx=\"1\"/><path d=\"M9 15v2\"/><path d=\"M17 3v2\"/><rect width=\"4\" height=\"8\" x=\"15\" y=\"5\" rx=\"1\"/><path d=\"M17 13v3\"/><path d=\"M3 3v16a2 2 0 0 0 2 2h16\"/>","chart-line":"<path d=\"M3 3v16a2 2 0 0 0 2 2h16\"/><path d=\"m19 9-5 5-4-4-3 3\"/>","check":"<path d=\"M20 6 9 17l-5-5\"/>","chevron-down":"<path d=\"m6 9 6 6 6-6\"/>","chevron-right":"<path d=\"m9 18 6-6-6-6\"/>","circle-check":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m16 9-5.5 5.5L8 12\"/>","circle-dashed":"<path d=\"M10.1 2.182a10 10 0 0 1 3.8 0\"/><path d=\"M13.9 21.818a10 10 0 0 1-3.8 0\"/><path d=\"M17.609 3.721a10 10 0 0 1 2.69 2.7\"/><path d=\"M2.182 13.9a10 10 0 0 1 0-3.8\"/><path d=\"M20.279 17.609a10 10 0 0 1-2.7 2.69\"/><path d=\"M21.818 10.1a10 10 0 0 1 0 3.8\"/><path d=\"M3.721 6.391a10 10 0 0 1 2.7-2.69\"/><path d=\"M6.391 20.279a10 10 0 0 1-2.69-2.7\"/>","circle-plus":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M8 12h8\"/><path d=\"M12 8v8\"/>","circle-x":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m15 9-6 6\"/><path d=\"m9 9 6 6\"/>","clipboard-list":"<rect width=\"8\" height=\"4\" x=\"8\" y=\"2\" rx=\"1\" ry=\"1\"/><path d=\"M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2\"/><path d=\"M12 11h4\"/><path d=\"M12 16h4\"/><path d=\"M8 11h.01\"/><path d=\"M8 16h.01\"/>","ellipsis-vertical":"<circle cx=\"12\" cy=\"12\" r=\"1\"/><circle cx=\"12\" cy=\"5\" r=\"1\"/><circle cx=\"12\" cy=\"19\" r=\"1\"/>","flask-conical":"<path d=\"M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2\"/><path d=\"M6.453 15h11.094\"/><path d=\"M8.5 2h7\"/>","info":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 16v-4\"/><path d=\"M12 8h.01\"/>","layers":"<path d=\"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z\"/><path d=\"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12\"/><path d=\"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17\"/>","layout-dashboard":"<rect width=\"7\" height=\"9\" x=\"3\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"5\" x=\"14\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"9\" x=\"14\" y=\"12\" rx=\"1\"/><rect width=\"7\" height=\"5\" x=\"3\" y=\"16\" rx=\"1\"/>","list":"<path d=\"M3 5h.01\"/><path d=\"M3 12h.01\"/><path d=\"M3 19h.01\"/><path d=\"M8 5h13\"/><path d=\"M8 12h13\"/><path d=\"M8 19h13\"/>","notebook-pen":"<path d=\"M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4\"/><path d=\"M2 6h4\"/><path d=\"M2 10h4\"/><path d=\"M2 14h4\"/><path d=\"M2 18h4\"/><path d=\"M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z\"/>","panel-left-open":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M9 3v18\"/><path d=\"m14 9 3 3-3 3\"/>","plug-zap":"<path d=\"M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z\"/><path d=\"m2 22 3-3\"/><path d=\"M7.5 13.5 10 11\"/><path d=\"M10.5 16.5 13 14\"/><path d=\"m18 3-4 4h6l-4 4\"/>","rotate-cw":"<path d=\"M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8\"/><path d=\"M21 3v5h-5\"/>","scroll-text":"<path d=\"M15 12h-5\"/><path d=\"M15 8h-5\"/><path d=\"M19 17V5a2 2 0 0 0-2-2H4\"/><path d=\"M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3\"/>","search":"<path d=\"m21 21-4.34-4.34\"/><circle cx=\"11\" cy=\"11\" r=\"8\"/>","settings":"<path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>","settings-2":"<path d=\"M14 17H5\"/><path d=\"M19 7h-9\"/><circle cx=\"17\" cy=\"17\" r=\"3\"/><circle cx=\"7\" cy=\"7\" r=\"3\"/>","users":"<path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"/><path d=\"M16 3.128a4 4 0 0 1 0 7.744\"/><path d=\"M22 21v-2a4 4 0 0 0-3-3.87\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/>","webhook":"<path d=\"M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 0 1 2 17c.01-.7.2-1.4.57-2\"/><path d=\"m6 17 3.13-5.78c.53-.97.1-2.18-.5-3.1a4 4 0 1 1 6.89-4.06\"/><path d=\"m12 6 3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 0 8\"/>","workflow":"<rect width=\"8\" height=\"8\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M7 11v4a2 2 0 0 0 2 2h4\"/><rect width=\"8\" height=\"8\" x=\"13\" y=\"13\" rx=\"2\"/>","x":"<path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/>","key-round":"<path d=\"M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z\"/><circle cx=\"16.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"/>","server":"<rect width=\"20\" height=\"8\" x=\"2\" y=\"2\" rx=\"2\" ry=\"2\"/><rect width=\"20\" height=\"8\" x=\"2\" y=\"14\" rx=\"2\" ry=\"2\"/><line x1=\"6\" x2=\"6.01\" y1=\"6\" y2=\"6\"/><line x1=\"6\" x2=\"6.01\" y1=\"18\" y2=\"18\"/>","unplug":"<path d=\"m19 5 3-3\"/><path d=\"m2 22 3-3\"/><path d=\"M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z\"/><path d=\"M7.5 13.5 10 11\"/><path d=\"M10.5 16.5 13 14\"/><path d=\"m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z\"/>","refresh-cw":"<path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\"/><path d=\"M21 3v5h-5\"/><path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\"/><path d=\"M8 16H3v5\"/>","wifi-off":"<path d=\"M12 20h.01\"/><path d=\"M8.5 16.429a5 5 0 0 1 7 0\"/><path d=\"M5 12.859a10 10 0 0 1 5.17-2.69\"/><path d=\"M19 12.859a10 10 0 0 0-2.007-1.523\"/><path d=\"M2 8.82a15 15 0 0 1 4.177-2.643\"/><path d=\"M22 8.82a15 15 0 0 0-11.288-3.764\"/><path d=\"m2 2 20 20\"/>","pin":"<path d=\"M12 17v5\"/><path d=\"M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z\"/>","pin-off":"<path d=\"M12 17v5\"/><path d=\"M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89\"/><path d=\"m2 2 20 20\"/><path d=\"M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11\"/>","calendar-days":"<path d=\"M8 2v3\"/><path d=\"M16 2v3\"/><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"/><path d=\"M3 9h18\"/><path d=\"M8 13h.01\"/><path d=\"M12 13h.01\"/><path d=\"M16 13h.01\"/><path d=\"M8 17h.01\"/><path d=\"M12 17h.01\"/><path d=\"M16 17h.01\"/>","clock":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 6v6l4 2\"/>","lock":"<rect width=\"18\" height=\"11\" x=\"3\" y=\"11\" rx=\"2\" ry=\"2\"/><path d=\"M7 11V7a5 5 0 0 1 10 0v4\"/>","shield-check":"<path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\"/><path d=\"m9 12 2 2 4-4\"/>","download":"<path d=\"M12 15V3\"/><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><path d=\"m7 10 5 5 5-5\"/>","eye-off":"<path d=\"M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49\"/><path d=\"M14.084 14.158a3 3 0 0 1-4.242-4.242\"/><path d=\"M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143\"/><path d=\"m2 2 20 20\"/>","list-checks":"<path d=\"M13 5h8\"/><path d=\"M13 12h8\"/><path d=\"M13 19h8\"/><path d=\"m3 17 2 2 4-4\"/><path d=\"m3 7 2 2 4-4\"/>","octagon-x":"<path d=\"m15 9-6 6\"/><path d=\"M2.586 16.726A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2h6.624a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586z\"/><path d=\"m9 9 6 6\"/>","copy":"<rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\"/><path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\"/>","folder-open":"<path d=\"m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2\"/>","history":"<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/><path d=\"M3 3v5h5\"/><path d=\"M12 7v5l4 2\"/>","triangle-alert":"<path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\"/><path d=\"M12 9v4\"/><path d=\"M12 17h.01\"/>","wallet":"<path d=\"M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1\"/><path d=\"M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4\"/>","log-in":"<path d=\"m10 17 5-5-5-5\"/><path d=\"M15 12H3\"/><path d=\"M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4\"/>","log-out":"<path d=\"m16 17 5-5-5-5\"/><path d=\"M21 12H9\"/><path d=\"M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4\"/>","git-compare-arrows":"<circle cx=\"5\" cy=\"6\" r=\"3\"/><path d=\"M12 6h5a2 2 0 0 1 2 2v7\"/><path d=\"m15 9-3-3 3-3\"/><circle cx=\"19\" cy=\"18\" r=\"3\"/><path d=\"M12 18H7a2 2 0 0 1-2-2V9\"/><path d=\"m9 15 3 3-3 3\"/>","arrow-right":"<path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/>","user-plus":"<path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/><line x1=\"19\" x2=\"19\" y1=\"8\" y2=\"14\"/><line x1=\"22\" x2=\"16\" y1=\"11\" y2=\"11\"/>","pencil":"<path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\"/><path d=\"m15 5 4 4\"/>","unlink":"<path d=\"m18.84 12.25 1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71\"/><path d=\"m5.17 11.75-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71\"/><line x1=\"8\" x2=\"8\" y1=\"2\" y2=\"5\"/><line x1=\"2\" x2=\"5\" y1=\"8\" y2=\"8\"/><line x1=\"16\" x2=\"16\" y1=\"19\" y2=\"22\"/><line x1=\"19\" x2=\"22\" y1=\"16\" y2=\"16\"/>","external-link":"<path d=\"M15 3h6v6\"/><path d=\"M10 14 21 3\"/><path d=\"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6\"/>","globe":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20\"/><path d=\"M2 12h20\"/>","app-window":"<rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\"/><path d=\"M10 4v4\"/><path d=\"M2 8h20\"/><path d=\"M6 4v4\"/>","user-round-check":"<path d=\"M2 21a8 8 0 0 1 13.292-6\"/><circle cx=\"10\" cy=\"8\" r=\"5\"/><path d=\"m16 19 2 2 4-4\"/>","circle-alert":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><line x1=\"12\" x2=\"12\" y1=\"8\" y2=\"12\"/><line x1=\"12\" x2=\"12.01\" y1=\"16\" y2=\"16\"/>","minus":"<path d=\"M5 12h14\"/>","square":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/>","trash-2":"<path d=\"M10 11v6\"/><path d=\"M14 11v6\"/><path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\"/><path d=\"M3 6h18\"/><path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\"/>","file-code":"<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\"/><path d=\"M14 2v5a1 1 0 0 0 1 1h5\"/><path d=\"M10 12.5 8 15l2 2.5\"/><path d=\"m14 12.5 2 2.5-2 2.5\"/>","eye":"<path d=\"M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>","upload":"<path d=\"M12 3v12\"/><path d=\"m17 8-5-5-5 5\"/><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/>","archive":"<rect width=\"20\" height=\"5\" x=\"2\" y=\"3\" rx=\"1\"/><path d=\"M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8\"/><path d=\"M10 12h4\"/>","rotate-ccw":"<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/><path d=\"M3 3v5h5\"/>","braces":"<path d=\"M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1\"/><path d=\"M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1\"/>","square-check":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"m16 9-5.5 5.5L8 12\"/>","file-text":"<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\"/><path d=\"M14 2v5a1 1 0 0 0 1 1h5\"/><path d=\"M10 9H8\"/><path d=\"M16 13H8\"/><path d=\"M16 17H8\"/>","router":"<rect width=\"20\" height=\"8\" x=\"2\" y=\"14\" rx=\"2\"/><path d=\"M6.01 18H6\"/><path d=\"M10.01 18H10\"/><path d=\"M15 10v4\"/><path d=\"M17.84 7.17a4 4 0 0 0-5.66 0\"/><path d=\"M20.66 4.34a8 8 0 0 0-11.31 0\"/>","network":"<rect x=\"16\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\"/><rect x=\"2\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\"/><rect x=\"9\" y=\"2\" width=\"6\" height=\"6\" rx=\"1\"/><path d=\"M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3\"/><path d=\"M12 12V8\"/>","shield":"<path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\"/>","funnel":"<path d=\"M10 20a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14z\"/>","layers-2":"<path d=\"M13 13.74a2 2 0 0 1-2 0L2.5 8.87a1 1 0 0 1 0-1.74L11 2.26a2 2 0 0 1 2 0l8.5 4.87a1 1 0 0 1 0 1.74z\"/><path d=\"m20 14.285 1.5.845a1 1 0 0 1 0 1.74L13 21.74a2 2 0 0 1-2 0l-8.5-4.87a1 1 0 0 1 0-1.74l1.5-.845\"/>","radio":"<path d=\"M16.247 7.761a6 6 0 0 1 0 8.478\"/><path d=\"M19.075 4.933a10 10 0 0 1 0 14.134\"/><path d=\"M4.925 19.067a10 10 0 0 1 0-14.134\"/><path d=\"M7.753 16.239a6 6 0 0 1 0-8.478\"/><circle cx=\"12\" cy=\"12\" r=\"2\"/>","plus":"<path d=\"M5 12h14\"/><path d=\"M12 5v14\"/>","square-dashed":"<path d=\"M5 3a2 2 0 0 0-2 2\"/><path d=\"M19 3a2 2 0 0 1 2 2\"/><path d=\"M21 19a2 2 0 0 1-2 2\"/><path d=\"M5 21a2 2 0 0 1-2-2\"/><path d=\"M9 3h1\"/><path d=\"M9 21h1\"/><path d=\"M14 3h1\"/><path d=\"M14 21h1\"/><path d=\"M3 9v1\"/><path d=\"M21 9v1\"/><path d=\"M3 14v1\"/><path d=\"M21 14v1\"/>","circle":"<circle cx=\"12\" cy=\"12\" r=\"10\"/>"};
+  const ic = (n, c = '') => IC[n] ? `<svg class="ic ${c}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>` : '';
+  const badge = (tone, text) => `<span class="badge ${tone}">${text}</span>`;
+  const btn = (label, icon = '', cls = '') => `<span class="btn ${cls}">${icon ? ic(icon, 's14') : ''}${label}</span>`;
+  const kv = (rows) => `<dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+  const card = (title, desc, body, aside = '', cls = '') => `<section class="card ${cls}"><div class="ch"><div class="ct">${title}</div>${desc ? `<div class="cd">${desc}</div>` : ''}${aside ? `<div class="ca">${aside}</div>` : ''}</div>${body}</section>`;
+  const sideW = (s) => `<span class="side ${s.toLowerCase()}">${s}</span>`;
+  const lamp = (tone, words, title) => `<span class="lamp ${tone}" title="${title}">${ic(tone === 'ok' ? 'circle-check' : tone === 'wa' ? 'triangle-alert' : tone === 'er' ? 'circle-x' : 'circle-dashed')}${words}</span>`;
+  const copyf = (value, title = 'Copy') => `<span class="copyf"><span class="v mono">${value}</span><span class="btn sm gh" title="${title}">${ic('copy', 's14')}Copy</span></span>`;
+  const DOTS = '••••••••••••••••';
+
+  // Q-5, answered 2026-12-15: each message names its script version; a mismatch alerts and trading goes on.
+  const Q5 = 'alert';
+  const ADDRESS = 'https://alerts.yourdomain.example/hooks/tradingview';
+
+  const GROUPS = [
+    { id: 'trading', label: 'Trading', icon: 'chart-candlestick' },
+    { id: 'records', label: 'Records', icon: 'history' },
+    { id: 'connections', label: 'Connections', icon: 'cable' },
+    { id: 'testing', label: 'Testing', icon: 'flask-conical' },
+    { id: 'settings', label: 'Settings', icon: 'settings-2' },
+  ];
+
+  // The strategies. Candles count from 09:15 IST and are named by their start; the day's last one ends at 15:30.
+  const S7 = {
+    adc: { name: 'ADC TF', candle: 1, candleWords: '1-minute candles', perDay: 375, last: '15:29', lastNote: 'the 15:29 candle ends at 15:30', sides: ['Long', 'Short', 'Flat'], alertAfter: '1 min 30 s', squareAfter: '5 min', late: '1 minute', added: 'Mon 14 Dec 2026 16:31 IST', preset: 'ADC TF' },
+    ema: { name: 'EMA Band', candle: 10, candleWords: '10-minute candles', perDay: 38, last: '15:25', lastNote: 'the 15:25 candle ends at 15:30, after 5 minutes', sides: ['Long', 'Short', 'Flat'], alertAfter: '11 min', squareAfter: '30 min', late: '10 minutes', added: 'Mon 14 Dec 2026 16:41 IST', preset: 'EMA Band' },
+    trend: { name: 'TREND 15', candle: 15, candleWords: '15-minute candles', perDay: 25, last: '15:15', lastNote: 'the 15:15 candle ends at 15:30', sides: ['Long', 'Flat'], alertAfter: '20 min', squareAfter: '45 min', late: '15 minutes', added: 'Mon 14 Dec 2026 16:50 IST', retired: 'Mon 14 Dec 2026 16:58 IST', preset: 'Other' },
+    demo: { name: 'DEMO', candle: 1, candleWords: '1-minute candles', perDay: 375, last: '15:29', lastNote: 'the 15:29 candle ends at 15:30', sides: ['Long', 'Short', 'Flat'], alertAfter: '1 min 30 s', squareAfter: '5 min', late: '1 minute', dev: true },
+  };
+  const VALUES = {
+    adc: [['Slow view candles', '30 minutes'], ['Lead factor', '1.27'], ['Slow average', '63 candles of HLC3'], ['Fast view averages', '14, from 5 to 300 candles'], ['Base average', '113 candles'], ['Trend average', 'last 30 calendar days']],
+    ema: [['Band averages', '14 candles of highs and of lows'], ['Signal line', '5 candles of closes'], ['Trend candles', '30 minutes'], ['Trend average', '100 candles'], ['Lock switches on', 'at 2.5% profit'], ['Lock keeps', '65% of the best profit']],
+  };
+  const COPIES = {
+    adc: [['Mon 14 Dec 16:35', '2026-12-14.1', 'adc']],
+    ema: [['Mon 14 Dec 16:44', '2026-12-14.1', 'ema']],
+  };
+  // Alert rows (one per strategy and instrument). Times IST on Tue 15 Dec 2026 unless said.
+  const ROWS = {
+    adcNifty: { inst: 'NIFTY', ex: 'NSE', kind: 'index', side: 'Long', candle: '11:23', at: '11:24:01', acc: 129, nf: 2, nfWhy: '2 ignored as the same candle again: the 10:06 candle at 10:07:03 (as D-314) and the 11:19 candle at 11:20:01 (as D-400)', lamp: ['ok', 'On time', 'Last accepted message at 11:24:01 IST, inside ADC TF’s alert time of 1 min 30 s'] },
+    emaNifty: { inst: 'NIFTY', ex: 'NSE', kind: 'index', side: 'Long', candle: '11:05', at: '11:15:02', acc: 12, nf: 0, lamp: ['ok', 'On time', 'Last accepted message at 11:15:02 IST, inside EMA Band’s alert time of 11 min'] },
+    emaBank: { inst: 'BANKNIFTY', ex: 'NSE', kind: 'index', side: 'Flat', candle: '11:05', at: '11:15:03', acc: 11, nf: 1, nfWhy: '1 ignored as late: the 10:35 candle (ended 10:45) at 10:56:20', lamp: ['ok', 'On time', 'Last accepted message at 11:15:03 IST, inside EMA Band’s alert time of 11 min'] },
+    emaBankLate: { inst: 'BANKNIFTY', ex: 'NSE', kind: 'index', side: 'Flat', candle: '10:55', at: '11:05:02', acc: 10, nf: 1, nfWhy: '1 ignored as late: the 10:35 candle (ended 10:45) at 10:56:20', lamp: ['wa', 'Late · none since 11:05:02', 'No accepted message since 11:05:02 IST: longer than EMA Band’s alert time of 11 min'] },
+    trendNifty: { inst: 'NIFTY', ex: 'NSE', kind: 'index', none: true, lamp: ['off', 'Retired', 'A retired strategy’s messages are rejected'] },
+    demoNifty: { inst: 'NIFTY', ex: 'NSE', kind: 'index', side: 'Short', candle: '11:23', at: '11:24:00', acc: 7, nf: 2, nfWhy: '1 ignored (same candle), 1 rejected (wrong secret code), both sent with just send-alert', lamp: ['ok', 'On time', 'Last accepted message at 11:24:00 IST'], local: true },
+    adcNiftyDown: { inst: 'NIFTY', ex: 'NSE', kind: 'index', side: 'Long', candle: '11:19', at: '11:20:01', acc: 125, nf: 2, nfWhy: '2 ignored as the same candle again: the 10:06 candle at 10:07:03 (as D-314) and the 11:19 candle at 11:20:01 (as D-400)', lamp: ['off', 'Not updating', 'As of 11:20:14 IST: the database is not reachable'] },
+    adcNiftyNew: { inst: 'NIFTY', ex: 'NSE', kind: 'index', none: true, lamp: ['off', 'Market closed', 'Messages start with the 09:15 candle on Tue 15 Dec, at 09:16 IST'] },
+  };
+  const HIST = {
+    adc: [['Mon 14 Dec 16:35:40', 'nt', 'Script copy added', '2026-12-14.1, 6 values'], ['Mon 14 Dec 16:33:12', 'nt', 'Alert added', 'NIFTY (NSE), name in messages NIFTY'], ['Mon 14 Dec 16:31:05', 'nt', 'Secret code made', 'kept in this computer’s key store'], ['Mon 14 Dec 16:31:05', 'ok', 'Strategy added', 'from the ADC TF preset: 1-minute candles; Long, Short, Flat; 1 min 30 s and 5 min']],
+    ema: [['Mon 14 Dec 16:44:18', 'nt', 'Script copy added', '2026-12-14.1, 6 values'], ['Mon 14 Dec 16:42:51', 'nt', 'Alert added', 'BANKNIFTY (NSE)'], ['Mon 14 Dec 16:42:30', 'nt', 'Alert added', 'NIFTY (NSE)'], ['Mon 14 Dec 16:41:02', 'nt', 'Secret code made', 'kept in this computer’s key store'], ['Mon 14 Dec 16:41:02', 'ok', 'Strategy added', 'from the EMA Band preset: 10-minute candles; Long, Short, Flat; 11 min and 30 min']],
+    trend: [['Mon 14 Dec 16:58:44', 'nt', 'Retired', 'its messages are rejected from now on'], ['Mon 14 Dec 16:52:10', 'nt', 'Alert added', 'NIFTY (NSE)'], ['Mon 14 Dec 16:50:31', 'nt', 'Secret code made', 'kept in this computer’s key store'], ['Mon 14 Dec 16:50:31', 'ok', 'Strategy added', 'Other: 15-minute candles; Long and Flat; 20 min and 45 min']],
+    demo: [['Tue 15 Dec 08:40:12', 'wa', 'Made at start-up', 'from the development settings (APP_DEMO_SECRET)']],
+    adcNew: [['Mon 14 Dec 16:33:12', 'nt', 'Alert added', 'NIFTY (NSE), name in messages NIFTY'], ['Mon 14 Dec 16:31:05', 'nt', 'Secret code made', 'kept in this computer’s key store'], ['Mon 14 Dec 16:31:05', 'ok', 'Strategy added', 'from the ADC TF preset: 1-minute candles; Long, Short, Flat; 1 min 30 s and 5 min']],
+  };
+
+  // ---------- page parts ----------
+  function header(o = {}) {
+    return `<div class="phd"><div><h1>Strategies</h1><div class="mf">Each strategy runs as a script in TradingView and sends its side at every finished candle. AlgoTrade keeps a short record of each one, maps its alerts to instruments and checks every message.</div></div>${o.noAdd ? '' : `<div class="acts">${btn('Add strategy', 'circle-plus', 'pri')}</div>`}</div>`;
+  }
+  function listItem(key, sel, row2) {
+    const s = S7[key];
+    const cls = ['sli', key === sel ? 'on' : '', s.retired ? 'ret' : ''].join(' ');
+    const tag = s.dev ? badge('wa', 'Development') : '';
+    return `<div class="${cls}"><div class="sli-t"><b>${s.name}</b>${tag}<span class="mono">${s.candle} min</span></div><div class="sli-s">${row2}</div></div>`;
+  }
+  const LIST2 = {
+    adc: `${lamp('ok', 'On time', 'Every alert on time')}<span>NIFTY · 11:24:01</span>`,
+    adcUnmapped: `${lamp('wa', 'Not mapped', 'Messages for BANKNIFTY are rejected: no alert for it')}<span>NIFTY · 11:24:01</span>`,
+    adcVersion: `${lamp('wa', 'Version differs', 'Its messages carry script version 2026-12-15.1; the newest copy is 2026-12-14.1')}<span>NIFTY · 11:24:01</span>`,
+    adcNew: `${lamp('off', 'Market closed', 'Messages start at 09:16 IST tomorrow')}<span>NIFTY · no message yet</span>`,
+    adcDown: `${lamp('off', 'Not updating', 'As of 11:20:14 IST')}<span>NIFTY · 11:20:01</span>`,
+    ema: `${lamp('ok', 'On time', 'Every alert on time')}<span>NIFTY, BANKNIFTY · 11:15:03</span>`,
+    emaLate: `${lamp('wa', '1 late', 'BANKNIFTY: no accepted message since 11:05:02 IST')}<span>NIFTY, BANKNIFTY · 11:15:02</span>`,
+    emaDown: `${lamp('off', 'Not updating', 'As of 11:20:14 IST')}<span>NIFTY, BANKNIFTY · 11:15:03</span>`,
+    trend: '<span>Retired Mon 14 Dec · NIFTY</span>',
+    demo: `${lamp('ok', 'On time', 'From just send-alert on this PC')}<span>NIFTY · 11:24:00</span>`,
+  };
+  function listCard(items, sel) {
+    const active = items.filter(([k]) => !S7[k].retired);
+    const retired = items.filter(([k]) => S7[k].retired);
+    return `<section class="card slist"><div class="ch"><div class="ct">Strategies</div><div class="ca"><span class="mono">${active.length}</span></div></div><div class="sls">${active.map(([k, r]) => listItem(k, sel, r)).join('')}${retired.length ? `<div class="mh">Retired</div>${retired.map(([k, r]) => listItem(k, sel, r)).join('')}` : ''}</div></section>`;
+  }
+  function listSkeleton() {
+    const it = (w) => `<div class="sli"><span class="skel" style="width:${w}%;height:12px"></span><span class="skel" style="width:${w + 18}%;margin-top:4px"></span></div>`;
+    return `<section class="card slist" aria-busy="true"><div class="ch"><div class="ct">Strategies</div></div><div class="sls">${it(42)}${it(52)}${it(36)}</div></section>`;
+  }
+
+  function detailHead(key, o = {}) {
+    const s = S7[key];
+    const state = s.retired ? badge('nt', 'Retired') : s.dev ? badge('wa', 'Development only') : badge('ok', 'Active');
+    const where = s.dev ? '' : badge('nt', 'Rules run in TradingView');
+    const sub = s.dev ? `${s.candleWords} · from the development settings · read-only` : s.retired ? `${s.candleWords} · retired ${s.retired}` : `${s.candleWords} · added ${s.added}`;
+    const acts = s.dev ? '' : s.retired ? btn('Use again', 'rotate-ccw') : `${btn('Edit', 'pencil')}<span class="ib sm" title="More: New code, Retire">${ic('ellipsis-vertical')}</span>`;
+    return `<div class="dhead"><div><div class="dt"><span class="dn">${s.name}</span>${state}${where}</div><div class="dsub">${sub}</div></div><div class="acts">${o.dim ? '' : acts}</div></div>`;
+  }
+
+  function alertRow(r, s, o = {}) {
+    const inst = `<span class="cellflex"><b style="font-weight:500">${r.inst}</b><span class="mf">${r.ex} · ${r.kind}</span></span>`;
+    const ver = o.version ? ` ${badge('wa', 'version 2026-12-15.1')}` : '';
+    const last = r.none ? '<span class="mf">No message yet</span>' : `<span class="cellflex">${sideW(r.side)}<span class="mf">${r.candle} candle, at</span><span class="mono">${r.at}</span>${r.local ? '<span class="mf">from this PC</span>' : ''}${ver}</span>`;
+    const today = r.none ? '<span class="mf">None</span>' : `<span title="${r.nfWhy || 'Every message today was accepted'}"><span class="mono">${r.acc}</span> accepted${r.nf ? `<span class="mf"> · ${r.nf} not followed</span>` : ''}</span>`;
+    const acts = s.retired || s.dev ? '' : `<span class="rowacts"><span class="ib sm" title="More: TradingView steps, copy the secret code, copy the alert address, remove">${ic('ellipsis-vertical')}</span>${o.menu ? `<div class="pop rowmenu" role="menu" style="width:220px"><div class="mi">${ic('list-checks', 's14')}TradingView steps</div><div class="mi">${ic('key-round', 's14')}Copy secret code</div><div class="mi">${ic('webhook', 's14')}Copy alert address</div><div class="sep"></div><div class="mi er">${ic('trash-2', 's14')}Remove</div></div>` : ''}</span>`;
+    return `<tr><td>${inst}</td><td class="mono">${r.inst}</td><td>${last}</td><td>${today}</td><td>${lamp(...r.lamp)}</td><td class="mf" title="Strategy runs come with step 5">None yet</td><td class="r">${acts}</td></tr>`;
+  }
+  function alertsCard(key, rows, o = {}) {
+    const s = S7[key];
+    const aside = s.retired || s.dev || o.dim ? '' : btn('Add alert', 'circle-plus', 'sm');
+    const unmapped = o.unmapped ? `<tr class="nm"><td><span class="cellflex"><b style="font-weight:500">BANKNIFTY</b><span class="mf">no alert</span></span></td><td class="mono">BANKNIFTY</td><td><span class="er-t">${ic('circle-x', 's14')}Rejected: not mapped</span></td><td><span class="mono">6</span> rejected <span class="mf">· last 11:24:02</span></td><td>${lamp('er', 'Not followed', 'ADC TF has no alert for BANKNIFTY')}</td><td></td><td class="r">${btn('Add alert', 'circle-plus', 'sm')}</td></tr>` : '';
+    const hint = o.late ? `<div class="cf wa">${ic('triangle-alert', 's14')}<span>BANKNIFTY: no accepted message since 11:05:02 IST, and the 11:05 candle ended at 11:15. TradingView’s alert log shows whether that alert fired. From step 5, the runs’ missing-signal watch acts on this.</span></div>` : o.unmapped ? `<div class="cf">${ic('info', 's14')}<span>Messages for an instrument without an alert are rejected and not followed. Add the alert if ADC TF should follow BANKNIFTY; otherwise delete that alert in TradingView.</span></div>` : '';
+    return card(`Alerts mapped to ${s.name}`, `One TradingView alert per instrument serves every run of ${s.name} on it. Times IST; counts since 09:15 today.`, `<table class="t${o.dim ? ' stale' : ''}"><thead><tr><th>Instrument</th><th>Name in messages</th><th>Last accepted message</th><th>Today</th><th>On time</th><th>Runs</th><th class="r"><span class="sr">Actions</span></th></tr></thead><tbody>${rows.map((r) => alertRow(r, s, o)).join('')}${unmapped}</tbody></table>${hint}`, aside, s.retired ? 'dim' : '');
+  }
+
+  function messageExample(key, inst) {
+    const s = S7[key];
+    const candle = key === 'ema' ? '2026-12-15T11:05:00+05:30' : '2026-12-15T11:23:00+05:30';
+    const lines = [
+      `"strategy": "${s.name}",`,
+      `"instrument": "${inst}",`,
+      '"side": "long",',
+      '"previous_side": "short",',
+      `"side_since": "2026-12-15T09:42:00+05:30",`,
+      '"side_since_price": "24180.55",',
+      `"candle_time": "${candle}",`,
+    ];
+    if (Q5 !== 'none') lines.push('"script_version": "2026-12-14.1",');
+    lines.push('"secret": "(the secret code)"');
+    return `{\n  ${lines.join('\n  ')}\n}`;
+  }
+  function tvCard(key, inst = 'NIFTY', o = {}) {
+    const s = S7[key];
+    const steps = [
+      `Open ${inst}’s own chart (<span class="mono">NSE:${inst}</span>) with ${s.candle}-minute candles.`,
+      `Add the ${s.name} script and type its three settings:<div class="cgrid"><span>Strategy name</span>${copyf(s.name)}<span>Instrument name</span>${copyf(inst)}<span>Secret code</span>${copyf(DOTS, 'Copy the secret code')}</div>`,
+      `Make one alert on that chart: condition “${s.name}”, then “Any alert() function call”. In its notifications turn on Webhook URL and paste the alert address:<div style="margin-top:6px">${copyf(ADDRESS)}</div>`,
+    ];
+    if (Q5 !== 'none') steps.push('Each message names the script’s version (script_version). Keep it the same as the newest script copy below.');
+    const intro = o.next ? `<div class="msg in mx">${ic('info')}<div><b>Next, in TradingView.</b> Messages start with the 09:15 candle tomorrow, Tue 15 Dec, at 09:16 IST.</div></div>` : '';
+    return card('In TradingView', `Once per instrument. TradingView keeps the script’s settings inside each alert: after a new secret code, make the alerts again.`, `${intro}<ol class="tv">${steps.map((t) => `<li>${t}</li>`).join('')}</ol><div class="sub">Message format <span class="mf" style="font-weight:400">· the script builds it at every finished candle; full format for the script author in docs/alerts/ALERT_MESSAGE.txt</span></div><pre class="code">${messageExample(key, inst)}</pre>`);
+  }
+
+  function settingsCard(key, o = {}) {
+    const s = S7[key];
+    const secret = s.dev
+      ? '<span class="mf">From the development settings (APP_DEMO_SECRET)</span>'
+      : s.retired
+        ? '<span class="mf">Kept in this computer’s key store for Use again</span>'
+        : `<span class="mono">${DOTS}</span>${btn('Copy', 'copy', 'sm')}${o.dim ? '' : btn('New code', 'key-round', 'sm')}<span class="mf">in this computer’s key store</span>`;
+    const rows = [
+      ['Candle length', `<span>${s.candle === 1 ? '1 minute' : `${s.candle} minutes`}</span><span class="mf">from 09:15 IST, named by their start</span>`],
+      ['Candles a day', `<span><span class="mono">${s.perDay}</span>, 09:15 to ${s.last}</span><span class="mf">${s.lastNote}</span>`],
+      ['Sides it sends', `<span>${s.sides.join(', ')}</span>` + (s.sides.length < 3 ? '<span class="mf">a Short message is rejected</span>' : '')],
+      ['Missing-signal times', `<span>alert after ${s.alertAfter}, square off after ${s.squareAfter}</span><span class="mf">defaults for new runs; each run can change its own</span>`],
+      ['A message is late', `more than ${s.late} after its candle ends`],
+      ['Secret code', secret],
+    ];
+    if (Q5 !== 'none' && !s.dev && !s.retired && !o.noCopy) {
+      rows.push(['Script version in messages', o.version
+        ? `<span class="mono">2026-12-15.1</span>${badge('wa', 'not the newest copy, 2026-12-14.1')}`
+        : `<span class="mono">2026-12-14.1</span>${badge('ok', 'the newest copy')}`]);
+    }
+    rows.push(['Where the rules run', s.dev ? '<span class="mf">Nowhere: messages come from just send-alert on this PC</span>' : 'TradingView<span class="mf">built into AlgoTrade: a later phase</span>']);
+    return card('Settings AlgoTrade uses', 'The rules stay in the script; AlgoTrade keeps only these.', kv(rows), '', s.retired ? 'dim' : '');
+  }
+
+  function scriptsCard(key, o = {}) {
+    const s = S7[key];
+    const aside = s.retired || s.dev ? '' : btn('Add script copy', 'file-code', 'sm');
+    const copies = COPIES[key] || [];
+    if (s.dev) return card('Script copies (record only)', '', `<div class="empty sm"><div class="em">${ic('file-code')}</div><div class="ed">DEMO has no script: its messages come from just send-alert.</div></div>`);
+    if (!copies.length || o.noCopy) {
+      return card('Script copies (record only)', `Dated copies of the ${s.name} script and the values it runs with.`, `<div class="empty sm"><div class="em">${ic('file-code')}</div><div class="et">No copy yet</div><div class="ed">Keep a dated copy of the script as it runs in TradingView. AlgoTrade never runs or trades on it.</div>${s.retired ? '' : btn('Add script copy', 'file-code', 'sm')}</div>`, aside, s.retired ? 'dim' : '');
+    }
+    const rows = copies.map(([at, ver, vk], i) => `<tr><td class="mono" style="width:120px">${at}</td><td class="mono">${ver}</td><td class="ell mf" title="${VALUES[vk].map(([n, v]) => `${n}: ${v}`).join('; ')}">${VALUES[vk].length} values: ${VALUES[vk].map(([n, v]) => `${n.toLowerCase()} ${v}`).join(', ')}</td><td>${i === 0 ? badge('ok', 'In use') : ''}</td><td class="r">${btn('View', 'eye', 'sm gh')}</td></tr>`).join('');
+    const warn = o.version ? `<div class="cf wa">${ic('triangle-alert', 's14')}<span>Messages since 10:02:01 carry version 2026-12-15.1, which has no copy here. Add a copy of the new script; ${Q5 === 'stop' ? 'new trades stop until it is saved (step 5)' : 'trading goes on'}.</span></div>` : '';
+    return card('Script copies (record only)', 'Dated copies of the script and the values it runs with; never changed, never traded on.', `<table class="t dense"><thead><tr><th>Saved (IST)</th><th>Version</th><th>Values</th><th></th><th class="r"><span class="sr">View</span></th></tr></thead><tbody>${rows}</tbody></table>${warn}`, aside);
+  }
+
+  function historyCard(key) {
+    const rows = HIST[key] || [];
+    return card('History', 'From the audit log, newest first (times IST). Never the secret code.', `<table class="t dense"><tbody>${rows.map(([t, tone, what, detail]) => `<tr><td class="mono" style="width:132px">${t}</td><td style="width:132px">${badge(tone, what)}</td><td class="ell mf" title="${detail}">${detail}</td></tr>`).join('')}</tbody></table>`);
+  }
+
+  function detail(key, o = {}) {
+    const rowsBy = { adc: [o.added ? ROWS.adcNiftyNew : o.dim ? ROWS.adcNiftyDown : ROWS.adcNifty], ema: o.late ? [ROWS.emaNifty, ROWS.emaBankLate] : [ROWS.emaNifty, ROWS.emaBank], trend: [ROWS.trendNifty], demo: [ROWS.demoNifty] };
+    const inst = key === 'ema' ? 'NIFTY' : 'NIFTY';
+    const info = key === 'trend'
+      ? `<div class="msg in">${ic('archive')}<div><b>Retired.</b> Its messages are rejected, like an unknown strategy’s. Its alerts, script copies and records stay. Use again brings it back with the same name and secret code.</div></div>`
+      : key === 'demo'
+        ? `<div class="msg wa">${ic('flask-conical')}<div><b>Development builds only.</b> Start-up makes DEMO from the development settings, so that just send-alert goes through the same checks as TradingView. The installed app never has it. It cannot be edited, retired or given a new code.</div></div>`
+        : '';
+    // two columns under the alerts: the TradingView steps on the left, the record on the right
+    const plain = key === 'trend' || key === 'demo';
+    const left = plain ? settingsCard(key, o) : tvCard(key, inst, o);
+    const right = plain ? historyCard(key) + scriptsCard(key, o) : settingsCard(key, o) + scriptsCard(key, o) + historyCard(o.added ? 'adcNew' : key);
+    return `<div class="dcol${o.dim ? ' dim' : ''}">${detailHead(key, o)}${o.banner || ''}${info}${alertsCard(key, rowsBy[key], o)}<div class="g2e"><div class="dcol">${left}</div><div class="dcol">${right}</div></div></div>`;
+  }
+  function detailSkeleton() {
+    const line = (w) => `<span class="skel" style="width:${w}%"></span>`;
+    return `<div class="dcol" aria-busy="true"><div class="dhead"><div style="width:320px;display:flex;flex-direction:column;gap:8px"><span class="skel" style="width:46%;height:18px"></span>${line(80)}</div></div><section class="card" style="padding:16px;gap:14px">${line(30)}${line(92)}${line(88)}${line(60)}</section><div class="g2e"><section class="card" style="padding:16px;gap:14px">${line(40)}${line(90)}${line(70)}</section><section class="card" style="padding:16px;gap:14px">${line(50)}${line(85)}${line(65)}</section></div></div>`;
+  }
+  function emptyPage() {
+    return card('Strategies', '', `<div class="empty"><div class="em">${ic('workflow')}</div><div class="et">No strategies yet</div><div class="ed">Each strategy runs as a script in TradingView. Add it here with its candle length and the sides it sends; AlgoTrade makes its secret code. Then make one TradingView alert per instrument.</div>${btn('Add strategy', 'circle-plus', 'pri')}</div>`);
+  }
+
+  // ---------- dialogs ----------
+  const inp = (val, ph, icon, o = {}) => `<div class="inp${o.err ? ' err' : ''}${o.dis ? ' dis' : ''}">${icon ? ic(icon, 's14') : ''}${val ? `<span class="${o.mono ? 'mono' : ''}">${val}</span>` : `<span class="phx">${ph}</span>`}${o.end || ''}</div>`;
+  const sel = (val) => inp(val, '', '', { end: `<span class="end">${ic('chevron-down', 's14')}</span>` });
+  const cbx = (label, on) => `<span class="cbx${on ? ' on' : ''}"><i>${on ? ic('check') : ''}</i>${label}</span>`;
+  const radio = (title, sub, on) => `<div class="radio-row${on ? ' on' : ''}"><span class="rdot"></span><div><div style="font-weight:500">${title}</div><div class="mf" style="font-size:11px">${sub}</div></div></div>`;
+  function addDialog() {
+    return `<div class="scrim"></div><div class="modal wide" style="top:28px" role="dialog" aria-label="Add a strategy"><h2>Add a strategy</h2><div class="mf">AlgoTrade keeps only what it needs to check each message; the rules stay in the TradingView script.</div>
+      <div class="mform">
+        <div class="fld"><label>Start from</label><div class="r3">${radio('ADC TF', 'From the plan', true)}${radio('EMA Band', 'From the plan', false)}${radio('Other', 'Blank', false)}</div><div class="help">A preset fills every field below from the plan; any field can be changed before saving.</div></div>
+        <div class="fld"><label>Where the rules run</label><span class="seg"><span class="on">${ic('check', 's12')}TradingView</span><span title="A later phase (plan decision 15)" style="opacity:.55">Built into AlgoTrade · later</span></span></div>
+        <div class="fgrid"><div class="fld"><label>Name</label>${inp('ADC TF', 'Such as ADC TF')}<div class="help">What its messages carry as strategy. 1 to 32 letters, digits, spaces, - or _. Fixed once saved.</div></div>
+        <div class="fld"><label>Candle length</label>${sel('1 minute')}<div class="help">The chart the alerts run on. Candles count from 09:15 IST.</div></div></div>
+        <div class="fld"><label>Sides it sends</label><div class="cbxs">${cbx('Long', true)}${cbx('Short', true)}${cbx('Flat', true)}</div><div class="help">A message with any other side is rejected.</div></div>
+        <div class="fgrid"><div class="fld"><label>Missing-signal alert after</label>${inp('1 min 30 s', '', 'clock')}</div><div class="fld"><label>Square off after</label>${inp('5 min', '', 'clock')}</div></div>
+        <div class="help" style="margin-top:-8px">Defaults for new runs; each run can change its own. Alert time over one candle, square-off time over the alert time, both at most 120 min.</div>
+        <div class="msg in">${ic('shield-check')}<div>Saving makes the strategy’s secret code and keeps it only in this computer’s key store. You copy it into the script’s settings in TradingView.</div></div>
+      </div>
+      <div class="mfoot">${btn('Cancel')}${btn('Save strategy', 'check', 'pri')}</div></div>`;
+  }
+  function editDialog() {
+    return `<div class="scrim"></div><div class="modal wide" style="top:56px" role="dialog" aria-label="Edit ADC TF"><h2>Edit ADC TF</h2>
+      <div class="mform">
+        <div class="fgrid"><div class="fld"><label>Name</label>${inp('ADC TF', '', 'lock', { dis: true })}<div class="help">Fixed: TradingView alerts and the records carry it.</div></div>
+        <div class="fld"><label>Candle length</label>${sel('1 minute')}<div class="help">A new length asks first: ADC TF’s alerts must then be made again on charts with the new candles.</div></div></div>
+        <div class="fld"><label>Sides it sends</label><div class="cbxs">${cbx('Long', true)}${cbx('Short', true)}${cbx('Flat', true)}</div></div>
+        <div class="fgrid"><div class="fld"><label>Missing-signal alert after</label>${inp('1 min 30 s', '', 'clock')}</div><div class="fld"><label>Square off after</label>${inp('5 min', '', 'clock')}</div></div>
+        <div class="msg in">${ic('info')}<div>New times are used by runs started afterwards. A message is checked with the settings in force when it arrives.</div></div>
+      </div>
+      <div class="mfoot">${btn('Cancel')}${btn('Save', 'check', 'pri')}</div></div>`;
+  }
+  function newCodeDialog() {
+    return `<div class="scrim"></div><div class="modal" role="dialog" aria-label="New secret code for ADC TF"><h2>Make a new secret code for ADC TF?</h2><div>The current code stops working at once: every message that still carries it is rejected. TradingView keeps the code inside each alert, so make ADC TF’s alert again with the new code (1 alert: NIFTY).</div><div class="mf">The new code goes to this computer’s key store. Copy it from the strategy afterwards.</div><div class="mfoot">${btn('Cancel')}${btn('Make new code', 'key-round', 'dan')}</div></div>`;
+  }
+  function retireDialog() {
+    return `<div class="scrim"></div><div class="modal" role="dialog" aria-label="Retire ADC TF"><h2>Retire ADC TF?</h2><div>From then on its messages are rejected, like an unknown strategy’s. Delete or stop its TradingView alert (NIFTY) too.</div><div class="mf">ADC TF stays in the list, greyed, with its alerts, script copies and records. Use again brings it back with the same name and secret code.</div><div class="mfoot">${btn('Cancel')}${btn('Retire', 'archive', 'dan')}</div></div>`;
+  }
+  function addAlertDialog() {
+    const opt = (name, ex, kind, picked, on) => `<div class="mi${on ? ' on' : ''}">${on ? ic('check', 's14') : '<span style="width:14px"></span>'}<b style="font-weight:500">${name}</b><span class="mf">${ex} F&amp;O · ${kind}</span><span class="k">${picked ? badge('ok', 'Picked on Instruments') : badge('nt', 'Not picked')}</span></div>`;
+    return `<div class="scrim"></div><div class="modal wide" style="top:70px" role="dialog" aria-label="Add an alert to ADC TF"><h2>Add an alert to ADC TF</h2><div class="mf">Pick the instrument whose chart the TradingView alert runs on. The list is today’s instrument list.</div>
+      <div class="mform">
+        <div class="fld"><label>Instrument</label>${inp('BANK', '', 'search')}<div class="lbx" role="listbox">${opt('BANKNIFTY', 'NSE', 'index', true, true)}${opt('BANKEX', 'BSE', 'index', false)}${opt('BANKBARODA', 'NSE', 'stock', false)}</div><div class="help">An instrument not picked can have an alert; its option prices are read only once it is picked, which runs will need (step 5).</div></div>
+        <div class="fld"><label>Name in messages</label>${inp('BANKNIFTY', '', '', { mono: true, dis: true })}<div class="help">The script’s Instrument name setting must say exactly this.</div></div>
+        <div class="msg in">${ic('info')}<div>One alert serves every run of ADC TF on BANKNIFTY. Then make the TradingView alert on BANKNIFTY’s 1-minute chart (steps on the strategy).</div></div>
+      </div>
+      <div class="mfoot">${btn('Cancel')}${btn('Add alert', 'circle-plus', 'pri')}</div></div>`;
+  }
+  function removeDialog() {
+    return `<div class="scrim"></div><div class="modal" role="dialog" aria-label="Remove the NIFTY alert"><h2>Remove the NIFTY alert from ADC TF?</h2><div>ADC TF’s messages for NIFTY are rejected from then on (not mapped). Delete that alert in TradingView too.</div><div class="mf">The alerts already received stay in the records. Adding NIFTY again later makes a new row.</div><div class="mfoot">${btn('Cancel')}${btn('Remove', 'trash-2', 'dan')}</div></div>`;
+  }
+  const PINE = (ver) => [
+    '//@version=6',
+    'indicator("ADC TF", overlay = true)',
+    'strategyName   = input.string("ADC TF", "Strategy name")',
+    'instrumentName = input.string("NIFTY", "Instrument name")',
+    'secretCode     = input.string("", "Secret code")',
+    'leadFactor     = input.float(1.27, "Lead factor")',
+    'slowLength     = input.int(63, "Slow average (HLC3)")',
+    'baseLength     = input.int(113, "Base average")',
+    ...(Q5 !== 'none' ? [`scriptVersion  = "${ver}"`] : []),
+    '// ... slow view, fast view and trend average ...',
+    'if barstate.isconfirmed',
+    '    alert(message, alert.freq_once_per_bar_close)',
+  ].join('\n');
+  function addCopyDialog() {
+    const vrow = ([n, v]) => `<tr><td>${inp(n, '')}</td><td>${inp(v, '')}</td></tr>`;
+    const verHelp = Q5 === 'none' ? '1 to 32 characters, your own label.' : '1 to 32 characters. The script’s messages carry it as script_version.';
+    return `<div class="scrim"></div><div class="modal xwide" style="top:20px" role="dialog" aria-label="Add a script copy to ADC TF"><h2>Add a script copy to ADC TF</h2><div class="mf">A dated copy of the script as it runs in TradingView, kept as a record. It is never changed, and AlgoTrade never runs or trades on it.</div>
+      <div class="mform">
+        <div class="fld"><label style="display:flex;align-items:center">Script<span class="sp"></span>${btn('Choose file', 'upload', 'sm')}</label><div class="ta" style="height:142px">${PINE('2026-12-15.1')}</div><div class="help">Paste the text or choose a .pine or .txt file, at most 1 MB.</div></div>
+        <div class="fgrid"><div class="fld"><label>Version label</label>${inp('2026-12-15.1', '', '', { mono: true })}<div class="help">${verHelp}</div></div><div class="fld"><label>Saved on</label>${inp('Tue 15 Dec 2026, today', '', 'calendar-days', { dis: true })}</div></div>
+        <div class="fld"><label>Values it runs with</label><table class="vt"><tbody>${VALUES.adc.slice(0, 4).map(vrow).join('')}</tbody></table><div class="help">6 values, filled from the last copy (2026-12-14.1); change any that differ. Up to 50. ${btn('Add value', 'plus', 'sm gh')}</div></div>
+      </div>
+      <div class="mfoot">${btn('Cancel')}${btn('Save copy', 'check', 'pri')}</div></div>`;
+  }
+  function viewCopyDialog() {
+    return `<div class="scrim"></div><div class="modal xwide" style="top:40px" role="dialog" aria-label="ADC TF script copy 2026-12-14.1"><h2>ADC TF script copy 2026-12-14.1</h2><div class="mf">Saved Mon 14 Dec 2026 16:35 IST · in use · read-only</div><div class="ta">${PINE('2026-12-14.1')}</div><div class="sub" style="padding:0">Values it runs with</div><dl class="kv" style="padding:0">${VALUES.adc.map(([n, v]) => `<dt>${n}</dt><dd>${v}</dd>`).join('')}</dl><div class="mfoot">${btn('Copy text', 'copy')}${btn('Close', '', 'pri')}</div></div>`;
+  }
+  function toast(v) {
+    if (v === 'unmapped') return `<div class="toast wa" role="status">${ic('triangle-alert')}<div><div style="font-weight:500">ADC TF: messages for BANKNIFTY are rejected</div><div class="mf">ADC TF has no alert for BANKNIFTY, so these messages are not followed (6 today, last at 11:24:02 IST). Add the alert, or delete that alert in TradingView. Shown at most every 10 minutes.</div><div style="margin-top:8px">${btn('Add alert', 'circle-plus', 'sm')}</div></div><span class="ib xs" title="Close">${ic('x')}</span></div>`;
+    if (v === 'version') return `<div class="toast wa" role="status">${ic('triangle-alert')}<div><div style="font-weight:500">ADC TF sends script version 2026-12-15.1</div><div class="mf">The newest script copy is 2026-12-14.1. Add a copy of the new script so the record matches what runs in TradingView. ${Q5 === 'stop' ? 'New trades stop until it is saved (step 5).' : 'Trading goes on.'} Shown at most every 10 minutes.</div><div style="margin-top:8px">${btn('Add script copy', 'file-code', 'sm')}</div></div><span class="ib xs" title="Close">${ic('x')}</span></div>`;
+    return '';
+  }
+
+  // ---------- states ----------
+  const SCREENS = [['list', 'Two strategies'], ['ema', 'A row late'], ['unmapped', 'Not mapped'], ...(Q5 !== 'none' ? [['version', 'Version differs']] : []), ['added', 'Just added'], ['empty', 'No strategies'], ['loading', 'Loading'], ['dbdown', 'Database down'], ['retired', 'Retired'], ['demo', 'DEMO (development)']];
+  const DIALOGS = [['add', 'Add strategy'], ['edit', 'Edit'], ['newcode', 'New code'], ['retire', 'Retire'], ['addalert', 'Add alert'], ['remove', 'Remove alert'], ['addcopy', 'Add script copy'], ['viewcopy', 'View script copy'], ['menu', 'Row menu']];
+  const MONDAY = ['added', 'empty', 'add'];
+  const CLOCK = { added: '16:33:20', empty: '16:29:10', add: '16:30:40', loading: '11:24:30', dbdown: '11:24:31' };
+  const TICKS = {
+    live: { rows: [['NIFTY 50', '24,238.65', '+0.42%', 'pos'], ['SENSEX', '79,912.40', '+0.38%', 'pos']] },
+    closed: { rows: [['NIFTY 50', '24,137.25', '−0.18%', 'neg'], ['SENSEX', '79,610.25', '−0.12%', 'neg']], note: 'Close', title: 'Market closed: closing prices' },
+  };
+  const DATA = { live: ['ok', 'circle-check', 'Data', 'Market Data: connected, prices fresh, today’s list in use'], closed: ['ok', 'circle-check', 'Data', 'Market Data: connected, market closed, today’s list in use'] };
+  const BROKER = { tue: ['ok', 'circle-check', 'Broker: CLIENT-04 logged in today at 08:52:14 IST'], mon: ['ok', 'circle-check', 'Broker: CLIENT-04 logged in today at 16:20:03 IST'] };
+  const TV = {
+    ok: ['ok', 'circle-check', 'TradingView: alerts arrive at alerts.yourdomain.example; last message 11:24:01 IST'],
+    late: ['warn', 'triangle-alert', 'TradingView: EMA Band BANKNIFTY has sent no message since 11:05:02 IST'],
+    down: ['bad', 'circle-x', 'TradingView: refusing alerts, the database is not reachable'],
+    mon: ['ok', 'circle-check', 'TradingView: alerts arrive at alerts.yourdomain.example; no message yet'],
+  };
+  const TUE_LIST = (adc = LIST2.adc, ema = LIST2.ema) => [['adc', adc], ['ema', ema], ['trend', LIST2.trend]];
+
+  function pageCtx(v) {
+    let page;
+    const banner = v === 'dbdown' ? `<div class="pban" role="alert">${ic('circle-x')}<div><div class="bt">The database is not reachable, so TradingView alerts are refused.</div><div class="bd">TradingView shows each refused alert in its alert log; none of them is followed. AlgoTrade keeps trying; shown as of 11:20:14 IST. <span class="mono">Trace id 7c41e0a95b2d33f8</span></div></div>${btn('Try again', 'refresh-cw', 'sm')}</div>` : '';
+    if (v === 'empty' || v === 'add') page = `<div class="pg">${header({ noAdd: true })}${emptyPage()}</div>`;
+    else if (v === 'loading') page = `<div class="pg">${header()}<div class="split">${listSkeleton()}${detailSkeleton()}</div></div>`;
+    else if (v === 'added') page = `<div class="pg">${header()}<div class="split">${listCard([['adc', LIST2.adcNew]], 'adc')}${detail('adc', { added: true, noCopy: true, next: true })}</div></div>`;
+    else if (v === 'ema') page = `<div class="pg">${header()}<div class="split">${listCard(TUE_LIST(LIST2.adc, LIST2.emaLate), 'ema')}${detail('ema', { late: true })}</div></div>`;
+    else if (v === 'retired') page = `<div class="pg">${header()}<div class="split">${listCard(TUE_LIST(), 'trend')}${detail('trend')}</div></div>`;
+    else if (v === 'demo') page = `<div class="pg">${header()}<div class="split">${listCard([['demo', LIST2.demo], ...TUE_LIST()], 'demo')}${detail('demo')}</div></div>`;
+    else if (v === 'unmapped') page = `<div class="pg">${header()}<div class="split">${listCard(TUE_LIST(LIST2.adcUnmapped), 'adc')}${detail('adc', { unmapped: true })}</div></div>`;
+    else if (v === 'version') page = `<div class="pg">${header()}<div class="split">${listCard(TUE_LIST(LIST2.adcVersion), 'adc')}${detail('adc', { version: true })}</div></div>`;
+    else if (v === 'dbdown') page = `<div class="pg">${header()}${banner}<div class="split">${listCard(TUE_LIST(LIST2.adcDown, LIST2.emaDown), 'adc')}${detail('adc', { dim: true })}</div></div>`;
+    else page = `<div class="pg">${header()}<div class="split">${listCard(TUE_LIST(), 'adc')}${detail('adc', { menu: v === 'menu' })}</div></div>`;
+    const over = { add: addDialog(), edit: editDialog(), newcode: newCodeDialog(), retire: retireDialog(), addalert: addAlertDialog(), remove: removeDialog(), addcopy: addCopyDialog(), viewcopy: viewCopyDialog() }[v] || '';
+    const mon = MONDAY.includes(v);
+    const latest = {
+      empty: '<span class="mf">No alerts yet</span>',
+      add: '<span class="mf">No alerts yet</span>',
+      added: '<span class="mf">Latest</span><span>16:33:12 IST · ADC TF: alert added for NIFTY</span>',
+      ema: '<span class="mf">Latest</span><span>11:24:01 IST · alert ADC TF NIFTY Long, no action</span>',
+      unmapped: `<span class="er-t">${ic('circle-x', 's14')}11:24:02 IST · alert rejected, ADC TF BANKNIFTY not mapped</span>`,
+      version: '<span class="wa-t">11:24:01 IST · alert ADC TF NIFTY Long, no action; script version 2026-12-15.1</span>',
+      dbdown: `<span class="er-t">${ic('circle-x', 's14')}11:20:14 IST · database not reachable, alerts refused</span>`,
+      demo: '<span class="mf">Latest</span><span>11:24:00 IST · alert DEMO NIFTY Short, no action</span>',
+    }[v] || '<span class="mf">Latest</span><span>11:24:01 IST · alert ADC TF NIFTY Long, no action</span>';
+    const notes = {
+      list: 'Tue 15 Dec 2026, 11:24 IST: ADC TF and EMA Band from the plan, each sending a message at every finished candle; a test strategy retired yesterday. Accepted messages still end in “No action: no strategy runs yet” until step 5.',
+      ema: 'EMA Band’s BANKNIFTY alert has been quiet past the alert time (11 min): the row and the header light turn amber, and the detail names it. Display only in this step; the runs’ watch with its alerts and square-off comes in step 5.',
+      unmapped: 'TradingView sends ADC TF messages for BANKNIFTY, which has no alert row: each is rejected and not followed, the row shows them, and one alert (in the app, and on the desktop when the window is not in front) at most every 10 minutes.',
+      version: 'The messages name script version 2026-12-15.1 while the newest script copy is 2026-12-14.1 (Q-5): the row, the settings and one alert at most every 10 minutes say so; trading goes on.',
+      added: 'Mon 14 Dec after the close: ADC TF has just been added with its NIFTY alert, and nothing has arrived yet. The TradingView steps say what to do next.',
+      empty: 'Before any strategy exists (installed app). In development builds the DEMO strategy is always there.',
+      loading: 'Opening the page.',
+      dbdown: 'The database stops answering: alerts are refused (TradingView logs each failure), the header light turns red, and the page dims under the time it was last up to date.',
+      retired: 'A retired strategy: greyed, its messages rejected like an unknown strategy’s, its records kept. Use again brings it back unchanged.',
+      demo: 'Development builds only: DEMO comes from the development settings so that just send-alert runs the same checks on this PC. Read-only.',
+      add: 'Add strategy, with the ADC TF preset picked. Saving makes the secret code in the key store.',
+      edit: 'Edit: the name is fixed; a new candle length asks first and says the alerts must be made again.',
+      newcode: 'New code asks first and names the alerts to make again.',
+      retire: 'Retire asks first; nothing is deleted.',
+      addalert: 'Add alert: instruments from today’s list, with the name the messages must carry.',
+      remove: 'Removing an alert row asks first and keeps the records.',
+      addcopy: 'Add script copy: paste or choose the file, a version label, and the values it runs with.',
+      viewcopy: 'A saved copy, read-only, with Copy.',
+      menu: 'Each alert row’s menu. Remove is last, in red, and asks first.',
+    };
+    const tv = v === 'ema' ? TV.late : v === 'dbdown' ? TV.down : mon ? TV.mon : TV.ok;
+    return { clock: CLOCK[v] || '11:24:31', date: mon ? 'Mon 14 Dec 2026' : 'Tue 15 Dec 2026', data: mon ? DATA.closed : DATA.live, broker: mon ? BROKER.mon : BROKER.tue, tv, tickers: mon ? TICKS.closed : TICKS.live, page, over: over + toast(v), latest, active: 'Strategies', note: notes[v] };
+  }
+
+  // ---------- window ----------
+  const S = { view: 'list', size: '1366', zoom: 'fit', mode: 'light' };
+  const chips = (key, items) => items.map(([v, l]) => `<button class="chip" data-${key}="${v}">${l}</button>`).join('');
+  root.querySelector('.ctl').innerHTML =
+    `<div class="grp"><span class="l">State</span>${chips('view', SCREENS)}</div>` +
+    `<div class="grp"><span class="l">Dialog</span>${chips('view', DIALOGS)}</div>` +
+    `<div class="grp"><span class="l">Window</span>${chips('size', [['1366', '1366 × 768'], ['1920', '1920 × 1080']])}</div>` +
+    `<div class="grp"><span class="l">Zoom</span>${chips('zoom', [['fit', 'Fit'], ['100', '100%']])}</div>`;
+  const light = (cls, icon, label, title) => `<span class="lt ${cls}" title="${title}">${ic(icon)}<span>${label}</span></span>`;
+  function rail() {
+    return `<aside class="rail" aria-label="Pages"><div class="mark" title="AlgoTrade">${ic('chart-candlestick')}</div><nav class="groups">${GROUPS.map((g) => `<div class="gb${g.id === 'trading' ? ' on' : ''}" title="${g.label}"><span class="pill">${ic(g.icon)}</span><span class="gl">${g.label}</span></div>`).join('')}</nav><div class="foot"><span class="ib sm" title="Show page names">${ic('panel-left-open')}</span></div></aside>`;
+  }
+  function tickers(kind) {
+    return `<div class="tick" title="${kind.title || 'Spot prices from Market Data'}">${kind.rows.map(([n, v, c, tone]) => `<span class="tl">${n}</span><span class="tv mono">${v}</span><span class="tc mono ${tone}">${c}</span>`).join('')}${kind.note ? `<span class="ago">${kind.note}</span>` : ''}</div>`;
+  }
+  function topbar(c) {
+    return `<header class="tb">${tickers(c.tickers)}<span class="sp"></span>
+      <span class="ib" title="Search pages and actions (Ctrl K)">${ic('search')}</span>
+      <span class="acct on" title="Client account: filters every screen; the Dashboard shows all accounts">${ic('users', 's14')}<span>CLIENT-04</span>${ic('chevron-down', 's14 chev')}</span>
+      <span class="lights">${light(...c.data)}${light(c.broker[0], c.broker[1], 'Broker', c.broker[2])}${light(c.tv[0], c.tv[1], 'TradingView', c.tv[2])}</span>
+      <span class="paper" title="Paper trading: orders are simulated and none goes to the broker">PAPER</span>
+      <span class="ib" title="Menu">${ic('ellipsis-vertical')}</span></header>`;
+  }
+  function statusbar(c) {
+    return `<footer class="sb">${c.latest}<span class="sp"></span><span>${c.date}</span><span class="mono">${c.clock} IST</span><span class="ib xs" title="About this copy">${ic('info')}</span></footer>`;
+  }
+  function render() {
+    const c = pageCtx(S.view);
+    const cv = root.querySelector('.cv');
+    cv.dataset.mode = S.mode;
+    cv.innerHTML = `<div class="app">${rail()}<div class="col">${topbar(c)}<main class="panel" aria-label="${c.active}"><div class="pgs">${c.page}</div></main>${statusbar(c)}</div>${c.over || ''}</div>`;
+    root.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === S.view)));
+    root.querySelectorAll('[data-size]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.size === S.size)));
+    root.querySelectorAll('[data-zoom]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.zoom === S.zoom)));
+    root.querySelector('.note').innerHTML = c.note || '';
+    fit();
+  }
+  function fit() {
+    const W = S.size === '1920' ? 1920 : 1366, H = S.size === '1920' ? 1080 : 768;
+    const stage = root.querySelector('.stage'), cv = root.querySelector('.cv');
+    cv.style.width = W + 'px';
+    cv.style.height = H + 'px';
+    if (S.zoom === 'fit') {
+      const s = Math.min(1, (stage.clientWidth || W) / W);
+      cv.style.transform = `scale(${s})`;
+      stage.style.height = Math.ceil(H * s) + 'px';
+      stage.classList.remove('real');
+    } else {
+      cv.style.transform = 'none';
+      stage.style.height = 'auto';
+      stage.classList.add('real');
+    }
+  }
+  function detectMode() {
+    const p = document.createElement('span');
+    p.style.color = 'var(--text-primary)';
+    root.appendChild(p);
+    const col = getComputedStyle(p).color;
+    p.remove();
+    const n = (col.match(/-?[\d.]+/g) || []).map(Number);
+    let lum = 0;
+    if (/^rgb/.test(col)) lum = (0.2126 * n[0] + 0.7152 * n[1] + 0.0722 * n[2]) / 255;
+    else if (/^color\(/.test(col)) lum = 0.2126 * n[0] + 0.7152 * n[1] + 0.0722 * n[2];
+    else if (n.length) lum = n[0] > 1 ? n[0] / 100 : n[0];
+    S.mode = lum > 0.5 ? 'dark' : 'light';
+  }
+  root.addEventListener('click', (e) => {
+    const b = e.target.closest('button.chip');
+    if (!b) return;
+    if (b.dataset.view) S.view = b.dataset.view;
+    if (b.dataset.size) S.size = b.dataset.size;
+    if (b.dataset.zoom) S.zoom = b.dataset.zoom;
+    render();
+  });
+  if (window.ResizeObserver) new ResizeObserver(() => fit()).observe(root.querySelector('.stage'));
+  detectMode();
+  render();
+  if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { detectMode(); render(); });
+})();
+</script>
+</body>
+</html>

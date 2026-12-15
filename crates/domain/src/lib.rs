@@ -18,5 +18,6 @@ pub mod risk;
 pub mod run;
 pub mod secret;
 pub mod side;
+pub mod strategy;
 pub mod strike;
 pub mod watch;
