@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interactive API: approved preview v1 (2026-12-15)</title>
+<!-- The chat widget took these light-theme colours from its host page; they are set here so the file opens on its own. -->
+<style>:root{--text-primary:#1f1f1f;--text-secondary:#5f6368;--text-muted:#80868b;--text-accent:#1967d2;--text-success:#188038;--text-warning:#b06000;--text-danger:#d93025;--border:#dadce0;--surface-1:#ffffff;--surface-0:#f8f9fa}body{margin:16px;background:#fff}</style>
+</head>
+<body>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.3.0/latin-400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.3.0/latin-500.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.3.0/latin-600.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/roboto-mono@5.3.0/latin-400.css">
+<style>
+#aia{font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:var(--text-primary);font-size:13px;line-height:1.45}
+#aia *{box-sizing:border-box}
+#aia svg.ic{width:16px;height:16px;flex:none;display:inline-block;vertical-align:middle}
+#aia svg.ic *{fill:none!important;stroke:currentColor!important}
+#aia svg.s14{width:14px;height:14px}
+#aia .ctl{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:0 0 8px}
+#aia .ctl.try{margin:8px 0 0}
+#aia .grp{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+#aia .l{color:var(--text-secondary);font-size:12px;margin-right:2px}
+#aia button.chip{font:inherit;font-size:12px;line-height:1.3;padding:3px 9px;border-radius:999px;border:1px solid var(--border);background:transparent;color:var(--text-secondary);cursor:pointer;margin:0}
+#aia button.chip:hover{color:var(--text-primary)}
+#aia button.chip[aria-pressed=true]{background:color-mix(in srgb,var(--text-accent) 14%,transparent);border-color:color-mix(in srgb,var(--text-accent) 55%,transparent);color:var(--text-primary)}
+#aia .stage{position:relative;overflow:hidden;border-radius:10px;border:1px solid var(--border)}
+#aia .stage.real{overflow:auto}
+#aia .note{margin:8px 0 0;color:var(--text-secondary);font-size:12px}
+#aia .cv{--fg:var(--text-primary);--mf:var(--text-secondary);--ff:var(--text-muted);--pr:var(--text-accent);--ok:var(--text-success);--wa:var(--text-warning);--er:var(--text-danger);--bd:var(--border);
+--card:var(--surface-1);--page:color-mix(in srgb,var(--text-primary) 4%,var(--surface-1));--ground:color-mix(in srgb,var(--text-primary) 10%,var(--surface-1));
+--mut:color-mix(in srgb,var(--text-primary) 7%,var(--surface-1));--edge:color-mix(in srgb,var(--text-primary) 45%,transparent);--pfg:var(--surface-1);
+--hov:color-mix(in srgb,var(--text-primary) 8%,transparent);--scrim:color-mix(in srgb,var(--text-primary) 22%,transparent);--lookL:var(--surface-1);--lookD:var(--text-primary);
+--ring:color-mix(in srgb,var(--text-primary) 11%,transparent);--shadow:color-mix(in srgb,var(--text-primary) 16%,transparent);
+position:relative;transform-origin:0 0;overflow:hidden;font-size:12px;line-height:1.5;color:var(--fg);background:var(--ground);display:flex}
+#aia .cv[data-mode=dark]{--card:color-mix(in srgb,var(--text-primary) 8%,var(--surface-1));--page:color-mix(in srgb,var(--text-primary) 4%,var(--surface-1));--ground:var(--surface-1);
+--mut:color-mix(in srgb,var(--text-primary) 12%,var(--surface-1));--scrim:color-mix(in srgb,var(--surface-1) 62%,transparent);--lookL:var(--text-primary);--lookD:var(--surface-1);--shadow:color-mix(in srgb,var(--surface-1) 70%,transparent)}
+#aia .cv .mono{font-family:'Roboto Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums slashed-zero}
+#aia .cv .mf{color:var(--mf)}
+#aia .cv .ff{color:var(--ff)}
+#aia .cv .sp{flex:1}
+#aia .cv .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+#aia .cv .app{display:flex;width:100%;height:100%;position:relative}
+#aia .cv .mark{width:32px;height:32px;border-radius:9px;background:var(--pr);color:var(--pfg);display:flex;align-items:center;justify-content:center;flex:none}
+#aia .cv .mark svg.ic{width:20px;height:20px}
+#aia .cv .ib{width:32px;height:32px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;color:var(--fg);cursor:pointer;flex:none;position:relative}
+#aia .cv .ib:hover{background:var(--hov)}
+#aia .cv .ib.sm{width:28px;height:28px}
+#aia .cv .ib.xs{width:20px;height:20px;border-radius:4px}
+#aia .cv .ib.xs svg.ic{width:12px;height:12px}
+#aia .cv .rail{width:66px;flex:none;display:flex;flex-direction:column;align-items:center;padding:8px 0;position:relative;z-index:5}
+#aia .cv .groups{margin:auto 0;display:flex;flex-direction:column;gap:14px;width:100%}
+#aia .cv .gb{display:flex;flex-direction:column;align-items:center;gap:4px;padding:4px 0;cursor:pointer;position:relative}
+#aia .cv .pill{width:48px;height:28px;border-radius:999px;display:flex;align-items:center;justify-content:center;color:var(--fg)}
+#aia .cv .pill svg.ic{width:20px;height:20px}
+#aia .cv .gb:hover .pill,#aia .cv .gb.open .pill{background:var(--hov)}
+#aia .cv .gb.on .pill{background:var(--pr);color:var(--pfg)}
+#aia .cv .gl{font-size:10.2px;line-height:1.2;color:var(--fg)}
+#aia .cv .gb.on .gl{color:var(--pr);font-weight:500}
+#aia .cv .foot{padding:4px}
+#aia .cv .foot.f{padding:0}
+#aia .cv .col{flex:1;min-width:0;display:flex;flex-direction:column}
+#aia .cv .tb{height:40px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px;position:relative;z-index:6}
+#aia .cv .tick{display:flex;gap:6px;align-items:baseline;white-space:nowrap}
+#aia .cv .tick .tl{color:var(--mf)}
+#aia .cv .tick .tv{color:var(--ff);margin-right:14px}
+#aia .cv .acct{height:28px;width:180px;display:flex;align-items:center;gap:6px;padding:0 8px;border:1px solid var(--bd);border-radius:6px;color:var(--mf);opacity:.75}
+#aia .cv .acct .chev{margin-left:auto}
+#aia .cv .lights{display:flex;gap:2px}
+#aia .cv .lt{height:28px;display:inline-flex;align-items:center;gap:5px;padding:0 7px;border-radius:6px;cursor:default}
+#aia .cv .lt:hover{background:var(--hov)}
+#aia .cv .lt svg.ic{width:14px;height:14px}
+#aia .cv .lt.ok svg.ic{color:var(--ok)}
+#aia .cv .lt.off svg.ic{color:var(--ff)}
+#aia .cv .lt.warn svg.ic{color:var(--wa)}
+#aia .cv .lt.bad svg.ic{color:var(--er)}
+#aia .cv .paper{height:26px;display:inline-flex;align-items:center;padding:0 12px;border:1.5px dashed var(--edge);border-radius:6px;background:var(--mut);font-weight:600;letter-spacing:.08em;font-size:12px;color:var(--fg)}
+#aia .cv .paper.sm{height:22px;padding:0 8px;font-size:11px}
+#aia .cv .panel{flex:1;min-height:0;margin-right:8px;border-radius:14px;background:var(--page);overflow:hidden;display:flex;flex-direction:column}
+#aia .cv .dash{max-width:1280px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:16px}
+#aia .cv .badge{height:18px;display:inline-flex;align-items:center;padding:0 8px;border-radius:999px;font-size:10px;font-weight:500;white-space:nowrap;line-height:1}
+#aia .cv .badge.ok{background:color-mix(in srgb,var(--ok) 13%,transparent);color:var(--ok)}
+#aia .cv .badge.wa{background:color-mix(in srgb,var(--wa) 13%,transparent);color:var(--wa)}
+#aia .cv .badge.er{background:color-mix(in srgb,var(--er) 11%,transparent);color:var(--er)}
+#aia .cv .badge.nt{background:color-mix(in srgb,var(--fg) 8%,transparent);color:var(--fg)}
+#aia .cv .card{background:var(--card);border-radius:10px;box-shadow:0 0 0 1px var(--ring);padding:16px 0 4px;display:flex;flex-direction:column;gap:12px}
+#aia .cv .ch{padding:0 16px;display:grid;grid-template-columns:1fr auto;gap:3px 16px}
+#aia .cv .ct{font-size:14px;font-weight:500}
+#aia .cv .cd{color:var(--mf);grid-column:1}
+#aia .cv .ca{grid-row:1/3;grid-column:2;display:flex;gap:14px;align-items:center;color:var(--mf)}
+#aia .cv .ca .mono{color:var(--fg)}
+#aia .cv .wa-t{color:var(--wa)}
+#aia .cv .er-t{color:var(--er);display:inline-flex;align-items:center;gap:5px}
+#aia .cv table.t{width:100%;border-collapse:collapse;font-size:12px}
+#aia .cv .t th{font-weight:500;color:var(--mf);text-align:left;height:30px;padding:0 10px;border-bottom:1px solid var(--bd);white-space:nowrap;background:transparent}
+#aia .cv .t td{height:31px;padding:0 10px;border-bottom:1px solid var(--bd);white-space:nowrap;background:transparent}
+#aia .cv .t th:first-child,#aia .cv .t td:first-child{padding-left:16px}
+#aia .cv .t th:last-child,#aia .cv .t td:last-child{padding-right:16px}
+#aia .cv .t tr:last-child td{border-bottom:none}
+#aia .cv .t .r{text-align:right}
+#aia .cv .t.stale tbody{opacity:.62}
+#aia .cv .sb{height:28px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px;white-space:nowrap;position:relative;z-index:6}
+#aia .cv .btn{height:28px;display:inline-flex;align-items:center;gap:5px;padding:0 10px;border-radius:6px;border:1px solid var(--bd);background:var(--card);color:var(--fg);font-weight:500;cursor:default;white-space:nowrap}
+#aia .cv .btn.sm{height:24px;padding:0 8px}
+#aia .cv .btn.pri{background:var(--pr);color:var(--pfg);border-color:transparent}
+#aia .cv .scrim{position:absolute;inset:0;background:var(--scrim);z-index:20}
+#aia .cv .pgs{flex:1;min-height:0;overflow:auto}
+#aia .cv .pg{max-width:1280px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:16px}
+#aia .cv .phd{display:flex;align-items:flex-start;gap:16px}
+#aia .cv .phd h1{font-size:18px;font-weight:600;margin:0 0 2px;line-height:1.3}
+#aia .cv .acts{margin-left:auto;display:flex;gap:6px;align-items:center;flex:none}
+#aia .cv .g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:stretch}
+#aia .cv .kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:7px 14px;padding:0 16px 12px;margin:0}
+#aia .cv .kv dt{color:var(--mf);margin:0}
+#aia .cv .kv dd{margin:0;min-width:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#aia .cv .meter{display:block;position:relative;height:6px;border-radius:3px;background:var(--mut);overflow:hidden;width:120px}
+#aia .cv .meter i,#aia .cv .meter b{position:absolute;left:0;top:0;bottom:0}
+#aia .cv .meter i{background:var(--pr)}
+#aia .cv .meter b{background:color-mix(in srgb,var(--pr) 35%,transparent)}
+#aia .cv .meter.wa i{background:var(--wa)}
+#aia .cv .meter.wa b{background:color-mix(in srgb,var(--wa) 40%,transparent)}
+#aia .cv .pban{border-radius:10px;border:1px solid color-mix(in srgb,var(--er) 35%,transparent);background:var(--card);color:var(--er);padding:10px 12px;display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:start}
+#aia .cv .pban .bt{font-weight:500}
+#aia .cv .pban .bd{color:color-mix(in srgb,var(--er) 75%,var(--fg))}
+#aia .cv .pban.wa{border-color:color-mix(in srgb,var(--wa) 45%,transparent);color:var(--wa)}
+#aia .cv .pban.wa .bd{color:color-mix(in srgb,var(--wa) 70%,var(--fg))}
+#aia .cv .pban svg.ic{margin-top:1px}
+#aia .cv .info{padding:0 16px;color:var(--mf);display:flex;gap:6px 16px;flex-wrap:wrap}
+#aia .cv .info b{color:var(--fg);font-weight:500}
+#aia .cv .t td.st{font-weight:600}
+#aia .cv .t th.c,#aia .cv .t td.c{text-align:center}
+#aia .cv .t.dense td{height:29px}
+#aia .cv .pos{color:var(--ok)}
+#aia .cv .neg{color:var(--er)}
+#aia .cv .tick .tv{color:var(--fg);margin-right:0}
+#aia .cv .tick .tc{margin-right:14px}
+#aia .cv .tick .tv.no{color:var(--ff);margin-right:14px}
+#aia .cv .tick .ago{color:var(--ff);margin-right:14px}
+#aia .cv .empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:40px 16px 44px;text-align:center}
+#aia .cv .em{width:40px;height:40px;border-radius:10px;background:color-mix(in srgb,var(--fg) 7%,transparent);display:flex;align-items:center;justify-content:center}
+#aia .cv .et{font-size:14px;font-weight:500}
+#aia .cv .ed{color:var(--mf);max-width:470px}
+#aia .cv .modal{position:absolute;z-index:30;left:50%;top:150px;transform:translateX(-50%);width:470px;background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--ring),0 16px 40px var(--shadow);padding:20px;display:flex;flex-direction:column;gap:12px}
+#aia .cv .modal h2{font-size:15px;font-weight:600;margin:0}
+#aia .cv .modal .mfoot{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}
+#aia .cv .btn.dan{background:var(--er);color:var(--pfg);border-color:transparent}
+#aia .cv .t.dense th,#aia .cv .t.dense td{padding-left:8px;padding-right:8px}
+#aia .cv .t.dense th:first-child,#aia .cv .t.dense td:first-child{padding-left:16px}
+#aia .cv .t.dense th:last-child,#aia .cv .t.dense td:last-child{padding-right:16px}
+#aia .cv .acct.on{opacity:1;color:var(--fg)}
+#aia .cv .big-n{display:flex;flex-direction:column;gap:2px;padding:0 16px}
+#aia .cv .big{font-size:22px;font-weight:600;letter-spacing:-.01em}
+#aia .cv .note-in{padding:0 16px 12px;color:var(--mf);font-size:11px}
+#aia .cv .empty.sm{padding:14px 16px 20px;gap:6px}
+#aia .cv .empty.sm .em{width:32px;height:32px}
+#aia .cv .side.buy{color:var(--ok);font-weight:500}
+#aia .cv .side.sell{color:var(--er);font-weight:500}
+#aia .cv .t tr.tot td{font-weight:500}
+#aia .cv .dash{max-width:1280px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:16px}
+#aia .cv .sig{display:flex;flex-wrap:wrap;gap:6px}
+#aia .cv .sbtn{height:24px;display:inline-flex;align-items:center;gap:6px;padding:0 3px 0 8px;border:1px solid var(--bd);border-radius:6px;background:var(--card);cursor:default}
+#aia .cv .toast{position:absolute;right:16px;bottom:40px;z-index:50;background:var(--card);border-radius:10px;box-shadow:0 0 0 1px var(--ring),0 10px 28px var(--shadow);padding:10px 12px;display:flex;gap:10px;width:400px;border-left:4px solid var(--er)}
+#aia .cv .toast>svg.ic{color:var(--er);margin-top:2px}
+#aia .cv .toast.wa{border-left-color:var(--wa)}
+#aia .cv .toast.wa>svg.ic{color:var(--wa)}
+</style><div id="aia">
+<div class="ctl"></div>
+<div class="stage"><div class="cv" aria-label="AlgoTrade window preview"></div></div>
+<p class="note"></p>
+<p class="note tail">Sample data only. Pick a state above; Window switches between the two screen sizes. Colours follow this chat’s light or dark theme for each theme role; the app itself uses the PrimeRMS theme unchanged.</p>
+</div>
+<script>
+(() => {
+const root = document.getElementById('aia');
+const IC = {"cable":"<path d=\"M17 19a1 1 0 0 1-1-1v-2a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2a1 1 0 0 1-1 1z\"/><path d=\"M17 21v-2\"/><path d=\"M19 14V6.5a1 1 0 0 0-7 0v11a1 1 0 0 1-7 0V10\"/><path d=\"M21 21v-2\"/><path d=\"M3 5V3\"/><path d=\"M4 10a2 2 0 0 1-2-2V6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2a2 2 0 0 1-2 2z\"/><path d=\"M7 5V3\"/>","chart-candlestick":"<path d=\"M9 5v4\"/><rect width=\"4\" height=\"6\" x=\"7\" y=\"9\" rx=\"1\"/><path d=\"M9 15v2\"/><path d=\"M17 3v2\"/><rect width=\"4\" height=\"8\" x=\"15\" y=\"5\" rx=\"1\"/><path d=\"M17 13v3\"/><path d=\"M3 3v16a2 2 0 0 0 2 2h16\"/>","chevron-down":"<path d=\"m6 9 6 6 6-6\"/>","circle-check":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m16 9-5.5 5.5L8 12\"/>","circle-dashed":"<path d=\"M10.1 2.182a10 10 0 0 1 3.8 0\"/><path d=\"M13.9 21.818a10 10 0 0 1-3.8 0\"/><path d=\"M17.609 3.721a10 10 0 0 1 2.69 2.7\"/><path d=\"M2.182 13.9a10 10 0 0 1 0-3.8\"/><path d=\"M20.279 17.609a10 10 0 0 1-2.7 2.69\"/><path d=\"M21.818 10.1a10 10 0 0 1 0 3.8\"/><path d=\"M3.721 6.391a10 10 0 0 1 2.7-2.69\"/><path d=\"M6.391 20.279a10 10 0 0 1-2.69-2.7\"/>","circle-x":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m15 9-6 6\"/><path d=\"m9 9 6 6\"/>","ellipsis-vertical":"<circle cx=\"12\" cy=\"12\" r=\"1\"/><circle cx=\"12\" cy=\"5\" r=\"1\"/><circle cx=\"12\" cy=\"19\" r=\"1\"/>","flask-conical":"<path d=\"M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2\"/><path d=\"M6.453 15h11.094\"/><path d=\"M8.5 2h7\"/>","info":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 16v-4\"/><path d=\"M12 8h.01\"/>","layers":"<path d=\"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z\"/><path d=\"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12\"/><path d=\"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17\"/>","list":"<path d=\"M3 5h.01\"/><path d=\"M3 12h.01\"/><path d=\"M3 19h.01\"/><path d=\"M8 5h13\"/><path d=\"M8 12h13\"/><path d=\"M8 19h13\"/>","panel-left-open":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M9 3v18\"/><path d=\"m14 9 3 3-3 3\"/>","search":"<path d=\"m21 21-4.34-4.34\"/><circle cx=\"11\" cy=\"11\" r=\"8\"/>","settings":"<path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>","settings-2":"<path d=\"M14 17H5\"/><path d=\"M19 7h-9\"/><circle cx=\"17\" cy=\"17\" r=\"3\"/><circle cx=\"7\" cy=\"7\" r=\"3\"/>","users":"<path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"/><path d=\"M16 3.128a4 4 0 0 1 0 7.744\"/><path d=\"M22 21v-2a4 4 0 0 0-3-3.87\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/>","refresh-cw":"<path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\"/><path d=\"M21 3v5h-5\"/><path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\"/><path d=\"M8 16H3v5\"/>","lock":"<rect width=\"18\" height=\"11\" x=\"3\" y=\"11\" rx=\"2\" ry=\"2\"/><path d=\"M7 11V7a5 5 0 0 1 10 0v4\"/>","history":"<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/><path d=\"M3 3v5h5\"/><path d=\"M12 7v5l4 2\"/>","triangle-alert":"<path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\"/><path d=\"M12 9v4\"/><path d=\"M12 17h.01\"/>","wallet":"<path d=\"M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1\"/><path d=\"M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4\"/>","log-in":"<path d=\"m10 17 5-5-5-5\"/><path d=\"M15 12H3\"/><path d=\"M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4\"/>","log-out":"<path d=\"m16 17 5-5-5-5\"/><path d=\"M21 12H9\"/><path d=\"M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4\"/>","git-compare-arrows":"<circle cx=\"5\" cy=\"6\" r=\"3\"/><path d=\"M12 6h5a2 2 0 0 1 2 2v7\"/><path d=\"m15 9-3-3 3-3\"/><circle cx=\"19\" cy=\"18\" r=\"3\"/><path d=\"M12 18H7a2 2 0 0 1-2-2V9\"/><path d=\"m9 15 3 3-3 3\"/>","arrow-right":"<path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/>"};
+const ic = (n, c = '') => IC[n] ? `<svg class="ic ${c}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>` : '';
+const badge = (tone, text) => `<span class="badge ${tone}">${text}</span>`;
+const btn = (label, icon = '', cls = '') => `<span class="btn ${cls}">${icon ? ic(icon, 's14') : ''}${label}</span>`;
+const kv = (rows) => `<dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+const card = (title, desc, body, aside = '') => `<section class="card"><div class="ch"><div class="ct">${title}</div>${desc ? `<div class="cd">${desc}</div>` : ''}${aside ? `<div class="ca">${aside}</div>` : ''}</div>${body}</section>`;
+const GROUPS = [
+{ id: 'trading', label: 'Trading', icon: 'chart-candlestick' },
+{ id: 'records', label: 'Records', icon: 'history' },
+{ id: 'connections', label: 'Connections', icon: 'cable' },
+{ id: 'testing', label: 'Testing', icon: 'flask-conical' },
+{ id: 'settings', label: 'Settings', icon: 'settings-2' },
+];
+const TICKS = {
+live: [['NIFTY 50', '24,238.65', '+0.42%', 'pos'], ['SENSEX', '79,912.40', '+0.38%', 'pos']],
+};
+const S = { view: null, size: '1366', zoom: 'fit', mode: 'light' };
+const VIEWS = [['ok', 'Logged in'], ['empty', 'No orders yet'], ['need', 'Log in needed'], ['ended', 'Session ended'], ['stale', 'Refresh failed'], ['none', 'No client account'], ['logout', 'Log out'], ['dash', 'Dashboard signal']];
+const DATE = 'Tue 15 Dec 2026';
+const CLOCK = { ok: '11:24:31', empty: '09:20:12', need: '08:45:03', ended: '11:02:40', stale: '11:24:52', none: '11:24:31', logout: '11:24:31', dash: '11:24:31' };
+const BROKER = {
+ok: ['ok', 'circle-check', 'Broker: CLIENT-04 logged in today at 08:52:14 IST'],
+empty: ['ok', 'circle-check', 'Broker: CLIENT-04 logged in today at 09:04:51 IST'],
+need: ['warn', 'triangle-alert', 'Broker: CLIENT-04 needs today’s login; the market opens at 09:15 IST'],
+ended: ['bad', 'circle-x', 'Broker: CLIENT-04 has no session and the market is open'],
+none: ['off', 'circle-dashed', 'Broker: no client account yet'],
+};
+const DATA = ['ok', 'circle-check', 'Data', 'Market Data: connected, prices fresh, today’s list in use'];
+const DATA_PRE = ['ok', 'circle-check', 'Data', 'Market Data: connected, the market opens at 09:15 IST, today’s list in use'];
+const f2 = (n) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const rs = (n) => '₹' + f2(n);
+const signed = (n) => `<span class="mono ${n > 0 ? 'pos' : n < 0 ? 'neg' : ''}">${n > 0 ? '+' : n < 0 ? '−' : ''}${f2(Math.abs(n))}</span>`;
+const notOurs = '<span class="badge nt" title="No AlgoTrade strategy tag: never counted as a strategy’s position (addendum C.10)">Not from AlgoTrade</span>';
+const qty = (units) => `<span class="mono">${units}</span> <span class="mf">(${units / 65} lot${units === 65 ? '' : 's'})</span>`;
+const lots = (units) => `<span class="mono">${units > 0 ? '+' : units < 0 ? '−' : ''}${Math.abs(units)}</span> <span class="mf">(${Math.abs(units) / 65} lot${Math.abs(units) === 65 ? '' : 's'})</span>`;
+function header(v) {
+if (v === 'none') return `<div class="phd"><div><h1>Interactive API</h1><div class="mf">The broker session, margin, orders and positions of the client account picked in the header.</div></div></div>`;
+const out = v === 'need' || v === 'ended';
+const acts = `<div class="acts">${out ? '' : btn('Check margin', 'wallet')}${btn(out ? 'Log in' : 'Log in again', 'log-in', out ? 'pri' : '')}<span class="ib sm" title="More: log out">${ic('ellipsis-vertical')}</span></div>`;
+return `<div class="phd"><div><h1>Interactive API</h1><div class="mf">The broker session, margin, orders and positions of <b>CLIENT-04</b>, the account picked in the header. Read-only: orders come only from strategy runs.</div></div>${acts}</div>`;
+}
+function banner(v) {
+if (v === 'need') return `<div class="pban wa" role="status">${ic('triangle-alert')}<div><div class="bt">Log in needed for today: the broker ends every API session before the next trading day.</div><div class="bd">The market opens at 09:15 IST. Nothing can trade on CLIENT-04 until you log in with your password and TOTP. Reminders at 08:45 and 09:05; at 09:15 the Broker light turns red.</div></div>${btn('Log in', 'log-in', 'sm pri')}</div>`;
+if (v === 'ended') return `<div class="pban" role="alert">${ic('circle-x')}<div><div class="bt">The broker ended CLIENT-04’s session at 11:02:07 IST.</div><div class="bd">Possible causes: this key logged in somewhere else (one session per key), or a logout elsewhere. The market is open and nothing can trade on CLIENT-04 until you log in again with your password and TOTP.</div></div>${btn('Log in', 'log-in', 'sm pri')}</div>`;
+if (v === 'stale') return `<div class="pban wa" role="status">${ic('triangle-alert')}<div><div class="bt">Could not refresh at 11:24:40 IST: the broker did not answer within 10 s.</div><div class="bd">Showing the margin from 11:24:25 and the orders and positions from 11:24:30. Next try at 11:24:55. The session itself is still valid (last check 11:24:14).</div></div>${btn('Try now', 'refresh-cw', 'sm')}</div>`;
+return '';
+}
+function sessionCard(v) {
+const status = {
+ok: `${badge('ok', 'Logged in')}<span class="mf">today at 08:52:14</span>`,
+empty: `${badge('ok', 'Logged in')}<span class="mf">today at 09:04:51</span>`,
+stale: `${badge('ok', 'Logged in')}<span class="mf">today at 08:52:14</span>`,
+need: `${badge('wa', 'Log in needed')}<span class="mf">for Tue 15 Dec</span>`,
+ended: `${badge('er', 'Ended by the broker')}<span class="mf">at 11:02:07</span>`,
+}[v];
+const session = v === 'need' ? 'Mon 14 Dec’s session has ended' : v === 'ended' ? 'none' : 'for today only; the broker ends it before the next trading day';
+const check = v === 'need' ? '<span class="mono">08:45:00</span> IST: no valid session' : v === 'ended' ? '<span class="mono">11:02:07</span> IST: the broker refused the session' : `<span class="mono">${v === 'empty' ? '09:20:00' : '11:24:14'}</span> IST, every minute in market hours`;
+return card('Session', '', kv([
+['Status', status],
+['Provider', 'XTS'],
+['Server', '<span class="mono">https://xts.examplebroker.in</span>'],
+['Client code', '<span class="mono">DEMO412</span> <span class="mf">(investor key)</span>'],
+['Session', session],
+['Last check', check],
+['Segments', 'NSE F&amp;O, BSE F&amp;O, NSE cash, BSE cash'],
+['Key and secret', `${ic('lock', 's14')} in this computer’s key store`],
+]));
+}
+function marginCard(v) {
+if (v === 'need' || v === 'ended') {
+const last = v === 'need' ? ['Mon 14 Dec, 15:44:58', 612430.25] : ['11:01:55', 574999.50];
+return card('Margin', '', `<div class="empty sm"><div class="em">${ic('wallet')}</div><div class="et">Log in to read the margin</div><div class="ed">Last read ${last[0]} IST: <span class="mono">${rs(last[1])}</span> available. That value is not used for any check.</div></div>`);
+}
+const m = v === 'empty' ? { cash: 500000, coll: 200000, used: 0, mtm: 0, at: '09:20:05' } : { cash: 500000, coll: 200000, used: 125000.50, mtm: 848.25, at: v === 'stale' ? '11:24:25' : '11:24:25' };
+const net = m.cash + m.coll - m.used;
+return card('Margin', v === 'stale' ? '<span class="wa-t">From 11:24:25 IST; the last refresh failed.</span>' : '', `<div class="big-n"><span class="mf">Available margin</span><span class="mono big">${rs(net)}</span></div>${kv([
+['Cash available', `<span class="mono">${rs(m.cash)}</span>`],
+['Collateral', `<span class="mono">${rs(m.coll)}</span>`],
+['Margin used', `<span class="mono">${rs(m.used)}</span>`],
+['MTM (broker)', signed(m.mtm)],
+['Read at', `<span class="mono">${m.at}</span> IST · every 15 s on this page`],
+])}<div class="note-in">The margin each order needs is checked against this before every order, from step 5 (safety rule 1).</div>`);
+}
+function matchCard() {
+return card('Position match', '', `<div class="empty sm"><div class="em">${ic('git-compare-arrows')}</div><div class="et">No strategy runs on this account yet</div><div class="ed">From step 5, every minute: the broker’s positions against what each run should hold (safety rule 6). A mismatch raises an alert.</div></div>`);
+}
+const ORDERS = [
+['10:12:45', '1210483328', 'NIFTY 22 Dec 2026 24300 PE', 'Sell', 65, 'Market', '201.70', 'Filled'],
+['10:12:44', '1210483327', 'NIFTY 22 Dec 2026 24300 CE', 'Buy', 65, 'Market', '164.90', 'Filled'],
+['09:41:03', '1210471190', 'NIFTY 22 Dec 2026 24100 PE', 'Buy', 130, 'Limit 118.00', '', 'Cancelled'],
+];
+function ordersCard(v) {
+const out = v === 'need' || v === 'ended';
+const desc = out ? 'Log in to see today’s orders.' : v === 'stale' ? '<span class="wa-t">From 11:24:30 IST; the last refresh failed.</span>' : 'Today’s orders at the broker for DEMO412, newest first. Refreshed every 10 s on this page.';
+if (out) return card('Broker order book', desc, `<div class="empty sm"><div class="em">${ic('list')}</div><div class="et">Not logged in</div><div class="ed">Orders show here once CLIENT-04 is logged in.</div></div>`);
+if (v === 'empty') return card('Broker order book', desc, `<div class="empty sm"><div class="em">${ic('list')}</div><div class="et">No orders today</div><div class="ed">Orders placed for DEMO412 show here, from AlgoTrade (step 5) or from any other app or terminal.</div></div>`);
+const st = (s) => badge(s === 'Filled' ? 'ok' : s === 'Cancelled' ? 'nt' : 'wa', s);
+return card('Broker order book', desc, `<table class="t dense"><thead><tr><th>Time (IST)</th><th>Broker order</th><th>Instrument</th><th>Side</th><th class="r">Quantity</th><th>Type</th><th class="r">Avg price</th><th>Status</th><th>Placed by</th></tr></thead><tbody>${ORDERS.map(([t, id, ins, side, q, type, px, s]) => `<tr><td class="mono">${t}</td><td class="mono">${id}</td><td>${ins}</td><td><span class="side ${side.toLowerCase()}">${side}</span></td><td class="r">${qty(q)}</td><td>${type}</td><td class="r mono">${px || '<span class="ff">none</span>'}</td><td>${st(s)}</td><td>${notOurs}</td></tr>`).join('')}</tbody></table>`);
+}
+function positionsCard(v) {
+const out = v === 'need' || v === 'ended';
+const desc = out ? 'Log in to see the positions.' : v === 'stale' ? '<span class="wa-t">From 11:24:30 IST; the last refresh failed.</span>' : 'Net positions at the broker for DEMO412, as the broker reports them.';
+if (out) return card('Broker positions', desc, `<div class="empty sm"><div class="em">${ic('layers')}</div><div class="et">Not logged in</div><div class="ed">Positions show here once CLIENT-04 is logged in.</div></div>`);
+if (v === 'empty') return card('Broker positions', desc, `<div class="empty sm"><div class="em">${ic('layers')}</div><div class="et">No positions</div><div class="ed">DEMO412 holds nothing at the broker.</div></div>`);
+const rows = [['NIFTY 22 Dec 2026 24300 CE', 'NRML', 65, '164.90', '', 419.25], ['NIFTY 22 Dec 2026 24300 PE', 'NRML', -65, '', '201.70', 429.00]];
+return card('Broker positions', desc, `<table class="t dense"><thead><tr><th>Instrument</th><th>Product</th><th class="r">Net quantity</th><th class="r">Buy avg</th><th class="r">Sell avg</th><th class="r">MTM (broker)</th><th>Placed by</th></tr></thead><tbody>${rows.map(([ins, p, q, b, s, mtm]) => `<tr><td>${ins}</td><td>${p}</td><td class="r">${lots(q)}</td><td class="r mono">${b || '<span class="ff">none</span>'}</td><td class="r mono">${s || '<span class="ff">none</span>'}</td><td class="r">${signed(mtm)}</td><td>${notOurs}</td></tr>`).join('')}<tr class="tot"><td colspan="5" class="mf">Total</td><td class="r">${signed(848.25)}</td><td></td></tr></tbody></table>`);
+}
+function logCard(v) {
+const base = [
+['08:52:14', 'ok', 'Logged in', 'client DEMO412, investor key; session for today'],
+['08:51:40', 'nt', 'Login window opened', 'the broker’s page, for CLIENT-04'],
+['08:45:00', 'wa', 'Reminder', 'log in to CLIENT-04 before 09:15'],
+['08:30:00', 'nt', 'Session check', 'Mon 14 Dec’s session is no longer valid'],
+];
+const rows = {
+ok: base, stale: [['11:24:40', 'wa', 'Refresh failed', 'no answer within 10 s; next try 11:24:55'], ...base],
+empty: [['09:04:51', 'ok', 'Logged in', 'client DEMO412, investor key; session for today'], ['09:04:12', 'nt', 'Login window opened', 'the broker’s page, for CLIENT-04'], ...base.slice(2)],
+need: [['08:45:00', 'wa', 'Reminder', 'log in to CLIENT-04 before 09:15'], ['08:30:00', 'nt', 'Session check', 'Mon 14 Dec’s session is no longer valid'], ['Mon 15:44:58', 'nt', 'Margin read', 'last read of the day']],
+ended: [['11:02:07', 'er', 'Session ended', 'the broker refused the session token (code e-session-0002, sample)'], ...base],
+}[v];
+return card('Session log', 'Logins, reminders and session problems for CLIENT-04, newest first (times IST).', `<table class="t dense"><tbody>${rows.map(([t, tone, what, detail]) => `<tr><td class="mono" style="width:110px">${t}</td><td style="width:150px">${badge(tone, what)}</td><td class="mf">${detail}</td></tr>`).join('')}</tbody></table>`);
+}
+function noAccount() {
+return card('Client account', '', `<div class="empty"><div class="em">${ic('users')}</div><div class="et">No client account yet</div><div class="ed">Each strategy run trades for one client account. Add one in Connections > Client accounts; its session, margin, orders and positions then show here.</div>${btn('Open Client accounts', 'arrow-right', 'pri')}</div>`);
+}
+function logoutDialog() {
+return `<div class="scrim"></div><div class="modal" role="dialog" aria-label="Log out of CLIENT-04"><h2>Log out of CLIENT-04?</h2><div>AlgoTrade ends its API session with the broker now and removes it from this computer’s key store. Nothing can trade on CLIENT-04 until you log in again, which needs your password and TOTP. Your login in the broker’s own trading terminal stays as it is.</div><div class="mfoot">${btn('Cancel')}${btn('Log out', 'log-out', 'dan')}</div></div>`;
+}
+function toast(v) {
+if (v === 'ended') return `<div class="toast" role="status">${ic('circle-x')}<div><b>The broker ended CLIENT-04’s session</b><div class="mf">11:02:07 IST. Log in again to trade on CLIENT-04.</div></div></div>`;
+if (v === 'need') return `<div class="toast wa" role="status">${ic('triangle-alert')}<div><b>Log in to CLIENT-04 before 09:15</b><div class="mf">The broker ended yesterday’s session. Log in from Client accounts or Interactive API.</div></div></div>`;
+return '';
+}
+function dashSignals() {
+const sig = (name, [word, tone, title]) => `<span class="sbtn" title="${title}">${name}<span class="badge ${tone}">${word}</span></span>`;
+const row = (ia) => `<div class="sig">${sig('Database', ['Up', 'ok', 'PostgreSQL 18.7 on 127.0.0.1:54329'])}${sig('Alert receiver', ['Listening', 'ok', '127.0.0.1:8443/hooks/tradingview'])}${sig('Market Data', ['Fresh · <span class="mono">11:24:31</span>', 'ok', 'Connected; time of the last price update (IST)'])}${sig('Interactive API', ia)}</div>`;
+const states = [
+['Every account logged in today', ['Logged in · 1 account', 'ok', 'CLIENT-04: logged in at 08:52:14 IST']],
+['Before 09:15, an account without today’s login', ['Log in needed · CLIENT-04', 'wa', 'CLIENT-04: log in before 09:15 IST']],
+['Market open, an account without a session', ['No session · CLIENT-04', 'er', 'CLIENT-04: nothing can trade until you log in']],
+['No client account yet (as today)', ['Not set up', 'nt', 'Add a client account in Connections']],
+];
+return `<div class="dash"><h1 class="sr">Dashboard</h1>${row(states[0][1])}<section class="card"><div class="ch"><div class="ct">The Interactive API signal in each state</div><div class="cd">Only this signal changes on the Dashboard in this step; the rest stays as built. Its tooltip names each account and its state.</div></div><table class="t"><tbody>${states.map(([when, s]) => `<tr><td style="width:340px">${when}</td><td>${sig('Interactive API', s)}</td></tr>`).join('')}</tbody></table></section></div>`;
+}
+function pageCtx(v) {
+const base = v === 'logout' ? 'ok' : v;
+let page;
+if (v === 'dash') page = dashSignals();
+else if (v === 'none') page = `<div class="pg">${header(v)}${noAccount()}</div>`;
+else page = `<div class="pg">${header(base)}${banner(base)}<div class="g3">${sessionCard(base)}${marginCard(base)}${matchCard()}</div>${ordersCard(base)}${positionsCard(base)}${logCard(base)}</div>`;
+const latest = {
+ok: '<span class="mf">Latest</span><span>11:24:25 IST · CLIENT-04 margin read, ₹5,74,999.50 available</span>',
+empty: '<span class="mf">Latest</span><span>09:04:51 IST · CLIENT-04 logged in</span>',
+need: '<span class="wa-t">08:45:00 IST · Log in to CLIENT-04 before 09:15</span>',
+ended: `<span class="er-t">${ic('circle-x', 's14')}The broker ended CLIENT-04’s session at 11:02:07 IST</span>`,
+stale: '<span class="wa-t">11:24:40 IST · CLIENT-04 refresh failed, next try 11:24:55</span>',
+none: '<span class="mf">No broker events yet</span>',
+dash: '<span class="mf">Latest</span><span>11:24:25 IST · CLIENT-04 margin read, ₹5,74,999.50 available</span>',
+}[base];
+const notes = {
+ok: 'Tue 15 Dec 2026, 11:24 IST. The orders and positions were placed from the broker’s own terminal, so they show “Not from AlgoTrade”; no strategy run exists yet. All names, codes and amounts are made-up samples.',
+empty: 'Logged in at 09:04; nothing traded yet today.',
+need: 'Before the open, without today’s login: Broker amber, reminder at 08:45 (in the app, and on the desktop when the window is not in front). At 09:15 it turns red.',
+ended: 'The broker refused the session during market hours: Broker red, one alert; no automatic retry, because a new session needs your password and TOTP.',
+stale: 'A refresh failed but the session is valid: the old values stay, marked with their time; the Broker light stays green.',
+none: 'Before any client account exists.',
+logout: 'Log out asks first and names what stops.',
+dash: 'The Dashboard’s Interactive API signal, which said “Not set up” until now.',
+};
+return { clock: CLOCK[v], date: DATE, data: v === 'need' ? DATA_PRE : DATA, broker: BROKER[base] || BROKER.ok, acct: v === 'none' ? null : 'CLIENT-04', group: v === 'dash' ? 'trading' : 'connections', tickers: v === 'need' ? { rows: [['NIFTY 50', '24,137.25', '+0.00%', ''], ['SENSEX', '79,610.25', '+0.00%', '']], note: 'Close', title: 'Market not open yet: Monday’s closing prices' } : { rows: TICKS.live }, page, over: (v === 'logout' ? logoutDialog() : '') + toast(v), latest, active: v === 'dash' ? 'Dashboard' : 'Interactive API', note: notes[v] };
+}
+S.view = VIEWS[0][0];
+const chips = (key, items) => items.map(([v, l]) => `<button class="chip" data-${key}="${v}">${l}</button>`).join('');
+root.querySelector('.ctl').innerHTML =
+`<div class="grp"><span class="l">State</span>${chips('view', VIEWS)}</div>` +
+`<div class="grp"><span class="l">Window</span>${chips('size', [['1366', '1366 × 768'], ['1920', '1920 × 1080']])}</div>` +
+`<div class="grp"><span class="l">Zoom</span>${chips('zoom', [['fit', 'Fit'], ['100', '100%']])}</div>`;
+const light = (cls, icon, label, title) => `<span class="lt ${cls}" title="${title}">${ic(icon)}<span>${label}</span></span>`;
+function rail(c) {
+return `<aside class="rail" aria-label="Pages"><div class="mark" title="AlgoTrade">${ic('chart-candlestick')}</div><nav class="groups">${GROUPS.map((g) => `<div class="gb${g.id === (c.group || 'connections') ? ' on' : ''}" title="${g.label}"><span class="pill">${ic(g.icon)}</span><span class="gl">${g.label}</span></div>`).join('')}</nav><div class="foot"><span class="ib sm" title="Show page names">${ic('panel-left-open')}</span></div></aside>`;
+}
+function tickers(kind) {
+const names = ['NIFTY 50', 'SENSEX'];
+if (kind === 'none') return `<div class="tick" title="Prices start once Market Data is set up">${names.map((n) => `<span class="tl">${n}</span><span class="tv no">No feed</span>`).join('')}</div>`;
+const rows = kind.rows || TICKS.live;
+return `<div class="tick" title="${kind.title || 'Spot prices from Market Data'}">${rows.map(([n, v, c, tone]) => `<span class="tl">${n}</span><span class="tv mono">${v}</span><span class="tc mono ${tone}">${c}</span>`).join('')}${kind.note ? `<span class="ago">${kind.note}</span>` : ''}</div>`;
+}
+function topbar(c) {
+const acct = c.acct
+? `<span class="acct on" title="Client account: filters every screen; the Dashboard shows all accounts">${ic('users', 's14')}<span>${c.acct}</span>${ic('chevron-down', 's14 chev')}</span>`
+: `<span class="acct" title="Add a client account in Connections > Client accounts">${ic('users', 's14')}<span>No client account</span>${ic('chevron-down', 's14 chev')}</span>`;
+return `<header class="tb">${tickers(c.tickers)}<span class="sp"></span>
+<span class="ib" title="Search pages and actions (Ctrl K)">${ic('search')}</span>
+<span style="position:relative">${acct}${c.picker || ''}</span>
+<span class="lights">${light(...c.data)}${light(c.broker[0], c.broker[1], 'Broker', c.broker[2])}${light('ok', 'circle-check', 'TradingView', 'TradingView: listening on 127.0.0.1:8443')}</span>
+<span class="paper" title="Paper trading: orders are simulated and none goes to the broker">PAPER</span>
+<span class="ib" title="Menu">${ic('ellipsis-vertical')}</span></header>`;
+}
+function statusbar(c) {
+return `<footer class="sb">${c.latest}<span class="sp"></span><span>${c.date}</span><span class="mono">${c.clock} IST</span><span class="ib xs" title="About this copy">${ic('info')}</span></footer>`;
+}
+function render() {
+const c = pageCtx(S.view);
+const cv = root.querySelector('.cv');
+cv.dataset.mode = S.mode;
+cv.innerHTML = `<div class="app">${rail(c)}<div class="col">${topbar(c)}<main class="panel" aria-label="${c.active}"><div class="pgs">${c.page}</div></main>${statusbar(c)}</div>${c.over || ''}</div>`;
+root.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === S.view)));
+root.querySelectorAll('[data-size]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.size === S.size)));
+root.querySelectorAll('[data-zoom]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.zoom === S.zoom)));
+root.querySelector('.note').innerHTML = c.note || '';
+fit();
+}
+function fit() {
+const W = S.size === '1920' ? 1920 : 1366, H = S.size === '1920' ? 1080 : 768;
+const stage = root.querySelector('.stage'), cv = root.querySelector('.cv');
+cv.style.width = W + 'px';
+cv.style.height = H + 'px';
+if (S.zoom === 'fit') {
+const s = Math.min(1, (stage.clientWidth || W) / W);
+cv.style.transform = `scale(${s})`;
+stage.style.height = Math.ceil(H * s) + 'px';
+stage.classList.remove('real');
+} else {
+cv.style.transform = 'none';
+stage.style.height = 'auto';
+stage.classList.add('real');
+}
+}
+function detectMode() {
+const p = document.createElement('span');
+p.style.color = 'var(--text-primary)';
+root.appendChild(p);
+const col = getComputedStyle(p).color;
+p.remove();
+const n = (col.match(/-?[\d.]+/g) || []).map(Number);
+let lum = 0;
+if (/^rgb/.test(col)) lum = (0.2126 * n[0] + 0.7152 * n[1] + 0.0722 * n[2]) / 255;
+else if (/^color\(/.test(col)) lum = 0.2126 * n[0] + 0.7152 * n[1] + 0.0722 * n[2];
+else if (n.length) lum = n[0] > 1 ? n[0] / 100 : n[0];
+S.mode = lum > 0.5 ? 'dark' : 'light';
+}
+root.addEventListener('click', (e) => {
+const b = e.target.closest('button.chip');
+if (!b) return;
+if (b.dataset.view) S.view = b.dataset.view;
+if (b.dataset.size) S.size = b.dataset.size;
+if (b.dataset.zoom) S.zoom = b.dataset.zoom;
+render();
+});
+if (window.ResizeObserver) new ResizeObserver(() => fit()).observe(root.querySelector('.stage'));
+detectMode();
+render();
+if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { detectMode(); render(); });
+})();
+</script>
+</body>
+</html>

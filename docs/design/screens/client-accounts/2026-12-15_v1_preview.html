@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Client accounts: approved preview v1 (2026-12-15)</title>
+<!-- The chat widget took these light-theme colours from its host page; they are set here so the file opens on its own. -->
+<style>:root{--text-primary:#1f1f1f;--text-secondary:#5f6368;--text-muted:#80868b;--text-accent:#1967d2;--text-success:#188038;--text-warning:#b06000;--text-danger:#d93025;--border:#dadce0;--surface-1:#ffffff;--surface-0:#f8f9fa}body{margin:16px;background:#fff}</style>
+</head>
+<body>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.3.0/latin-400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.3.0/latin-500.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.3.0/latin-600.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/roboto-mono@5.3.0/latin-400.css">
+<style>
+#aca{font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:var(--text-primary);font-size:13px;line-height:1.45}
+#aca *{box-sizing:border-box}
+#aca svg.ic{width:16px;height:16px;flex:none;display:inline-block;vertical-align:middle}
+#aca svg.ic *{fill:none!important;stroke:currentColor!important}
+#aca svg.s12{width:12px;height:12px}
+#aca svg.s14{width:14px;height:14px}
+#aca .ctl{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:0 0 8px}
+#aca .ctl.try{margin:8px 0 0}
+#aca .grp{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+#aca .l{color:var(--text-secondary);font-size:12px;margin-right:2px}
+#aca button.chip{font:inherit;font-size:12px;line-height:1.3;padding:3px 9px;border-radius:999px;border:1px solid var(--border);background:transparent;color:var(--text-secondary);cursor:pointer;margin:0}
+#aca button.chip:hover{color:var(--text-primary)}
+#aca button.chip[aria-pressed=true]{background:color-mix(in srgb,var(--text-accent) 14%,transparent);border-color:color-mix(in srgb,var(--text-accent) 55%,transparent);color:var(--text-primary)}
+#aca .stage{position:relative;overflow:hidden;border-radius:10px;border:1px solid var(--border)}
+#aca .stage.real{overflow:auto}
+#aca .note{margin:8px 0 0;color:var(--text-secondary);font-size:12px}
+#aca .cv{--fg:var(--text-primary);--mf:var(--text-secondary);--ff:var(--text-muted);--pr:var(--text-accent);--ok:var(--text-success);--wa:var(--text-warning);--er:var(--text-danger);--bd:var(--border);
+--card:var(--surface-1);--page:color-mix(in srgb,var(--text-primary) 4%,var(--surface-1));--ground:color-mix(in srgb,var(--text-primary) 10%,var(--surface-1));
+--mut:color-mix(in srgb,var(--text-primary) 7%,var(--surface-1));--edge:color-mix(in srgb,var(--text-primary) 45%,transparent);--pfg:var(--surface-1);
+--hov:color-mix(in srgb,var(--text-primary) 8%,transparent);--scrim:color-mix(in srgb,var(--text-primary) 22%,transparent);--lookL:var(--surface-1);--lookD:var(--text-primary);
+--ring:color-mix(in srgb,var(--text-primary) 11%,transparent);--shadow:color-mix(in srgb,var(--text-primary) 16%,transparent);
+position:relative;transform-origin:0 0;overflow:hidden;font-size:12px;line-height:1.5;color:var(--fg);background:var(--ground);display:flex}
+#aca .cv[data-mode=dark]{--card:color-mix(in srgb,var(--text-primary) 8%,var(--surface-1));--page:color-mix(in srgb,var(--text-primary) 4%,var(--surface-1));--ground:var(--surface-1);
+--mut:color-mix(in srgb,var(--text-primary) 12%,var(--surface-1));--scrim:color-mix(in srgb,var(--surface-1) 62%,transparent);--lookL:var(--text-primary);--lookD:var(--surface-1);--shadow:color-mix(in srgb,var(--surface-1) 70%,transparent)}
+#aca .cv .mono{font-family:'Roboto Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums slashed-zero}
+#aca .cv .mf{color:var(--mf)}
+#aca .cv .sp{flex:1}
+#aca .cv .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+#aca .cv .app{display:flex;width:100%;height:100%;position:relative}
+#aca .cv .mark{width:32px;height:32px;border-radius:9px;background:var(--pr);color:var(--pfg);display:flex;align-items:center;justify-content:center;flex:none}
+#aca .cv .mark svg.ic{width:20px;height:20px}
+#aca .cv .ib{width:32px;height:32px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;color:var(--fg);cursor:pointer;flex:none;position:relative}
+#aca .cv .ib:hover,#aca .cv .ib.act{background:var(--hov)}
+#aca .cv .ib.sm{width:28px;height:28px}
+#aca .cv .ib.xs{width:20px;height:20px;border-radius:4px}
+#aca .cv .ib.xs svg.ic{width:12px;height:12px}
+#aca .cv .rail{width:66px;flex:none;display:flex;flex-direction:column;align-items:center;padding:8px 0;position:relative;z-index:5}
+#aca .cv .groups{margin:auto 0;display:flex;flex-direction:column;gap:14px;width:100%}
+#aca .cv .gb{display:flex;flex-direction:column;align-items:center;gap:4px;padding:4px 0;cursor:pointer;position:relative}
+#aca .cv .pill{width:48px;height:28px;border-radius:999px;display:flex;align-items:center;justify-content:center;color:var(--fg)}
+#aca .cv .pill svg.ic{width:20px;height:20px}
+#aca .cv .gb:hover .pill,#aca .cv .gb.open .pill{background:var(--hov)}
+#aca .cv .gb.on .pill{background:var(--pr);color:var(--pfg)}
+#aca .cv .gl{font-size:10.2px;line-height:1.2;color:var(--fg)}
+#aca .cv .gb.on .gl{color:var(--pr);font-weight:500}
+#aca .cv .gh{display:flex;align-items:center;height:28px;padding:0 8px;color:var(--mf);margin-top:6px}
+#aca .cv .gh svg.ic{margin-left:auto;width:14px;height:14px}
+#aca .cv .mi{height:30px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:6px;white-space:nowrap;position:relative;cursor:default}
+#aca .cv .mi.pg{height:28px}
+#aca .cv .mi:hover{background:var(--hov)}
+#aca .cv .mi.on,#aca .cv .mi.on:hover{background:var(--pr);color:var(--pfg)}
+#aca .cv .mi.er{color:var(--er)}
+#aca .cv .mi .k{margin-left:auto;color:var(--mf);font-size:11px}
+#aca .cv .sep{height:1px;background:var(--bd);margin:4px -4px}
+#aca .cv .foot{padding:4px}
+#aca .cv .foot.f{padding:0}
+#aca .cv .col{flex:1;min-width:0;display:flex;flex-direction:column}
+#aca .cv .tb{height:40px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px;position:relative;z-index:6}
+#aca .cv .tick{display:flex;gap:6px;align-items:baseline;white-space:nowrap}
+#aca .cv .tick .tl{color:var(--mf)}
+#aca .cv .tick .tv{color:var(--ff);margin-right:14px}
+#aca .cv .acct{height:28px;width:180px;display:flex;align-items:center;gap:6px;padding:0 8px;border:1px solid var(--bd);border-radius:6px;color:var(--mf);opacity:.75}
+#aca .cv .acct .chev{margin-left:auto}
+#aca .cv .lights{display:flex;gap:2px}
+#aca .cv .lt{height:28px;display:inline-flex;align-items:center;gap:5px;padding:0 7px;border-radius:6px;cursor:default}
+#aca .cv .lt:hover{background:var(--hov)}
+#aca .cv .lt svg.ic{width:14px;height:14px}
+#aca .cv .lt.ok svg.ic{color:var(--ok)}
+#aca .cv .lt.off svg.ic{color:var(--ff)}
+#aca .cv .lt.warn svg.ic{color:var(--wa)}
+#aca .cv .paper{height:26px;display:inline-flex;align-items:center;padding:0 12px;border:1.5px dashed var(--edge);border-radius:6px;background:var(--mut);font-weight:600;letter-spacing:.08em;font-size:12px;color:var(--fg)}
+#aca .cv .paper.sm{height:22px;padding:0 8px;font-size:11px}
+#aca .cv .panel{flex:1;min-height:0;margin-right:8px;border-radius:14px;background:var(--page);overflow:hidden;display:flex;flex-direction:column}
+#aca .cv .badge{height:18px;display:inline-flex;align-items:center;padding:0 8px;border-radius:999px;font-size:10px;font-weight:500;white-space:nowrap;line-height:1}
+#aca .cv .badge.ok{background:color-mix(in srgb,var(--ok) 13%,transparent);color:var(--ok)}
+#aca .cv .badge.wa{background:color-mix(in srgb,var(--wa) 13%,transparent);color:var(--wa)}
+#aca .cv .badge.er{background:color-mix(in srgb,var(--er) 11%,transparent);color:var(--er)}
+#aca .cv .badge.nt{background:color-mix(in srgb,var(--fg) 8%,transparent);color:var(--fg)}
+#aca .cv .card{background:var(--card);border-radius:10px;box-shadow:0 0 0 1px var(--ring);padding:16px 0 4px;display:flex;flex-direction:column;gap:12px}
+#aca .cv .ch{padding:0 16px;display:grid;grid-template-columns:1fr auto;gap:3px 16px}
+#aca .cv .ct{font-size:14px;font-weight:500}
+#aca .cv .cd{color:var(--mf);grid-column:1}
+#aca .cv .ca{grid-row:1/3;grid-column:2;display:flex;gap:14px;align-items:center;color:var(--mf)}
+#aca .cv .ca .mono{color:var(--fg)}
+#aca .cv .wa-t{color:var(--wa)}
+#aca .cv .er-t{color:var(--er);display:inline-flex;align-items:center;gap:5px}
+#aca .cv table.t{width:100%;border-collapse:collapse;font-size:12px}
+#aca .cv .t th{font-weight:500;color:var(--mf);text-align:left;height:30px;padding:0 10px;border-bottom:1px solid var(--bd);white-space:nowrap;background:transparent}
+#aca .cv .t td{height:31px;padding:0 10px;border-bottom:1px solid var(--bd);white-space:nowrap;background:transparent}
+#aca .cv .t th:first-child,#aca .cv .t td:first-child{padding-left:16px}
+#aca .cv .t th:last-child,#aca .cv .t td:last-child{padding-right:16px}
+#aca .cv .t tr:last-child td{border-bottom:none}
+#aca .cv .t .r{text-align:right}
+#aca .cv .sb{height:28px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px;white-space:nowrap;position:relative;z-index:6}
+#aca .cv .btn{height:28px;display:inline-flex;align-items:center;gap:5px;padding:0 10px;border-radius:6px;border:1px solid var(--bd);background:var(--card);color:var(--fg);font-weight:500;cursor:default;white-space:nowrap}
+#aca .cv .btn.sm{height:24px;padding:0 8px}
+#aca .cv .btn.pri{background:var(--pr);color:var(--pfg);border-color:transparent}
+#aca .cv .btn.gh{border-color:transparent;background:transparent}
+#aca .cv .scrim{position:absolute;inset:0;background:var(--scrim);z-index:20}
+#aca .cv .pop{position:absolute;z-index:30;background:var(--card);color:var(--fg);border-radius:10px;box-shadow:0 0 0 1px var(--ring),0 10px 28px var(--shadow);padding:4px;text-align:left}
+#aca .cv .dlg{position:absolute;z-index:30;left:50%;top:96px;transform:translateX(-50%);width:560px;background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--ring),0 16px 40px var(--shadow);overflow:hidden}
+#aca .cv .pgs{flex:1;min-height:0;overflow:auto}
+#aca .cv .pg{max-width:1280px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:16px}
+#aca .cv .phd{display:flex;align-items:flex-start;gap:16px}
+#aca .cv .phd h1{font-size:18px;font-weight:600;margin:0 0 2px;line-height:1.3}
+#aca .cv .acts{margin-left:auto;display:flex;gap:6px;align-items:center;flex:none}
+#aca .cv .g2e{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+#aca .cv .kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:7px 14px;padding:0 16px 12px;margin:0}
+#aca .cv .kv dt{color:var(--mf);margin:0}
+#aca .cv .kv dd{margin:0;min-width:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#aca .cv .meter{display:block;position:relative;height:6px;border-radius:3px;background:var(--mut);overflow:hidden;width:120px}
+#aca .cv .meter i,#aca .cv .meter b{position:absolute;left:0;top:0;bottom:0}
+#aca .cv .meter i{background:var(--pr)}
+#aca .cv .meter b{background:color-mix(in srgb,var(--pr) 35%,transparent)}
+#aca .cv .meter.wa i{background:var(--wa)}
+#aca .cv .meter.wa b{background:color-mix(in srgb,var(--wa) 40%,transparent)}
+#aca .cv .pban{border-radius:10px;border:1px solid color-mix(in srgb,var(--er) 35%,transparent);background:var(--card);color:var(--er);padding:10px 12px;display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:start}
+#aca .cv .pban .bt{font-weight:500}
+#aca .cv .pban .bd{color:color-mix(in srgb,var(--er) 75%,var(--fg))}
+#aca .cv .pban.wa{border-color:color-mix(in srgb,var(--wa) 45%,transparent);color:var(--wa)}
+#aca .cv .pban.wa .bd{color:color-mix(in srgb,var(--wa) 70%,var(--fg))}
+#aca .cv .pban svg.ic{margin-top:1px}
+#aca .cv .msg{display:grid;grid-template-columns:auto 1fr;gap:8px;padding:10px 12px;border-radius:8px;background:color-mix(in srgb,var(--er) 8%,transparent);color:color-mix(in srgb,var(--er) 80%,var(--fg))}
+#aca .cv .msg>svg.ic{color:var(--er);margin-top:1px}
+#aca .cv .msg.wa{background:color-mix(in srgb,var(--wa) 10%,transparent);color:color-mix(in srgb,var(--wa) 70%,var(--fg))}
+#aca .cv .msg.wa>svg.ic{color:var(--wa)}
+#aca .cv .msg.in{background:var(--mut);color:var(--fg)}
+#aca .cv .msg.in>svg.ic{color:var(--mf)}
+#aca .cv .msg b{font-weight:500}
+#aca .cv .fld label{display:block;font-weight:500;margin-bottom:5px}
+#aca .cv .inp{height:30px;border:1px solid var(--bd);border-radius:6px;display:flex;align-items:center;padding:0 9px;gap:6px;background:var(--card);max-width:440px}
+#aca .cv .inp .phx{color:var(--ff)}
+#aca .cv .inp.err{border-color:var(--er)}
+#aca .cv .inp svg.ic{color:var(--mf)}
+#aca .cv .inp .end{margin-left:auto}
+#aca .cv .help{color:var(--mf);font-size:11px;margin-top:4px}
+#aca .cv .steps{margin:0;padding:0 16px 14px 34px;color:var(--mf);display:flex;flex-direction:column;gap:4px}
+#aca .cv .info{padding:0 16px;color:var(--mf);display:flex;gap:6px 16px;flex-wrap:wrap}
+#aca .cv .info b{color:var(--fg);font-weight:500}
+#aca .cv .t th.c,#aca .cv .t td.c{text-align:center}
+#aca .cv .t.dense td{height:29px}
+#aca .cv .pos{color:var(--ok)}
+#aca .cv .neg{color:var(--er)}
+#aca .cv .tick .tv{color:var(--fg);margin-right:0}
+#aca .cv .tick .tc{margin-right:14px}
+#aca .cv .tick .tv.no{color:var(--ff);margin-right:14px}
+#aca .cv .tick .ago{color:var(--ff);margin-right:14px}
+#aca .cv .empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:40px 16px 44px;text-align:center}
+#aca .cv .em{width:40px;height:40px;border-radius:10px;background:color-mix(in srgb,var(--fg) 7%,transparent);display:flex;align-items:center;justify-content:center}
+#aca .cv .et{font-size:14px;font-weight:500}
+#aca .cv .ed{color:var(--mf);max-width:470px}
+#aca .cv .modal{position:absolute;z-index:30;left:50%;top:150px;transform:translateX(-50%);width:470px;background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--ring),0 16px 40px var(--shadow);padding:20px;display:flex;flex-direction:column;gap:12px}
+#aca .cv .modal h2{font-size:15px;font-weight:600;margin:0}
+#aca .cv .modal .mfoot{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}
+#aca .cv .btn.dan{background:var(--er);color:var(--pfg);border-color:transparent}
+#aca .cv .t.dense th,#aca .cv .t.dense td{padding-left:8px;padding-right:8px}
+#aca .cv .t.dense th:first-child,#aca .cv .t.dense td:first-child{padding-left:16px}
+#aca .cv .t.dense th:last-child,#aca .cv .t.dense td:last-child{padding-right:16px}
+#aca .cv .acct.on{opacity:1;color:var(--fg)}
+#aca .cv .note-in{padding:0 16px 12px;color:var(--mf);font-size:11px}
+#aca .cv .empty.sm{padding:14px 16px 20px;gap:6px}
+#aca .cv .empty.sm .em{width:32px;height:32px}
+#aca .cv .modal.wide{width:560px}
+#aca .cv .modal .fld{display:flex;flex-direction:column}
+#aca .cv .modal .inp{max-width:none}
+#aca .cv .acpop{position:absolute;top:36px;z-index:40;width:260px}
+#aca .cv .acpop .mi .k{margin-left:auto}
+#aca .cv .lw{position:absolute;z-index:45;left:50%;top:70px;transform:translateX(-50%);width:620px;height:560px;background:var(--card);border-radius:10px;box-shadow:0 0 0 1px var(--ring),0 24px 60px var(--shadow);display:flex;flex-direction:column;overflow:hidden}
+#aca .cv .lw-t{height:34px;flex:none;display:flex;align-items:center;gap:8px;padding:0 6px 0 12px;border-bottom:1px solid var(--bd);background:var(--mut)}
+#aca .cv .lw-t .ttl{font-weight:500;white-space:nowrap;flex:none}
+#aca .cv .lw-b{flex:1;display:flex;align-items:center;justify-content:center;padding:24px}
+#aca .cv .lw-ph{width:100%;height:100%;border:1.5px dashed var(--edge);border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;color:var(--mf);padding:24px}
+#aca .cv .lw-ph b{color:var(--fg);font-size:14px;font-weight:500}
+#aca .cv .wait{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;padding:8px 0}
+#aca .cv .spin{width:28px;height:28px;border-radius:50%;border:3px solid color-mix(in srgb,var(--pr) 22%,transparent);border-top-color:var(--pr)}
+#aca .cv .radio-row{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--bd);border-radius:8px}
+#aca .cv .radio-row.on{border-color:var(--pr);background:color-mix(in srgb,var(--pr) 6%,transparent)}
+#aca .cv .rdot{width:14px;height:14px;border-radius:50%;border:1.5px solid var(--edge);flex:none}
+#aca .cv .radio-row.on .rdot{border:4px solid var(--pr)}
+#aca .cv .acrow td{height:44px}
+#aca .cv .acname{font-weight:500}
+#aca .cv .mform{display:flex;flex-direction:column;gap:12px}
+#aca .cv .fgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+#aca .cv .cellflex{display:inline-flex;align-items:center;gap:6px}
+#aca .cv .rowacts{display:inline-flex;align-items:center;gap:4px;justify-content:flex-end;position:relative}
+#aca .cv .rowmenu{right:0;top:30px;width:190px}
+#aca .cv .lw-u{color:var(--mf);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;font-size:11px}
+#aca .cv .modal h2.okh{display:flex;align-items:center;gap:8px}
+#aca .cv .modal h2.okh svg.ic{color:var(--ok)}
+#aca .cv .rlist{display:flex;flex-direction:column;gap:6px}
+#aca .cv .acpop{left:0}
+#aca .cv .acpop .mi{gap:8px}
+</style><div id="aca">
+<div class="ctl"></div>
+<div class="stage"><div class="cv" aria-label="AlgoTrade window preview"></div></div>
+<p class="note"></p>
+<p class="note tail">Sample data only. Pick a state above; Window switches between the two screen sizes. Colours follow this chat’s light or dark theme for each theme role; the app itself uses the PrimeRMS theme unchanged.</p>
+</div>
+<script>
+(() => {
+const root = document.getElementById('aca');
+const IC = {"cable":"<path d=\"M17 19a1 1 0 0 1-1-1v-2a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2a1 1 0 0 1-1 1z\"/><path d=\"M17 21v-2\"/><path d=\"M19 14V6.5a1 1 0 0 0-7 0v11a1 1 0 0 1-7 0V10\"/><path d=\"M21 21v-2\"/><path d=\"M3 5V3\"/><path d=\"M4 10a2 2 0 0 1-2-2V6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2a2 2 0 0 1-2 2z\"/><path d=\"M7 5V3\"/>","chart-candlestick":"<path d=\"M9 5v4\"/><rect width=\"4\" height=\"6\" x=\"7\" y=\"9\" rx=\"1\"/><path d=\"M9 15v2\"/><path d=\"M17 3v2\"/><rect width=\"4\" height=\"8\" x=\"15\" y=\"5\" rx=\"1\"/><path d=\"M17 13v3\"/><path d=\"M3 3v16a2 2 0 0 0 2 2h16\"/>","check":"<path d=\"M20 6 9 17l-5-5\"/>","chevron-down":"<path d=\"m6 9 6 6 6-6\"/>","circle-check":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m16 9-5.5 5.5L8 12\"/>","circle-dashed":"<path d=\"M10.1 2.182a10 10 0 0 1 3.8 0\"/><path d=\"M13.9 21.818a10 10 0 0 1-3.8 0\"/><path d=\"M17.609 3.721a10 10 0 0 1 2.69 2.7\"/><path d=\"M2.182 13.9a10 10 0 0 1 0-3.8\"/><path d=\"M20.279 17.609a10 10 0 0 1-2.7 2.69\"/><path d=\"M21.818 10.1a10 10 0 0 1 0 3.8\"/><path d=\"M3.721 6.391a10 10 0 0 1 2.7-2.69\"/><path d=\"M6.391 20.279a10 10 0 0 1-2.69-2.7\"/>","circle-x":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m15 9-6 6\"/><path d=\"m9 9 6 6\"/>","ellipsis-vertical":"<circle cx=\"12\" cy=\"12\" r=\"1\"/><circle cx=\"12\" cy=\"5\" r=\"1\"/><circle cx=\"12\" cy=\"19\" r=\"1\"/>","flask-conical":"<path d=\"M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2\"/><path d=\"M6.453 15h11.094\"/><path d=\"M8.5 2h7\"/>","info":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 16v-4\"/><path d=\"M12 8h.01\"/>","list":"<path d=\"M3 5h.01\"/><path d=\"M3 12h.01\"/><path d=\"M3 19h.01\"/><path d=\"M8 5h13\"/><path d=\"M8 12h13\"/><path d=\"M8 19h13\"/>","panel-left-open":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M9 3v18\"/><path d=\"m14 9 3 3-3 3\"/>","search":"<path d=\"m21 21-4.34-4.34\"/><circle cx=\"11\" cy=\"11\" r=\"8\"/>","settings":"<path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>","settings-2":"<path d=\"M14 17H5\"/><path d=\"M19 7h-9\"/><circle cx=\"17\" cy=\"17\" r=\"3\"/><circle cx=\"7\" cy=\"7\" r=\"3\"/>","users":"<path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"/><path d=\"M16 3.128a4 4 0 0 1 0 7.744\"/><path d=\"M22 21v-2a4 4 0 0 0-3-3.87\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/>","x":"<path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/>","key-round":"<path d=\"M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z\"/><circle cx=\"16.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"/>","server":"<rect width=\"20\" height=\"8\" x=\"2\" y=\"2\" rx=\"2\" ry=\"2\"/><rect width=\"20\" height=\"8\" x=\"2\" y=\"14\" rx=\"2\" ry=\"2\"/><line x1=\"6\" x2=\"6.01\" y1=\"6\" y2=\"6\"/><line x1=\"6\" x2=\"6.01\" y1=\"18\" y2=\"18\"/>","lock":"<rect width=\"18\" height=\"11\" x=\"3\" y=\"11\" rx=\"2\" ry=\"2\"/><path d=\"M7 11V7a5 5 0 0 1 10 0v4\"/>","shield-check":"<path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\"/><path d=\"m9 12 2 2 4-4\"/>","eye-off":"<path d=\"M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49\"/><path d=\"M14.084 14.158a3 3 0 0 1-4.242-4.242\"/><path d=\"M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143\"/><path d=\"m2 2 20 20\"/>","history":"<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/><path d=\"M3 3v5h5\"/><path d=\"M12 7v5l4 2\"/>","triangle-alert":"<path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\"/><path d=\"M12 9v4\"/><path d=\"M12 17h.01\"/>","log-in":"<path d=\"m10 17 5-5-5-5\"/><path d=\"M15 12H3\"/><path d=\"M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4\"/>","log-out":"<path d=\"m16 17 5-5-5-5\"/><path d=\"M21 12H9\"/><path d=\"M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4\"/>","arrow-right":"<path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/>","user-plus":"<path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/><line x1=\"19\" x2=\"19\" y1=\"8\" y2=\"14\"/><line x1=\"22\" x2=\"16\" y1=\"11\" y2=\"11\"/>","pencil":"<path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\"/><path d=\"m15 5 4 4\"/>","unlink":"<path d=\"m18.84 12.25 1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71\"/><path d=\"m5.17 11.75-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71\"/><line x1=\"8\" x2=\"8\" y1=\"2\" y2=\"5\"/><line x1=\"2\" x2=\"5\" y1=\"8\" y2=\"8\"/><line x1=\"16\" x2=\"16\" y1=\"19\" y2=\"22\"/><line x1=\"19\" x2=\"22\" y1=\"16\" y2=\"16\"/>","globe":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20\"/><path d=\"M2 12h20\"/>","app-window":"<rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\"/><path d=\"M10 4v4\"/><path d=\"M2 8h20\"/><path d=\"M6 4v4\"/>","minus":"<path d=\"M5 12h14\"/>","square":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/>"};
+const ic = (n, c = '') => IC[n] ? `<svg class="ic ${c}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>` : '';
+const badge = (tone, text) => `<span class="badge ${tone}">${text}</span>`;
+const btn = (label, icon = '', cls = '') => `<span class="btn ${cls}">${icon ? ic(icon, 's14') : ''}${label}</span>`;
+const kv = (rows) => `<dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+const card = (title, desc, body, aside = '') => `<section class="card"><div class="ch"><div class="ct">${title}</div>${desc ? `<div class="cd">${desc}</div>` : ''}${aside ? `<div class="ca">${aside}</div>` : ''}</div>${body}</section>`;
+const GROUPS = [
+{ id: 'trading', label: 'Trading', icon: 'chart-candlestick' },
+{ id: 'records', label: 'Records', icon: 'history' },
+{ id: 'connections', label: 'Connections', icon: 'cable' },
+{ id: 'testing', label: 'Testing', icon: 'flask-conical' },
+{ id: 'settings', label: 'Settings', icon: 'settings-2' },
+];
+const TICKS = {
+live: [['NIFTY 50', '24,238.65', '+0.42%', 'pos'], ['SENSEX', '79,912.40', '+0.38%', 'pos']],
+};
+const S = { view: null, size: '1366', zoom: 'fit', mode: 'light' };
+const VIEWS = [['list', 'Logged in'], ['empty', 'No account yet'], ['add', 'Add account'], ['window', 'Login window'], ['dealer', 'Dealer key'], ['done', 'Login finished'], ['refused', 'Login refused'], ['cancelled', 'Login cancelled'], ['need', 'Log in needed'], ['picker', 'Header picker'], ['menu', 'Account menu'], ['edit', 'Edit'], ['unlink', 'Unlink']];
+// the first set-up happens on Monday after the close; the daily views are on Tuesday
+const FIRST = ['empty', 'add', 'window', 'dealer', 'done', 'refused', 'cancelled'];
+const CLOCK = { list: '11:24:31', empty: '16:18:40', add: '16:19:05', window: '16:19:41', dealer: '16:20:01', done: '16:20:03', refused: '16:19:58', cancelled: '16:19:52', need: '08:45:03', picker: '09:02:15', menu: '11:24:31', edit: '11:24:31', unlink: '11:24:31' };
+const DATA = {
+live: ['ok', 'circle-check', 'Data', 'Market Data: connected, prices fresh, today’s list in use'],
+closed: ['ok', 'circle-check', 'Data', 'Market Data: connected, market closed, today’s list in use'],
+pre: ['ok', 'circle-check', 'Data', 'Market Data: connected, the market opens at 09:15 IST, today’s list in use'],
+};
+const BROKER = {
+off: ['off', 'circle-dashed', 'Broker: no client account yet'],
+ok: ['ok', 'circle-check', 'Broker: CLIENT-04 logged in today at 08:52:14 IST'],
+okMon: ['ok', 'circle-check', 'Broker: CLIENT-04 logged in today at 16:20:03 IST'],
+need: ['warn', 'triangle-alert', 'Broker: CLIENT-04 needs today’s login; the market opens at 09:15 IST'],
+two: ['warn', 'triangle-alert', 'Broker: CLIENT-04 logged in at 08:52:14 IST; CLIENT-07 needs today’s login (the market opens at 09:15 IST)'],
+};
+const TK = {
+live: { rows: TICKS.live },
+closed: { rows: [['NIFTY 50', '24,137.25', '−0.18%', 'neg'], ['SENSEX', '79,610.25', '−0.12%', 'neg']], note: 'Close', title: 'Market closed: closing prices' },
+pre: { rows: [['NIFTY 50', '24,137.25', '+0.00%', ''], ['SENSEX', '79,610.25', '+0.00%', '']], note: 'Close', title: 'Market not open yet: Monday’s closing prices' },
+};
+const SERVER = 'https://xts.examplebroker.in';
+const RETURN_URL = 'https://broker-login.invalid/return';
+const more = (open) => `<span class="rowacts"><span class="ib sm" title="More: log in again, edit, log out, unlink">${ic('ellipsis-vertical')}</span>${open ? `<div class="pop rowmenu" role="menu"><div class="mi">${ic('log-in', 's14')}Log in again</div><div class="mi">${ic('pencil', 's14')}Edit</div><div class="sep"></div><div class="mi">${ic('log-out', 's14')}Log out</div><div class="mi er">${ic('unlink', 's14')}Unlink</div></div>` : ''}</span>`;
+const openBtn = btn('Interactive API', 'arrow-right', 'sm gh');
+const loginBtn = btn('Log in', 'log-in', 'sm pri');
+const ROWS = {
+ok: ['CLIENT-04', 'DEMO412', 'Investor', `${badge('ok', 'Logged in')}<span class="mf">today 08:52:14</span>`, 'for today, Tue 15 Dec', 'ok'],
+okMon: ['CLIENT-04', 'DEMO412', 'Investor', `${badge('ok', 'Logged in')}<span class="mf">today 16:20:03</span>`, 'for today, Mon 14 Dec', 'ok'],
+need: ['CLIENT-04', 'DEMO412', 'Investor', `${badge('wa', 'Log in needed')}<span class="mf">for Tue 15 Dec</span>`, '<span class="mf">Mon 14 Dec’s session has ended</span>', 'need'],
+need07: ['CLIENT-07', 'DEMO733', 'Investor', `${badge('wa', 'Log in needed')}<span class="mf">for Tue 15 Dec</span>`, '<span class="mf">Mon 14 Dec’s session has ended</span>', 'need'],
+};
+function accountsCard(keys, menuOpen) {
+const rows = keys.map((k, i) => {
+const [name, code, kind, status, session, act] = ROWS[k];
+return `<tr class="acrow"><td class="acname">${name}</td><td>XTS</td><td class="mono">${code}</td><td>${kind}</td><td><span class="cellflex">${status}</span></td><td>${session}</td><td class="mono mf">${SERVER}</td><td class="r"><span class="rowacts">${act === 'ok' ? openBtn : loginBtn}${more(menuOpen && i === 0)}</span></td></tr>`;
+}).join('');
+return card('Accounts', 'Every account, whichever one the header picks. Name, provider, server and client code are kept in the database; the key and secret only in this computer’s key store.', `<table class="t"><thead><tr><th>Account</th><th>Provider</th><th>Client code</th><th>Key</th><th>Login</th><th>Session</th><th>Server</th><th class="r"><span class="sr">Actions</span></th></tr></thead><tbody>${rows}</tbody></table>`);
+}
+function emptyCard() {
+return card('Accounts', '', `<div class="empty"><div class="em">${ic('users')}</div><div class="et">No client account yet</div><div class="ed">Each strategy run trades for one client account. Add one with its Interactive API key and secret from your broker, then log in on the broker’s page.</div>${btn('Add account', 'user-plus', 'pri')}</div>`);
+}
+function howCard() {
+return card('How the daily login works', '', `<ol class="steps"><li>“Log in” opens your broker’s login page in an AlgoTrade login window. Its title shows the page’s address.</li><li>You type your user ID, password and TOTP there. AlgoTrade reads nothing you type.</li><li>The broker returns an access token. AlgoTrade takes it, closes the window and finishes the login.</li><li>The broker ends every API session before the next trading day, so you log in each trading morning before 09:15 IST. A restart during the day needs no new login.</li></ol><div class="note-in">The key and secret stay in this computer’s key store. Your password and TOTP are never kept.</div>`);
+}
+const H = {
+mon: [['Mon 14 Dec 16:20:03', 'CLIENT-04', 'ok', 'Logged in', 'client DEMO412, investor key'], ['Mon 14 Dec 16:20:03', 'CLIENT-04', 'nt', 'Key and secret saved', 'in this computer’s key store'], ['Mon 14 Dec 16:20:03', 'CLIENT-04', 'nt', 'Account added', 'XTS, https://xts.examplebroker.in']],
+tue: [['Tue 15 Dec 08:52:14', 'CLIENT-04', 'ok', 'Logged in', 'client DEMO412; session for today']],
+c07: [['Mon 14 Dec 16:31:47', 'CLIENT-07', 'ok', 'Logged in', 'client DEMO733, investor key'], ['Mon 14 Dec 16:31:47', 'CLIENT-07', 'nt', 'Key and secret saved', 'in this computer’s key store'], ['Mon 14 Dec 16:31:47', 'CLIENT-07', 'nt', 'Account added', 'XTS, https://xts.examplebroker.in']],
+};
+function historyCard(rows) {
+if (!rows.length) return card('Account history', 'From the audit log, newest first (times IST).', `<div class="empty sm"><div class="em">${ic('history')}</div><div class="et">Nothing yet</div><div class="ed">Accounts added, changed and unlinked, keys saved and removed, logins and logouts show here.</div></div>`);
+return card('Account history', 'From the audit log, newest first (times IST). Never the key, secret or session values.', `<table class="t dense"><tbody>${rows.map(([t, a, tone, what, detail]) => `<tr><td class="mono" style="width:150px">${t}</td><td style="width:90px">${a}</td><td style="width:170px">${badge(tone, what)}</td><td class="mf">${detail}</td></tr>`).join('')}</tbody></table>`);
+}
+function header(v) {
+return `<div class="phd"><div><h1>Client accounts</h1><div class="mf">The trading accounts AlgoTrade trades for: each strategy run trades for one of them. Each account logs in to its broker once per trading day.</div></div>${v === 'empty' || FIRST.includes(v) && v !== 'done' ? '' : `<div class="acts">${btn('Add account', 'user-plus')}</div>`}</div>`;
+}
+function banner(v) {
+const who = v === 'picker' ? 'CLIENT-07' : 'CLIENT-04';
+if (v !== 'need' && v !== 'picker') return '';
+return `<div class="pban wa" role="status">${ic('triangle-alert')}<div><div class="bt">${who} needs today’s login: the broker ends every API session before the next trading day.</div><div class="bd">The market opens at 09:15 IST. Nothing can trade on ${who} until you log in on the broker’s page with your password and TOTP. Reminders at 08:45 and 09:05; at 09:15 the Broker light turns red.</div></div>${btn('Log in', 'log-in', 'sm pri')}</div>`;
+}
+// dialogs
+const inp = (val, ph, icon, o = {}) => `<div class="inp${o.err ? ' err' : ''}">${icon ? ic(icon, 's14') : ''}${val ? `<span class="${o.plain ? '' : 'mono'}">${val}</span>` : `<span class="phx">${ph}</span>`}${o.end || ''}</div>`;
+const eye = `<span class="end">${ic('eye-off', 's14')}</span>`;
+function addDialog(state) {
+const filled = state !== 'new';
+const err = state === 'refused';
+const msg = err
+? `<div class="msg">${ic('circle-x')}<div><b>Login refused.</b> The broker said: “Invalid appKey or secretKey” (sample). Nothing was kept. Check that these are the Interactive API key and secret, not the Market Data ones. <span class="mf">Trace id <span class="mono">4be0c29d13a7f652</span></span></div></div>`
+: state === 'cancelled'
+? `<div class="msg wa">${ic('triangle-alert')}<div><b>Login cancelled.</b> The login window was closed before the broker returned. Nothing was kept. Press Log in to try again.</div></div>`
+: `<div class="msg in">${ic('shield-check')}<div>The key and secret go to this computer’s key store, and only once the login works. Your password and TOTP are typed only on the broker’s page; AlgoTrade never reads or keeps them.</div></div>`;
+return `<div class="scrim"></div><div class="modal wide" style="top:44px" role="dialog" aria-label="Add a client account"><h2>Add a client account</h2><div class="mf">Enter the Interactive API details your broker gave you (not the Market Data ones). Logging in opens the broker’s own page, where you type your user ID, password and TOTP.</div>
+<div class="mform">
+<div class="fgrid"><div class="fld"><label>Provider</label><div class="inp"><span>XTS</span><span class="end">${ic('chevron-down', 's14')}</span></div><div class="help">More providers later.</div></div>
+<div class="fld"><label>Account name</label>${inp(filled ? 'CLIENT-04' : '', 'Such as CLIENT-04', '', { plain: true })}<div class="help">Your name for it, 1 to 32 characters, shown in the header and on every run.</div></div></div>
+<div class="fld"><label>Interactive API server</label>${inp(filled ? SERVER : '', 'https://your-broker-server', 'server')}<div class="help">From your broker, with the Interactive API key.</div></div>
+<div class="fgrid"><div class="fld"><label>API key</label>${inp(filled ? '3c9e51a07d2b44f1' : '', 'App key', 'key-round', { err })}</div>
+<div class="fld"><label>Secret</label>${inp(filled ? '••••••••••••' : '', 'Secret key', 'lock', { err, plain: true, end: eye })}</div></div>
+<div class="fld"><label>Return URL</label>${inp(RETURN_URL, '', 'globe')}<div class="help">The return URL registered with this key on the broker’s API dashboard. With none registered, keep this one: the app catches the broker’s return before any page loads.</div></div>
+${msg}
+</div>
+<div class="mfoot"><span class="mf" style="margin-right:auto;align-self:center">Opens your broker’s login page in a login window.</span>${btn('Cancel')}${btn('Log in', 'log-in', 'pri')}</div></div>`;
+}
+function loginWindow() {
+const dlg = `<div class="scrim"></div><div class="modal" style="left:28%;top:130px" role="dialog" aria-label="Log in to CLIENT-04"><h2>Log in to CLIENT-04</h2><div class="wait"><span class="spin" aria-hidden="true"></span><b>Waiting for your login on the broker’s page</b><div class="mf">Type your user ID, password and TOTP in the login window. When the broker returns, AlgoTrade takes the access token, closes the window and finishes the login.</div></div><div class="msg in">${ic('globe')}<div>Check the address in the login window’s title: it should be your broker’s server, <span class="mono">xts.examplebroker.in</span>. Closing that window cancels the login.</div></div><div class="mfoot">${btn('Show login window', 'app-window')}${btn('Cancel login')}</div></div>`;
+const win = `<div class="lw" style="left:auto;right:36px;transform:none;top:58px;width:600px;height:600px" role="dialog" aria-label="Login window"><div class="lw-t">${ic('lock', 's14')}<span class="ttl">Log in to CLIENT-04</span><span class="lw-u mono">https://xts.examplebroker.in/interactive/thirdparty</span><span class="sp"></span><span class="ib sm" title="Minimise">${ic('minus', 's14')}</span><span class="ib sm" title="Maximise">${ic('square', 's12')}</span><span class="ib sm" title="Close: cancels the login">${ic('x', 's14')}</span></div><div class="lw-b"><div class="lw-ph">${ic('globe')}<b>Your broker’s own login page shows here</b><div>User ID, then password with your secure image, then TOTP.</div><div>It is the broker’s page, so this preview does not draw it. AlgoTrade adds nothing to it and reads nothing typed in it.</div></div></div></div>`;
+return dlg + win;
+}
+function dealerDialog() {
+const row = (code, on) => `<div class="radio-row${on ? ' on' : ''}"><span class="rdot"></span><span class="mono">${code}</span></div>`;
+return `<div class="scrim"></div><div class="modal" style="top:120px" role="dialog" aria-label="Pick the client for CLIENT-04"><h2>Pick the client for CLIENT-04</h2><div>The login worked with a dealer key, which trades for several clients. Pick the one CLIENT-04 trades for: every read, and from step 5 every order, names this client.</div><div class="rlist">${row('DEMO412', true)}${row('DEMO518')}${row('DEMO733')}</div><div class="msg in">${ic('info')}<div>One key, one account: the other clients on this key cannot be added as accounts yet. Cancel logs out and keeps nothing.</div></div><div class="mfoot">${btn('Cancel')}${btn('Save account', 'check', 'pri')}</div></div>`;
+}
+function doneDialog() {
+return `<div class="scrim"></div><div class="modal wide" style="top:120px" role="dialog" aria-label="CLIENT-04 is logged in"><h2 class="okh">${ic('circle-check')}CLIENT-04 is logged in</h2><dl class="kv" style="padding:0">${[
+['Client code', '<span class="mono">DEMO412</span> <span class="mf">(investor key)</span>'],
+['Session', 'for today, Mon 14 Dec; the broker ends it before the next trading day'],
+['Segments', 'NSE F&amp;O, BSE F&amp;O, NSE cash, BSE cash'],
+['Key and secret', `${ic('lock', 's14')} saved in this computer’s key store`],
+['Next login', 'Tue 15 Dec before 09:15 IST; reminders at 08:45 and 09:05'],
+].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl><div class="mfoot">${btn('Open Interactive API', 'arrow-right')}${btn('Done', '', 'pri')}</div></div>`;
+}
+function editDialog() {
+return `<div class="scrim"></div><div class="modal wide" style="top:56px" role="dialog" aria-label="Edit CLIENT-04"><h2>Edit CLIENT-04</h2><div class="mf">A new name or return URL is saved straight away. A new server, key or secret needs a new login; until it works, CLIENT-04 keeps its current keys and session.</div>
+<div class="mform">
+<div class="fgrid"><div class="fld"><label>Provider</label><div class="inp" style="opacity:.6"><span>XTS</span></div><div class="help">Fixed for an account.</div></div>
+<div class="fld"><label>Account name</label>${inp('CLIENT-04', '', '', { plain: true })}</div></div>
+<div class="fld"><label>Interactive API server</label>${inp(SERVER, '', 'server')}</div>
+<div class="fgrid"><div class="fld"><label>API key</label>${inp('', 'Saved; type to replace', 'key-round')}</div>
+<div class="fld"><label>Secret</label>${inp('', 'Saved; type to replace', 'lock', { end: eye })}</div></div>
+<div class="fld"><label>Return URL</label>${inp(RETURN_URL, '', 'globe')}</div>
+<div class="msg in">${ic('shield-check')}<div>The saved key and secret are never shown, here or anywhere else. Client code <span class="mono">DEMO412</span> comes from the login and cannot be typed.</div></div>
+</div>
+<div class="mfoot">${btn('Cancel')}${btn('Save', 'check', 'pri')}</div></div>`;
+}
+function unlinkDialog() {
+return `<div class="scrim"></div><div class="modal" role="dialog" aria-label="Unlink CLIENT-04"><h2>Unlink CLIENT-04?</h2><div>AlgoTrade logs out of CLIENT-04’s API session at the broker and removes its key, secret and session from this computer’s key store. Nothing can trade on CLIENT-04 afterwards.</div><div class="mf">CLIENT-04 stays in this list as unlinked, with its history and records. “Link again” asks for the key and secret and a new login.</div><div class="mfoot">${btn('Cancel')}${btn('Unlink', 'unlink', 'dan')}</div></div>`;
+}
+function pickerPop() {
+return `<div class="pop acpop" role="menu" aria-label="Client account"><div class="mi">${ic('check', 's14')}CLIENT-04<span class="k">${badge('ok', 'Logged in')}</span></div><div class="mi"><span style="width:14px"></span>CLIENT-07<span class="k">${badge('wa', 'Log in needed')}</span></div><div class="sep"></div><div class="mi">${ic('user-plus', 's14')}Add account</div><div class="mi">${ic('users', 's14')}Manage client accounts</div></div>`;
+}
+function pageCtx(v) {
+const first = FIRST.includes(v);
+const pre = v === 'need' || v === 'picker';
+let list;
+if (first && v !== 'done') list = emptyCard();
+else if (v === 'done') list = accountsCard(['okMon']);
+else if (v === 'need') list = accountsCard(['need']);
+else if (v === 'picker') list = accountsCard(['ok', 'need07']);
+else list = accountsCard(['ok'], v === 'menu');
+const hist = first && v !== 'done' ? [] : v === 'done' || v === 'need' ? H.mon : v === 'picker' ? [...H.tue, ...H.c07, ...H.mon] : [...H.tue, ...H.mon];
+const page = `<div class="pg">${header(v)}${banner(v)}${list}<div class="g2e">${howCard()}${historyCard(hist)}</div></div>`;
+const over = { add: addDialog('new'), refused: addDialog('refused'), cancelled: addDialog('cancelled'), window: loginWindow(), dealer: dealerDialog(), done: doneDialog(), edit: editDialog(), unlink: unlinkDialog() }[v] || '';
+const latest = {
+list: '<span class="mf">Latest</span><span>11:24:25 IST · CLIENT-04 margin read, ₹5,74,999.50 available</span>',
+empty: '<span class="mf">No broker events yet</span>',
+add: '<span class="mf">No broker events yet</span>',
+window: '<span class="mf">Latest</span><span>16:19:40 IST · Login window opened for CLIENT-04</span>',
+dealer: '<span class="mf">Latest</span><span>16:20:00 IST · CLIENT-04: dealer key, pick the client</span>',
+done: '<span class="mf">Latest</span><span>16:20:03 IST · CLIENT-04 logged in</span>',
+refused: `<span class="er-t">${ic('circle-x', 's14')}16:19:57 IST · CLIENT-04 login refused by the broker</span>`,
+cancelled: '<span class="wa-t">16:19:51 IST · CLIENT-04 login cancelled</span>',
+need: '<span class="wa-t">08:45:00 IST · Log in to CLIENT-04 before 09:15</span>',
+picker: '<span class="mf">Latest</span><span>08:52:14 IST · CLIENT-04 logged in</span>',
+}[v] || '<span class="mf">Latest</span><span>11:24:25 IST · CLIENT-04 margin read, ₹5,74,999.50 available</span>';
+const notes = {
+list: 'Tue 15 Dec 2026, 11:24 IST: one account, logged in this morning. All names, codes, keys and addresses are made-up samples.',
+empty: 'Before any client account exists (as today): the header picker stays disabled and the Broker light off.',
+add: 'Add account: the Interactive API details. Nothing is kept until the login works.',
+window: 'The login window is a second AlgoTrade window holding the broker’s own page (a placeholder here). The app watches only the page addresses: when the broker sends the window to the return URL, the app takes the access token and closes the window before that page loads.',
+dealer: 'Only with a dealer key, whose login answer lists several client codes.',
+done: 'The login finished: host lookup and API session done; key, secret and the day’s session saved in the key store; audit entries written. The Broker light turns green and the header picker shows CLIENT-04.',
+refused: 'The broker refused the key or secret after its login page: its words are shown and nothing is kept. If it refuses because this PC’s public IP is not the one registered with the key, the message says to check that.',
+cancelled: 'The login window was closed before the broker returned.',
+need: 'Any trading morning before your login: the broker ended yesterday’s session. Broker light amber; reminders at start-up, 08:45 and 09:05; red at 09:15.',
+picker: 'With a second account (later): the header picker lists every account with its state and picks the one the other pages show. The Dashboard shows all accounts.',
+menu: 'Each account’s menu. Unlink is last, in red, and asks first.',
+edit: 'Edit: the saved key and secret are never shown; typing a new one needs a new login.',
+unlink: 'Unlink asks first and keeps the records.',
+};
+const acct = first && v !== 'done' ? null : 'CLIENT-04';
+const broker = first && v !== 'done' ? BROKER.off : v === 'done' ? BROKER.okMon : v === 'need' ? BROKER.need : v === 'picker' ? BROKER.two : BROKER.ok;
+return { clock: CLOCK[v], date: first ? 'Mon 14 Dec 2026' : 'Tue 15 Dec 2026', data: first ? DATA.closed : pre ? DATA.pre : DATA.live, broker, acct, picker: v === 'picker' ? pickerPop() : '', group: 'connections', tickers: first ? TK.closed : pre ? TK.pre : TK.live, page, over, latest, active: 'Client accounts', note: notes[v] };
+}
+S.view = VIEWS[0][0];
+const chips = (key, items) => items.map(([v, l]) => `<button class="chip" data-${key}="${v}">${l}</button>`).join('');
+root.querySelector('.ctl').innerHTML =
+`<div class="grp"><span class="l">State</span>${chips('view', VIEWS)}</div>` +
+`<div class="grp"><span class="l">Window</span>${chips('size', [['1366', '1366 × 768'], ['1920', '1920 × 1080']])}</div>` +
+`<div class="grp"><span class="l">Zoom</span>${chips('zoom', [['fit', 'Fit'], ['100', '100%']])}</div>`;
+const light = (cls, icon, label, title) => `<span class="lt ${cls}" title="${title}">${ic(icon)}<span>${label}</span></span>`;
+function rail(c) {
+return `<aside class="rail" aria-label="Pages"><div class="mark" title="AlgoTrade">${ic('chart-candlestick')}</div><nav class="groups">${GROUPS.map((g) => `<div class="gb${g.id === (c.group || 'connections') ? ' on' : ''}" title="${g.label}"><span class="pill">${ic(g.icon)}</span><span class="gl">${g.label}</span></div>`).join('')}</nav><div class="foot"><span class="ib sm" title="Show page names">${ic('panel-left-open')}</span></div></aside>`;
+}
+function tickers(kind) {
+const names = ['NIFTY 50', 'SENSEX'];
+if (kind === 'none') return `<div class="tick" title="Prices start once Market Data is set up">${names.map((n) => `<span class="tl">${n}</span><span class="tv no">No feed</span>`).join('')}</div>`;
+const rows = kind.rows || TICKS.live;
+return `<div class="tick" title="${kind.title || 'Spot prices from Market Data'}">${rows.map(([n, v, c, tone]) => `<span class="tl">${n}</span><span class="tv mono">${v}</span><span class="tc mono ${tone}">${c}</span>`).join('')}${kind.note ? `<span class="ago">${kind.note}</span>` : ''}</div>`;
+}
+function topbar(c) {
+const acct = c.acct
+? `<span class="acct on" title="Client account: filters every screen; the Dashboard shows all accounts">${ic('users', 's14')}<span>${c.acct}</span>${ic('chevron-down', 's14 chev')}</span>`
+: `<span class="acct" title="Add a client account in Connections > Client accounts">${ic('users', 's14')}<span>No client account</span>${ic('chevron-down', 's14 chev')}</span>`;
+return `<header class="tb">${tickers(c.tickers)}<span class="sp"></span>
+<span class="ib" title="Search pages and actions (Ctrl K)">${ic('search')}</span>
+<span style="position:relative">${acct}${c.picker || ''}</span>
+<span class="lights">${light(...c.data)}${light(c.broker[0], c.broker[1], 'Broker', c.broker[2])}${light('ok', 'circle-check', 'TradingView', 'TradingView: listening on 127.0.0.1:8443')}</span>
+<span class="paper" title="Paper trading: orders are simulated and none goes to the broker">PAPER</span>
+<span class="ib" title="Menu">${ic('ellipsis-vertical')}</span></header>`;
+}
+function statusbar(c) {
+return `<footer class="sb">${c.latest}<span class="sp"></span><span>${c.date}</span><span class="mono">${c.clock} IST</span><span class="ib xs" title="About this copy">${ic('info')}</span></footer>`;
+}
+function render() {
+const c = pageCtx(S.view);
+const cv = root.querySelector('.cv');
+cv.dataset.mode = S.mode;
+cv.innerHTML = `<div class="app">${rail(c)}<div class="col">${topbar(c)}<main class="panel" aria-label="${c.active}"><div class="pgs">${c.page}</div></main>${statusbar(c)}</div>${c.over || ''}</div>`;
+root.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === S.view)));
+root.querySelectorAll('[data-size]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.size === S.size)));
+root.querySelectorAll('[data-zoom]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.zoom === S.zoom)));
+root.querySelector('.note').innerHTML = c.note || '';
+fit();
+}
+function fit() {
+const W = S.size === '1920' ? 1920 : 1366, H = S.size === '1920' ? 1080 : 768;
+const stage = root.querySelector('.stage'), cv = root.querySelector('.cv');
+cv.style.width = W + 'px';
+cv.style.height = H + 'px';
+if (S.zoom === 'fit') {
+const s = Math.min(1, (stage.clientWidth || W) / W);
+cv.style.transform = `scale(${s})`;
+stage.style.height = Math.ceil(H * s) + 'px';
+stage.classList.remove('real');
+} else {
+cv.style.transform = 'none';
+stage.style.height = 'auto';
+stage.classList.add('real');
+}
+}
+function detectMode() {
+const p = document.createElement('span');
+p.style.color = 'var(--text-primary)';
+root.appendChild(p);
+const col = getComputedStyle(p).color;
+p.remove();
+const n = (col.match(/-?[\d.]+/g) || []).map(Number);
+let lum = 0;
+if (/^rgb/.test(col)) lum = (0.2126 * n[0] + 0.7152 * n[1] + 0.0722 * n[2]) / 255;
+else if (/^color\(/.test(col)) lum = 0.2126 * n[0] + 0.7152 * n[1] + 0.0722 * n[2];
+else if (n.length) lum = n[0] > 1 ? n[0] / 100 : n[0];
+S.mode = lum > 0.5 ? 'dark' : 'light';
+}
+root.addEventListener('click', (e) => {
+const b = e.target.closest('button.chip');
+if (!b) return;
+if (b.dataset.view) S.view = b.dataset.view;
+if (b.dataset.size) S.size = b.dataset.size;
+if (b.dataset.zoom) S.zoom = b.dataset.zoom;
+render();
+});
+if (window.ResizeObserver) new ResizeObserver(() => fit()).observe(root.querySelector('.stage'));
+detectMode();
+render();
+if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { detectMode(); render(); });
+})();
+</script>
+</body>
+</html>

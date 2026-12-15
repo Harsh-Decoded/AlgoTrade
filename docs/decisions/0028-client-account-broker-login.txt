@@ -1,0 +1,72 @@
+DECISION 0028: Client account and broker login (ALG-6): the daily login in an app window, fourteen small picks
+DATE: 2026-12-15
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+Owner answer (decision card, 2026-12-15 03:54 UTC; the plan is silent, Q-2):
+  1. The daily Interactive API login: the broker's login page (user ID, password with the
+     secure image, TOTP or OTP) opens in a login window inside the app. When the broker sends
+     that window to the return URL, the app takes the access token from the address and stops
+     the page from loading, then finishes the login (host lookup, API session). Any return URL
+     registered with the key works, even one with no page behind it; no 127.0.0.1 listener.
+     The app never asks for, reads or keeps the password or TOTP: it adds no script to the
+     broker's page and watches only the page addresses. No automatic login.
+     Options not chosen: the TOTP page in the owner's own browser returning to a 127.0.0.1
+     address (recommended), and key and secret only, like Market Data (if the broker still
+     allowed it).
+
+Approved with the brief (2026-12-15 04:27 UTC, "Approve all"):
+  PICK 1  Account name chosen by the owner (1-32 characters, unique); client code from the
+          login (dealer key: picked from the login's list).
+  PICK 2  One key per account; a second account with the same key is refused.
+  PICK 3  Changing server, key or secret needs a new login; a new name or return URL does not.
+  PICK 4  Unlink asks first, logs out, removes keys and session; the account stays listed as
+          unlinked with its records, and "Link again" needs the keys and a new login.
+  PICK 5  The day's session kept in the key store, checked at start-up, so a restart needs no
+          new login.
+  PICK 6  A session counts only for the trading day it was made on; reminders at start-up,
+          08:45, 09:05 and 09:15 IST on trading days.
+  PICK 7  Session checked every minute from 08:30 to 15:45 IST on trading days; no automatic
+          retry after the broker ends it.
+  PICK 8  The login window: https only, no pop-ups, page address in its title, private session,
+          no app permissions; closing it cancels; suggested return URL
+          https://broker-login.invalid/return when the key has none registered.
+  PICK 9  Available margin = net margin available; refreshed every 15 s while the screen is
+          open.
+  PICK 10 Order book and positions read-only, refreshed every 10 s while the screen is open.
+  PICK 11 Session log kept in the database, shown with IST times.
+  PICK 12 An account without NSE F&O or BSE F&O shows "Cannot trade ..." and alerts.
+  PICK 13 Broker light: off with no account; green when every linked account has a session good
+          for today (or any valid session on a non-trading day); amber while a login is waiting
+          or an account needs a login and the market is not open; red when an account has no
+          valid session while the market is open.
+  PICK 14 Alerts once per reason per account per 10 minutes; desktop only when the window is
+          not in front.
+  Built in two parts, each committed only on the owner's word: 6a client accounts, the daily
+  login, the header account picker and the Broker light; 6b the Interactive API screen and the
+  Dashboard signal.
+
+Also recorded: the brief's list "settled from the plan and earlier decisions" (one client
+account per strategy run, accounts with their own sessions and the header picker, keys in the
+system key store, Market Data and Interactive kept apart, what the Interactive screen shows,
+paper runs need the broker login, alerts in the app and on the desktop, untagged positions never
+count, password and TOTP only on the broker's page) restates earlier decisions and the plan;
+nothing in it is new.
+
+WHY / SOURCE:
+Owner rule 2026-12-14 16:10 UTC: "Rules to be confirmed from AlgoTrade doc only if that not
+satisfied then ask on screen one by one". XTS Interactive document, User section and its
+screenshots: the access token comes from the broker's login page; its Login API table marks
+only key and secret as mandatory while its example sends all four values (the document
+contradicts itself). SEBI's retail algo framework (in force 2026-04-01): OAuth login with 2FA,
+sessions end before the next trading day, API key tied to a registered static IP. Brief
+.agent/briefs/ALG-6_CLIENT_ACCOUNT_BROKER_LOGIN.txt with its two previews
+(docs/design/screens/client-accounts, interactive-api), approved 2026-12-15 04:27 UTC
+("Approve all"). Question Q-2.
+
+REVISIT WHEN:
+The login window cannot see the broker's move to the return URL on Linux or Windows; the
+owner's first real login shows the token in another form than the two the brief reads (B8);
+several client accounts need to share one dealer key (PICK 2); the record period (Q-3) is
+decided (PICK 4); the broker or SEBI changes how API logins work.

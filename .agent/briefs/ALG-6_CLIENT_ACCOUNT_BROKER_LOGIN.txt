@@ -1,0 +1,383 @@
+FEATURE BRIEF (Standard 2.7)
+FEATURE: Client account and broker login | ALG-6
+STATUS: APPROVED by Smit (owner) on 2026-12-15 at 04:27 UTC: "Approve all" on the approval card,
+covering this brief, its two screen previews (docs/design/screens/client-accounts and
+interactive-api), PICK 1-14 and the parts 6a and 6b, each committed only on the owner's word.
+Decision 0028. The one question the plan leaves open (Q-2, how the app logs in to the
+Interactive API each trading day) was answered on screen on 2026-12-15: the broker's TOTP page
+opens in a window inside the app.
+SOURCE: "Algo Trading App Final Plan - V2 (Build preview).pdf" (page numbers below); decisions
+0002, 0011, 0016, 0019, 0022, 0023, 0025, 0026, 0027; your screen flow answers of 14 Dec 2026
+(steps A3.5, B2.5, B3.1, C4, C5); XTS Trimmed Interactive API documents (your
+RISHI-STE/XTS-API-Docs); addendum B.1, B.2, C.10, C.13, D.3, D.7, F.3, G.3. Step 3 of the build
+order you set on 2026-12-14 ("bottom to top").
+
+WHY
+The app "trades automatically for client accounts" (plan p.1): every strategy run is one
+strategy on one instrument for one client account (p.3), chosen when the run starts (p.22,
+p.23), and paper runs need the account's broker login too (your answer 3, screen flow 14 Dec).
+This step adds the client account, the daily broker login, and a read-only view of the account
+at the broker: the available margin that safety rule 1 checks before every order (p.19), and
+the broker's order book and positions that rules 6 and 15 compare with the app's own record
+(p.20, p.21). Nothing trades in this step: the app sends no order and has no code that could.
+
+WHO USES IT
+You: once, to add the client account with its Interactive API key; then each trading morning,
+to log in on the broker's own page (password and TOTP). The engine: the strategy runs (step 5)
+read the session, the margin and the positions from here.
+
+USER FLOW
+  1. Connections > Client accounts > "Add account": choose the provider (XTS; more later), give
+     the account a name (such as CLIENT-04), type the Interactive API server address, API key
+     and secret, and the return URL registered with the key on the broker's API dashboard (if
+     none is registered, the suggested one is kept). Press "Log in".
+  2. The broker's login page opens in an AlgoTrade login window, whose title shows the page's
+     address. You type your user ID, password and TOTP there; the app reads nothing you type.
+     When the broker sends the window to the return URL, the app takes the access token from
+     that address and closes the window before the page loads.
+  3. The app finishes the login with the broker (host lookup, then the API session), reads the
+     client code (for a dealer key you pick which client this account trades), and only then
+     keeps the key, the secret and the day's session, in the computer's key store. Audit entries
+     record it, never the values.
+  4. Connections > Interactive API (the account picked in the header): login status and when the
+     session ends, available margin, the broker's order book and positions for the account
+     (read-only), position match (comes with strategy runs), and the session log. Buttons:
+     "Check margin", "Log in again", "Log out".
+  5. Each trading morning: the broker ends every API session before the next trading day, so the
+     account shows "Log in needed for today" until you log in, the Broker light is amber, and a
+     reminder goes out at start-up and at 08:45 and 09:05 IST (in the app, and on the desktop when
+     the window is not in front). One click on "Log in" opens the broker's page again. A restart
+     during the day reuses the saved session: no new login.
+  6. When a session ends early (the broker ends it, or your key logs in somewhere else), the
+     account shows why, the Broker light turns amber (red while the market is open), and an
+     alert goes out.
+
+SCREENS (approved previews in docs/design/screens/client-accounts and interactive-api)
+  - Client accounts (new, Connections group): the list of every account (name, provider, client
+    code, key kind, login status, the day the session is for, server), "How the daily login
+    works", the account history from the audit log; the "Add account" dialog with its waiting,
+    dealer-key and finished states and its errors; each account's menu (Log in again, Edit,
+    Log out, Unlink) and the Unlink confirmation.
+  - Interactive API (new, Connections group): session card, margin card, order book, positions,
+    position match, session log; empty, loading, logged-out, refresh-failed and error states.
+  - The login window: the broker's own page inside an AlgoTrade window (the preview shows its
+    frame only; the broker's page is theirs and is not drawn).
+  - Changed: the header's account picker lists the accounts with their state, plus "Add
+    account" and "Manage client accounts" (empty and disabled until now); the Broker light comes
+    alive; the Dashboard's "Interactive API" signal shows the session.
+  Both new screens follow the approved shell and theme (decisions 0020, 0023).
+
+BUSINESS RULES
+[plan] straight from the plan. [decided] settled by an earlier decision (number given).
+[flow] your screen flow answers of 14 Dec. [XTS] from the XTS documents. [ASK n] a question the
+plan leaves open, asked on screen. [PICK n] a small call the plan does not make; the list at the
+end shows them all, and approving this brief approves them.
+
+A. Client accounts
+  A1 [plan p.3, p.22, p.23] Each strategy run trades for one client account, named in its
+     settings. Several runs (and several accounts) can share one alert (p.7). Runs come in step 5.
+  A2 [decided 0002] One operator, one or more client accounts (one now), each with its own broker
+     session. The header's account picker filters every screen; the Dashboard shows all accounts.
+  A3 [flow C5, A3.5] Adding an account starts by choosing the provider (XTS now). An account can
+     be edited, logged in or out, and unlinked; its history comes from the audit log.
+  A4 [decided 0019, ALG-5 rule K2] The key and secret live only in the computer's key store
+     (Windows Credential Manager, Linux Secret Service), never in a file, the database, a log or a
+     screen (Edit never shows them; typing a new one replaces them). Name, provider, server
+     address, return URL and client code are kept in the database. Every change writes an audit
+     entry with before and after, never key, secret or session values (addendum D.3).
+  A5 [XTS] The Interactive API has its own key and secret, not the Market Data ones. A login
+     answer says whether the key is an investor key (one client code) or a dealer key (a list of
+     clients; every call then names the client).
+  A6 [PICK 1] The account's name is yours to choose (1 to 32 characters, unique, such as
+     CLIENT-04). The client code comes from the login, never typed: with an investor key it is
+     the one code; with a dealer key you pick one from the login's list.
+  A7 [PICK 2] One key belongs to one account. XTS allows one session per key and decision 0002
+     gives each account its own session, so a second account with the same key is refused.
+     Several clients on one dealer key need one shared session: a later change (known issue).
+  A8 [PICK 3] Changing the server address, key or secret needs a new login, done from the same
+     dialog; until it succeeds the account keeps its old keys and session. A new name or return
+     URL is saved straight away (the return URL is used from the next login).
+  A9 [PICK 4] "Unlink" asks first, then logs out at the broker and removes the key, secret and
+     session from the key store. The account and its records stay, marked unlinked (addendum
+     D.6: nothing is deleted until the record period, Q-3, is decided): it stays in the list,
+     greyed, with its history, and "Link again" asks for the key and secret and a new login. Its
+     name stays taken. An account that strategy runs use cannot be unlinked (step 5 adds that
+     check).
+
+B. Daily broker login and the session
+  B1 [XTS] The document's User section: the login is the broker's own page (user ID, then
+     password with your secure image, then TOTP or OTP), which returns an access token to the
+     return address. The app then calls the host lookup (which gives the session server and a
+     unique key) and opens the API session with key, secret, access token and unique key. (The
+     Login API table marks only key and secret as mandatory while its example sends all four: the
+     document contradicts itself, hence Q-2.) The session token is sent with every call and lasts
+     at most 24 hours. Only one session per key: a login anywhere else with the same key ends
+     ours. "Log out" ends only the API session, not your login in the broker's trading terminal.
+  B1a [SEBI retail algo framework, in force since 1 Apr 2026] API access needs an OAuth login with
+     two-factor authentication, every API session ends before the next trading day, and the API
+     key works only from the static IP registered with the broker.
+  B2 [Q-2, your answer 2026-12-15] The broker's TOTP page opens in a login window inside the
+     app. When the broker sends that window to the return URL, the app takes the access token
+     from the address and stops the page from loading, so any return URL registered with the key
+     works, even one with no page behind it.
+  B3 [flow B3.1, XTS] The password and TOTP are typed only on the broker's page; the app never
+     asks for, reads or keeps them (it adds no script to that page and watches only the page
+     addresses). There is no automatic login: it would need them (XTS: "do not share trading id /
+     password"), so each trading morning starts with your login.
+  B4 [PICK 5] The day's session is kept in the key store, so a restart during the day needs no
+     new login. On start-up it is checked with the broker before use; it is removed when it ends,
+     on "Log out" and on "Unlink".
+  B5 [PICK 6] A session counts only for the trading day it was made on (B1a: sessions end before
+     the next trading day), and only while the broker still accepts it. On a trading day an
+     account without such a session shows "Log in needed for today"; the reminder goes out at
+     start-up and at 08:45 and 09:05 IST, and at 09:15 if still not logged in.
+  B6 [PICK 7] The session is checked every minute on trading days from 08:30 to 15:45 IST (the
+     same call reads the margin), at start-up and before each read. An answer that the session is
+     no longer valid ends it in the app: "The broker ended the session" with the possible causes
+     (the broker's daily end of sessions, your key logged in elsewhere, a logout elsewhere). No
+     automatic retry: a new session needs your login.
+  B7 [PICK 8] The login window: one login at a time; it opens only https pages and blocks
+     pop-ups and new windows; its title shows the address of the page in it (without the part
+     after "?"), so you can see it is your broker's; it keeps nothing on disk (a private session
+     each time, so no cookies or form data stay) and has no access to the app's own commands.
+     Closing it cancels the login. The return address carries the token, so it is never logged
+     or shown. The account's return URL field suggests https://broker-login.invalid/return (a
+     name that can never exist) for a key with no registered return URL; the document's own
+     example uses the broker's test page.
+  B8 [XTS, UNVERIFIED] The document says the token comes "as a URL query parameter" of the return
+     URL; its screenshot shows it inside a "session" value together with the user ID. The app
+     reads either form; your first login confirms which one your broker sends.
+
+C. The account at the broker (Interactive API screen)
+  C1 [plan p.22] Per account: login status, available margin, the broker's order book and
+     positions, and the position-match result. Actions: connect and reconnect (here "Log in" and
+     "Log in again", because each login needs your password and TOTP) and "Check margin".
+  C2 [XTS, PICK 9] Available margin is the broker's "net margin available" (cash available plus
+     collateral minus margin used). The card also shows cash, collateral, margin used and the
+     broker's MTM. Read at login, with every session check (B6), every 15 s while the screen is
+     open, and on "Check margin". XTS allows the balance, order book and positions calls once a
+     second each; the app stays well below.
+  C3 [PICK 10] Order book and positions: read-only, as the broker reports them for this client
+     (net positions), refreshed every 10 s while the screen is open and on demand. Nothing can be
+     placed, changed or cancelled from this screen.
+  C4 [addendum C.10] A position the app did not place (no strategy tag) never counts as a
+     strategy's position. Until step 5 places orders, every broker order and position shows as
+     "Not from AlgoTrade".
+  C5 [plan rule 6, p.20] The position match every minute compares the broker's positions with
+     what each run should hold; it needs strategy runs, so it comes in step 5. This step shows
+     "No strategy runs on this account yet".
+  C6 [PICK 11] The session log: logins started, finished and refused (with the broker's words),
+     session checks that failed, sessions ended, logouts, with IST times. Kept in the database
+     like the Market Data connection log.
+  C7 [PICK 12] At login the app checks the account's segments: if NSE F&O or BSE F&O is missing
+     (decision 0001), the account shows "Cannot trade BSE F&O" (or NSE) and an alert says so.
+
+D. Lights and alerts
+  D1 [decided 0023 pick 7, PICK 13] The Broker light: off with no account; green when every
+     linked account has a session good for today (or any valid session on a non-trading day);
+     amber while a login is waiting, or when an account needs a login and the market is not
+     open; red when an account has no valid session while the market is open. Its tooltip names
+     each account and its state.
+  D2 [decided 0011, PICK 14] Alerts in the app, and on the desktop when the window is not in
+     front: "Log in to CLIENT-04 before 09:15" (B5), "CLIENT-04 is not logged in and the market
+     is open", "The broker ended CLIENT-04's session", "CLIENT-04 cannot trade BSE F&O". Each
+     reason alerts once per account per 10 minutes (as Market Data, ALG-5).
+  D3 [flow B2.5, for step 5] Strategy runs on an account without a session wait (no orders, not
+     even the 09:16 hedge sell, until you log in), Paper or Live. Built with the runs in step 5;
+     this step only makes the session state available to them.
+
+E. Safety
+  E1 [addendum B.2] No order call is built in this step: neither the app nor the pretend XTS can
+     place, change or cancel an order.
+  E2 [decided 0027 K6, standard 10.8] The server's certificate is always checked; plain http is
+     accepted only for 127.0.0.1 (the pretend XTS in development and tests).
+  E3 [standard 8.4] Key, secret, access token, session token and the return address with its
+     token join the log redaction list, with a test.
+
+EDGE CASES AND ERRORS
+  - You close the login window before the broker returns: "Login cancelled"; nothing is kept.
+  - The broker sends the window to the return URL without an access token: "The broker sent no
+    access token" (the names of the address's parts are logged, never their values); nothing is
+    kept.
+  - The broker's page shows its own error (wrong password, wrong TOTP, return URL not
+    registered): it stays in the login window for you to read or retry there.
+  - The broker returns an error instead of a token, or the host lookup or session call refuses
+    (wrong key or secret, key not approved for the Interactive API, return URL not registered):
+    the broker's words are shown and logged; nothing is kept.
+  - The PC's public IP is not the one registered with the key (B1a): the broker refuses; the
+    message shows the broker's words and suggests checking the registered static IP.
+  - No system key store: the screen says so and no account is added; keys are never written to a
+    file instead (as Market Data).
+  - The same key as another account: refused (A7). A Market Data key typed by mistake: the
+    broker refuses it, and the message suggests checking it is the Interactive API key.
+  - A dealer key with no clients in its list: refused with that reason.
+  - XTS slow or not answering: every call has a time limit; reads are retried with growing waits;
+    a "too many requests" answer makes the app wait before trying again. A failed read keeps the
+    last values on screen, marked with their time.
+  - The session ends while the market is open: B6, D1, D2; runs wait (step 5).
+  - The app starts on a holiday or weekend: the saved session is checked; no reminders.
+  - Two logins at once (two accounts): one at a time; the second waits until the first ends.
+  - The PC clock is wrong: session end times are counted from the login time on this PC; the
+    Market Data clock check (ALG-5) already warns about a wrong clock.
+
+IN SCOPE
+  - Client accounts with provider XTS: add, edit, rename, unlink; keys and the day's session in
+    the system key store; the daily login through the broker's page in the login window; session
+    keeping, checks, reminders and alerts.
+  - Interactive API screen: session, margin, order book and positions (read-only), session log.
+  - Header account picker, Broker light, Dashboard "Interactive API" signal.
+  - The pretend XTS learns the Interactive login and reads (a pretend login page with made-up
+    users, host lookup, session, logout, balance, order book, positions; refused login, ended
+    session, dealer key, slow answers) for development and tests (addendum G.3).
+  - Logs, audit entries, docs (XTS Interactive notes in docs/xts/, settings reference,
+    glossary, rules section M).
+OUT OF SCOPE (each comes with its own brief)
+  - Orders of any kind, the margin needed per order (XTS margin calls), fill checks, the
+    Interactive stream of order and trade events, the position match, the restart check, the
+    algo ID on orders (Q-1): step 5 (ALG-8).
+  - Strategies and alert mapping: step 4 (ALG-7).
+  - Several clients on one dealer key (A7); a second provider; holdings; the broker's exchange
+    status.
+
+TECHNICAL IMPACT
+  - crates/engine: a new accounts module (accounts, the daily login, sessions and checks, views,
+    words) as one service like Market Data; brokers/xts gains the Interactive calls (host lookup,
+    session, logout, balance, order book, positions) on the existing REST client and TLS set-up;
+    the key store learns named entries (the Market Data keys stay where they are; each account
+    has its keys and its session).
+  - Database migration 0003: client accounts (no secrets) and the session log (append-only).
+  - Settings: [accounts] key_store (same choices as Market Data).
+  - Desktop shell: commands and events for both screens, and the login window (a second Tauri
+    window on the broker's https page: private session, no app permissions, pop-ups blocked; the
+    app watches its page addresses and stops at the return URL). Checked first in the build:
+    that the window sees the broker's move to the return URL on Linux (WebKitGTK) and Windows
+    (WebView2); Tauri's navigation hook is documented for both.
+  - UI: Client accounts and Interactive API pages; header picker, Broker light, Dashboard signal.
+  - tests/fake-xts: the Interactive login and reads listed in IN SCOPE (no order calls).
+  - New dependencies: none expected (decision 0025 covers any small one found during the build;
+    it will be listed in the report).
+  - Logged events (stable names): broker_login.started, .page_opened, .finished, .failed,
+    .cancelled; broker_session.restored, .check_failed, .ended; broker.read_failed;
+    client_account.cannot_trade_segment.
+  - Audit events: client_account.added, .changed, .unlinked, .keys_saved, .keys_removed;
+    broker.logged_in, broker.logged_out.
+
+RISK LEVEL: R3 (addendum B.1: credentials, client account linking, XTS session handling).
+  Addendum B.2 wants a paper-trading run of the changed path; that comes with step 5, so like
+  ALG-4 and ALG-5 this step is reported PASS-WITH-GAPS until then. The real broker check needs
+  your first login on your PC.
+
+ACCEPTANCE CRITERIA (examples; every rule gets at least one test)
+  - Given no accounts, when you add CLIENT-04 (pretend XTS) and log in on the pretend broker
+    page, then the app has a session for client code PRETEND01, keeps key, secret and session in
+    the key store only, writes audit entries without them, and the Broker light turns green.
+  - Given a wrong secret, the login ends with "Login refused" and the broker's words; nothing is
+    kept and no account is added.
+  - Given the login window is closed before the broker returns, the app says "Login cancelled"
+    and keeps nothing.
+  - Given the broker returns to https://broker-login.invalid/return?accessToken=..., the app
+    takes the token, closes the window before that address loads, and never logs the token.
+  - Given a dealer key with clients PRETEND01 and PRETEND02, the app asks which client the
+    account trades, and every read names that client.
+  - Given CLIENT-04 uses key K, adding another account with key K is refused.
+  - Given a session made yesterday, at 08:45 today the account shows "Log in needed for today",
+    the Broker light is amber and a reminder goes out; at 09:15 still without a login, the light
+    is red and the alert says the market is open.
+  - Given a session from 08:50 today, after a restart at 11:00 the account is logged in without
+    a new login.
+  - Given the broker answers that the session is invalid at 11:02, the account shows "The broker
+    ended the session", the Broker light is red and one alert goes out.
+  - Given cash 5,00,000.00, collateral 2,00,000.00 and margin used 1,25,000.50, the screen shows
+    available margin ₹5,74,999.50.
+  - Given two positions at the broker, the Interactive API screen lists both, read-only, each
+    "Not from AlgoTrade".
+  - Given "Log out", the app ends the session at the broker, removes it from the key store and
+    writes an audit entry; "Unlink" also removes the key and secret and keeps the records.
+  - No command, screen or pretend-XTS call can place, change or cancel an order.
+
+TEST PLAN
+  - Unit (domain and engine): "good for today", reminder times, light states, margin
+    arithmetic, XTS parsers from the documents' examples (host lookup, session answer with
+    investor and dealer keys, balance, order book, positions, errors), redaction.
+  - Integration (engine with the pretend XTS and the test database): add and log in, refused
+    login, dealer key, cancelled and timed-out login, restart with a saved session, session ended
+    by the broker, log out, unlink, morning reminders on an injected clock (08:45, 09:05, 09:15).
+  - UI: vitest for both screens' states; tauri-driver end-to-end against the pretend XTS, where
+    the test fills the pretend login page in the login window and the app catches the return.
+  - On your PC when the build is ready: add your account, log in once with your password and
+    TOTP, compare the margin and positions with the broker's terminal. The keys and session
+    never leave your PC.
+  - just check passes with zero warnings.
+
+SIZE ESTIMATE: medium-large. Main uncertainties: the login window seeing the broker's return on
+  both Linux and Windows (checked first), how your broker sends the token (B8), and the broker's
+  real answers until your first login (the documents' examples are used meanwhile, marked
+  UNVERIFIED).
+
+APPROVAL LINES (one brief, two parts, each built and committed separately on your word)
+  6a Client accounts and the daily login: rules A, B, D, E, the Client accounts screen, the
+     header picker and the Broker light. Medium.
+  6b The account at the broker: rules C, the Interactive API screen, the Dashboard signal.
+     Medium.
+  Approving the brief approves both parts and PICK 1-14; you can also approve part by part.
+
+SETTLED FROM THE PLAN AND EARLIER DECISIONS (not asked again)
+  1. One client account per strategy run, chosen when the run starts (plan p.3, p.22, p.23).
+  2. One or more accounts, one now, each with its own session; account picker in the header
+     (decision 0002).
+  3. Keys in the system key store (decision 0019, ALG-5 rule K2).
+  4. Market Data and Interactive kept apart, separate screens (plan p.2, decision 10).
+  5. What the Interactive screen shows and does (plan p.22).
+  6. Paper runs need the account's broker login (your answer 3, 14 Dec).
+  7. Alerts in the app and on the desktop (decision 0011).
+  8. Positions the app did not place never count as a strategy's (addendum C.10).
+  9. Password and TOTP only on the broker's page (screen flow B3.1, XTS documents).
+
+QUESTIONS FOR THE OWNER (asked on screen, one at a time; recommended answer first)
+  1. Q-2 How the app logs in to the Interactive API each trading day: (a) the TOTP page in your
+     browser, back to a 127.0.0.1 return URL registered with your key; (b) key and secret only,
+     like Market Data, if your broker still allows it; (c) the TOTP page in a window inside the
+     app. Recommended (a): the document's User section needs the access token from the TOTP page,
+     SEBI's rules since 1 Apr 2026 require OAuth with 2FA, and in your own browser the password
+     and TOTP never pass through the app. First asked 2026-12-15 as "browser or app window"; asked
+     again the same day with (b) added after your note that the login is a plain login API.
+     ANSWER: (c) the TOTP page in a window inside the app (your answer on screen, 2026-12-15).
+     Decision 0028.
+
+WHAT I NEED FROM YOU (facts, no decision; none of it blocks the build)
+  a. On your broker's API dashboard: the Interactive API key and secret (separate from the Market
+     Data key), the return URL registered with that key if there is one (any URL works, B2), and
+     this PC's static public IP registered for the key (B1a; the same static IP the TradingView
+     alerts need).
+  b. Still open from kickoff: has the broker given an algo ID for our orders (Q-1)? Needed in
+     step 5, not here.
+
+FOUND WHILE PLANNING (for later briefs; nothing changes now)
+  - When an account's session has ended by the morning, its runs wait until you log in,
+    including the 09:16 hedge sell (screen flow B2.5). The strategy runs brief (step 5) must say
+    what happens to the hedge sell when the login comes after 09:16.
+  - With the broker login in place, the broker's exchange status can double-check the trading
+    calendar each morning (noted in ALG-5).
+
+SMALL PICKS (the plan does not cover these; approving this brief approves them)
+  PICK 1  Account name chosen by you (1-32 characters, unique); client code from the login.
+  PICK 2  One key per account; a second account with the same key is refused.
+  PICK 3  Changing server, key or secret needs a new login; a new name or return URL does not.
+  PICK 4  Unlink asks first, logs out, removes keys and session; the account stays listed as
+          unlinked with its records, and "Link again" needs the keys and a new login.
+  PICK 5  The day's session kept in the key store, checked at start-up, so a restart needs no
+          new login.
+  PICK 6  A session counts only for the trading day it was made on; reminders at start-up, 08:45,
+          09:05 and 09:15 IST on trading days.
+  PICK 7  Session checked every minute from 08:30 to 15:45 IST on trading days; no automatic
+          retry after the broker ends it.
+  PICK 8  The login window: https only, no pop-ups, page address in its title, private session,
+          no app permissions; closing it cancels; suggested return URL
+          https://broker-login.invalid/return when the key has none registered.
+  PICK 9  Available margin = net margin available; refreshed every 15 s while the screen is open.
+  PICK 10 Order book and positions read-only, refreshed every 10 s while the screen is open.
+  PICK 11 Session log kept in the database, shown with IST times.
+  PICK 12 An account without NSE F&O or BSE F&O shows "Cannot trade ..." and alerts.
+  PICK 13 Broker light states as in D1.
+  PICK 14 Alerts once per reason per account per 10 minutes; desktop only when the window is not
+          in front.
