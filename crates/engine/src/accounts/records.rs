@@ -8,17 +8,16 @@ use jiff::Timestamp;
 use rust_decimal::Decimal;
 use serde::Serialize;
 use serde_json::{Value, json};
-use sqlx::{PgConnection, PgPool, Row};
+use sqlx::{PgPool, Row};
 use url::Url;
 use uuid::Uuid;
 
 use domain::accounts::AccountName;
 
 use super::reads::Read;
-use crate::audit::{self, Actor, AuditEntry};
+use crate::audit;
 use crate::brokers::xts::interactive::{Balance, KeyKind};
 use crate::brokers::{Provider, ServerAddress};
-use crate::platform::config::TradingMode;
 
 /// An account as the database keeps it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,32 +92,7 @@ pub async fn load_accounts(pool: &PgPool) -> Result<Vec<(AccountRow, Option<Time
     Ok(accounts)
 }
 
-/// Who and why, for the audit entries of one change.
-#[derive(Debug, Clone, Copy)]
-pub struct Change {
-    pub at: Timestamp,
-    pub actor: Actor,
-    pub mode: TradingMode,
-    pub trace_id: Uuid,
-}
-
-impl Change {
-    fn entry(&self, event: &'static str, details: Value) -> AuditEntry {
-        AuditEntry {
-            at: self.at,
-            actor: self.actor,
-            event,
-            mode: self.mode,
-            alert_id: None,
-            decision_id: None,
-            trace_id: self.trace_id,
-            details,
-        }
-    }
-}
-
-/// One audit entry to write with a change: its event name and details.
-pub type Audit = (&'static str, Value);
+pub use crate::audit::{Audit, Change};
 
 /// A new account after its first login (rules A4 and A6), with its audit entries.
 pub async fn insert_account(
@@ -142,7 +116,7 @@ pub async fn insert_account(
     .bind(jiff_sqlx::Timestamp::from(change.at))
     .execute(&mut *tx)
     .await?;
-    write_audits(&mut tx, change, audits).await?;
+    audit::record_all(&mut tx, change, audits).await?;
     tx.commit().await
 }
 
@@ -171,21 +145,14 @@ pub async fn update_account(
     if updated.rows_affected() != 1 {
         return Err(sqlx::Error::RowNotFound);
     }
-    write_audits(&mut tx, change, audits).await?;
+    audit::record_all(&mut tx, change, audits).await?;
     tx.commit().await
 }
 
 /// Audit entries that go with no database change of their own: a login or logout of an account already saved.
 pub async fn audit_only(pool: &PgPool, change: Change, audits: &[Audit]) -> Result<(), sqlx::Error> {
     let mut conn = pool.acquire().await?;
-    write_audits(&mut conn, change, audits).await
-}
-
-async fn write_audits(conn: &mut PgConnection, change: Change, audits: &[Audit]) -> Result<(), sqlx::Error> {
-    for (event, details) in audits {
-        audit::record(conn, &change.entry(event, details.clone())).await?;
-    }
-    Ok(())
+    audit::record_all(&mut conn, change, audits).await
 }
 
 /// One line of the session log (rule C6).

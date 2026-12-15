@@ -44,6 +44,43 @@ pub struct AuditEntry {
     pub details: Value,
 }
 
+/// Who and why, for the audit entries of one change: its entries share the time, actor, mode and trace id.
+#[derive(Debug, Clone, Copy)]
+pub struct Change {
+    pub at: Timestamp,
+    pub actor: Actor,
+    pub mode: TradingMode,
+    pub trace_id: Uuid,
+}
+
+/// One audit entry to write with a change: its event name and details.
+pub type Audit = (&'static str, Value);
+
+impl Change {
+    /// The change's audit row for one event.
+    pub fn entry(&self, event: &'static str, details: Value) -> AuditEntry {
+        AuditEntry {
+            at: self.at,
+            actor: self.actor,
+            event,
+            mode: self.mode,
+            alert_id: None,
+            decision_id: None,
+            trace_id: self.trace_id,
+            details,
+        }
+    }
+}
+
+/// Writes a change's audit rows on the given connection or transaction (the change's own, so they stand or fall
+/// together).
+pub async fn record_all(conn: &mut PgConnection, change: Change, audits: &[Audit]) -> Result<(), sqlx::Error> {
+    for (event, details) in audits {
+        record(conn, &change.entry(event, details.clone())).await?;
+    }
+    Ok(())
+}
+
 /// Writes one audit row on the given connection or transaction.
 pub async fn record(conn: &mut PgConnection, entry: &AuditEntry) -> Result<(), sqlx::Error> {
     sqlx::query(

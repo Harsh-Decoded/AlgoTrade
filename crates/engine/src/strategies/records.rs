@@ -14,8 +14,7 @@ use domain::side::Side;
 use domain::strategy::{CandleLength, Preset, ScriptValue, ScriptVersion, Sides, StrategyName};
 use domain::watch::WatchSettings;
 
-use crate::audit::{self, Actor, AuditEntry};
-use crate::platform::config::TradingMode;
+use crate::audit;
 
 /// A strategy as the database keeps it (never its secret code).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -216,39 +215,7 @@ pub async fn load_script(pool: &PgPool, script_id: Uuid) -> Result<Option<(Scrip
     Ok(row.and_then(|row| Some((read_script(&row)?, row.try_get::<String, _>("script_text").ok()?))))
 }
 
-/// Who and why, for the audit entries of one change.
-#[derive(Debug, Clone, Copy)]
-pub struct Change {
-    pub at: Timestamp,
-    pub actor: Actor,
-    pub mode: TradingMode,
-    pub trace_id: Uuid,
-}
-
-impl Change {
-    fn entry(&self, event: &'static str, details: Value) -> AuditEntry {
-        AuditEntry {
-            at: self.at,
-            actor: self.actor,
-            event,
-            mode: self.mode,
-            alert_id: None,
-            decision_id: None,
-            trace_id: self.trace_id,
-            details,
-        }
-    }
-}
-
-/// One audit entry to write with a change: its event name and details (always with the strategy's id and name).
-pub type Audit = (&'static str, Value);
-
-async fn write_audits(conn: &mut PgConnection, change: Change, audits: &[Audit]) -> Result<(), sqlx::Error> {
-    for (event, details) in audits {
-        audit::record(conn, &change.entry(event, details.clone())).await?;
-    }
-    Ok(())
-}
+pub use crate::audit::{Audit, Change};
 
 /// A new strategy (rules A5-A10), with any alert rows it starts with (the DEMO strategy's NIFTY row, rule A13).
 pub async fn insert_strategy(
@@ -281,7 +248,7 @@ pub async fn insert_strategy(
     for row in rows {
         insert_row(&mut tx, row).await?;
     }
-    write_audits(&mut tx, change, audits).await?;
+    audit::record_all(&mut tx, change, audits).await?;
     tx.commit().await
 }
 
@@ -312,14 +279,14 @@ pub async fn update_strategy(
     if updated.rows_affected() != 1 {
         return Err(sqlx::Error::RowNotFound);
     }
-    write_audits(&mut tx, change, audits).await?;
+    audit::record_all(&mut tx, change, audits).await?;
     tx.commit().await
 }
 
 /// Audit entries that go with no database change of their own: a new secret code, kept in the key store (rule A10).
 pub async fn audit_only(pool: &PgPool, change: Change, audits: &[Audit]) -> Result<(), sqlx::Error> {
     let mut conn = pool.acquire().await?;
-    write_audits(&mut conn, change, audits).await
+    audit::record_all(&mut conn, change, audits).await
 }
 
 async fn insert_row(conn: &mut PgConnection, row: &AlertRow) -> Result<(), sqlx::Error> {
@@ -343,7 +310,7 @@ async fn insert_row(conn: &mut PgConnection, row: &AlertRow) -> Result<(), sqlx:
 pub async fn add_row(pool: &PgPool, row: &AlertRow, change: Change, audits: &[Audit]) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
     insert_row(&mut tx, row).await?;
-    write_audits(&mut tx, change, audits).await?;
+    audit::record_all(&mut tx, change, audits).await?;
     tx.commit().await
 }
 
@@ -365,7 +332,7 @@ pub async fn remove_row(
     if updated.rows_affected() != 1 {
         return Err(sqlx::Error::RowNotFound);
     }
-    write_audits(&mut tx, change, audits).await?;
+    audit::record_all(&mut tx, change, audits).await?;
     tx.commit().await
 }
 
@@ -394,7 +361,7 @@ pub async fn insert_script(
     .bind(change.trace_id)
     .execute(&mut *tx)
     .await?;
-    write_audits(&mut tx, change, audits).await?;
+    audit::record_all(&mut tx, change, audits).await?;
     tx.commit().await
 }
 
