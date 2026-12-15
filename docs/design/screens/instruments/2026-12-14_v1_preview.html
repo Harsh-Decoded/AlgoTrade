@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Instruments: approved preview v1 (2026-12-14)</title>
+<!-- The chat widget took these light-theme colours from its host page; they are set here so the file opens on its own. -->
+<style>:root{--text-primary:#1f1f1f;--text-secondary:#5f6368;--text-muted:#80868b;--text-accent:#1967d2;--text-success:#188038;--text-warning:#b06000;--text-danger:#d93025;--border:#dadce0;--surface-1:#ffffff;--surface-0:#f8f9fa}body{margin:16px;background:#fff}</style>
+</head>
+<body>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.3.0/latin-400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.3.0/latin-500.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.3.0/latin-600.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/roboto-mono@5.3.0/latin-400.css">
+<style>
+#ains{font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:var(--text-primary);font-size:13px;line-height:1.45}
+#ains *{box-sizing:border-box}
+#ains svg.ic{width:16px;height:16px;flex:none;display:inline-block;vertical-align:middle}
+#ains svg.ic *{fill:none!important;stroke:currentColor!important}
+#ains svg.s12{width:12px;height:12px}#ains svg.s14{width:14px;height:14px}
+#ains .ctl{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:0 0 8px}
+#ains .ctl.try{margin:8px 0 0}
+#ains .grp{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+#ains .l{color:var(--text-secondary);font-size:12px;margin-right:2px}
+#ains button.chip{font:inherit;font-size:12px;line-height:1.3;padding:3px 9px;border-radius:999px;border:1px solid var(--border);background:transparent;color:var(--text-secondary);cursor:pointer;margin:0}
+#ains button.chip:hover{color:var(--text-primary)}
+#ains button.chip[aria-pressed=true]{background:color-mix(in srgb,var(--text-accent) 14%,transparent);border-color:color-mix(in srgb,var(--text-accent) 55%,transparent);color:var(--text-primary)}
+#ains .stage{position:relative;overflow:hidden;border-radius:10px;border:1px solid var(--border)}
+#ains .stage.real{overflow:auto}
+#ains .note{margin:8px 0 0;color:var(--text-secondary);font-size:12px}
+/* the app window: theme roles mapped onto this chat's colours */
+#ains .cv{--fg:var(--text-primary);--mf:var(--text-secondary);--ff:var(--text-muted);--pr:var(--text-accent);--ok:var(--text-success);--wa:var(--text-warning);--er:var(--text-danger);--bd:var(--border);
+ --card:var(--surface-1);--page:color-mix(in srgb,var(--text-primary) 4%,var(--surface-1));--ground:color-mix(in srgb,var(--text-primary) 10%,var(--surface-1));
+ --mut:color-mix(in srgb,var(--text-primary) 7%,var(--surface-1));--edge:color-mix(in srgb,var(--text-primary) 45%,transparent);--pfg:var(--surface-1);
+ --hov:color-mix(in srgb,var(--text-primary) 8%,transparent);--scrim:color-mix(in srgb,var(--text-primary) 22%,transparent);--lookL:var(--surface-1);--lookD:var(--text-primary);
+ --ring:color-mix(in srgb,var(--text-primary) 11%,transparent);--shadow:color-mix(in srgb,var(--text-primary) 16%,transparent);
+ position:relative;transform-origin:0 0;overflow:hidden;font-size:12px;line-height:1.5;color:var(--fg);background:var(--ground);display:flex}
+#ains .cv[data-mode=dark]{--card:color-mix(in srgb,var(--text-primary) 8%,var(--surface-1));--page:color-mix(in srgb,var(--text-primary) 4%,var(--surface-1));--ground:var(--surface-1);
+ --mut:color-mix(in srgb,var(--text-primary) 12%,var(--surface-1));--scrim:color-mix(in srgb,var(--surface-1) 62%,transparent);--lookL:var(--text-primary);--lookD:var(--surface-1);--shadow:color-mix(in srgb,var(--surface-1) 70%,transparent)}
+#ains .cv .mono{font-family:'Roboto Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums slashed-zero}
+#ains .cv .mf{color:var(--mf)}#ains .cv .ff{color:var(--ff)}
+#ains .cv .sp{flex:1}
+#ains .cv .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+#ains .cv .app{display:flex;width:100%;height:100%;position:relative}
+#ains .cv .mark{width:32px;height:32px;border-radius:9px;background:var(--pr);color:var(--pfg);display:flex;align-items:center;justify-content:center;flex:none}
+#ains .cv .mark svg.ic{width:20px;height:20px}
+#ains .cv .ib{width:32px;height:32px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;color:var(--fg);cursor:pointer;flex:none;position:relative}
+#ains .cv .ib:hover,#ains .cv .ib.act{background:var(--hov)}
+#ains .cv .ib.sm{width:28px;height:28px}
+#ains .cv .ib.xs{width:20px;height:20px;border-radius:4px}#ains .cv .ib.xs svg.ic{width:12px;height:12px}
+/* sidebar: rail and full list */
+#ains .cv .rail{width:66px;flex:none;display:flex;flex-direction:column;align-items:center;padding:8px 0;position:relative;z-index:5}
+#ains .cv .groups{margin:auto 0;display:flex;flex-direction:column;gap:14px;width:100%}
+#ains .cv .gb{display:flex;flex-direction:column;align-items:center;gap:4px;padding:4px 0;cursor:pointer;position:relative}
+#ains .cv .pill{width:48px;height:28px;border-radius:999px;display:flex;align-items:center;justify-content:center;color:var(--fg)}
+#ains .cv .pill svg.ic{width:20px;height:20px}
+#ains .cv .gb:hover .pill,#ains .cv .gb.open .pill{background:var(--hov)}
+#ains .cv .gb.on .pill{background:var(--pr);color:var(--pfg)}
+#ains .cv .gl{font-size:10.2px;line-height:1.2;color:var(--fg)}
+#ains .cv .gb.on .gl{color:var(--pr);font-weight:500}
+#ains .cv .full{width:256px;flex:none;display:flex;flex-direction:column;padding:8px;gap:8px}
+#ains .cv .brand{display:flex;align-items:center;gap:8px;padding:4px}
+#ains .cv .bn{display:grid;line-height:1.25}#ains .cv .bn b{font-size:14px;font-weight:500}#ains .cv .bn small{font-size:12px;color:var(--mf)}
+#ains .cv .glist{flex:1;overflow:hidden;display:flex;flex-direction:column;gap:1px}
+#ains .cv .gh{display:flex;align-items:center;height:28px;padding:0 8px;color:var(--mf);margin-top:6px}
+#ains .cv .gh svg.ic{margin-left:auto;width:14px;height:14px}
+#ains .cv .mi{height:30px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:6px;white-space:nowrap;position:relative;cursor:default}
+#ains .cv .mi.pg{height:28px}
+#ains .cv .mi:hover,#ains .cv .mi.hl{background:var(--hov)}
+#ains .cv .mi.on,#ains .cv .mi.on:hover{background:var(--pr);color:var(--pfg)}
+#ains .cv .mi.dis{opacity:.5}
+#ains .cv .mi.er{color:var(--er)}
+#ains .cv .mi .k{margin-left:auto;color:var(--mf);font-size:11px}
+#ains .cv .mh{padding:6px 8px 3px;font-size:11px;color:var(--mf)}
+#ains .cv .sep{height:1px;background:var(--bd);margin:4px -4px}
+#ains .cv .foot{padding:4px}#ains .cv .foot.f{padding:0}
+/* top bar */
+#ains .cv .col{flex:1;min-width:0;display:flex;flex-direction:column}
+#ains .cv .tb{height:40px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px;position:relative;z-index:6}
+#ains .cv .tick{display:flex;gap:6px;align-items:baseline;white-space:nowrap}
+#ains .cv .tick .tl{color:var(--mf)}#ains .cv .tick .tv{color:var(--ff);margin-right:14px}
+#ains .cv .acct{height:28px;width:180px;display:flex;align-items:center;gap:6px;padding:0 8px;border:1px solid var(--bd);border-radius:6px;color:var(--mf);opacity:.75}
+#ains .cv .acct .chev{margin-left:auto}
+#ains .cv .lights{display:flex;gap:2px}
+#ains .cv .lt{height:28px;display:inline-flex;align-items:center;gap:5px;padding:0 7px;border-radius:6px;cursor:default}
+#ains .cv .lt:hover{background:var(--hov)}
+#ains .cv .lt svg.ic{width:14px;height:14px}
+#ains .cv .lt.ok svg.ic{color:var(--ok)}#ains .cv .lt.off svg.ic{color:var(--ff)}#ains .cv .lt.warn svg.ic{color:var(--wa)}#ains .cv .lt.bad svg.ic{color:var(--er)}
+#ains .cv .paper{height:26px;display:inline-flex;align-items:center;padding:0 12px;border:1.5px dashed var(--edge);border-radius:6px;background:var(--mut);font-weight:600;letter-spacing:.08em;font-size:12px;color:var(--fg)}
+#ains .cv .paper.sm{height:22px;padding:0 8px;font-size:11px}
+/* page panel */
+#ains .cv .panel{flex:1;min-height:0;margin-right:8px;border-radius:14px;background:var(--page);overflow:hidden;display:flex;flex-direction:column}
+#ains .cv .scroll{flex:1;min-height:0;overflow:hidden}
+#ains .cv .dash{max-width:1280px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:16px}
+#ains .cv .badge{height:18px;display:inline-flex;align-items:center;padding:0 8px;border-radius:999px;font-size:10px;font-weight:500;white-space:nowrap;line-height:1}
+#ains .cv .badge.ok{background:color-mix(in srgb,var(--ok) 13%,transparent);color:var(--ok)}
+#ains .cv .badge.wa{background:color-mix(in srgb,var(--wa) 13%,transparent);color:var(--wa)}
+#ains .cv .badge.er{background:color-mix(in srgb,var(--er) 11%,transparent);color:var(--er)}
+#ains .cv .badge.nt{background:color-mix(in srgb,var(--fg) 8%,transparent);color:var(--fg)}
+#ains .cv .card{background:var(--card);border-radius:10px;box-shadow:0 0 0 1px var(--ring);padding:16px 0 4px;display:flex;flex-direction:column;gap:12px}
+#ains .cv .ch{padding:0 16px;display:grid;grid-template-columns:1fr auto;gap:3px 16px}
+#ains .cv .ct{font-size:14px;font-weight:500}
+#ains .cv .cd{color:var(--mf);grid-column:1}
+#ains .cv .ca{grid-row:1/3;grid-column:2;display:flex;gap:14px;align-items:center;color:var(--mf)}
+#ains .cv .ca .mono{color:var(--fg)}
+#ains .cv .wa-t{color:var(--wa)}#ains .cv .er-t{color:var(--er);display:inline-flex;align-items:center;gap:5px}
+#ains .cv table.t{width:100%;border-collapse:collapse;font-size:12px}
+#ains .cv .t th{font-weight:500;color:var(--mf);text-align:left;height:30px;padding:0 10px;border-bottom:1px solid var(--bd);white-space:nowrap;background:transparent}
+#ains .cv .t td{height:31px;padding:0 10px;border-bottom:1px solid var(--bd);white-space:nowrap;background:transparent}
+#ains .cv .t th:first-child,#ains .cv .t td:first-child{padding-left:16px}
+#ains .cv .t th:last-child,#ains .cv .t td:last-child{padding-right:16px}
+#ains .cv .t tr:last-child td{border-bottom:none}
+#ains .cv .t .r{text-align:right}
+#ains .cv .t.stale tbody{opacity:.62}
+/* status bar */
+#ains .cv .sb{height:28px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px;white-space:nowrap;position:relative;z-index:6}
+/* banner, buttons */
+#ains .cv .ban{margin:0 8px 8px 0;border-radius:10px;border:1px solid color-mix(in srgb,var(--er) 35%,transparent);background:var(--card);color:var(--er);padding:10px 12px;display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:start}
+#ains .cv .ban .bt{font-weight:500}#ains .cv .ban .bd{color:color-mix(in srgb,var(--er) 80%,var(--fg))}
+#ains .cv .btn{height:28px;display:inline-flex;align-items:center;gap:5px;padding:0 10px;border-radius:6px;border:1px solid var(--bd);background:var(--card);color:var(--fg);font-weight:500;cursor:default;white-space:nowrap}
+#ains .cv .btn.sm{height:24px;padding:0 8px}
+#ains .cv .btn.pri{background:var(--pr);color:var(--pfg);border-color:transparent}
+#ains .cv .btn.gh{border-color:transparent;background:transparent}
+/* overlays */
+#ains .cv .scrim{position:absolute;inset:0;background:var(--scrim);z-index:20}
+#ains .cv .pop{position:absolute;z-index:30;background:var(--card);color:var(--fg);border-radius:10px;box-shadow:0 0 0 1px var(--ring),0 10px 28px var(--shadow);padding:4px;text-align:left}
+#ains .cv .dlg{position:absolute;z-index:30;left:50%;top:96px;transform:translateX(-50%);width:560px;background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--ring),0 16px 40px var(--shadow);overflow:hidden}
+#ains .cv .si{height:44px;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid var(--bd);font-size:13px}
+#ains .cv .sl{padding:4px}
+#ains .cv .sf{padding:8px 14px;border-top:1px solid var(--bd);font-size:11px}
+#ains .cv .sh-h{padding:16px;display:flex;flex-direction:column;gap:2px;position:relative}
+#ains .cv .sh-t{font-size:14px;font-weight:500}
+#ains .cv .sh-b{padding:0 16px 16px;display:flex;flex-direction:column;gap:14px;overflow:hidden}
+
+#ains .cv .pgs{flex:1;min-height:0;overflow:auto}
+#ains .cv .pg{max-width:1280px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:16px}
+#ains .cv .phd{display:flex;align-items:flex-start;gap:16px}
+#ains .cv .phd h1{font-size:18px;font-weight:600;margin:0 0 2px;line-height:1.3}
+#ains .cv .acts{margin-left:auto;display:flex;gap:6px;align-items:center;flex:none}
+#ains .cv .g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:stretch}
+#ains .cv .g2{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px;align-items:start}
+#ains .cv .g2e{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+#ains .cv .kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:7px 14px;padding:0 16px 12px;margin:0}
+#ains .cv .kv dt{color:var(--mf);margin:0}
+#ains .cv .kv dd{margin:0;min-width:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#ains .cv .meter{display:block;position:relative;height:6px;border-radius:3px;background:var(--mut);overflow:hidden;width:120px}
+#ains .cv .meter i,#ains .cv .meter b{position:absolute;left:0;top:0;bottom:0}
+#ains .cv .meter i{background:var(--pr)}
+#ains .cv .meter b{background:color-mix(in srgb,var(--pr) 35%,transparent)}
+#ains .cv .meter.wa i{background:var(--wa)}
+#ains .cv .meter.wa b{background:color-mix(in srgb,var(--wa) 40%,transparent)}
+#ains .cv .pban{border-radius:10px;border:1px solid color-mix(in srgb,var(--er) 35%,transparent);background:var(--card);color:var(--er);padding:10px 12px;display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:start}
+#ains .cv .pban .bt{font-weight:500}
+#ains .cv .pban .bd{color:color-mix(in srgb,var(--er) 75%,var(--fg))}
+#ains .cv .pban.wa{border-color:color-mix(in srgb,var(--wa) 45%,transparent);color:var(--wa)}
+#ains .cv .pban.wa .bd{color:color-mix(in srgb,var(--wa) 70%,var(--fg))}
+#ains .cv .pban svg.ic{margin-top:1px}
+#ains .cv .msg{display:grid;grid-template-columns:auto 1fr;gap:8px;padding:10px 12px;border-radius:8px;background:color-mix(in srgb,var(--er) 8%,transparent);color:color-mix(in srgb,var(--er) 80%,var(--fg))}
+#ains .cv .msg>svg.ic{color:var(--er);margin-top:1px}
+#ains .cv .msg.wa{background:color-mix(in srgb,var(--wa) 10%,transparent);color:color-mix(in srgb,var(--wa) 70%,var(--fg))}
+#ains .cv .msg.wa>svg.ic{color:var(--wa)}
+#ains .cv .msg.in{background:var(--mut);color:var(--fg)}
+#ains .cv .msg.in>svg.ic{color:var(--mf)}
+#ains .cv .msg b{font-weight:500}
+#ains .cv .mx{margin:0 16px}
+#ains .cv .form{display:flex;flex-direction:column;gap:14px;padding:0 16px 16px}
+#ains .cv .fld label{display:block;font-weight:500;margin-bottom:5px}
+#ains .cv .inp{height:30px;border:1px solid var(--bd);border-radius:6px;display:flex;align-items:center;padding:0 9px;gap:6px;background:var(--card);max-width:440px}
+#ains .cv .inp .phx{color:var(--ff)}
+#ains .cv .inp.err{border-color:var(--er)}
+#ains .cv .inp svg.ic{color:var(--mf)}
+#ains .cv .inp .end{margin-left:auto}
+#ains .cv .help{color:var(--mf);font-size:11px;margin-top:4px}
+#ains .cv .frow{display:flex;gap:8px;align-items:center}
+#ains .cv .steps{margin:0;padding:0 16px 14px 34px;color:var(--mf);display:flex;flex-direction:column;gap:4px}
+#ains .cv .seg{display:inline-flex;border:1px solid var(--bd);border-radius:7px;padding:2px;gap:2px;background:var(--card)}
+#ains .cv .seg span{height:22px;padding:0 10px;border-radius:5px;display:inline-flex;align-items:center;gap:5px;color:var(--mf);white-space:nowrap}
+#ains .cv .seg span.on{background:var(--mut);color:var(--fg);font-weight:500}
+#ains .cv .tabs{display:flex;gap:2px;border-bottom:1px solid var(--bd);padding:0 16px}
+#ains .cv .tab{height:32px;display:inline-flex;align-items:center;gap:6px;padding:0 10px;color:var(--mf);border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+#ains .cv .tab.on{color:var(--fg);border-bottom-color:var(--pr);font-weight:500}
+#ains .cv .tbar{display:flex;gap:8px;align-items:center;padding:0 16px;flex-wrap:wrap}
+#ains .cv .info{padding:0 16px;color:var(--mf);display:flex;gap:6px 16px;flex-wrap:wrap}
+#ains .cv .info b{color:var(--fg);font-weight:500}
+#ains .cv .t tr.hl td{background:color-mix(in srgb,var(--ok) 10%,transparent)}
+#ains .cv .t tr.dim td{color:var(--ff)}
+#ains .cv .t tr.sel td{background:color-mix(in srgb,var(--pr) 9%,transparent)}
+#ains .cv .t td.st{font-weight:600}
+#ains .cv .t th.c,#ains .cv .t td.c{text-align:center}
+#ains .cv .t.dense td{height:29px}
+#ains .cv .pos{color:var(--ok)}#ains .cv .neg{color:var(--er)}
+#ains .cv .lnk{color:var(--pr)}
+#ains .cv .cf{padding:2px 16px 10px;color:var(--mf);display:flex;gap:10px;align-items:center}
+#ains .cv .pin{color:var(--pr)}
+#ains .cv .tick .tv{color:var(--fg);margin-right:0}
+#ains .cv .tick .tc{margin-right:14px}
+#ains .cv .tick .tv.no{color:var(--ff);margin-right:14px}
+#ains .cv .tick .ago{color:var(--ff);margin-right:14px}
+#ains .cv .empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:40px 16px 44px;text-align:center}
+#ains .cv .em{width:40px;height:40px;border-radius:10px;background:color-mix(in srgb,var(--fg) 7%,transparent);display:flex;align-items:center;justify-content:center}
+#ains .cv .et{font-size:14px;font-weight:500}#ains .cv .ed{color:var(--mf);max-width:470px}
+#ains .cv .modal{position:absolute;z-index:30;left:50%;top:150px;transform:translateX(-50%);width:470px;background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--ring),0 16px 40px var(--shadow);padding:20px;display:flex;flex-direction:column;gap:12px}
+#ains .cv .modal h2{font-size:15px;font-weight:600;margin:0}
+#ains .cv .modal .mfoot{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}
+#ains .cv .btn.dan{background:var(--er);color:var(--pfg);border-color:transparent}
+#ains .cv .det .dh{display:flex;align-items:center;gap:8px;padding:0 16px;flex-wrap:wrap}
+#ains .cv .det .dn{font-size:18px;font-weight:600;margin-right:2px}
+#ains .cv .det .dsub{padding:0 16px;color:var(--mf);margin-top:-6px}
+#ains .cv .sub{font-size:12px;font-weight:500;padding:0 16px;margin-bottom:-4px}
+#ains .cv .hlist{display:flex;flex-direction:column;padding:0 16px 12px;gap:4px}
+#ains .cv .hlist div{display:grid;grid-template-columns:96px 1fr;gap:10px}
+#ains .cv .t.dense th,#ains .cv .t.dense td{padding-left:8px;padding-right:8px}
+#ains .cv .t.dense th:first-child,#ains .cv .t.dense td:first-child{padding-left:16px}
+#ains .cv .t.dense th:last-child,#ains .cv .t.dense td:last-child{padding-right:16px}
+
+</style>
+<div id="ains">
+  <div class="ctl"></div>
+  <div class="stage"><div class="cv" aria-label="AlgoTrade window preview"></div></div>
+  <p class="note"></p>
+  <p class="note tail">Sample data only. Pick a state above; Window switches between the two screen sizes. Colours follow this chat’s light or dark theme for each theme role; the app itself uses the PrimeRMS theme unchanged.</p>
+</div>
+<script>
+(() => {
+  const root = document.getElementById('ains');
+  const IC = {"activity":"<path d=\"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2\"/>","arrow-left-right":"<path d=\"M8 3 4 7l4 4\"/><path d=\"M4 7h16\"/><path d=\"m16 21 4-4-4-4\"/><path d=\"M20 17H4\"/>","bell":"<path d=\"M10.268 21a2 2 0 0 0 3.464 0\"/><path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\"/>","cable":"<path d=\"M17 19a1 1 0 0 1-1-1v-2a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2a1 1 0 0 1-1 1z\"/><path d=\"M17 21v-2\"/><path d=\"M19 14V6.5a1 1 0 0 0-7 0v11a1 1 0 0 1-7 0V10\"/><path d=\"M21 21v-2\"/><path d=\"M3 5V3\"/><path d=\"M4 10a2 2 0 0 1-2-2V6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2a2 2 0 0 1-2 2z\"/><path d=\"M7 5V3\"/>","chart-candlestick":"<path d=\"M9 5v4\"/><rect width=\"4\" height=\"6\" x=\"7\" y=\"9\" rx=\"1\"/><path d=\"M9 15v2\"/><path d=\"M17 3v2\"/><rect width=\"4\" height=\"8\" x=\"15\" y=\"5\" rx=\"1\"/><path d=\"M17 13v3\"/><path d=\"M3 3v16a2 2 0 0 0 2 2h16\"/>","chart-line":"<path d=\"M3 3v16a2 2 0 0 0 2 2h16\"/><path d=\"m19 9-5 5-4-4-3 3\"/>","check":"<path d=\"M20 6 9 17l-5-5\"/>","chevron-down":"<path d=\"m6 9 6 6 6-6\"/>","chevron-right":"<path d=\"m9 18 6-6-6-6\"/>","circle-check":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m16 9-5.5 5.5L8 12\"/>","circle-dashed":"<path d=\"M10.1 2.182a10 10 0 0 1 3.8 0\"/><path d=\"M13.9 21.818a10 10 0 0 1-3.8 0\"/><path d=\"M17.609 3.721a10 10 0 0 1 2.69 2.7\"/><path d=\"M2.182 13.9a10 10 0 0 1 0-3.8\"/><path d=\"M20.279 17.609a10 10 0 0 1-2.7 2.69\"/><path d=\"M21.818 10.1a10 10 0 0 1 0 3.8\"/><path d=\"M3.721 6.391a10 10 0 0 1 2.7-2.69\"/><path d=\"M6.391 20.279a10 10 0 0 1-2.69-2.7\"/>","circle-plus":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M8 12h8\"/><path d=\"M12 8v8\"/>","circle-x":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m15 9-6 6\"/><path d=\"m9 9 6 6\"/>","clipboard-list":"<rect width=\"8\" height=\"4\" x=\"8\" y=\"2\" rx=\"1\" ry=\"1\"/><path d=\"M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2\"/><path d=\"M12 11h4\"/><path d=\"M12 16h4\"/><path d=\"M8 11h.01\"/><path d=\"M8 16h.01\"/>","ellipsis-vertical":"<circle cx=\"12\" cy=\"12\" r=\"1\"/><circle cx=\"12\" cy=\"5\" r=\"1\"/><circle cx=\"12\" cy=\"19\" r=\"1\"/>","flask-conical":"<path d=\"M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2\"/><path d=\"M6.453 15h11.094\"/><path d=\"M8.5 2h7\"/>","info":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 16v-4\"/><path d=\"M12 8h.01\"/>","layers":"<path d=\"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z\"/><path d=\"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12\"/><path d=\"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17\"/>","layout-dashboard":"<rect width=\"7\" height=\"9\" x=\"3\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"5\" x=\"14\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"9\" x=\"14\" y=\"12\" rx=\"1\"/><rect width=\"7\" height=\"5\" x=\"3\" y=\"16\" rx=\"1\"/>","list":"<path d=\"M3 5h.01\"/><path d=\"M3 12h.01\"/><path d=\"M3 19h.01\"/><path d=\"M8 5h13\"/><path d=\"M8 12h13\"/><path d=\"M8 19h13\"/>","notebook-pen":"<path d=\"M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4\"/><path d=\"M2 6h4\"/><path d=\"M2 10h4\"/><path d=\"M2 14h4\"/><path d=\"M2 18h4\"/><path d=\"M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z\"/>","panel-left-open":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M9 3v18\"/><path d=\"m14 9 3 3-3 3\"/>","plug-zap":"<path d=\"M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z\"/><path d=\"m2 22 3-3\"/><path d=\"M7.5 13.5 10 11\"/><path d=\"M10.5 16.5 13 14\"/><path d=\"m18 3-4 4h6l-4 4\"/>","rotate-cw":"<path d=\"M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8\"/><path d=\"M21 3v5h-5\"/>","scroll-text":"<path d=\"M15 12h-5\"/><path d=\"M15 8h-5\"/><path d=\"M19 17V5a2 2 0 0 0-2-2H4\"/><path d=\"M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3\"/>","search":"<path d=\"m21 21-4.34-4.34\"/><circle cx=\"11\" cy=\"11\" r=\"8\"/>","settings":"<path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>","settings-2":"<path d=\"M14 17H5\"/><path d=\"M19 7h-9\"/><circle cx=\"17\" cy=\"17\" r=\"3\"/><circle cx=\"7\" cy=\"7\" r=\"3\"/>","users":"<path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"/><path d=\"M16 3.128a4 4 0 0 1 0 7.744\"/><path d=\"M22 21v-2a4 4 0 0 0-3-3.87\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/>","webhook":"<path d=\"M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 0 1 2 17c.01-.7.2-1.4.57-2\"/><path d=\"m6 17 3.13-5.78c.53-.97.1-2.18-.5-3.1a4 4 0 1 1 6.89-4.06\"/><path d=\"m12 6 3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 0 8\"/>","workflow":"<rect width=\"8\" height=\"8\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M7 11v4a2 2 0 0 0 2 2h4\"/><rect width=\"8\" height=\"8\" x=\"13\" y=\"13\" rx=\"2\"/>","x":"<path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/>","key-round":"<path d=\"M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z\"/><circle cx=\"16.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"/>","server":"<rect width=\"20\" height=\"8\" x=\"2\" y=\"2\" rx=\"2\" ry=\"2\"/><rect width=\"20\" height=\"8\" x=\"2\" y=\"14\" rx=\"2\" ry=\"2\"/><line x1=\"6\" x2=\"6.01\" y1=\"6\" y2=\"6\"/><line x1=\"6\" x2=\"6.01\" y1=\"18\" y2=\"18\"/>","unplug":"<path d=\"m19 5 3-3\"/><path d=\"m2 22 3-3\"/><path d=\"M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z\"/><path d=\"M7.5 13.5 10 11\"/><path d=\"M10.5 16.5 13 14\"/><path d=\"m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z\"/>","refresh-cw":"<path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\"/><path d=\"M21 3v5h-5\"/><path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\"/><path d=\"M8 16H3v5\"/>","wifi-off":"<path d=\"M12 20h.01\"/><path d=\"M8.5 16.429a5 5 0 0 1 7 0\"/><path d=\"M5 12.859a10 10 0 0 1 5.17-2.69\"/><path d=\"M19 12.859a10 10 0 0 0-2.007-1.523\"/><path d=\"M2 8.82a15 15 0 0 1 4.177-2.643\"/><path d=\"M22 8.82a15 15 0 0 0-11.288-3.764\"/><path d=\"m2 2 20 20\"/>","pin":"<path d=\"M12 17v5\"/><path d=\"M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z\"/>","pin-off":"<path d=\"M12 17v5\"/><path d=\"M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89\"/><path d=\"m2 2 20 20\"/><path d=\"M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11\"/>","calendar-days":"<path d=\"M8 2v3\"/><path d=\"M16 2v3\"/><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"/><path d=\"M3 9h18\"/><path d=\"M8 13h.01\"/><path d=\"M12 13h.01\"/><path d=\"M16 13h.01\"/><path d=\"M8 17h.01\"/><path d=\"M12 17h.01\"/><path d=\"M16 17h.01\"/>","clock":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 6v6l4 2\"/>","lock":"<rect width=\"18\" height=\"11\" x=\"3\" y=\"11\" rx=\"2\" ry=\"2\"/><path d=\"M7 11V7a5 5 0 0 1 10 0v4\"/>","shield-check":"<path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\"/><path d=\"m9 12 2 2 4-4\"/>","download":"<path d=\"M12 15V3\"/><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><path d=\"m7 10 5 5 5-5\"/>","eye-off":"<path d=\"M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49\"/><path d=\"M14.084 14.158a3 3 0 0 1-4.242-4.242\"/><path d=\"M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143\"/><path d=\"m2 2 20 20\"/>","list-checks":"<path d=\"M13 5h8\"/><path d=\"M13 12h8\"/><path d=\"M13 19h8\"/><path d=\"m3 17 2 2 4-4\"/><path d=\"m3 7 2 2 4-4\"/>","octagon-x":"<path d=\"m15 9-6 6\"/><path d=\"M2.586 16.726A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2h6.624a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586z\"/><path d=\"m9 9 6 6\"/>","copy":"<rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\"/><path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\"/>","folder-open":"<path d=\"m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2\"/>","history":"<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/><path d=\"M3 3v5h5\"/><path d=\"M12 7v5l4 2\"/>","triangle-alert":"<path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\"/><path d=\"M12 9v4\"/><path d=\"M12 17h.01\"/>"};
+  const ic = (n, c = '') => IC[n] ? `<svg class="ic ${c}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>` : '';
+  const badge = (tone, text) => `<span class="badge ${tone}">${text}</span>`;
+  const btn = (label, icon = '', cls = '') => `<span class="btn ${cls}">${icon ? ic(icon, 's14') : ''}${label}</span>`;
+  const kv = (rows) => `<dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+  const card = (title, desc, body, aside = '') => `<section class="card"><div class="ch"><div class="ct">${title}</div>${desc ? `<div class="cd">${desc}</div>` : ''}${aside ? `<div class="ca">${aside}</div>` : ''}</div>${body}</section>`;
+  const pct = (n, max) => Math.min(100, Math.round((n / max) * 100));
+  const meter = (used, max, warn, most) => `<span class="meter${warn ? ' wa' : ''}"${most ? ` title="${used} in use (dark); up to ${most} on the busiest day (light)"` : ''}>${most ? `<b style="width:${pct(most, max)}%"></b>` : ''}<i style="width:${pct(used, max)}%"></i></span>`;
+  const GROUPS = [
+    { id: 'trading', label: 'Trading', icon: 'chart-candlestick' },
+    { id: 'records', label: 'Records', icon: 'history' },
+    { id: 'connections', label: 'Connections', icon: 'cable' },
+    { id: 'testing', label: 'Testing', icon: 'flask-conical' },
+    { id: 'settings', label: 'Settings', icon: 'settings-2' },
+  ];
+  const TICKS = {
+    live: [['NIFTY 50', '24,238.65', '+0.42%', 'pos'], ['SENSEX', '79,912.40', '+0.38%', 'pos']],
+  };
+  const S = { view: null, size: '1366', zoom: 'fit', mode: 'light' };
+
+    const VIEWS = [['ready', 'NIFTY picked'], ['search', 'Search and pick'], ['limit', 'Pick refused'], ['nottradable', 'Not tradable'], ['lotchange', 'Lot size change'], ['nolist', 'No list yet']];
+  const DATE = 'Mon 14 Dec 2026';
+  // name, exchange, kind, spot, lot, freeze, gap, nearest expiry, picked
+  const ALL = [
+    ['NIFTY', 'NSE', 'Index', '24,238.65', 65, '1,801', 50, 'Tue 15 Dec', true],
+    ['SENSEX', 'BSE', 'Index', '79,912.40', 20, '1,001', 100, 'Thu 17 Dec', true],
+    ['BANKEX', 'BSE', 'Index', '61,208.75', 30, '901', 100, 'Thu 31 Dec', false],
+    ['BANKNIFTY', 'NSE', 'Index', '52,861.30', 30, '901', 100, 'Tue 29 Dec', false],
+    ['FINNIFTY', 'NSE', 'Index', '23,947.85', 60, '1,561', 50, 'Tue 29 Dec', false],
+    ['MIDCPNIFTY', 'NSE', 'Index', '12,412.20', 120, '2,801', 25, 'Tue 29 Dec', false],
+    ['NIFTYNXT50', 'NSE', 'Index', '67,523.10', 25, '601', 100, 'Tue 29 Dec', false],
+    ['HDFCBANK', 'NSE', 'Stock', '1,738.45', 550, '22,001', 10, 'Tue 29 Dec', false],
+    ['RELIANCE', 'NSE', 'Stock', '1,412.30', 500, '20,001', 10, 'Tue 29 Dec', false],
+    ['TCS', 'NSE', 'Stock', '3,284.60', 175, '7,001', 20, 'Tue 29 Dec', false],
+  ];
+  // subscriptions: in use now, busiest case (every picked instrument with two expiries), limit
+  const USED = { limit: [308, 442, 500], nottradable: [309, 615, 1000] };
+  function statusOf(name, picked, v) {
+    if (v === 'nottradable' && name === 'MIDCPNIFTY') return badge('er', 'Not tradable');
+    return picked ? badge('ok', 'Ready') : '<span class="ff">Not picked</span>';
+  }
+  function listCard(v) {
+    const q = v === 'search' || v === 'limit' ? 'bank' : '';
+    const picks = (n) => ALL.find((r) => r[0] === n)[8] || (v === 'nottradable' && n === 'MIDCPNIFTY');
+    const rows = (q ? ALL.filter((r) => r[0].toLowerCase().includes(q)) : ALL).slice().sort((a, b) => Number(picks(b[0])) - Number(picks(a[0])));
+    const sel = v === 'search' || v === 'limit' ? 'BANKNIFTY' : v === 'nottradable' ? 'MIDCPNIFTY' : 'NIFTY';
+    const body = `<div class="tbar"><div class="inp" style="flex:1;max-width:300px">${ic('search', 's14')}${q ? `<span>${q}</span>` : '<span class="phx">Search instruments</span>'}</div><span class="seg"><span>Picked ${v === 'nottradable' ? 3 : 2}</span><span class="on">All 212</span></span><span class="seg"><span class="on">NSE and BSE</span><span>NSE</span><span>BSE</span></span></div>
+      <table class="t dense"><thead><tr><th></th><th>Instrument</th><th>Exch.</th><th>Kind</th><th class="r">Spot (₹)</th><th class="r">Lot</th><th class="r">Freeze qty</th><th class="r">Strike gap</th><th>Nearest expiry</th><th>Status</th></tr></thead><tbody>${rows.map(([n, ex, k, s, lot, fr, gap, exp]) => {
+        const p = picks(n);
+        const lotTxt = v === 'lotchange' && n === 'NIFTY' ? `${lot} <span class="wa-t">→ 75</span>` : lot;
+        return `<tr class="${n === sel ? 'sel' : ''}"><td style="width:28px">${p ? `<span class="pin" title="Picked">${ic('pin', 's14')}</span>` : ''}</td><td>${n}</td><td>${ex}</td><td class="mf">${k}</td><td class="mono r">${s}</td><td class="mono r">${lotTxt}</td><td class="mono r">${fr}</td><td class="mono r">${gap}</td><td class="mono">${v === 'nottradable' && n === 'MIDCPNIFTY' ? '<span class="er-t">Fri 25 Dec</span>' : exp}</td><td>${statusOf(n, p, v)}</td></tr>`;
+      }).join('')}</tbody></table><div class="cf">${q ? `${rows.length} of 212 match “${q}”` : 'Showing 10 of 212 instruments with options (NSE 206, BSE 6). Picked ones come first.'}</div>`;
+    return card('Instruments with options', 'Only these can be traded: a synthetic future needs a call and a put.', body);
+  }
+  function expTable(rows) {
+    return `<table class="t dense"><thead><tr><th>Expiry</th><th>Kind</th><th class="r">Lot</th><th class="r">Freeze qty</th><th>Today</th></tr></thead><tbody>${rows.map(([d, k, lot, fr, , today, cls]) => `<tr class="${cls || ''}"><td class="mono">${d}</td><td class="mf">${k}</td><td class="mono r">${lot}</td><td class="mono r">${fr}</td><td>${today || ''}</td></tr>`).join('')}</tbody></table>`;
+  }
+  function detNifty(v) {
+    const lc = v === 'lotchange';
+    const rows = [
+      ['Tue 15 Dec 2026', 'Weekly', 65, '1,801', 182, badge('wa', 'Expiring tomorrow')],
+      ['Tue 22 Dec 2026', 'Weekly', 65, '1,801', 176, badge('ok', 'New trades today')],
+      ['Tue 29 Dec 2026', 'Monthly', 65, '1,801', 214, ''],
+      ['Tue 05 Jan 2027', 'Weekly', 65, '1,801', 158, ''],
+      ['Tue 12 Jan 2027', 'Weekly', 65, '1,801', 150, ''],
+      ['Tue 19 Jan 2027', 'Weekly', 65, '1,801', 144, ''],
+    ];
+    if (lc) rows.push(['Tue 23 Feb 2027', 'Monthly', '<span class="wa-t">75</span>', '1,801', 186, badge('wa', 'Lot size 75'), 'sel']);
+    const body = `<div class="dh"><span class="dn">NIFTY</span>${badge('nt', 'NSE F&amp;O')}${badge('nt', 'Index')}${badge('ok', 'Ready')}<span class="sp"></span>${btn('Unpick', 'pin-off')}</div>
+      <div class="dsub">Picked 11 Dec 2026, 16:02 IST · streaming 173 subscriptions today (2 expiries; 87 on a normal day)</div>
+      ${kv([['Spot', '<span class="mono">24,238.65</span> <span class="mf">NIFTY 50, NSE cash segment</span>'], ['Lot size', '<span class="mono">65</span> units' + (lc ? ' <span class="wa-t">(75 from the 23 Feb 2027 expiry)</span>' : '')], ['Freeze quantity', '<span class="mono">1,801</span> <span class="mf">largest order 27 lots (1,755 units)</span>'], ['Strike gap', '<span class="mono">50</span> near spot'], ['Tick size', '<span class="mono">0.05</span>'], ['Expiries', '18 listed, weekly and monthly']])}
+      <div class="sub">Expiries</div>${expTable(rows)}<div class="cf">${lc ? 'Showing 7 of 18: the next 6 and the first with another lot size.' : 'Showing the next 6 of 18.'} <span class="lnk">Show all</span></div>`;
+    return `<section class="card det">${body}</section>`;
+  }
+  function detBank(v) {
+    const lim = v === 'limit';
+    const body = `<div class="dh"><span class="dn">BANKNIFTY</span>${badge('nt', 'NSE F&amp;O')}${badge('nt', 'Index')}<span class="sp"></span>${btn('Pick to trade', 'pin', 'pri')}</div>
+      <div class="dsub">Not picked · picking it streams 95 subscriptions (47 strikes × 2, plus spot), up to 189 on the day before its expiry; ${lim ? '<span class="er-t">58 free</span>' : '558 free'} at the busiest</div>
+      ${lim ? `<div class="msg mx">${ic('circle-x')}<div><b>Not picked.</b> BANKNIFTY needs up to 189 subscriptions (two expiries stream on the day before its expiry). With NIFTY and SENSEX at their busiest, 58 of your 500 are free. Unpick another instrument, or ask your broker to raise the limit for your Market Data key.</div></div>` : ''}
+      ${kv([['Spot', '<span class="mono">52,861.30</span> <span class="mf">NIFTY BANK, NSE cash segment</span>'], ['Lot size', '<span class="mono">30</span> units'], ['Freeze quantity', '<span class="mono">901</span> <span class="mf">largest order 30 lots (900 units)</span>'], ['Strike gap', '<span class="mono">100</span> near spot'], ['Tick size', '<span class="mono">0.05</span>'], ['Expiries', '3 listed, monthly']])}
+      <div class="sub">Expiries</div>${expTable([['Tue 29 Dec 2026', 'Monthly', 30, '901', 168, badge('ok', 'New trades today')], ['Mon 25 Jan 2027', 'Monthly', 30, '901', 152, ''], ['Tue 23 Feb 2027', 'Monthly', 30, '901', 140, '']])}`;
+    return `<section class="card det">${body}</section>`;
+  }
+  function detMidcp() {
+    const body = `<div class="dh"><span class="dn">MIDCPNIFTY</span>${badge('nt', 'NSE F&amp;O')}${badge('nt', 'Index')}${badge('er', 'Not tradable today')}<span class="sp"></span>${btn('Unpick', 'pin-off')}</div>
+      <div class="dsub">Picked 11 Dec 2026, 16:05 IST · only its spot streams until it is tradable again</div>
+      <div class="msg mx">${ic('circle-x')}<div><b>Expiry Fri 25 Dec 2026 falls on a holiday in the trading calendar (Christmas).</b> Either today’s list or the calendar is wrong, so AlgoTrade opens nothing new on MIDCPNIFTY until it is fixed. An alert went out at 08:30:08 IST.</div></div>
+      ${kv([['Spot', '<span class="mono">12,412.20</span> <span class="mf">NIFTY MIDCAP SELECT, NSE cash segment</span>'], ['Lot size', '<span class="mono">120</span> units'], ['Freeze quantity', '<span class="mono">2,801</span> <span class="mf">largest order 23 lots (2,760 units)</span>'], ['Strike gap', '<span class="mono">25</span> near spot']])}
+      <div class="sub">Expiries</div>${expTable([['Fri 25 Dec 2026', 'Monthly', 120, '2,801', 96, badge('er', 'Holiday in calendar'), ''], ['Mon 25 Jan 2027', 'Monthly', 120, '2,801', 88, ''], ['Tue 23 Feb 2027', 'Monthly', 120, '2,801', 84, '']])}`;
+    return `<section class="card det">${body}</section>`;
+  }
+  function calendarCard() {
+    const body = `<div class="msg wa mx">${ic('triangle-alert')}<div><b>The 2027 holiday list is not published yet.</b> Its file must be added before 1 Jan 2027; until then 2027 days count as unknown and nothing new opens on them.</div></div>
+      ${kv([['Today', 'Mon 14 Dec 2026, trading day'], ['Next trading day', 'Tue 15 Dec 2026 <span class="mf">(NIFTY expiry: today is the trading day before it)</span>'], ['Next holiday', 'Fri 25 Dec 2026, Christmas'], ['Special sessions', 'treated as closed <span class="mf">(your answer to Q-11)</span>'], ['2026 file', '15 holidays · NSE circular 212/2025 and BSE notice, both 12 Dec 2025']])}
+      <div class="hlist"><div><span class="mono">Fri 25 Dec</span><span>Christmas <span class="mf">(the last 2026 holiday)</span></span></div><div><span class="lnk">Show all 15</span><span></span></div></div>`;
+    return card('Trading calendar', 'NSE and BSE F&amp;O, 09:15 to 15:30 IST. Weekends and the listed holidays are closed.', body);
+  }
+  function changesCard(v) {
+    const rows = [['FINNIFTY', 'Freeze quantity', '1,801', '1,561']];
+    if (v === 'lotchange') rows.unshift(['NIFTY', 'Lot size from the 23 Feb 2027 expiry', '65', '75']);
+    const body = `<table class="t dense"><thead><tr><th>Instrument</th><th>What changed</th><th class="r">Before</th><th class="r">Now</th></tr></thead><tbody>${rows.map(([n, w, b, a], i) => `<tr class="${v === 'lotchange' && i === 0 ? 'sel' : ''}"><td>${n}</td><td>${w}</td><td class="mono r">${b || '<span class="ff">none</span>'}</td><td class="mono r">${a}</td></tr>`).join('')}</tbody></table>`;
+    return card('Changes since the last list', 'Fri 11 Dec 2026 to today’s list (08:30:07 IST).', body);
+  }
+  function header(v) {
+    const [u, most, m] = USED[v] || [308, 442, 1000];
+    const near = most / m > 0.85;
+    const n = (x) => `<span class="mono">${x.toLocaleString('en-IN')}</span>`;
+    const right = v === 'nolist' ? '' : `<div class="acts" title="In use now; the busiest case is every picked instrument with two expiries streaming"><span class="mf">Subscriptions</span>${n(u)}<span class="mf">in use, up to</span>${n(most)}<span class="mf">of</span>${n(m)}${meter(u, m, near, most)}</div>`;
+    const desc = v === 'nolist' ? 'Pick the instruments to trade from today’s instrument list.' : 'From today’s instrument list, downloaded 08:30:07 IST. Pick the instruments to trade.';
+    return `<div class="phd"><div><h1>Instruments</h1><div class="mf">${desc}</div></div>${right}</div>`;
+  }
+  function pageCtx(v) {
+    let main;
+    if (v === 'nolist') {
+      main = `${card('Instruments with options', '', `<div class="empty"><div class="em">${ic('download')}</div><div class="et">Today’s instrument list is not here yet</div><div class="ed">It is downloaded at 08:30 IST on each trading day once Market Data is connected, and tried again every 2 minutes. The last list, from Fri 11 Dec 2026, is not used for trading today.</div>${btn('Open Market Data', 'chart-line')}</div>`)}<div class="g2e">${calendarCard()}</div>`;
+    } else {
+      const det = v === 'search' || v === 'limit' ? detBank(v) : v === 'nottradable' ? detMidcp() : detNifty(v);
+      const ban = v === 'lotchange' ? `<div class="pban wa" role="status">${ic('triangle-alert')}<div><div class="bt">NIFTY lot size changes from 65 to 75 from the Tue 23 Feb 2027 expiry (today’s list).</div><div class="bd">Runs keep their lots; a position rolled into that expiry trades 75 units a lot. An alert went out at 08:30:08 IST.</div></div>${btn('Dismiss', '', 'sm')}</div>` : '';
+      main = `${ban}<div class="g2">${listCard(v)}${det}</div><div class="g2e">${calendarCard()}${changesCard(v)}</div>`;
+    }
+    const light = v === 'nottradable' ? ['warn', 'triangle-alert', 'Data', 'Market Data: MIDCPNIFTY is not tradable today'] : v === 'nolist' ? ['warn', 'triangle-alert', 'Data', 'Market Data: connected; today’s list not downloaded yet (08:30)'] : ['ok', 'circle-check', 'Data', 'Market Data: connected, prices fresh, today’s list in use'];
+    const notes = {
+      ready: 'NIFTY is picked and ready. Monday 14 Dec 2026 is the trading day before its 15 Dec expiry, so new trades use 22 Dec. All numbers are made-up samples.',
+      search: 'Searching “bank”: BANKNIFTY’s details show what picking it costs in subscriptions before you press Pick.',
+      limit: 'A key with a lower limit (500): the pick is checked against the busiest case and refused with what it needs and what is free; nothing streams half-way.',
+      nottradable: 'An instrument that fails its checks is “Not tradable today” with the reason; the others carry on. Data turns amber.',
+      lotchange: 'A lot size change in today’s list is shown per expiry, in the changes, and as an alert for picked instruments.',
+      nolist: 'Before 08:30 (or while the download keeps failing): nothing to pick from yet. The calendar does not depend on the list.',
+    };
+    return { clock: v === 'nolist' ? '08:21:40' : '11:24:31', date: DATE, data: light, tickers: v === 'nolist' ? { rows: [['NIFTY 50', '24,137.25', '−0.21%', 'neg'], ['SENSEX', '79,610.25', '−0.18%', 'neg']], note: 'Close, Fri 11 Dec', title: 'Before the market opens: Friday’s closing prices' } : {}, page: `<div class="pg">${header(v)}${main}</div>`, over: '', latest: v === 'nolist' ? '<span class="mf">Latest</span><span>08:21:12 IST · Market Data logged in at start-up</span>' : `<span class="mf">Latest</span><span>08:30:07 IST · instrument list downloaded, ${v === 'lotchange' ? '2 changes' : '1 change'}</span>`, active: 'Instruments', note: notes[v] };
+  }
+
+  S.view = VIEWS[0][0];
+  const chips = (key, items) => items.map(([v, l]) => `<button class="chip" data-${key}="${v}">${l}</button>`).join('');
+  root.querySelector('.ctl').innerHTML =
+    `<div class="grp"><span class="l">State</span>${chips('view', VIEWS)}</div>` +
+    `<div class="grp"><span class="l">Window</span>${chips('size', [['1366', '1366 × 768'], ['1920', '1920 × 1080']])}</div>` +
+    `<div class="grp"><span class="l">Zoom</span>${chips('zoom', [['fit', 'Fit'], ['100', '100%']])}</div>`;
+
+  const light = (cls, icon, label, title) => `<span class="lt ${cls}" title="${title}">${ic(icon)}<span>${label}</span></span>`;
+  function rail() {
+    return `<aside class="rail" aria-label="Pages"><div class="mark" title="AlgoTrade">${ic('chart-candlestick')}</div><nav class="groups">${GROUPS.map((g) => `<div class="gb${g.id === 'connections' ? ' on' : ''}" title="${g.label}"><span class="pill">${ic(g.icon)}</span><span class="gl">${g.label}</span></div>`).join('')}</nav><div class="foot"><span class="ib sm" title="Show page names">${ic('panel-left-open')}</span></div></aside>`;
+  }
+  function tickers(kind) {
+    const names = ['NIFTY 50', 'SENSEX'];
+    if (kind === 'none') return `<div class="tick" title="Prices start once Market Data is set up">${names.map((n) => `<span class="tl">${n}</span><span class="tv no">No feed</span>`).join('')}</div>`;
+    const rows = kind.rows || TICKS.live;
+    return `<div class="tick" title="${kind.title || 'Spot prices from Market Data'}">${rows.map(([n, v, c, tone]) => `<span class="tl">${n}</span><span class="tv mono">${v}</span><span class="tc mono ${tone}">${c}</span>`).join('')}${kind.note ? `<span class="ago">${kind.note}</span>` : ''}</div>`;
+  }
+  function topbar(c) {
+    return `<header class="tb">${tickers(c.tickers)}<span class="sp"></span>
+      <span class="ib" title="Search pages and actions (Ctrl K)">${ic('search')}</span>
+      <span class="acct" title="Client accounts are added in Connections (a later step)">${ic('users', 's14')}<span>No client account</span>${ic('chevron-down', 's14 chev')}</span>
+      <span class="lights">${light(...c.data)}${light('off', 'circle-dashed', 'Broker', 'Broker: no client account yet')}${light('ok', 'circle-check', 'TradingView', 'TradingView: listening on 127.0.0.1:8443')}</span>
+      <span class="paper" title="Paper trading: orders are simulated and none goes to the broker">PAPER</span>
+      <span class="ib" title="Menu">${ic('ellipsis-vertical')}</span></header>`;
+  }
+  function statusbar(c) {
+    return `<footer class="sb">${c.latest}<span class="sp"></span><span>${c.date}</span><span class="mono">${c.clock} IST</span><span class="ib xs" title="About this copy">${ic('info')}</span></footer>`;
+  }
+  function render() {
+    const c = pageCtx(S.view);
+    const cv = root.querySelector('.cv');
+    cv.dataset.mode = S.mode;
+    cv.innerHTML = `<div class="app">${rail()}<div class="col">${topbar(c)}<main class="panel" aria-label="${c.active}"><div class="pgs">${c.page}</div></main>${statusbar(c)}</div>${c.over || ''}</div>`;
+    root.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === S.view)));
+    root.querySelectorAll('[data-size]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.size === S.size)));
+    root.querySelectorAll('[data-zoom]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.zoom === S.zoom)));
+    root.querySelector('.note').innerHTML = c.note || '';
+    fit();
+  }
+  function fit() {
+    const W = S.size === '1920' ? 1920 : 1366, H = S.size === '1920' ? 1080 : 768;
+    const stage = root.querySelector('.stage'), cv = root.querySelector('.cv');
+    cv.style.width = W + 'px';
+    cv.style.height = H + 'px';
+    if (S.zoom === 'fit') {
+      const s = Math.min(1, (stage.clientWidth || W) / W);
+      cv.style.transform = `scale(${s})`;
+      stage.style.height = Math.ceil(H * s) + 'px';
+      stage.classList.remove('real');
+    } else {
+      cv.style.transform = 'none';
+      stage.style.height = 'auto';
+      stage.classList.add('real');
+    }
+  }
+  function detectMode() {
+    const p = document.createElement('span');
+    p.style.color = 'var(--text-primary)';
+    root.appendChild(p);
+    const col = getComputedStyle(p).color;
+    p.remove();
+    const n = (col.match(/-?[\d.]+/g) || []).map(Number);
+    let lum = 0;
+    if (/^rgb/.test(col)) lum = (0.2126 * n[0] + 0.7152 * n[1] + 0.0722 * n[2]) / 255;
+    else if (/^color\(/.test(col)) lum = 0.2126 * n[0] + 0.7152 * n[1] + 0.0722 * n[2];
+    else if (n.length) lum = n[0] > 1 ? n[0] / 100 : n[0];
+    S.mode = lum > 0.5 ? 'dark' : 'light';
+  }
+  root.addEventListener('click', (e) => {
+    const b = e.target.closest('button.chip');
+    if (!b) return;
+    if (b.dataset.view) S.view = b.dataset.view;
+    if (b.dataset.size) S.size = b.dataset.size;
+    if (b.dataset.zoom) S.zoom = b.dataset.zoom;
+    render();
+  });
+  if (window.ResizeObserver) new ResizeObserver(() => fit()).observe(root.querySelector('.stage'));
+  detectMode();
+  render();
+  if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { detectMode(); render(); });
+})();
+
+</script>
+</body>
+</html>

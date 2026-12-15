@@ -26,3 +26,4 @@ NUMBER | DATE | TITLE | STATUS
 0024 | 2026-12-14 | npm licences named packages | accepted
 0025 | 2026-12-14 | dependencies pre-approved | accepted
 0026 | 2026-12-14 | trading rules core: plan readings, answers, tie-breaks | accepted
+0027 | 2026-12-14 | Market Data, instrument list and trading calendar: special sessions, 2026 holiday file, picks | accepted

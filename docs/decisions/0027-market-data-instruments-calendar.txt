@@ -1,0 +1,60 @@
+DECISION 0027: Market Data, daily instrument list and trading calendar (ALG-5): special sessions, the 2026 holiday file, eleven small picks
+DATE: 2026-12-14
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+Owner answer (decision card, 2026-12-14 18:06 UTC; the plan is silent, decision 0026 moved it
+here):
+  1. Special sessions, such as Muhurat trading or a weekend Budget-day session, are treated as
+     closed: no orders and no timers in them; the hedge stays on; the latest signal is matched at
+     09:15 on the next normal trading day (Q-11).
+
+Approved with the brief (2026-12-14 18:43 UTC, "Approve all"):
+  2. The 2026 holiday file for NSE F&O and BSE F&O (one calendar for both, plan decision 17):
+     the 15 weekday holidays of NSE circular 212/2025 (NSE/FAOP/71777) and BSE's notice, both of
+     12 Dec 2025. A later closure is added to the year's file only once the owner approves it
+     (rule C6). Q-13 (add Thu 15 Jan 2026, added by both exchanges on 12 Jan 2026, NSE circular
+     04/2026, NSE/FAOP/72262, and BSE's notice of the same date), owner's answer 2026-12-14
+     19:00 UTC: "Does not matter we are in Dec 2026 next year is 2027 soon." The recommended
+     option stands: the file holds 16 holidays, the exchanges' final 2026 list. The day is past,
+     so it matters only when past days are replayed.
+  PICK 1  Spot is stale after 60 s without an exchange update in market hours (Q-8's limit).
+  PICK 2  Stream the 4% window plus 2 strikes each side, for today's expiry for new trades, and
+          the expiring contract too on the day before expiry and on expiry day.
+  PICK 3  A pick is checked against the busiest case (every picked instrument with two expiries
+          streaming) and refused if that would exceed the subscription limit; never half a
+          window.
+  PICK 4  Logins at start-up and 08:25 IST on trading days, none on other days; stop after our
+          session is ended 3 times in 10 minutes; reconnect after 1, 2, 4, 8, 16 s, then every
+          30 s.
+  PICK 5  List download from 08:30 IST, every 2 minutes until good; once a day; read back after a
+          restart; a list with contracts that expired before today is rejected.
+  PICK 6  An instrument failing its checks is "Not tradable today"; the others carry on.
+  PICK 7  Strike gap shown = the smallest step between neighbouring strikes near spot.
+  PICK 8  Daily list files kept (about 3 MB a day) until the record period is decided (Q-3);
+          ticks are not stored.
+  PICK 9  Alerts for a lot size or freeze quantity change on a picked instrument, and 14 days
+          before the Market Data API access ends.
+  PICK 10 Holiday file for next year missing: warning from 1 December; days no file covers are
+          unknown and open nothing new; prices not moving for 60 s after 09:15 on an "open" day:
+          nothing new, alert.
+  PICK 11 A price time more than 5 s ahead of the PC clock counts as stale ("Check the PC
+          clock").
+
+Also recorded: the brief's list "settled from the plan and earlier decisions" (holidays from a
+yearly file, expiries only from the instrument list, keys in the system key store, our own XTS
+client, Market Data and Interactive kept apart, lot size per contract) restates earlier
+decisions and the plan; nothing in it is new.
+
+WHY / SOURCE:
+Owner rule 2026-12-14 16:10 UTC: "Rules to be confirmed from AlgoTrade doc only if that not
+satisfied then ask on screen one by one". Brief .agent/briefs/ALG-5_MARKET_DATA_INSTRUMENTS_
+CALENDAR.txt with its three previews (docs/design/screens/market-data, instruments,
+app-shell-dashboard-stub v2), approved 2026-12-14 18:43 UTC ("Approve all"). Questions Q-11,
+Q-13.
+
+REVISIT WHEN:
+An exchange announces a special session on a normal weekday; the broker gives the Market Data
+key's subscription limit (Q-12) and it is below what the picks need; the record period (Q-3) is
+decided (PICK 8).

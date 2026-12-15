@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Market Data: approved preview v1 (2026-12-14)</title>
+<!-- The chat widget took these light-theme colours from its host page; they are set here so the file opens on its own. -->
+<style>:root{--text-primary:#1f1f1f;--text-secondary:#5f6368;--text-muted:#80868b;--text-accent:#1967d2;--text-success:#188038;--text-warning:#b06000;--text-danger:#d93025;--border:#dadce0;--surface-1:#ffffff;--surface-0:#f8f9fa}body{margin:16px;background:#fff}</style>
+</head>
+<body>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.3.0/latin-400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.3.0/latin-500.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.3.0/latin-600.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/roboto-mono@5.3.0/latin-400.css">
+<style>
+#amd{font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:var(--text-primary);font-size:13px;line-height:1.45}
+#amd *{box-sizing:border-box}
+#amd svg.ic{width:16px;height:16px;flex:none;display:inline-block;vertical-align:middle}
+#amd svg.ic *{fill:none!important;stroke:currentColor!important}
+#amd svg.s12{width:12px;height:12px}#amd svg.s14{width:14px;height:14px}
+#amd .ctl{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:0 0 8px}
+#amd .ctl.try{margin:8px 0 0}
+#amd .grp{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+#amd .l{color:var(--text-secondary);font-size:12px;margin-right:2px}
+#amd button.chip{font:inherit;font-size:12px;line-height:1.3;padding:3px 9px;border-radius:999px;border:1px solid var(--border);background:transparent;color:var(--text-secondary);cursor:pointer;margin:0}
+#amd button.chip:hover{color:var(--text-primary)}
+#amd button.chip[aria-pressed=true]{background:color-mix(in srgb,var(--text-accent) 14%,transparent);border-color:color-mix(in srgb,var(--text-accent) 55%,transparent);color:var(--text-primary)}
+#amd .stage{position:relative;overflow:hidden;border-radius:10px;border:1px solid var(--border)}
+#amd .stage.real{overflow:auto}
+#amd .note{margin:8px 0 0;color:var(--text-secondary);font-size:12px}
+/* the app window: theme roles mapped onto this chat's colours */
+#amd .cv{--fg:var(--text-primary);--mf:var(--text-secondary);--ff:var(--text-muted);--pr:var(--text-accent);--ok:var(--text-success);--wa:var(--text-warning);--er:var(--text-danger);--bd:var(--border);
+ --card:var(--surface-1);--page:color-mix(in srgb,var(--text-primary) 4%,var(--surface-1));--ground:color-mix(in srgb,var(--text-primary) 10%,var(--surface-1));
+ --mut:color-mix(in srgb,var(--text-primary) 7%,var(--surface-1));--edge:color-mix(in srgb,var(--text-primary) 45%,transparent);--pfg:var(--surface-1);
+ --hov:color-mix(in srgb,var(--text-primary) 8%,transparent);--scrim:color-mix(in srgb,var(--text-primary) 22%,transparent);--lookL:var(--surface-1);--lookD:var(--text-primary);
+ --ring:color-mix(in srgb,var(--text-primary) 11%,transparent);--shadow:color-mix(in srgb,var(--text-primary) 16%,transparent);
+ position:relative;transform-origin:0 0;overflow:hidden;font-size:12px;line-height:1.5;color:var(--fg);background:var(--ground);display:flex}
+#amd .cv[data-mode=dark]{--card:color-mix(in srgb,var(--text-primary) 8%,var(--surface-1));--page:color-mix(in srgb,var(--text-primary) 4%,var(--surface-1));--ground:var(--surface-1);
+ --mut:color-mix(in srgb,var(--text-primary) 12%,var(--surface-1));--scrim:color-mix(in srgb,var(--surface-1) 62%,transparent);--lookL:var(--text-primary);--lookD:var(--surface-1);--shadow:color-mix(in srgb,var(--surface-1) 70%,transparent)}
+#amd .cv .mono{font-family:'Roboto Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums slashed-zero}
+#amd .cv .mf{color:var(--mf)}#amd .cv .ff{color:var(--ff)}
+#amd .cv .sp{flex:1}
+#amd .cv .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+#amd .cv .app{display:flex;width:100%;height:100%;position:relative}
+#amd .cv .mark{width:32px;height:32px;border-radius:9px;background:var(--pr);color:var(--pfg);display:flex;align-items:center;justify-content:center;flex:none}
+#amd .cv .mark svg.ic{width:20px;height:20px}
+#amd .cv .ib{width:32px;height:32px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;color:var(--fg);cursor:pointer;flex:none;position:relative}
+#amd .cv .ib:hover,#amd .cv .ib.act{background:var(--hov)}
+#amd .cv .ib.sm{width:28px;height:28px}
+#amd .cv .ib.xs{width:20px;height:20px;border-radius:4px}#amd .cv .ib.xs svg.ic{width:12px;height:12px}
+/* sidebar: rail and full list */
+#amd .cv .rail{width:66px;flex:none;display:flex;flex-direction:column;align-items:center;padding:8px 0;position:relative;z-index:5}
+#amd .cv .groups{margin:auto 0;display:flex;flex-direction:column;gap:14px;width:100%}
+#amd .cv .gb{display:flex;flex-direction:column;align-items:center;gap:4px;padding:4px 0;cursor:pointer;position:relative}
+#amd .cv .pill{width:48px;height:28px;border-radius:999px;display:flex;align-items:center;justify-content:center;color:var(--fg)}
+#amd .cv .pill svg.ic{width:20px;height:20px}
+#amd .cv .gb:hover .pill,#amd .cv .gb.open .pill{background:var(--hov)}
+#amd .cv .gb.on .pill{background:var(--pr);color:var(--pfg)}
+#amd .cv .gl{font-size:10.2px;line-height:1.2;color:var(--fg)}
+#amd .cv .gb.on .gl{color:var(--pr);font-weight:500}
+#amd .cv .full{width:256px;flex:none;display:flex;flex-direction:column;padding:8px;gap:8px}
+#amd .cv .brand{display:flex;align-items:center;gap:8px;padding:4px}
+#amd .cv .bn{display:grid;line-height:1.25}#amd .cv .bn b{font-size:14px;font-weight:500}#amd .cv .bn small{font-size:12px;color:var(--mf)}
+#amd .cv .glist{flex:1;overflow:hidden;display:flex;flex-direction:column;gap:1px}
+#amd .cv .gh{display:flex;align-items:center;height:28px;padding:0 8px;color:var(--mf);margin-top:6px}
+#amd .cv .gh svg.ic{margin-left:auto;width:14px;height:14px}
+#amd .cv .mi{height:30px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:6px;white-space:nowrap;position:relative;cursor:default}
+#amd .cv .mi.pg{height:28px}
+#amd .cv .mi:hover,#amd .cv .mi.hl{background:var(--hov)}
+#amd .cv .mi.on,#amd .cv .mi.on:hover{background:var(--pr);color:var(--pfg)}
+#amd .cv .mi.dis{opacity:.5}
+#amd .cv .mi.er{color:var(--er)}
+#amd .cv .mi .k{margin-left:auto;color:var(--mf);font-size:11px}
+#amd .cv .mh{padding:6px 8px 3px;font-size:11px;color:var(--mf)}
+#amd .cv .sep{height:1px;background:var(--bd);margin:4px -4px}
+#amd .cv .foot{padding:4px}#amd .cv .foot.f{padding:0}
+/* top bar */
+#amd .cv .col{flex:1;min-width:0;display:flex;flex-direction:column}
+#amd .cv .tb{height:40px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px;position:relative;z-index:6}
+#amd .cv .tick{display:flex;gap:6px;align-items:baseline;white-space:nowrap}
+#amd .cv .tick .tl{color:var(--mf)}#amd .cv .tick .tv{color:var(--ff);margin-right:14px}
+#amd .cv .acct{height:28px;width:180px;display:flex;align-items:center;gap:6px;padding:0 8px;border:1px solid var(--bd);border-radius:6px;color:var(--mf);opacity:.75}
+#amd .cv .acct .chev{margin-left:auto}
+#amd .cv .lights{display:flex;gap:2px}
+#amd .cv .lt{height:28px;display:inline-flex;align-items:center;gap:5px;padding:0 7px;border-radius:6px;cursor:default}
+#amd .cv .lt:hover{background:var(--hov)}
+#amd .cv .lt svg.ic{width:14px;height:14px}
+#amd .cv .lt.ok svg.ic{color:var(--ok)}#amd .cv .lt.off svg.ic{color:var(--ff)}#amd .cv .lt.warn svg.ic{color:var(--wa)}#amd .cv .lt.bad svg.ic{color:var(--er)}
+#amd .cv .paper{height:26px;display:inline-flex;align-items:center;padding:0 12px;border:1.5px dashed var(--edge);border-radius:6px;background:var(--mut);font-weight:600;letter-spacing:.08em;font-size:12px;color:var(--fg)}
+#amd .cv .paper.sm{height:22px;padding:0 8px;font-size:11px}
+/* page panel */
+#amd .cv .panel{flex:1;min-height:0;margin-right:8px;border-radius:14px;background:var(--page);overflow:hidden;display:flex;flex-direction:column}
+#amd .cv .scroll{flex:1;min-height:0;overflow:hidden}
+#amd .cv .dash{max-width:1280px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:16px}
+#amd .cv .badge{height:18px;display:inline-flex;align-items:center;padding:0 8px;border-radius:999px;font-size:10px;font-weight:500;white-space:nowrap;line-height:1}
+#amd .cv .badge.ok{background:color-mix(in srgb,var(--ok) 13%,transparent);color:var(--ok)}
+#amd .cv .badge.wa{background:color-mix(in srgb,var(--wa) 13%,transparent);color:var(--wa)}
+#amd .cv .badge.er{background:color-mix(in srgb,var(--er) 11%,transparent);color:var(--er)}
+#amd .cv .badge.nt{background:color-mix(in srgb,var(--fg) 8%,transparent);color:var(--fg)}
+#amd .cv .card{background:var(--card);border-radius:10px;box-shadow:0 0 0 1px var(--ring);padding:16px 0 4px;display:flex;flex-direction:column;gap:12px}
+#amd .cv .ch{padding:0 16px;display:grid;grid-template-columns:1fr auto;gap:3px 16px}
+#amd .cv .ct{font-size:14px;font-weight:500}
+#amd .cv .cd{color:var(--mf);grid-column:1}
+#amd .cv .ca{grid-row:1/3;grid-column:2;display:flex;gap:14px;align-items:center;color:var(--mf)}
+#amd .cv .ca .mono{color:var(--fg)}
+#amd .cv .wa-t{color:var(--wa)}#amd .cv .er-t{color:var(--er);display:inline-flex;align-items:center;gap:5px}
+#amd .cv table.t{width:100%;border-collapse:collapse;font-size:12px}
+#amd .cv .t th{font-weight:500;color:var(--mf);text-align:left;height:30px;padding:0 10px;border-bottom:1px solid var(--bd);white-space:nowrap;background:transparent}
+#amd .cv .t td{height:31px;padding:0 10px;border-bottom:1px solid var(--bd);white-space:nowrap;background:transparent}
+#amd .cv .t th:first-child,#amd .cv .t td:first-child{padding-left:16px}
+#amd .cv .t th:last-child,#amd .cv .t td:last-child{padding-right:16px}
+#amd .cv .t tr:last-child td{border-bottom:none}
+#amd .cv .t .r{text-align:right}
+#amd .cv .t.stale tbody{opacity:.62}
+/* status bar */
+#amd .cv .sb{height:28px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px;white-space:nowrap;position:relative;z-index:6}
+/* banner, buttons */
+#amd .cv .ban{margin:0 8px 8px 0;border-radius:10px;border:1px solid color-mix(in srgb,var(--er) 35%,transparent);background:var(--card);color:var(--er);padding:10px 12px;display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:start}
+#amd .cv .ban .bt{font-weight:500}#amd .cv .ban .bd{color:color-mix(in srgb,var(--er) 80%,var(--fg))}
+#amd .cv .btn{height:28px;display:inline-flex;align-items:center;gap:5px;padding:0 10px;border-radius:6px;border:1px solid var(--bd);background:var(--card);color:var(--fg);font-weight:500;cursor:default;white-space:nowrap}
+#amd .cv .btn.sm{height:24px;padding:0 8px}
+#amd .cv .btn.pri{background:var(--pr);color:var(--pfg);border-color:transparent}
+#amd .cv .btn.gh{border-color:transparent;background:transparent}
+/* overlays */
+#amd .cv .scrim{position:absolute;inset:0;background:var(--scrim);z-index:20}
+#amd .cv .pop{position:absolute;z-index:30;background:var(--card);color:var(--fg);border-radius:10px;box-shadow:0 0 0 1px var(--ring),0 10px 28px var(--shadow);padding:4px;text-align:left}
+#amd .cv .dlg{position:absolute;z-index:30;left:50%;top:96px;transform:translateX(-50%);width:560px;background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--ring),0 16px 40px var(--shadow);overflow:hidden}
+#amd .cv .si{height:44px;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid var(--bd);font-size:13px}
+#amd .cv .sl{padding:4px}
+#amd .cv .sf{padding:8px 14px;border-top:1px solid var(--bd);font-size:11px}
+#amd .cv .sh-h{padding:16px;display:flex;flex-direction:column;gap:2px;position:relative}
+#amd .cv .sh-t{font-size:14px;font-weight:500}
+#amd .cv .sh-b{padding:0 16px 16px;display:flex;flex-direction:column;gap:14px;overflow:hidden}
+
+#amd .cv .pgs{flex:1;min-height:0;overflow:auto}
+#amd .cv .pg{max-width:1280px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:16px}
+#amd .cv .phd{display:flex;align-items:flex-start;gap:16px}
+#amd .cv .phd h1{font-size:18px;font-weight:600;margin:0 0 2px;line-height:1.3}
+#amd .cv .acts{margin-left:auto;display:flex;gap:6px;align-items:center;flex:none}
+#amd .cv .g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:stretch}
+#amd .cv .g2{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px;align-items:start}
+#amd .cv .g2e{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+#amd .cv .kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:7px 14px;padding:0 16px 12px;margin:0}
+#amd .cv .kv dt{color:var(--mf);margin:0}
+#amd .cv .kv dd{margin:0;min-width:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#amd .cv .meter{display:block;position:relative;height:6px;border-radius:3px;background:var(--mut);overflow:hidden;width:120px}
+#amd .cv .meter i,#amd .cv .meter b{position:absolute;left:0;top:0;bottom:0}
+#amd .cv .meter i{background:var(--pr)}
+#amd .cv .meter b{background:color-mix(in srgb,var(--pr) 35%,transparent)}
+#amd .cv .meter.wa i{background:var(--wa)}
+#amd .cv .meter.wa b{background:color-mix(in srgb,var(--wa) 40%,transparent)}
+#amd .cv .pban{border-radius:10px;border:1px solid color-mix(in srgb,var(--er) 35%,transparent);background:var(--card);color:var(--er);padding:10px 12px;display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:start}
+#amd .cv .pban .bt{font-weight:500}
+#amd .cv .pban .bd{color:color-mix(in srgb,var(--er) 75%,var(--fg))}
+#amd .cv .pban.wa{border-color:color-mix(in srgb,var(--wa) 45%,transparent);color:var(--wa)}
+#amd .cv .pban.wa .bd{color:color-mix(in srgb,var(--wa) 70%,var(--fg))}
+#amd .cv .pban svg.ic{margin-top:1px}
+#amd .cv .msg{display:grid;grid-template-columns:auto 1fr;gap:8px;padding:10px 12px;border-radius:8px;background:color-mix(in srgb,var(--er) 8%,transparent);color:color-mix(in srgb,var(--er) 80%,var(--fg))}
+#amd .cv .msg>svg.ic{color:var(--er);margin-top:1px}
+#amd .cv .msg.wa{background:color-mix(in srgb,var(--wa) 10%,transparent);color:color-mix(in srgb,var(--wa) 70%,var(--fg))}
+#amd .cv .msg.wa>svg.ic{color:var(--wa)}
+#amd .cv .msg.in{background:var(--mut);color:var(--fg)}
+#amd .cv .msg.in>svg.ic{color:var(--mf)}
+#amd .cv .msg b{font-weight:500}
+#amd .cv .mx{margin:0 16px}
+#amd .cv .form{display:flex;flex-direction:column;gap:14px;padding:0 16px 16px}
+#amd .cv .fld label{display:block;font-weight:500;margin-bottom:5px}
+#amd .cv .inp{height:30px;border:1px solid var(--bd);border-radius:6px;display:flex;align-items:center;padding:0 9px;gap:6px;background:var(--card);max-width:440px}
+#amd .cv .inp .phx{color:var(--ff)}
+#amd .cv .inp.err{border-color:var(--er)}
+#amd .cv .inp svg.ic{color:var(--mf)}
+#amd .cv .inp .end{margin-left:auto}
+#amd .cv .help{color:var(--mf);font-size:11px;margin-top:4px}
+#amd .cv .frow{display:flex;gap:8px;align-items:center}
+#amd .cv .steps{margin:0;padding:0 16px 14px 34px;color:var(--mf);display:flex;flex-direction:column;gap:4px}
+#amd .cv .seg{display:inline-flex;border:1px solid var(--bd);border-radius:7px;padding:2px;gap:2px;background:var(--card)}
+#amd .cv .seg span{height:22px;padding:0 10px;border-radius:5px;display:inline-flex;align-items:center;gap:5px;color:var(--mf);white-space:nowrap}
+#amd .cv .seg span.on{background:var(--mut);color:var(--fg);font-weight:500}
+#amd .cv .tabs{display:flex;gap:2px;border-bottom:1px solid var(--bd);padding:0 16px}
+#amd .cv .tab{height:32px;display:inline-flex;align-items:center;gap:6px;padding:0 10px;color:var(--mf);border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+#amd .cv .tab.on{color:var(--fg);border-bottom-color:var(--pr);font-weight:500}
+#amd .cv .tbar{display:flex;gap:8px;align-items:center;padding:0 16px;flex-wrap:wrap}
+#amd .cv .info{padding:0 16px;color:var(--mf);display:flex;gap:6px 16px;flex-wrap:wrap}
+#amd .cv .info b{color:var(--fg);font-weight:500}
+#amd .cv .t tr.hl td{background:color-mix(in srgb,var(--ok) 10%,transparent)}
+#amd .cv .t tr.dim td{color:var(--ff)}
+#amd .cv .t tr.sel td{background:color-mix(in srgb,var(--pr) 9%,transparent)}
+#amd .cv .t td.st{font-weight:600}
+#amd .cv .t th.c,#amd .cv .t td.c{text-align:center}
+#amd .cv .t.dense td{height:29px}
+#amd .cv .pos{color:var(--ok)}#amd .cv .neg{color:var(--er)}
+#amd .cv .lnk{color:var(--pr)}
+#amd .cv .cf{padding:2px 16px 10px;color:var(--mf);display:flex;gap:10px;align-items:center}
+#amd .cv .pin{color:var(--pr)}
+#amd .cv .tick .tv{color:var(--fg);margin-right:0}
+#amd .cv .tick .tc{margin-right:14px}
+#amd .cv .tick .tv.no{color:var(--ff);margin-right:14px}
+#amd .cv .tick .ago{color:var(--ff);margin-right:14px}
+#amd .cv .empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:40px 16px 44px;text-align:center}
+#amd .cv .em{width:40px;height:40px;border-radius:10px;background:color-mix(in srgb,var(--fg) 7%,transparent);display:flex;align-items:center;justify-content:center}
+#amd .cv .et{font-size:14px;font-weight:500}#amd .cv .ed{color:var(--mf);max-width:470px}
+#amd .cv .modal{position:absolute;z-index:30;left:50%;top:150px;transform:translateX(-50%);width:470px;background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--ring),0 16px 40px var(--shadow);padding:20px;display:flex;flex-direction:column;gap:12px}
+#amd .cv .modal h2{font-size:15px;font-weight:600;margin:0}
+#amd .cv .modal .mfoot{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}
+#amd .cv .btn.dan{background:var(--er);color:var(--pfg);border-color:transparent}
+#amd .cv .det .dh{display:flex;align-items:center;gap:8px;padding:0 16px;flex-wrap:wrap}
+#amd .cv .det .dn{font-size:18px;font-weight:600;margin-right:2px}
+#amd .cv .det .dsub{padding:0 16px;color:var(--mf);margin-top:-6px}
+#amd .cv .sub{font-size:12px;font-weight:500;padding:0 16px;margin-bottom:-4px}
+#amd .cv .hlist{display:flex;flex-direction:column;padding:0 16px 12px;gap:4px}
+#amd .cv .hlist div{display:grid;grid-template-columns:96px 1fr;gap:10px}
+#amd .cv .t.dense th,#amd .cv .t.dense td{padding-left:8px;padding-right:8px}
+#amd .cv .t.dense th:first-child,#amd .cv .t.dense td:first-child{padding-left:16px}
+#amd .cv .t.dense th:last-child,#amd .cv .t.dense td:last-child{padding-right:16px}
+
+</style>
+<div id="amd">
+  <div class="ctl"></div>
+  <div class="stage"><div class="cv" aria-label="AlgoTrade window preview"></div></div>
+  <p class="note"></p>
+  <p class="note tail">Sample data only. Pick a state above; Window switches between the two screen sizes. Colours follow this chat’s light or dark theme for each theme role; the app itself uses the PrimeRMS theme unchanged.</p>
+</div>
+<script>
+(() => {
+  const root = document.getElementById('amd');
+  const IC = {"activity":"<path d=\"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2\"/>","arrow-left-right":"<path d=\"M8 3 4 7l4 4\"/><path d=\"M4 7h16\"/><path d=\"m16 21 4-4-4-4\"/><path d=\"M20 17H4\"/>","bell":"<path d=\"M10.268 21a2 2 0 0 0 3.464 0\"/><path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\"/>","cable":"<path d=\"M17 19a1 1 0 0 1-1-1v-2a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2a1 1 0 0 1-1 1z\"/><path d=\"M17 21v-2\"/><path d=\"M19 14V6.5a1 1 0 0 0-7 0v11a1 1 0 0 1-7 0V10\"/><path d=\"M21 21v-2\"/><path d=\"M3 5V3\"/><path d=\"M4 10a2 2 0 0 1-2-2V6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2a2 2 0 0 1-2 2z\"/><path d=\"M7 5V3\"/>","chart-candlestick":"<path d=\"M9 5v4\"/><rect width=\"4\" height=\"6\" x=\"7\" y=\"9\" rx=\"1\"/><path d=\"M9 15v2\"/><path d=\"M17 3v2\"/><rect width=\"4\" height=\"8\" x=\"15\" y=\"5\" rx=\"1\"/><path d=\"M17 13v3\"/><path d=\"M3 3v16a2 2 0 0 0 2 2h16\"/>","chart-line":"<path d=\"M3 3v16a2 2 0 0 0 2 2h16\"/><path d=\"m19 9-5 5-4-4-3 3\"/>","check":"<path d=\"M20 6 9 17l-5-5\"/>","chevron-down":"<path d=\"m6 9 6 6 6-6\"/>","chevron-right":"<path d=\"m9 18 6-6-6-6\"/>","circle-check":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m16 9-5.5 5.5L8 12\"/>","circle-dashed":"<path d=\"M10.1 2.182a10 10 0 0 1 3.8 0\"/><path d=\"M13.9 21.818a10 10 0 0 1-3.8 0\"/><path d=\"M17.609 3.721a10 10 0 0 1 2.69 2.7\"/><path d=\"M2.182 13.9a10 10 0 0 1 0-3.8\"/><path d=\"M20.279 17.609a10 10 0 0 1-2.7 2.69\"/><path d=\"M21.818 10.1a10 10 0 0 1 0 3.8\"/><path d=\"M3.721 6.391a10 10 0 0 1 2.7-2.69\"/><path d=\"M6.391 20.279a10 10 0 0 1-2.69-2.7\"/>","circle-plus":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M8 12h8\"/><path d=\"M12 8v8\"/>","circle-x":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m15 9-6 6\"/><path d=\"m9 9 6 6\"/>","clipboard-list":"<rect width=\"8\" height=\"4\" x=\"8\" y=\"2\" rx=\"1\" ry=\"1\"/><path d=\"M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2\"/><path d=\"M12 11h4\"/><path d=\"M12 16h4\"/><path d=\"M8 11h.01\"/><path d=\"M8 16h.01\"/>","ellipsis-vertical":"<circle cx=\"12\" cy=\"12\" r=\"1\"/><circle cx=\"12\" cy=\"5\" r=\"1\"/><circle cx=\"12\" cy=\"19\" r=\"1\"/>","flask-conical":"<path d=\"M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2\"/><path d=\"M6.453 15h11.094\"/><path d=\"M8.5 2h7\"/>","info":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 16v-4\"/><path d=\"M12 8h.01\"/>","layers":"<path d=\"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z\"/><path d=\"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12\"/><path d=\"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17\"/>","layout-dashboard":"<rect width=\"7\" height=\"9\" x=\"3\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"5\" x=\"14\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"9\" x=\"14\" y=\"12\" rx=\"1\"/><rect width=\"7\" height=\"5\" x=\"3\" y=\"16\" rx=\"1\"/>","list":"<path d=\"M3 5h.01\"/><path d=\"M3 12h.01\"/><path d=\"M3 19h.01\"/><path d=\"M8 5h13\"/><path d=\"M8 12h13\"/><path d=\"M8 19h13\"/>","notebook-pen":"<path d=\"M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4\"/><path d=\"M2 6h4\"/><path d=\"M2 10h4\"/><path d=\"M2 14h4\"/><path d=\"M2 18h4\"/><path d=\"M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z\"/>","panel-left-open":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M9 3v18\"/><path d=\"m14 9 3 3-3 3\"/>","plug-zap":"<path d=\"M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z\"/><path d=\"m2 22 3-3\"/><path d=\"M7.5 13.5 10 11\"/><path d=\"M10.5 16.5 13 14\"/><path d=\"m18 3-4 4h6l-4 4\"/>","rotate-cw":"<path d=\"M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8\"/><path d=\"M21 3v5h-5\"/>","scroll-text":"<path d=\"M15 12h-5\"/><path d=\"M15 8h-5\"/><path d=\"M19 17V5a2 2 0 0 0-2-2H4\"/><path d=\"M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3\"/>","search":"<path d=\"m21 21-4.34-4.34\"/><circle cx=\"11\" cy=\"11\" r=\"8\"/>","settings":"<path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>","settings-2":"<path d=\"M14 17H5\"/><path d=\"M19 7h-9\"/><circle cx=\"17\" cy=\"17\" r=\"3\"/><circle cx=\"7\" cy=\"7\" r=\"3\"/>","users":"<path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"/><path d=\"M16 3.128a4 4 0 0 1 0 7.744\"/><path d=\"M22 21v-2a4 4 0 0 0-3-3.87\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/>","webhook":"<path d=\"M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 0 1 2 17c.01-.7.2-1.4.57-2\"/><path d=\"m6 17 3.13-5.78c.53-.97.1-2.18-.5-3.1a4 4 0 1 1 6.89-4.06\"/><path d=\"m12 6 3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 0 8\"/>","workflow":"<rect width=\"8\" height=\"8\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M7 11v4a2 2 0 0 0 2 2h4\"/><rect width=\"8\" height=\"8\" x=\"13\" y=\"13\" rx=\"2\"/>","x":"<path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/>","key-round":"<path d=\"M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z\"/><circle cx=\"16.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"/>","server":"<rect width=\"20\" height=\"8\" x=\"2\" y=\"2\" rx=\"2\" ry=\"2\"/><rect width=\"20\" height=\"8\" x=\"2\" y=\"14\" rx=\"2\" ry=\"2\"/><line x1=\"6\" x2=\"6.01\" y1=\"6\" y2=\"6\"/><line x1=\"6\" x2=\"6.01\" y1=\"18\" y2=\"18\"/>","unplug":"<path d=\"m19 5 3-3\"/><path d=\"m2 22 3-3\"/><path d=\"M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z\"/><path d=\"M7.5 13.5 10 11\"/><path d=\"M10.5 16.5 13 14\"/><path d=\"m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z\"/>","refresh-cw":"<path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\"/><path d=\"M21 3v5h-5\"/><path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\"/><path d=\"M8 16H3v5\"/>","wifi-off":"<path d=\"M12 20h.01\"/><path d=\"M8.5 16.429a5 5 0 0 1 7 0\"/><path d=\"M5 12.859a10 10 0 0 1 5.17-2.69\"/><path d=\"M19 12.859a10 10 0 0 0-2.007-1.523\"/><path d=\"M2 8.82a15 15 0 0 1 4.177-2.643\"/><path d=\"M22 8.82a15 15 0 0 0-11.288-3.764\"/><path d=\"m2 2 20 20\"/>","pin":"<path d=\"M12 17v5\"/><path d=\"M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z\"/>","pin-off":"<path d=\"M12 17v5\"/><path d=\"M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89\"/><path d=\"m2 2 20 20\"/><path d=\"M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11\"/>","calendar-days":"<path d=\"M8 2v3\"/><path d=\"M16 2v3\"/><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"/><path d=\"M3 9h18\"/><path d=\"M8 13h.01\"/><path d=\"M12 13h.01\"/><path d=\"M16 13h.01\"/><path d=\"M8 17h.01\"/><path d=\"M12 17h.01\"/><path d=\"M16 17h.01\"/>","clock":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 6v6l4 2\"/>","lock":"<rect width=\"18\" height=\"11\" x=\"3\" y=\"11\" rx=\"2\" ry=\"2\"/><path d=\"M7 11V7a5 5 0 0 1 10 0v4\"/>","shield-check":"<path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\"/><path d=\"m9 12 2 2 4-4\"/>","download":"<path d=\"M12 15V3\"/><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><path d=\"m7 10 5 5 5-5\"/>","eye-off":"<path d=\"M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49\"/><path d=\"M14.084 14.158a3 3 0 0 1-4.242-4.242\"/><path d=\"M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143\"/><path d=\"m2 2 20 20\"/>","list-checks":"<path d=\"M13 5h8\"/><path d=\"M13 12h8\"/><path d=\"M13 19h8\"/><path d=\"m3 17 2 2 4-4\"/><path d=\"m3 7 2 2 4-4\"/>","octagon-x":"<path d=\"m15 9-6 6\"/><path d=\"M2.586 16.726A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2h6.624a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586z\"/><path d=\"m9 9 6 6\"/>","copy":"<rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\"/><path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\"/>","folder-open":"<path d=\"m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2\"/>","history":"<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/><path d=\"M3 3v5h5\"/><path d=\"M12 7v5l4 2\"/>","triangle-alert":"<path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\"/><path d=\"M12 9v4\"/><path d=\"M12 17h.01\"/>"};
+  const ic = (n, c = '') => IC[n] ? `<svg class="ic ${c}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>` : '';
+  const badge = (tone, text) => `<span class="badge ${tone}">${text}</span>`;
+  const btn = (label, icon = '', cls = '') => `<span class="btn ${cls}">${icon ? ic(icon, 's14') : ''}${label}</span>`;
+  const kv = (rows) => `<dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+  const card = (title, desc, body, aside = '') => `<section class="card"><div class="ch"><div class="ct">${title}</div>${desc ? `<div class="cd">${desc}</div>` : ''}${aside ? `<div class="ca">${aside}</div>` : ''}</div>${body}</section>`;
+  const pct = (n, max) => Math.min(100, Math.round((n / max) * 100));
+  const meter = (used, max, warn, most) => `<span class="meter${warn ? ' wa' : ''}"${most ? ` title="${used} in use (dark); up to ${most} on the busiest day (light)"` : ''}>${most ? `<b style="width:${pct(most, max)}%"></b>` : ''}<i style="width:${pct(used, max)}%"></i></span>`;
+  const GROUPS = [
+    { id: 'trading', label: 'Trading', icon: 'chart-candlestick' },
+    { id: 'records', label: 'Records', icon: 'history' },
+    { id: 'connections', label: 'Connections', icon: 'cable' },
+    { id: 'testing', label: 'Testing', icon: 'flask-conical' },
+    { id: 'settings', label: 'Settings', icon: 'settings-2' },
+  ];
+  const TICKS = {
+    live: [['NIFTY 50', '24,238.65', '+0.42%', 'pos'], ['SENSEX', '79,912.40', '+0.38%', 'pos']],
+  };
+  const S = { view: null, size: '1366', zoom: 'fit', mode: 'light' };
+
+    const VIEWS = [['ok', 'Connected'], ['setup', 'Not set up'], ['refused', 'Login refused'], ['reconnect', 'Reconnecting'], ['nolist', 'No list by 09:15'], ['kicked', 'Key used elsewhere'], ['closed', 'Market closed'], ['disconnect', 'Disconnect']];
+  const DATE = 'Mon 14 Dec 2026';
+  const LIGHT = {
+    ok: ['ok', 'circle-check', 'Data', 'Market Data: connected, prices fresh, today’s list in use'],
+    setup: ['off', 'circle-dashed', 'Data', 'Market Data: not set up'],
+    refused: ['off', 'circle-dashed', 'Data', 'Market Data: not set up (login refused)'],
+    reconnect: ['warn', 'triangle-alert', 'Data', 'Market Data: stream lost at 10:02:11 IST, reconnecting'],
+    nolist: ['bad', 'circle-x', 'Data', 'Market Data: no instrument list for today'],
+    kicked: ['bad', 'circle-x', 'Data', 'Market Data: stopped, another program is using the key'],
+    closed: ['ok', 'circle-check', 'Data', 'Market Data: connected, market closed, today’s list in use'],
+  };
+  const CLOCK = { ok: '11:24:31', setup: '11:24:31', refused: '11:25:10', reconnect: '10:02:52', nolist: '09:16:40', kicked: '10:41:30', closed: '16:05:12', disconnect: '11:24:31' };
+  // strike, CE LTP, CE last trade, PE LTP, PE last trade (made-up prices; the middle rows are the plan's example table)
+  const ROWS = [
+    [24050, 309.40, '11:24:29', 104.15, '11:24:30'],
+    [24100, 276.85, '11:24:31', 121.30, '11:24:28'],
+    [24150, 245.10, '11:24:31', 140.20, '11:24:31'],
+    [24200, 215.80, '11:24:30', 159.50, '11:24:31'],
+    [24250, 189.60, '11:24:31', 176.35, '11:24:31'],
+    [24300, 164.90, '11:24:31', 201.70, '11:24:30'],
+    [24350, 141.20, '11:24:29', 227.95, '11:24:31'],
+    [24400, 119.80, '11:24:27', 256.45, '11:24:25'],
+    [24450, 100.35, '11:24:30', 286.90, '11:23:12'],
+  ];
+  // NIFTY 50 and SENSEX per state: spot, change, change %; previous closes 24,137.25 and 79,610.25
+  const SPOT = {
+    ok: [[24238.65, 101.40, 0.42], [79912.40, 302.15, 0.38]],
+    reconnect: [[24231.20, 93.95, 0.39], [79880.45, 270.20, 0.34]],
+    nolist: [[24161.40, 24.15, 0.10], [79688.90, 78.65, 0.10]],
+    kicked: [[24229.75, 92.50, 0.38], [79870.05, 259.80, 0.33]],
+    closed: [[24244.90, 107.65, 0.45], [79951.80, 341.55, 0.43]],
+  };
+  const f2 = (n) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const shift = (t, kind) => kind === 'closed' ? '15:29:' + t.slice(6) : kind === 'reconnect' ? '10:02:0' + (Number(t.slice(7)) % 10) : kind === 'kicked' ? '10:41:0' + (Number(t.slice(7)) % 8) : t;
+
+  function header(v) {
+    const acts = v === 'setup' || v === 'refused' ? '' : `<div class="acts">${btn('Check now', 'list-checks')}${btn('Reconnect', 'refresh-cw')}<span class="ib sm" title="More: change keys, disconnect">${ic('ellipsis-vertical')}</span></div>`;
+    return `<div class="phd"><div><h1>Market Data</h1><div class="mf">Spot and option prices and the daily instrument list, from your Market Data provider.</div></div>${acts}</div>`;
+  }
+  function banner(v) {
+    if (v === 'reconnect') return `<div class="pban wa" role="status">${ic('triangle-alert')}<div><div class="bt">Stream lost at 10:02:11 IST: the server closed the connection. Reconnecting.</div><div class="bd">5 tries so far; the next at 10:03:12. Prices count as stale 60 s after their last update, and nothing new opens while they are stale. Data turns red at 10:03:11 if the stream is still down.</div></div>${btn('Try now', 'refresh-cw', 'sm')}</div>`;
+    if (v === 'nolist') return `<div class="pban" role="alert">${ic('circle-x')}<div><div class="bt">No instrument list for today. Nothing new opens until one passes its checks.</div><div class="bd">24 tries since 08:30 IST. The last, at 09:16:00, failed: the server answered 503 (service unavailable). Next try at 09:18:00. Positions already held can still be squared off.</div></div>${btn('Try now', 'download', 'sm')}</div>`;
+    if (v === 'kicked') return `<div class="pban" role="alert">${ic('circle-x')}<div><div class="bt">Stopped logging in at 10:41:07 IST: another program is using this Market Data key.</div><div class="bd">Another login ended our session 3 times in 10 minutes. Only one session is allowed per key, so close the other program (or the other copy of AlgoTrade), then press Reconnect. Prices are stale; nothing new opens.</div></div>${btn('Reconnect', 'refresh-cw', 'sm pri')}</div>`;
+    return '';
+  }
+  function connCards(v) {
+    const status = v === 'kicked' ? `${badge('er', 'Stopped')}<span class="mf">at 10:41:07</span>` : `${badge('ok', 'Logged in')}<span class="mf">since 08:25:01</span>`;
+    const sstatus = v === 'reconnect' ? `${badge('wa', 'Reconnecting')}<span class="mf">since 10:02:11</span>` : v === 'kicked' ? `${badge('er', 'Stopped')}<span class="mf">at 10:41:07</span>` : `${badge('ok', 'Connected')}<span class="mf">since ${v === 'ok' ? '10:02:12' : '08:25:03'}</span>`;
+    const conn = card('Connection', '', kv([
+      ['Status', status],
+      ['Provider', 'XTS'],
+      ['Server', '<span class="mono">https://xts.examplebroker.in</span>'],
+      ['Session', v === 'kicked' ? '<span class="er-t">ended by another login</span>' : 'valid until Tue 15 Dec, 08:25 IST'],
+      ['API access', 'until 29 Sep 2027'],
+      ['Key and secret', `${ic('lock', 's14')}in this computer’s key store`],
+    ]));
+    const lastTick = { ok: '11:24:31.482', reconnect: '10:02:11.077', nolist: '09:16:40.215', kicked: '10:41:07.630', closed: '15:30:00.912' }[v] || '11:24:31.482';
+    const stream = card('Stream', '', kv([
+      ['Status', sstatus],
+      ['Last tick', `<span class="mono">${lastTick}</span> IST`],
+      ['Last candle', v === 'closed' ? '<span class="mono">15:29</span> IST (NIFTY 50, 1 minute)' : v === 'reconnect' ? '<span class="mono">10:01</span> IST (NIFTY 50, 1 minute)' : v === 'kicked' ? '<span class="mono">10:40</span> IST (NIFTY 50, 1 minute)' : v === 'nolist' ? '<span class="mono">09:15</span> IST (NIFTY 50, 1 minute)' : '<span class="mono">11:23</span> IST (NIFTY 50, 1 minute)'],
+      ['Updates', v === 'ok' ? '<span class="mono">18,412</span> in the last minute' : v === 'nolist' ? '<span class="mono">61</span> in the last minute (spot only)' : v === 'closed' ? 'none since the close' : 'none since the stream stopped'],
+      ['Subscriptions', `<span class="mono">${v === 'nolist' ? 2 : 308}</span> in use${v === 'nolist' ? ' (spot only)' : ''}, up to <span class="mono">442</span> of <span class="mono">1,000</span>${meter(v === 'nolist' ? 2 : 308, 1000, false, 442)}`],
+      ['PC clock', 'within 1 s of the exchange'],
+    ]));
+    const list = v === 'nolist'
+      ? card('Today’s instrument list', '', kv([
+          ['Status', `${badge('er', 'Missing')}<span class="mf">retrying every 2 minutes</span>`],
+          ['Last good list', 'Fri 11 Dec 2026 (not used today)'],
+          ['Next try', '<span class="mono">09:18:00</span> IST'],
+          ['Index list', `${badge('ok', 'In use')}<span class="mf">spot prices stream</span>`],
+        ]))
+      : card('Today’s instrument list', '', kv([
+          ['Status', `${badge('ok', 'In use')}<span class="mf">downloaded 08:30:07</span>`],
+          ['Contracts', '<span class="mono">1,02,418</span> <span class="mf">(NSE F&amp;O 91,906 · BSE F&amp;O 10,512)</span>'],
+          ['Skipped rows', '<span class="mono">0</span>'],
+          ['Changes', '1 since Fri 11 Dec <span class="lnk">See Instruments</span>'],
+          ['Saved file', '<span class="mono">2026-12-14_xts.txt.gz</span> <span class="mf">3.1 MB</span>'],
+        ]));
+    return `<div class="g3">${conn}${stream}${list}</div>`;
+  }
+  function spotCard(v) {
+    const state = v === 'closed' ? badge('nt', 'Close') : v === 'kicked' ? badge('er', 'Stale') : v === 'reconnect' ? badge('wa', '41 s old') : badge('ok', 'Fresh');
+    const up = v === 'closed' ? '15:30:00' : v === 'kicked' ? '10:41:07' : v === 'reconnect' ? '10:02:11' : v === 'nolist' ? '09:16:40' : '11:24:31';
+    const [n50, sx] = SPOT[v];
+    const rows = [['NIFTY 50', 'NSE index', ...n50, 24137.25], ['SENSEX', 'BSE index', ...sx, 79610.25]];
+    const body = `<table class="t"><thead><tr><th>Instrument</th><th>Spot from</th><th class="r">Spot (₹)</th><th class="r">Change</th><th class="r">Previous close</th><th>Updated (IST)</th><th>State</th></tr></thead><tbody>${rows.map(([n, src, s, ch, pct, pc]) => `<tr${v === 'kicked' ? ' class="dim"' : ''}><td>${n}</td><td class="mf">${src}</td><td class="mono r">${f2(s)}</td><td class="mono r pos">+${f2(ch)} (+${pct.toFixed(2)}%)</td><td class="mono r">${f2(pc)}</td><td class="mono">${up}</td><td>${state}</td></tr>`).join('')}</tbody></table>`;
+    return card('Spot prices', 'The header shows NIFTY 50 and SENSEX; each picked instrument adds its own spot.', body);
+  }
+  function windowCard(v) {
+    if (v === 'nolist') return card('Option prices in the 4% window', '', `<div class="empty"><div class="em">${ic('list')}</div><div class="et">Waiting for today’s instrument list</div><div class="ed">Option prices stream once AlgoTrade knows today’s strikes and expiries. Spot prices already stream.</div></div>`);
+    const tabs = `<div class="tabs"><span class="tab on">Tue 22 Dec 2026 ${badge('ok', 'New trades today')}</span><span class="tab">Tue 15 Dec 2026 ${badge('wa', 'Expiring tomorrow')}</span></div>`;
+    const stale = v === 'kicked';
+    const rows = ROWS.map(([k, ce, ct, pe, pt]) => {
+      const ctS = shift(ct, v), ptS = shift(pt, v);
+      const peOld = k === 24450 && v === 'ok';
+      const dim = stale || peOld;
+      const diff = peOld || stale ? '<span class="ff">not used</span>' : f2(Math.abs(ce - pe));
+      const pick = k === 24250 && v !== 'closed' && v !== 'kicked';
+      const tag = peOld ? badge('nt', 'PE: no trade in 60 s') : stale ? badge('er', 'Stale') : pick ? badge('ok', 'Rules would choose') : '';
+      return `<tr class="${pick ? 'hl' : ''}${dim ? ' dim' : ''}"><td class="mono">${ctS}</td><td class="mono r">${f2(ce)}</td><td class="mono c st">${k}</td><td class="mono r">${f2(pe)}</td><td class="mono">${peOld ? '11:23:12' : ptS}</td><td class="mono r">${diff}</td><td>${tag}</td></tr>`;
+    }).join('');
+    const note = v === 'closed' ? '<div class="msg in mx">' + ic('clock') + '<div>Market closed: these are the day’s last trades. The rules choose nothing until 09:15 IST tomorrow.</div></div>'
+      : v === 'reconnect' ? '<div class="msg wa mx">' + ic('triangle-alert') + '<div>No updates since 10:02:11. These prices turn stale 60 s after their last trade; the strike choice then finds nothing.</div></div>'
+      : v === 'kicked' ? '<div class="msg mx">' + ic('circle-x') + '<div><b>No strike:</b> every price is older than 60 s.</div></div>' : '';
+    const body = `<div class="tbar"><span class="seg"><span class="on">NIFTY</span><span>SENSEX</span></span><span class="sp"></span><span class="mf">Calls and puts AlgoTrade streams for each picked instrument. Nothing is sent from here.</span></div>${tabs}<div class="info"><span>${v === 'closed' ? 'Close' : 'Spot'} <b class="mono">${f2(SPOT[v][0][0])}</b></span><span>ATM <b class="mono">24250</b></span><span>4% window <b class="mono">23300</b> to <b class="mono">25200</b></span><span>Streaming <b class="mono">23200</b> to <b class="mono">25300</b>: 43 strikes, 86 options</span></div>${note}<table class="t dense"><thead><tr><th>CE last trade</th><th class="r">CE LTP (₹)</th><th class="c">Strike</th><th class="r">PE LTP (₹)</th><th>PE last trade</th><th class="r">Difference (₹)</th><th></th></tr></thead><tbody>${rows}</tbody></table><div class="cf">Showing 9 of 43 strikes, nearest ATM. <span class="lnk">Show all</span><span class="sp"></span>A strike counts only if its call and put both traded in the last 60 s.</div>`;
+    return card('Option prices in the 4% window', '', body);
+  }
+  const LOGS = {
+    ok: [['11:02:40', 'Window moved: NIFTY', 'ATM 24200 to 24250: strike 25300 added, 23150 removed'], ['10:02:12', 'Stream connected', '308 subscriptions restored'], ['10:02:11', 'Stream lost', 'the server closed the connection; reconnecting in 1 s'], ['09:15:00', 'Market open', 'prices fresh'], ['08:30:08', 'Subscribed', 'NIFTY and SENSEX option windows: 306 options'], ['08:30:07', 'Instrument list downloaded', '1,02,418 contracts, 0 skipped, 1 change'], ['08:25:03', 'Stream connected', 'NIFTY 50 and SENSEX spot'], ['08:25:01', 'Logged in', 'session valid until Tue 15 Dec, 08:25 IST']],
+    reconnect: [['10:02:42', 'Reconnect failed (try 5)', 'connection refused; next try 10:03:12'], ['10:02:26', 'Reconnect failed (try 4)', 'connection refused'], ['10:02:18', 'Reconnect failed (try 3)', 'connection refused'], ['10:02:14', 'Reconnect failed (try 2)', 'connection refused'], ['10:02:12', 'Reconnect failed (try 1)', 'connection refused'], ['10:02:11', 'Stream lost', 'the server closed the connection'], ['09:15:00', 'Market open', 'prices fresh']],
+    nolist: [['09:16:00', 'List download failed', 'the server answered 503; next try 09:18:00'], ['09:15:00', 'No list by 09:15', 'nothing new opens until a list passes its checks; alert sent'], ['09:14:00', 'List download failed', 'the server answered 503'], ['08:31:00', 'List download failed', 'no answer within 60 s'], ['08:25:03', 'Stream connected', 'NIFTY 50 and SENSEX spot'], ['08:25:02', 'Index list downloaded', 'spot ids for NIFTY 50 and SENSEX'], ['08:25:01', 'Logged in', 'session valid until Tue 15 Dec, 08:25 IST']],
+    kicked: [['10:41:07', 'Stopped logging in', 'the 3rd ended session in 10 minutes; alert sent'], ['10:41:07', 'Session ended', 'another login used this key'], ['10:36:21', 'Logged in again', ''], ['10:36:20', 'Session ended', 'another login used this key'], ['10:31:53', 'Logged in again', ''], ['10:31:52', 'Session ended', 'another login used this key'], ['09:15:00', 'Market open', 'prices fresh']],
+    closed: [['15:30:00', 'Market closed', 'next open Tue 15 Dec, 09:15 IST; next login 08:25'], ['11:02:40', 'Window moved: NIFTY', 'ATM 24200 to 24250: strike 25300 added, 23150 removed'], ['09:15:00', 'Market open', 'prices fresh'], ['08:30:08', 'Subscribed', 'NIFTY and SENSEX option windows: 306 options'], ['08:30:07', 'Instrument list downloaded', '1,02,418 contracts, 0 skipped, 1 change'], ['08:25:03', 'Stream connected', 'NIFTY 50 and SENSEX spot'], ['08:25:01', 'Logged in', 'session valid until Tue 15 Dec, 08:25 IST']],
+  };
+  function logCard(v) {
+    const rows = LOGS[v] || LOGS.ok;
+    return card('Connection log', 'Today, newest first. Every login, drop, reconnect and list result.', `<table class="t dense"><thead><tr><th>Time (IST)</th><th>Event</th><th>Detail</th></tr></thead><tbody>${rows.map(([t, e, d]) => `<tr><td class="mono">${t}</td><td>${e}</td><td class="mf">${d}</td></tr>`).join('')}</tbody></table>`);
+  }
+  function setup(v) {
+    const err = v === 'refused';
+    const inp = (val, ph, icon, extra = '') => `<div class="inp${err && icon === 'lock' ? ' err' : ''}">${icon ? ic(icon, 's14') : ''}${val ? `<span class="${icon === 'lock' ? '' : 'mono'}">${val}</span>` : `<span class="phx">${ph}</span>`}${extra}</div>`;
+    const form = `<div class="form">
+      <div class="fld"><label>Provider</label><div class="inp" style="max-width:220px"><span>XTS</span><span class="end">${ic('chevron-down', 's14')}</span></div><div class="help">More providers can be added later.</div></div>
+      <div class="fld"><label>Server address</label>${inp(err ? 'https://xts.examplebroker.in' : '', 'https://your-broker-server', 'server')}<div class="help">From your broker, with the Market Data API keys.</div></div>
+      <div class="fld"><label>API key</label>${inp(err ? '7f21c0d94b3e18aa' : '', 'App key', 'key-round')}</div>
+      <div class="fld"><label>Secret</label>${inp(err ? '••••••••••••' : '', 'Secret key', 'lock', `<span class="end">${ic('eye-off', 's14')}</span>`)}</div>
+      ${err ? `<div class="msg">${ic('circle-x')}<div><b>Login refused.</b> The server said: “Invalid appKey or secretKey”. Nothing was saved. <span class="mf">Trace id <span class="mono">9c41e2a07b5d4f18</span></span></div></div>` : ''}
+      <div class="frow">${btn('Test and connect', 'plug-zap', 'pri')}<span class="mf">Logs in first; keeps the key and secret only if the login works.</span></div>
+      <div class="msg in">${ic('shield-check')}<div>The key and secret are kept in this computer’s key store (Windows Credential Manager or Linux Secret Service). They are never written to a file, the database, a log or a screen.</div></div>
+    </div>`;
+    const next = card('What happens next', '', `<ol class="steps"><li>AlgoTrade logs in and starts the price stream.</li><li>It downloads today’s instrument list: lot sizes, freeze quantities, strikes and expiry dates.</li><li>You pick the instruments to trade on the Instruments page; their prices start streaming.</li><li>From then on it logs in at 08:25 and downloads the list at 08:30 IST on each trading day by itself.</li></ol>`);
+    return `<div class="g2e">${card('Set up Market Data', 'Enter the Market Data API details your broker gave you.', form)}${next}</div>`;
+  }
+  function dialog() {
+    return `<div class="scrim"></div><div class="modal" role="dialog" aria-label="Disconnect Market Data"><h2>Disconnect Market Data?</h2><div>Strategy runs open nothing new without prices, and the 2 picked instruments stop streaming. AlgoTrade logs out of the server now and logs in again at 08:25 IST on the next trading day, or when you press Connect.</div><div class="mfoot">${btn('Cancel')}${btn('Disconnect', 'unplug', 'dan')}</div></div>`;
+  }
+  function pageCtx(v) {
+    const base = v === 'disconnect' ? 'ok' : v;
+    const none = v === 'setup' || v === 'refused';
+    let page;
+    if (none) page = `<div class="pg">${header(v)}${setup(v)}</div>`;
+    else page = `<div class="pg">${header(v)}${banner(base)}${connCards(base)}${spotCard(base)}${windowCard(base)}${logCard(base)}</div>`;
+    const tk = (st) => SPOT[st].map(([sp, , pct], i) => [i ? 'SENSEX' : 'NIFTY 50', f2(sp), '+' + pct.toFixed(2) + '%', 'pos']);
+    const tick = none ? 'none'
+      : base === 'kicked' ? { rows: tk('kicked'), note: 'stale since 10:41:07', title: 'Prices stopped updating at 10:41:07 IST' }
+      : base === 'reconnect' ? { rows: tk('reconnect'), note: '41 s ago', title: 'No updates since 10:02:11 IST' }
+      : base === 'closed' ? { rows: tk('closed'), note: 'Close', title: 'Market closed: closing prices' }
+      : { rows: tk(base) };
+    const latest = { ok: '<span class="mf">Latest</span><span>11:02:40 IST · NIFTY window moved, ATM 24250</span>', setup: '<span class="mf">No Market Data events yet</span>', refused: '<span class="er-t">' + ic('circle-x', 's14') + 'Market Data login refused at 11:25:09 IST</span>', reconnect: '<span class="wa-t">Market Data stream lost at 10:02:11 IST, reconnecting</span>', nolist: '<span class="er-t">' + ic('circle-x', 's14') + 'No instrument list for today (09:15)</span>', kicked: '<span class="er-t">' + ic('circle-x', 's14') + 'Market Data stopped: key used by another program</span>', closed: '<span class="mf">Latest</span><span>15:30:00 IST · market closed</span>' }[base];
+    const notes = {
+      ok: 'Monday 14 Dec 2026 is the trading day before NIFTY’s Tue 15 Dec expiry, so new NIFTY trades use 22 Dec and the 15 Dec contracts stream too (rule P4). All prices and keys are made-up samples.',
+      setup: 'First visit: nothing is kept until “Test and connect” logs in successfully.',
+      refused: 'A wrong key or secret: the reason from the server, a trace id, and nothing saved.',
+      reconnect: 'The stream dropped 41 s ago. Data is amber; it turns red at 60 s, when prices also count as stale.',
+      nolist: 'No list passed by 09:15: Data is red, an alert went out, and nothing new opens today until a list passes.',
+      kicked: 'Only one session per key: after a third ended session in 10 minutes AlgoTrade stops logging in and asks you to close the other program.',
+      closed: 'After 15:30: closing prices; the session lasts until 08:25 tomorrow, when AlgoTrade logs in again.',
+      disconnect: 'Disconnect asks first, because runs open nothing new without prices.',
+    };
+    return { clock: CLOCK[v], date: DATE, data: LIGHT[base], tickers: tick, page, over: v === 'disconnect' ? dialog() : '', latest, active: 'Market Data', note: notes[v] };
+  }
+
+  S.view = VIEWS[0][0];
+  const chips = (key, items) => items.map(([v, l]) => `<button class="chip" data-${key}="${v}">${l}</button>`).join('');
+  root.querySelector('.ctl').innerHTML =
+    `<div class="grp"><span class="l">State</span>${chips('view', VIEWS)}</div>` +
+    `<div class="grp"><span class="l">Window</span>${chips('size', [['1366', '1366 × 768'], ['1920', '1920 × 1080']])}</div>` +
+    `<div class="grp"><span class="l">Zoom</span>${chips('zoom', [['fit', 'Fit'], ['100', '100%']])}</div>`;
+
+  const light = (cls, icon, label, title) => `<span class="lt ${cls}" title="${title}">${ic(icon)}<span>${label}</span></span>`;
+  function rail() {
+    return `<aside class="rail" aria-label="Pages"><div class="mark" title="AlgoTrade">${ic('chart-candlestick')}</div><nav class="groups">${GROUPS.map((g) => `<div class="gb${g.id === 'connections' ? ' on' : ''}" title="${g.label}"><span class="pill">${ic(g.icon)}</span><span class="gl">${g.label}</span></div>`).join('')}</nav><div class="foot"><span class="ib sm" title="Show page names">${ic('panel-left-open')}</span></div></aside>`;
+  }
+  function tickers(kind) {
+    const names = ['NIFTY 50', 'SENSEX'];
+    if (kind === 'none') return `<div class="tick" title="Prices start once Market Data is set up">${names.map((n) => `<span class="tl">${n}</span><span class="tv no">No feed</span>`).join('')}</div>`;
+    const rows = kind.rows || TICKS.live;
+    return `<div class="tick" title="${kind.title || 'Spot prices from Market Data'}">${rows.map(([n, v, c, tone]) => `<span class="tl">${n}</span><span class="tv mono">${v}</span><span class="tc mono ${tone}">${c}</span>`).join('')}${kind.note ? `<span class="ago">${kind.note}</span>` : ''}</div>`;
+  }
+  function topbar(c) {
+    return `<header class="tb">${tickers(c.tickers)}<span class="sp"></span>
+      <span class="ib" title="Search pages and actions (Ctrl K)">${ic('search')}</span>
+      <span class="acct" title="Client accounts are added in Connections (a later step)">${ic('users', 's14')}<span>No client account</span>${ic('chevron-down', 's14 chev')}</span>
+      <span class="lights">${light(...c.data)}${light('off', 'circle-dashed', 'Broker', 'Broker: no client account yet')}${light('ok', 'circle-check', 'TradingView', 'TradingView: listening on 127.0.0.1:8443')}</span>
+      <span class="paper" title="Paper trading: orders are simulated and none goes to the broker">PAPER</span>
+      <span class="ib" title="Menu">${ic('ellipsis-vertical')}</span></header>`;
+  }
+  function statusbar(c) {
+    return `<footer class="sb">${c.latest}<span class="sp"></span><span>${c.date}</span><span class="mono">${c.clock} IST</span><span class="ib xs" title="About this copy">${ic('info')}</span></footer>`;
+  }
+  function render() {
+    const c = pageCtx(S.view);
+    const cv = root.querySelector('.cv');
+    cv.dataset.mode = S.mode;
+    cv.innerHTML = `<div class="app">${rail()}<div class="col">${topbar(c)}<main class="panel" aria-label="${c.active}"><div class="pgs">${c.page}</div></main>${statusbar(c)}</div>${c.over || ''}</div>`;
+    root.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === S.view)));
+    root.querySelectorAll('[data-size]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.size === S.size)));
+    root.querySelectorAll('[data-zoom]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.zoom === S.zoom)));
+    root.querySelector('.note').innerHTML = c.note || '';
+    fit();
+  }
+  function fit() {
+    const W = S.size === '1920' ? 1920 : 1366, H = S.size === '1920' ? 1080 : 768;
+    const stage = root.querySelector('.stage'), cv = root.querySelector('.cv');
+    cv.style.width = W + 'px';
+    cv.style.height = H + 'px';
+    if (S.zoom === 'fit') {
+      const s = Math.min(1, (stage.clientWidth || W) / W);
+      cv.style.transform = `scale(${s})`;
+      stage.style.height = Math.ceil(H * s) + 'px';
+      stage.classList.remove('real');
+    } else {
+      cv.style.transform = 'none';
+      stage.style.height = 'auto';
+      stage.classList.add('real');
+    }
+  }
+  function detectMode() {
+    const p = document.createElement('span');
+    p.style.color = 'var(--text-primary)';
+    root.appendChild(p);
+    const col = getComputedStyle(p).color;
+    p.remove();
+    const n = (col.match(/-?[\d.]+/g) || []).map(Number);
+    let lum = 0;
+    if (/^rgb/.test(col)) lum = (0.2126 * n[0] + 0.7152 * n[1] + 0.0722 * n[2]) / 255;
+    else if (/^color\(/.test(col)) lum = 0.2126 * n[0] + 0.7152 * n[1] + 0.0722 * n[2];
+    else if (n.length) lum = n[0] > 1 ? n[0] / 100 : n[0];
+    S.mode = lum > 0.5 ? 'dark' : 'light';
+  }
+  root.addEventListener('click', (e) => {
+    const b = e.target.closest('button.chip');
+    if (!b) return;
+    if (b.dataset.view) S.view = b.dataset.view;
+    if (b.dataset.size) S.size = b.dataset.size;
+    if (b.dataset.zoom) S.zoom = b.dataset.zoom;
+    render();
+  });
+  if (window.ResizeObserver) new ResizeObserver(() => fit()).observe(root.querySelector('.stage'));
+  detectMode();
+  render();
+  if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { detectMode(); render(); });
+})();
+
+</script>
+</body>
+</html>

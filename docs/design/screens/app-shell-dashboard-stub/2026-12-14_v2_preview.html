@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>App shell and Dashboard: approved preview v2 (2026-12-14), ALG-5 header tickers, Data light and Market Data signal</title>
+<!-- The chat widget took these light-theme colours from its host page; they are set here so the file opens on its own. -->
+<style>:root{--text-primary:#1f1f1f;--text-secondary:#5f6368;--text-muted:#80868b;--text-accent:#1967d2;--text-success:#188038;--text-warning:#b06000;--text-danger:#d93025;--border:#dadce0;--surface-1:#ffffff;--surface-0:#f8f9fa}body{margin:16px;background:#fff}</style>
+</head>
+<body>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.3.0/latin-400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.3.0/latin-500.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.3.0/latin-600.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/roboto-mono@5.3.0/latin-400.css">
+<style>
+#adb{font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:var(--text-primary);font-size:13px;line-height:1.45}
+#adb *{box-sizing:border-box}
+#adb svg.ic{width:16px;height:16px;flex:none;display:inline-block;vertical-align:middle}
+#adb svg.ic *{fill:none!important;stroke:currentColor!important}
+#adb svg.s12{width:12px;height:12px}#adb svg.s14{width:14px;height:14px}
+#adb .ctl{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:0 0 8px}
+#adb .ctl.try{margin:8px 0 0}
+#adb .grp{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+#adb .l{color:var(--text-secondary);font-size:12px;margin-right:2px}
+#adb button.chip{font:inherit;font-size:12px;line-height:1.3;padding:3px 9px;border-radius:999px;border:1px solid var(--border);background:transparent;color:var(--text-secondary);cursor:pointer;margin:0}
+#adb button.chip:hover{color:var(--text-primary)}
+#adb button.chip[aria-pressed=true]{background:color-mix(in srgb,var(--text-accent) 14%,transparent);border-color:color-mix(in srgb,var(--text-accent) 55%,transparent);color:var(--text-primary)}
+#adb .stage{position:relative;overflow:hidden;border-radius:10px;border:1px solid var(--border)}
+#adb .stage.real{overflow:auto}
+#adb .note{margin:8px 0 0;color:var(--text-secondary);font-size:12px}
+/* the app window: theme roles mapped onto this chat's colours */
+#adb .cv{--fg:var(--text-primary);--mf:var(--text-secondary);--ff:var(--text-muted);--pr:var(--text-accent);--ok:var(--text-success);--wa:var(--text-warning);--er:var(--text-danger);--bd:var(--border);
+ --card:var(--surface-1);--page:color-mix(in srgb,var(--text-primary) 4%,var(--surface-1));--ground:color-mix(in srgb,var(--text-primary) 10%,var(--surface-1));
+ --mut:color-mix(in srgb,var(--text-primary) 7%,var(--surface-1));--edge:color-mix(in srgb,var(--text-primary) 45%,transparent);--pfg:var(--surface-1);
+ --hov:color-mix(in srgb,var(--text-primary) 8%,transparent);--scrim:color-mix(in srgb,var(--text-primary) 22%,transparent);--lookL:var(--surface-1);--lookD:var(--text-primary);
+ --ring:color-mix(in srgb,var(--text-primary) 11%,transparent);--shadow:color-mix(in srgb,var(--text-primary) 16%,transparent);
+ position:relative;transform-origin:0 0;overflow:hidden;font-size:12px;line-height:1.5;color:var(--fg);background:var(--ground);display:flex}
+#adb .cv[data-mode=dark]{--card:color-mix(in srgb,var(--text-primary) 8%,var(--surface-1));--page:color-mix(in srgb,var(--text-primary) 4%,var(--surface-1));--ground:var(--surface-1);
+ --mut:color-mix(in srgb,var(--text-primary) 12%,var(--surface-1));--scrim:color-mix(in srgb,var(--surface-1) 62%,transparent);--lookL:var(--text-primary);--lookD:var(--surface-1);--shadow:color-mix(in srgb,var(--surface-1) 70%,transparent)}
+#adb .cv .mono{font-family:'Roboto Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums slashed-zero}
+#adb .cv .mf{color:var(--mf)}#adb .cv .ff{color:var(--ff)}
+#adb .cv .sp{flex:1}
+#adb .cv .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+#adb .cv .app{display:flex;width:100%;height:100%;position:relative}
+#adb .cv .mark{width:32px;height:32px;border-radius:9px;background:var(--pr);color:var(--pfg);display:flex;align-items:center;justify-content:center;flex:none}
+#adb .cv .mark svg.ic{width:20px;height:20px}
+#adb .cv .ib{width:32px;height:32px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;color:var(--fg);cursor:pointer;flex:none;position:relative}
+#adb .cv .ib:hover,#adb .cv .ib.act{background:var(--hov)}
+#adb .cv .ib.sm{width:28px;height:28px}
+#adb .cv .ib.xs{width:20px;height:20px;border-radius:4px}#adb .cv .ib.xs svg.ic{width:12px;height:12px}
+/* sidebar: rail and full list */
+#adb .cv .rail{width:66px;flex:none;display:flex;flex-direction:column;align-items:center;padding:8px 0;position:relative;z-index:5}
+#adb .cv .groups{margin:auto 0;display:flex;flex-direction:column;gap:14px;width:100%}
+#adb .cv .gb{display:flex;flex-direction:column;align-items:center;gap:4px;padding:4px 0;cursor:pointer;position:relative}
+#adb .cv .pill{width:48px;height:28px;border-radius:999px;display:flex;align-items:center;justify-content:center;color:var(--fg)}
+#adb .cv .pill svg.ic{width:20px;height:20px}
+#adb .cv .gb:hover .pill,#adb .cv .gb.open .pill{background:var(--hov)}
+#adb .cv .gb.on .pill{background:var(--pr);color:var(--pfg)}
+#adb .cv .gl{font-size:10.2px;line-height:1.2;color:var(--fg)}
+#adb .cv .gb.on .gl{color:var(--pr);font-weight:500}
+#adb .cv .full{width:256px;flex:none;display:flex;flex-direction:column;padding:8px;gap:8px}
+#adb .cv .brand{display:flex;align-items:center;gap:8px;padding:4px}
+#adb .cv .bn{display:grid;line-height:1.25}#adb .cv .bn b{font-size:14px;font-weight:500}#adb .cv .bn small{font-size:12px;color:var(--mf)}
+#adb .cv .glist{flex:1;overflow:hidden;display:flex;flex-direction:column;gap:1px}
+#adb .cv .gh{display:flex;align-items:center;height:28px;padding:0 8px;color:var(--mf);margin-top:6px}
+#adb .cv .gh svg.ic{margin-left:auto;width:14px;height:14px}
+#adb .cv .mi{height:30px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:6px;white-space:nowrap;position:relative;cursor:default}
+#adb .cv .mi.pg{height:28px}
+#adb .cv .mi:hover,#adb .cv .mi.hl{background:var(--hov)}
+#adb .cv .mi.on,#adb .cv .mi.on:hover{background:var(--pr);color:var(--pfg)}
+#adb .cv .mi.dis{opacity:.5}
+#adb .cv .mi.er{color:var(--er)}
+#adb .cv .mi .k{margin-left:auto;color:var(--mf);font-size:11px}
+#adb .cv .mh{padding:6px 8px 3px;font-size:11px;color:var(--mf)}
+#adb .cv .sep{height:1px;background:var(--bd);margin:4px -4px}
+#adb .cv .tip{position:absolute;left:calc(100% + 8px);top:50%;transform:translateY(-50%);background:var(--fg);color:var(--card);font-size:11px;padding:3px 8px;border-radius:6px;white-space:nowrap;z-index:40;opacity:1}
+#adb .cv .foot{padding:4px}#adb .cv .foot.f{padding:0}
+/* top bar */
+#adb .cv .col{flex:1;min-width:0;display:flex;flex-direction:column}
+#adb .cv .tb{height:40px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px;position:relative;z-index:6}
+#adb .cv .tick{display:flex;gap:6px;align-items:baseline;white-space:nowrap}
+#adb .cv .tick .tl{color:var(--mf)}#adb .cv .tick .tv{color:var(--ff);margin-right:14px}
+#adb .cv .acct{height:28px;width:180px;display:flex;align-items:center;gap:6px;padding:0 8px;border:1px solid var(--bd);border-radius:6px;color:var(--mf);opacity:.75}
+#adb .cv .acct .chev{margin-left:auto}
+#adb .cv .lights{display:flex;gap:2px}
+#adb .cv .lt{height:28px;display:inline-flex;align-items:center;gap:5px;padding:0 7px;border-radius:6px;cursor:default}
+#adb .cv .lt:hover{background:var(--hov)}
+#adb .cv .lt svg.ic{width:14px;height:14px}
+#adb .cv .lt.ok svg.ic{color:var(--ok)}#adb .cv .lt.off svg.ic{color:var(--ff)}#adb .cv .lt.warn svg.ic{color:var(--wa)}#adb .cv .lt.bad svg.ic{color:var(--er)}
+#adb .cv .paper{height:26px;display:inline-flex;align-items:center;padding:0 12px;border:1.5px dashed var(--edge);border-radius:6px;background:var(--mut);font-weight:600;letter-spacing:.08em;font-size:12px;color:var(--fg)}
+#adb .cv .paper.sm{height:22px;padding:0 8px;font-size:11px}
+#adb .cv .lat{position:relative;border-radius:8px;outline:1.5px dashed var(--pr);outline-offset:3px;display:inline-flex}
+#adb .cv .lat:after{content:attr(data-l);position:absolute;top:calc(100% + 7px);left:50%;transform:translateX(-50%);font-size:10.5px;color:var(--pr);white-space:nowrap;background:var(--card);padding:1px 6px;border-radius:4px}
+#adb .cv .ph{height:28px;display:inline-flex;align-items:center;gap:6px;padding:0 10px;border:1.5px dashed var(--pr);border-radius:6px;color:var(--pr);font-size:11px;white-space:nowrap;flex:none}
+#adb .cv .ph.stop{margin-left:12px}
+#adb .cv .ph.s{height:20px;padding:0 8px;font-size:10.5px}
+#adb .cv .mw{position:relative;display:inline-flex}
+/* page panel */
+#adb .cv .panel{flex:1;min-height:0;margin-right:8px;border-radius:14px;background:var(--page);overflow:hidden;display:flex;flex-direction:column}
+#adb .cv .scroll{flex:1;min-height:0;overflow:hidden}
+#adb .cv .dash{max-width:1280px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:16px}
+#adb .cv .sig{display:flex;flex-wrap:wrap;gap:6px}
+#adb .cv .sbtn{height:24px;display:inline-flex;align-items:center;gap:6px;padding:0 3px 0 8px;border:1px solid var(--bd);border-radius:6px;background:var(--card);cursor:default}
+#adb .cv .badge{height:18px;display:inline-flex;align-items:center;padding:0 8px;border-radius:999px;font-size:10px;font-weight:500;white-space:nowrap;line-height:1}
+#adb .cv .badge.ok{background:color-mix(in srgb,var(--ok) 13%,transparent);color:var(--ok)}
+#adb .cv .badge.wa{background:color-mix(in srgb,var(--wa) 13%,transparent);color:var(--wa)}
+#adb .cv .badge.er{background:color-mix(in srgb,var(--er) 11%,transparent);color:var(--er)}
+#adb .cv .badge.nt{background:color-mix(in srgb,var(--fg) 8%,transparent);color:var(--fg)}
+#adb .cv .card{background:var(--card);border-radius:10px;box-shadow:0 0 0 1px var(--ring);padding:16px 0 4px;display:flex;flex-direction:column;gap:12px}
+#adb .cv .ch{padding:0 16px;display:grid;grid-template-columns:1fr auto;gap:3px 16px}
+#adb .cv .ct{font-size:14px;font-weight:500}
+#adb .cv .cd{color:var(--mf);grid-column:1}
+#adb .cv .ca{grid-row:1/3;grid-column:2;display:flex;gap:14px;align-items:center;color:var(--mf)}
+#adb .cv .ca .mono{color:var(--fg)}
+#adb .cv .wa-t{color:var(--wa)}#adb .cv .er-t{color:var(--er);display:inline-flex;align-items:center;gap:5px}
+#adb .cv table.t{width:100%;border-collapse:collapse;font-size:12px}
+#adb .cv .t th{font-weight:500;color:var(--mf);text-align:left;height:30px;padding:0 10px;border-bottom:1px solid var(--bd);white-space:nowrap;background:transparent}
+#adb .cv .t td{height:31px;padding:0 10px;border-bottom:1px solid var(--bd);white-space:nowrap;background:transparent}
+#adb .cv .t th:first-child,#adb .cv .t td:first-child{padding-left:16px}
+#adb .cv .t th:last-child,#adb .cv .t td:last-child{padding-right:16px}
+#adb .cv .t tr:last-child td{border-bottom:none}
+#adb .cv .t .r{text-align:right}
+#adb .cv .t.stale tbody{opacity:.62}
+#adb .cv .t tr.rej td:nth-child(2),#adb .cv .t tr.rej td:nth-child(3),#adb .cv .t tr.rej td:nth-child(4),#adb .cv .t tr.rej td:nth-child(5){color:var(--mf)}
+#adb .cv .side.long{color:var(--ok);font-weight:500}#adb .cv .side.short{color:var(--er);font-weight:500}#adb .cv .side.flat{color:var(--mf);font-weight:500}
+#adb .cv tr.rej .side{color:var(--mf)}
+#adb .cv .why{color:var(--mf);margin-left:7px}
+#adb .cv .did{color:var(--pr);cursor:default}
+#adb .cv tr.flash td{animation:atfl 1.8s ease-out}
+@keyframes atfl{from{background:color-mix(in srgb,var(--pr) 22%,transparent)}to{background:transparent}}
+#adb .cv .sk{background:color-mix(in srgb,var(--fg) 9%,transparent);border-radius:6px;animation:adbu 1.6s ease-in-out infinite}
+#adb .cv .skr{display:flex;flex-direction:column;gap:1px;padding:4px 16px 12px}
+@keyframes adbu{50%{opacity:.45}}
+#adb .cv .empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:44px 16px 52px;text-align:center}
+#adb .cv .em{width:40px;height:40px;border-radius:10px;background:color-mix(in srgb,var(--fg) 7%,transparent);display:flex;align-items:center;justify-content:center}
+#adb .cv .et{font-size:14px;font-weight:500}#adb .cv .ed{color:var(--mf);max-width:430px}
+#adb .cv .phc{display:flex;gap:10px;align-items:center;padding:14px 16px;border:1.5px dashed var(--pr);border-radius:10px;color:var(--pr)}
+/* status bar */
+#adb .cv .sb{height:28px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px;white-space:nowrap;position:relative;z-index:6}
+/* banner, buttons */
+#adb .cv .ban{margin:0 8px 8px 0;border-radius:10px;border:1px solid color-mix(in srgb,var(--er) 35%,transparent);background:var(--card);color:var(--er);padding:10px 12px;display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:start}
+#adb .cv .ban .bt{font-weight:500}#adb .cv .ban .bd{color:color-mix(in srgb,var(--er) 80%,var(--fg))}
+#adb .cv .btn{height:28px;display:inline-flex;align-items:center;gap:5px;padding:0 10px;border-radius:6px;border:1px solid var(--bd);background:var(--card);color:var(--fg);font-weight:500;cursor:default;white-space:nowrap}
+#adb .cv .btn.sm{height:24px;padding:0 8px}
+#adb .cv .btn.pri{background:var(--pr);color:var(--pfg);border-color:transparent}
+#adb .cv .btn.gh{border-color:transparent;background:transparent}
+/* overlays */
+#adb .cv .scrim{position:absolute;inset:0;background:var(--scrim);z-index:20}
+#adb .cv .pop{position:absolute;z-index:30;background:var(--card);color:var(--fg);border-radius:10px;box-shadow:0 0 0 1px var(--ring),0 10px 28px var(--shadow);padding:4px;text-align:left}
+#adb .cv .gp{left:calc(100% + 2px);top:-4px;width:224px;cursor:default}
+#adb .cv .am{right:0;top:38px;width:248px}
+#adb .cv .ab{right:6px;bottom:32px;width:470px;padding:12px;white-space:normal}
+#adb .cv .ab-h{display:flex;flex-direction:column;gap:2px;margin-bottom:10px}
+#adb .cv dl{display:grid;grid-template-columns:110px 1fr;gap:5px 10px;margin:0}
+#adb .cv dt{color:var(--mf);margin:0}#adb .cv dd{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:flex;align-items:center;gap:6px}
+#adb .cv .ab-f{display:flex;justify-content:flex-end;margin-top:12px}
+#adb .cv .dlg{position:absolute;z-index:30;left:50%;top:96px;transform:translateX(-50%);width:560px;background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--ring),0 16px 40px var(--shadow);overflow:hidden}
+#adb .cv .si{height:44px;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid var(--bd);font-size:13px}
+#adb .cv .sl{padding:4px}
+#adb .cv .sf{padding:8px 14px;border-top:1px solid var(--bd);font-size:11px}
+#adb .cv .sheet{position:absolute;top:0;right:0;bottom:0;width:384px;background:var(--card);z-index:30;box-shadow:0 0 0 1px var(--ring),-8px 0 28px var(--shadow);display:flex;flex-direction:column}
+#adb .cv .sh-h{padding:16px;display:flex;flex-direction:column;gap:2px;position:relative}
+#adb .cv .sh-t{font-size:14px;font-weight:500}
+#adb .cv .x{position:absolute;right:10px;top:10px}
+#adb .cv .sh-b{padding:0 16px 16px;display:flex;flex-direction:column;gap:14px;overflow:hidden}
+#adb .cv .fl{font-weight:500;margin-bottom:6px}
+#adb .cv .fh{color:var(--mf);font-size:11px;margin-top:5px}
+#adb .cv .sel{height:28px;border:1px solid var(--bd);border-radius:6px;display:flex;align-items:center;padding:0 8px;justify-content:space-between}
+#adb .cv .tiles{display:grid;gap:6px}
+#adb .cv .tile{height:28px;border:1px solid var(--bd);border-radius:6px;display:flex;align-items:center;justify-content:center}
+#adb .cv .tile.on{border-color:var(--pr);background:color-mix(in srgb,var(--pr) 10%,transparent);color:var(--pr);font-weight:500}
+#adb .cv .modes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+#adb .cv .mode{border:1px solid var(--bd);border-radius:8px;padding:6px;display:flex;flex-direction:column;gap:6px}
+#adb .cv .mode.on{border-color:var(--pr);box-shadow:0 0 0 1px var(--pr)}
+#adb .cv .look{height:44px;border-radius:6px;overflow:hidden;display:flex;box-shadow:0 0 0 1px var(--ring)}
+#adb .cv .lh{flex:1;padding:7px 6px;display:flex;flex-direction:column;gap:5px}
+#adb .cv .lh.l{background:var(--lookL)}#adb .cv .lh.d{background:var(--lookD)}
+#adb .cv .bar{height:5px;border-radius:3px;display:block}
+#adb .cv .lh.l .bar{background:color-mix(in srgb,var(--lookD) 22%,transparent)}#adb .cv .lh.d .bar{background:color-mix(in srgb,var(--lookL) 35%,transparent)}
+#adb .cv .mr{display:flex;align-items:center;gap:6px}
+#adb .cv .radio{width:14px;height:14px;border-radius:50%;border:1px solid var(--edge);display:inline-flex;align-items:center;justify-content:center;flex:none}
+#adb .cv .radio.on{border-color:var(--pr)}#adb .cv .radio.on:after{content:'';width:7px;height:7px;border-radius:50%;background:var(--pr)}
+/* startup failure */
+#adb .cv .fail{flex:1;display:flex;align-items:center;justify-content:center}
+#adb .cv .fcard{width:620px;background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--ring),0 10px 30px var(--shadow);padding:22px 24px;display:flex;flex-direction:column;gap:16px}
+#adb .cv .fhd{display:flex;align-items:center;gap:10px;font-size:14px}#adb .cv .fhd b{font-weight:500}
+#adb .cv .fhd .mark{width:28px;height:28px;border-radius:8px}#adb .cv .fhd .mark svg.ic{width:17px;height:17px}
+#adb .cv .ftitle{font-size:18px;font-weight:600;margin-bottom:2px}
+#adb .cv .checks{display:flex;flex-direction:column;border:1px solid var(--bd);border-radius:8px;overflow:hidden}
+#adb .cv .chk{display:grid;grid-template-columns:18px 112px 1fr;gap:8px;padding:9px 12px;border-bottom:1px solid var(--bd);align-items:start}
+#adb .cv .chk:last-child{border-bottom:none}
+#adb .cv .chk svg.ic{margin-top:1px}
+#adb .cv .chk.ok svg.ic{color:var(--ok)}#adb .cv .chk.bad svg.ic{color:var(--er)}#adb .cv .chk.skip svg.ic{color:var(--ff)}
+#adb .cv .chk.bad{background:color-mix(in srgb,var(--er) 7%,transparent)}#adb .cv .chk.bad .cdt{color:var(--er)}
+#adb .cv .chk.skip .cdt{color:var(--mf)}
+#adb .cv .cn{font-weight:500}
+#adb .cv .fkv{grid-template-columns:80px 1fr}
+#adb .cv .fact{display:flex;gap:8px;align-items:center}
+#adb .cv .toast{position:absolute;right:16px;bottom:40px;z-index:50;background:var(--card);border-radius:10px;box-shadow:0 0 0 1px var(--ring),0 10px 28px var(--shadow);padding:10px 12px;display:flex;gap:10px;width:400px;border-left:4px solid var(--er)}
+#adb .cv .toast>svg.ic{color:var(--er);margin-top:2px}
+@media (prefers-reduced-motion:reduce){#adb .cv .sk,#adb .cv tr.flash td{animation:none}}
+#adb .cv .tick .tv.live{color:var(--fg);margin-right:0}#adb .cv .tick .tc{margin-right:14px}#adb .cv .tick .ago{color:var(--ff);margin-right:14px}#adb .cv .pos{color:var(--ok)}
+</style>
+<div id="adb">
+  <div class="ctl" id="adb-ctl"></div>
+  <div class="stage"><div class="cv" aria-label="AlgoTrade window preview"></div></div>
+  <div class="ctl try"><span class="l">Try it</span><button class="chip" data-try="next">Next candle's alert</button><button class="chip" data-try="dup">Same alert again</button><button class="chip" data-try="rej">Wrong secret code</button></div>
+  <p class="note">ALG-5 changes only the header tickers, the Data light and the “Market Data” signal on the Dashboard; switch their state with the Market Data chips. Everything else is the approved Dashboard preview (v1, 14 Dec 2026) with its sample data: inside the window you can still click the page groups, search, the menu (three dots) and the (i) in the status bar. Colours follow this chat’s light or dark theme for each theme role; the app itself uses the PrimeRMS theme unchanged.</p>
+</div>
+<script>
+(() => {
+  const root = document.getElementById('adb');
+  const IC = {"activity":"<path d=\"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2\"/>","arrow-left-right":"<path d=\"M8 3 4 7l4 4\"/><path d=\"M4 7h16\"/><path d=\"m16 21 4-4-4-4\"/><path d=\"M20 17H4\"/>","bell":"<path d=\"M10.268 21a2 2 0 0 0 3.464 0\"/><path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\"/>","cable":"<path d=\"M17 19a1 1 0 0 1-1-1v-2a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2a1 1 0 0 1-1 1z\"/><path d=\"M17 21v-2\"/><path d=\"M19 14V6.5a1 1 0 0 0-7 0v11a1 1 0 0 1-7 0V10\"/><path d=\"M21 21v-2\"/><path d=\"M3 5V3\"/><path d=\"M4 10a2 2 0 0 1-2-2V6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2a2 2 0 0 1-2 2z\"/><path d=\"M7 5V3\"/>","chart-candlestick":"<path d=\"M9 5v4\"/><rect width=\"4\" height=\"6\" x=\"7\" y=\"9\" rx=\"1\"/><path d=\"M9 15v2\"/><path d=\"M17 3v2\"/><rect width=\"4\" height=\"8\" x=\"15\" y=\"5\" rx=\"1\"/><path d=\"M17 13v3\"/><path d=\"M3 3v16a2 2 0 0 0 2 2h16\"/>","chart-line":"<path d=\"M3 3v16a2 2 0 0 0 2 2h16\"/><path d=\"m19 9-5 5-4-4-3 3\"/>","check":"<path d=\"M20 6 9 17l-5-5\"/>","chevron-down":"<path d=\"m6 9 6 6 6-6\"/>","circle-check":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m16 9-5.5 5.5L8 12\"/>","circle-dashed":"<path d=\"M10.1 2.182a10 10 0 0 1 3.8 0\"/><path d=\"M13.9 21.818a10 10 0 0 1-3.8 0\"/><path d=\"M17.609 3.721a10 10 0 0 1 2.69 2.7\"/><path d=\"M2.182 13.9a10 10 0 0 1 0-3.8\"/><path d=\"M20.279 17.609a10 10 0 0 1-2.7 2.69\"/><path d=\"M21.818 10.1a10 10 0 0 1 0 3.8\"/><path d=\"M3.721 6.391a10 10 0 0 1 2.7-2.69\"/><path d=\"M6.391 20.279a10 10 0 0 1-2.69-2.7\"/>","circle-plus":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M8 12h8\"/><path d=\"M12 8v8\"/>","circle-x":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m15 9-6 6\"/><path d=\"m9 9 6 6\"/>","clipboard-list":"<rect width=\"8\" height=\"4\" x=\"8\" y=\"2\" rx=\"1\" ry=\"1\"/><path d=\"M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2\"/><path d=\"M12 11h4\"/><path d=\"M12 16h4\"/><path d=\"M8 11h.01\"/><path d=\"M8 16h.01\"/>","copy":"<rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\"/><path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\"/>","ellipsis-vertical":"<circle cx=\"12\" cy=\"12\" r=\"1\"/><circle cx=\"12\" cy=\"5\" r=\"1\"/><circle cx=\"12\" cy=\"19\" r=\"1\"/>","flask-conical":"<path d=\"M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2\"/><path d=\"M6.453 15h11.094\"/><path d=\"M8.5 2h7\"/>","folder-open":"<path d=\"m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2\"/>","group":"<path d=\"M3 7V5c0-1.1.9-2 2-2h2\"/><path d=\"M17 3h2c1.1 0 2 .9 2 2v2\"/><path d=\"M21 17v2c0 1.1-.9 2-2 2h-2\"/><path d=\"M7 21H5c-1.1 0-2-.9-2-2v-2\"/><rect width=\"7\" height=\"5\" x=\"7\" y=\"7\" rx=\"1\"/><rect width=\"7\" height=\"5\" x=\"10\" y=\"12\" rx=\"1\"/>","history":"<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/><path d=\"M3 3v5h5\"/><path d=\"M12 7v5l4 2\"/>","inbox":"<polyline points=\"22 12 16 12 14 15 10 15 8 12 2 12\"/><path d=\"M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z\"/>","info":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 16v-4\"/><path d=\"M12 8h.01\"/>","keyboard":"<path d=\"M10 8h.01\"/><path d=\"M12 12h.01\"/><path d=\"M14 8h.01\"/><path d=\"M16 12h.01\"/><path d=\"M18 8h.01\"/><path d=\"M6 8h.01\"/><path d=\"M7 16h10\"/><path d=\"M8 12h.01\"/><rect width=\"20\" height=\"16\" x=\"2\" y=\"4\" rx=\"2\"/>","layers":"<path d=\"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z\"/><path d=\"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12\"/><path d=\"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17\"/>","layout-dashboard":"<rect width=\"7\" height=\"9\" x=\"3\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"5\" x=\"14\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"9\" x=\"14\" y=\"12\" rx=\"1\"/><rect width=\"7\" height=\"5\" x=\"3\" y=\"16\" rx=\"1\"/>","list":"<path d=\"M3 5h.01\"/><path d=\"M3 12h.01\"/><path d=\"M3 19h.01\"/><path d=\"M8 5h13\"/><path d=\"M8 12h13\"/><path d=\"M8 19h13\"/>","menu":"<path d=\"M4 5h16\"/><path d=\"M4 12h16\"/><path d=\"M4 19h16\"/>","notebook-pen":"<path d=\"M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4\"/><path d=\"M2 6h4\"/><path d=\"M2 10h4\"/><path d=\"M2 14h4\"/><path d=\"M2 18h4\"/><path d=\"M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z\"/>","octagon-x":"<path d=\"m15 9-6 6\"/><path d=\"M2.586 16.726A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2h6.624a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586z\"/><path d=\"m9 9 6 6\"/>","palette":"<path d=\"M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z\"/><circle cx=\"13.5\" cy=\"6.5\" r=\".5\" fill=\"currentColor\"/><circle cx=\"17.5\" cy=\"10.5\" r=\".5\" fill=\"currentColor\"/><circle cx=\"6.5\" cy=\"12.5\" r=\".5\" fill=\"currentColor\"/><circle cx=\"8.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"/>","panel-left-close":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M9 3v18\"/><path d=\"m16 15-3-3 3-3\"/>","panel-left-open":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M9 3v18\"/><path d=\"m14 9 3 3-3 3\"/>","plug-zap":"<path d=\"M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z\"/><path d=\"m2 22 3-3\"/><path d=\"M7.5 13.5 10 11\"/><path d=\"M10.5 16.5 13 14\"/><path d=\"m18 3-4 4h6l-4 4\"/>","power":"<path d=\"M12 2v10\"/><path d=\"M18.4 6.6a9 9 0 1 1-12.77.04\"/>","rotate-cw":"<path d=\"M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8\"/><path d=\"M21 3v5h-5\"/>","scroll-text":"<path d=\"M15 12h-5\"/><path d=\"M15 8h-5\"/><path d=\"M19 17V5a2 2 0 0 0-2-2H4\"/><path d=\"M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3\"/>","search":"<path d=\"m21 21-4.34-4.34\"/><circle cx=\"11\" cy=\"11\" r=\"8\"/>","settings":"<path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>","settings-2":"<path d=\"M14 17H5\"/><path d=\"M19 7h-9\"/><circle cx=\"17\" cy=\"17\" r=\"3\"/><circle cx=\"7\" cy=\"7\" r=\"3\"/>","sun":"<circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M12 2v2\"/><path d=\"M12 20v2\"/><path d=\"m4.93 4.93 1.41 1.41\"/><path d=\"m17.66 17.66 1.41 1.41\"/><path d=\"M2 12h2\"/><path d=\"M20 12h2\"/><path d=\"m6.34 17.66-1.41 1.41\"/><path d=\"m19.07 4.93-1.41 1.41\"/>","triangle-alert":"<path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\"/><path d=\"M12 9v4\"/><path d=\"M12 17h.01\"/>","users":"<path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"/><path d=\"M16 3.128a4 4 0 0 1 0 7.744\"/><path d=\"M22 21v-2a4 4 0 0 0-3-3.87\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/>","view":"<path d=\"M21 17v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2\"/><path d=\"M21 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v2\"/><circle cx=\"12\" cy=\"12\" r=\"1\"/><path d=\"M18.944 12.33a1 1 0 0 0 0-.66 7.5 7.5 0 0 0-13.888 0 1 1 0 0 0 0 .66 7.5 7.5 0 0 0 13.888 0\"/>","webhook":"<path d=\"M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 0 1 2 17c.01-.7.2-1.4.57-2\"/><path d=\"m6 17 3.13-5.78c.53-.97.1-2.18-.5-3.1a4 4 0 1 1 6.89-4.06\"/><path d=\"m12 6 3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 0 8\"/>","workflow":"<rect width=\"8\" height=\"8\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M7 11v4a2 2 0 0 0 2 2h4\"/><rect width=\"8\" height=\"8\" x=\"13\" y=\"13\" rx=\"2\"/>","x":"<path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/>"};
+  const ic = (n, c = '') => IC[n] ? `<svg class="ic ${c}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>` : '';
+  const pad = (n) => String(n).padStart(2, '0');
+  const hms = (t) => `${pad(Math.floor(t / 3600000))}:${pad(Math.floor((t % 3600000) / 60000))}:${pad(Math.floor((t % 60000) / 1000))}`;
+  const hm = (t) => `${pad(Math.floor(t / 3600000))}:${pad(Math.floor((t % 3600000) / 60000))}`;
+  const ms3 = (t) => String(t % 1000).padStart(3, '0');
+  const at = (h, m, s, ms = 0) => ((h * 60 + m) * 60 + s) * 1000 + ms;
+
+  const GROUPS = [
+    { id: 'trading', label: 'Trading', icon: 'chart-candlestick', pages: [['Dashboard', 'layout-dashboard', 1], ['Running strategies', 'activity'], ['New strategy run', 'circle-plus'], ['Strategies', 'workflow'], ['Positions', 'layers'], ['Orders', 'clipboard-list'], ['Trades', 'arrow-left-right']] },
+    { id: 'records', label: 'Records', icon: 'history', pages: [['Trade history', 'history'], ['Logs and alerts', 'scroll-text']] },
+    { id: 'connections', label: 'Connections', icon: 'cable', pages: [['TradingView alerts', 'webhook'], ['Market Data', 'chart-line'], ['Interactive API', 'plug-zap'], ['Client accounts', 'users'], ['Instruments', 'list']] },
+    { id: 'testing', label: 'Testing', icon: 'flask-conical', pages: [['Paper trading', 'notebook-pen']] },
+    { id: 'settings', label: 'Settings', icon: 'settings-2', pages: [['Settings', 'settings']] },
+  ];
+  const VIEWS = [['run', 'Alerts arriving'], ['empty', 'First start'], ['loading', 'Loading'], ['dblost', 'Database lost'], ['fail', 'Startup failed'], ['full', 'Page list'], ['group', 'Page group'], ['search', 'Search'], ['menu', 'App menu'], ['appearance', 'Appearance'], ['about', 'About this copy']];
+  const NEXT_SIDES = ['Long', 'Long', 'Short', 'Short', 'Short', 'Flat', 'Long', 'Long'];
+
+  function seed() {
+    const sides = ['Short', 'Short', 'Short', 'Flat', 'Long', 'Long', 'Long', 'Long', 'Long', 'Long'];
+    const ms = [94, 118, 87, 131, 102, 76, 143, 91, 87, 112];
+    const took = [4, 2, 3, 3, 2, 3, 2, 3, 2, 3];
+    const rows = [];
+    for (let i = 0; i < 10; i++) rows.push({ rx: at(11, 15 + i, 5, ms[i]), side: sides[i], candle: at(11, 14 + i, 0), res: 'none', d: 'D-' + (1037 + i), took: took[i] + ' ms' });
+    rows.push({ rx: at(11, 22, 9, 640), side: 'Long', candle: at(11, 21, 0), res: 'dup', ref: 'D-1044', took: '1 ms' });
+    rows.push({ rx: at(11, 19, 47, 902), side: 'Long', candle: at(11, 18, 0), res: 'rej', took: '<1 ms' });
+    return rows.sort((a, b) => b.rx - a.rx);
+  }
+  const S = { view: 'run', group: 'trading', size: '1366', zoom: 'fit', later: false, md: 'ok', rows: seed(), first: [], nextD: 1047, seq: 0, clock: at(11, 24, 31), flash: null, toast: false, mode: 'light' };
+  const list = () => (S.view === 'empty' ? S.first : S.rows);
+  const lostAt = () => S.rows[0].rx - (S.rows[0].rx % 1000) + 35000;
+
+  // ---------- controls ----------
+  const chips = (key, items) => items.map(([v, l]) => `<button class="chip" data-${key}="${v}">${l}</button>`).join('');
+  root.querySelector('#adb-ctl').innerHTML =
+    `<div class="grp"><span class="l">Screen</span>${chips('view', VIEWS)}</div>` +
+    `<div class="grp"><span class="l">Market Data</span>${chips('md', [['ok', 'Connected'], ['warn', 'Reconnecting'], ['bad', 'No list by 09:15'], ['off', 'Not set up']])}</div>` +
+    `<div class="grp"><span class="l">Window</span>${chips('size', [['1366', '1366 × 768'], ['1920', '1920 × 1080']])}</div>` +
+    `<div class="grp"><span class="l">Zoom</span>${chips('zoom', [['fit', 'Fit'], ['100', '100%']])}</div>` +
+    `<div class="grp"><button class="chip" data-later="1">Show where later parts go</button></div>`;
+
+  // ---------- window parts ----------
+  const light = (cls, icon, label, title) => `<span class="lt ${cls}" title="${title}">${ic(icon)}<span>${label}</span></span>`;
+
+  function rail() {
+    return `<aside class="rail" aria-label="Pages"><div class="mark" title="AlgoTrade">${ic('chart-candlestick')}</div><nav class="groups">${GROUPS.map((g) => {
+      const open = S.view === 'group' && S.group === g.id;
+      return `<div class="gb${g.id === 'trading' ? ' on' : ''}${open ? ' open' : ''}" data-go="${open ? 'run' : 'group:' + g.id}"><span class="pill">${ic(g.icon)}</span><span class="gl">${g.label}</span>${open ? groupPop(g) : ''}</div>`;
+    }).join('')}</nav><div class="foot"><span class="ib sm" data-go="full" title="Show page names">${ic('panel-left-open')}</span></div></aside>`;
+  }
+  function groupPop(g) {
+    const tipAt = g.pages.findIndex((p) => !p[2]);
+    return `<div class="pop gp"><div class="mh">${g.label}</div>${g.pages.map((p, i) => `<div class="mi pg${p[0] === 'Dashboard' ? ' on' : ''}${p[2] ? '' : ' dis'}">${ic(p[1])}<span>${p[0]}</span>${i === tipAt ? '<span class="tip">Not built yet</span>' : ''}</div>`).join('')}</div>`;
+  }
+  function sideFull() {
+    return `<aside class="full" aria-label="Pages"><div class="brand"><div class="mark">${ic('chart-candlestick')}</div><div class="bn"><b>AlgoTrade</b><small>Version 0.1.0</small></div></div><div class="glist">${GROUPS.map((g) => `<div class="gh">${g.label}${ic('chevron-down')}</div>${g.pages.map((p) => `<div class="mi pg${p[0] === 'Dashboard' ? ' on' : ''}${p[2] ? '' : ' dis'}" title="${p[2] ? '' : 'Not built yet'}">${ic(p[1])}<span>${p[0]}</span></div>`).join('')}`).join('')}</div><div class="foot f"><span class="mi" data-go="run">${ic('panel-left-close')}<span>Show icons only</span></span></div></aside>`;
+  }
+  // ALG-5: the header tickers, the Data light and the Dashboard signal follow Market Data
+  const LIVE = [['NIFTY 50', '24,238.65', '+0.42%'], ['SENSEX', '79,912.40', '+0.38%']];
+  function mdTicker() {
+    if (S.md === 'off') return '<div class="tick" title="Prices start once Market Data is set up"><span class="tl">NIFTY 50</span><span class="tv">No feed</span><span class="tl">SENSEX</span><span class="tv">No feed</span></div>';
+    const note = S.md === 'warn' ? '<span class="ago">reconnecting</span>' : '';
+    return `<div class="tick" title="Spot prices from Market Data">${LIVE.map(([n, v, c]) => `<span class="tl">${n}</span><span class="tv live mono">${v}</span><span class="tc mono pos">${c}</span>`).join('')}${note}</div>`;
+  }
+  function mdLight() {
+    return {
+      ok: ['ok', 'circle-check', 'Market Data: connected, prices fresh, today’s list in use'],
+      warn: ['warn', 'triangle-alert', 'Market Data: stream lost at 11:24:12 IST, reconnecting'],
+      bad: ['bad', 'circle-x', 'Market Data: no instrument list for today'],
+      off: ['off', 'circle-dashed', 'Market Data: not set up'],
+    }[S.md];
+  }
+  function mdSig() {
+    return {
+      ok: [`Fresh ·&nbsp;<span class="mono" id="adb-mdt">${hms(S.clock)}</span>`, 'ok', 'Connected; time of the last price update (IST). Today’s instrument list is in use.'],
+      warn: ['Reconnecting ·&nbsp;<span class="mono">11:24:12</span>', 'wa', 'Stream lost at 11:24:12 IST; reconnecting. Prices count as stale 60 s after their last update.'],
+      bad: ['No list today', 'er', 'No instrument list by 09:15: nothing new opens until one passes its checks.'],
+      off: ['Not set up', 'nt', 'Set up in Connections > Market Data'],
+    }[S.md];
+  }
+  function topbar() {
+    const v = S.view, L = S.later;
+    const last = S.rows.find((r) => r.res === 'none');
+    const tv = v === 'dblost' ? ['warn', 'triangle-alert', 'TradingView: refusing alerts, the database is not reachable'] : ['ok', 'circle-check', `TradingView: listening on 127.0.0.1:8443; last alert ${last ? hms(last.rx) : 'none'} IST`];
+    return `<header class="tb">
+      ${mdTicker()}
+      <span class="sp"></span>
+      <span class="ib${v === 'search' ? ' act' : ''}" data-go="search" title="Search pages and actions (Ctrl K)">${ic('search')}</span>
+      <span class="acct" title="Client accounts are added in Connections (not built yet)">${ic('users', 's14')}<span>No client account</span>${ic('chevron-down', 's14 chev')}</span>
+      <span class="lights">${light(mdLight()[0], mdLight()[1], 'Data', mdLight()[2])}${light('off', 'circle-dashed', 'Broker', 'Broker: no client account yet')}${light(tv[0], tv[1], 'TradingView', tv[2])}</span>
+      <span class="${L ? 'lat' : ''}" data-l="Live switch goes here"><span class="paper" title="Paper trading: orders are simulated and none goes to the broker">PAPER</span></span>
+      ${L ? `<span class="ph">${ic('bell', 's14')}Alerts bell</span>` : ''}
+      <span class="mw"><span class="ib${v === 'menu' ? ' act' : ''}" data-go="${v === 'menu' ? 'run' : 'menu'}" title="Menu">${ic('ellipsis-vertical')}</span>${v === 'menu' ? appMenu() : ''}</span>
+      ${L ? `<span class="ph stop">${ic('octagon-x', 's14')}Stop new orders</span>` : ''}
+    </header>`;
+  }
+  function appMenu() {
+    return `<div class="pop am"><div class="mi" data-go="appearance">${ic('palette')}<span>Appearance</span></div><div class="mi">${ic('check')}<span>Status bar</span></div><div class="mi">${ic('keyboard')}<span>Keyboard shortcuts</span><span class="k">F1</span></div><div class="sep"></div><div class="mi" data-go="about">${ic('info')}<span>About this copy</span></div><div class="sep"></div><div class="mi er">${ic('power')}<span>Quit AlgoTrade</span><span class="k">Ctrl Q</span></div></div>`;
+  }
+  function banner() {
+    const la = lostAt();
+    const n = 5 - (Math.floor((S.clock - la) / 1000) % 5);
+    return `<div class="ban" role="alert">${ic('circle-x')}<div><div class="bt">Database not reachable since ${hms(la)} IST</div><div class="bd">New alerts are refused until it is back, so nothing can be traded. Each refused alert is written to the app log. <span id="adb-rt">Retrying in ${n} s.</span></div></div><span class="btn sm">${ic('rotate-cw', 's12')}Retry now</span></div>`;
+  }
+  const sig = (name, [word, tone, title]) => `<span class="sbtn" title="${title}">${name}<span class="badge ${tone}">${word}</span></span>`;
+  function signals() {
+    const lost = S.view === 'dblost';
+    return `<div class="sig" role="group" aria-label="Health">${sig('Database', lost ? ['Down', 'er', 'Not reachable since ' + hms(lostAt()) + ' IST'] : ['Up', 'ok', 'PostgreSQL 18.7 on 127.0.0.1:54329'])}${sig('Alert receiver', lost ? ['Refusing alerts', 'wa', 'Alerts are refused until the database is back'] : ['Listening', 'ok', '127.0.0.1:8443/hooks/tradingview'])}${sig('Market Data', mdSig())}${sig('Interactive API', ['Not set up', 'nt', 'Set up in Connections (not built yet)'])}</div>`;
+  }
+  function row(r, i) {
+    const res = r.res === 'none' ? '<span class="badge nt">No action</span><span class="why">no strategy runs yet</span>'
+      : r.res === 'dup' ? `<span class="badge wa">Ignored</span><span class="why">same candle as ${r.ref}</span>`
+      : '<span class="badge er">Rejected</span><span class="why">wrong secret code</span>';
+    return `<tr class="${i === 0 && S.flash === r.rx ? 'flash' : ''}${r.res === 'rej' ? ' rej' : ''}"><td class="mono">${hms(r.rx)}.${ms3(r.rx)}</td><td>DEMO</td><td>NIFTY</td><td><span class="side ${r.side.toLowerCase()}">${r.side}</span></td><td class="mono">${hm(r.candle)}</td><td>${res}</td><td class="mono">${r.d ? `<span class="did" title="Opens the whole chain in Logs and alerts (later)">${r.d}</span>` : '<span class="ff">none</span>'}</td><td class="mono r">${r.took}</td></tr>`;
+  }
+  function alertsCard() {
+    const rows = list(), stale = S.view === 'dblost';
+    const n = (k) => rows.filter((r) => r.res === k).length;
+    const desc = stale ? `<span class="wa-t">Not updating since ${hms(lostAt())} IST: the database is not reachable.</span>`
+      : rows.length ? 'Today, newest first. There are no strategy runs yet, so every accepted alert ends in No action.'
+      : 'Every alert that reaches AlgoTrade shows here, with what was decided.';
+    const counts = rows.length ? `<span><span class="mono">${n('none')}</span> accepted</span><span><span class="mono">${n('dup')}</span> ignored</span><span><span class="mono">${n('rej')}</span> rejected</span>` : '';
+    const body = rows.length
+      ? `<table class="t${stale ? ' stale' : ''}"><thead><tr><th>Received (IST)</th><th>Strategy</th><th>Instrument</th><th>Side</th><th>Candle (IST)</th><th>Result</th><th>Decision</th><th class="r">Handled in</th></tr></thead><tbody>${rows.slice(0, 16).map(row).join('')}</tbody></table>`
+      : `<div class="empty"><div class="em">${ic('inbox')}</div><div class="et">No alerts yet</div><div class="ed">Alerts show here the moment they arrive, each with its decision. AlgoTrade is listening on <span class="mono">127.0.0.1:8443</span>.</div></div>`;
+    return `<section class="card"><div class="ch"><div class="ct">Alerts and decisions</div><div class="cd">${desc}</div><div class="ca">${counts}</div></div>${body}</section>`;
+  }
+  function dashboard() {
+    if (S.view === 'loading')
+      return `<div class="dash" aria-busy="true"><div class="sk" style="height:24px;width:520px"></div><section class="card"><div class="ch"><div class="sk" style="height:16px;width:180px"></div><div class="sk" style="height:12px;width:420px;grid-column:1"></div></div><div class="skr">${'<div class="sk" style="height:30px"></div>'.repeat(9)}</div></section></div>`;
+    const later = S.later ? `<div class="phc">${ic('layout-dashboard', 's14')}<span>Later briefs fill the Dashboard: the setup checklist on first launch, strategy runs with P&amp;L, today's schedule (09:16 hedge sell, 13:30 roll on expiry day, 15:15 hedge buy) and recent events.</span></div>` : '';
+    return `<div class="dash"><h1 class="sr">Dashboard</h1>${signals()}${alertsCard()}${later}</div>`;
+  }
+  function statusbar() {
+    const v = S.view, L = S.later;
+    let left;
+    if (v === 'dblost') left = `<span class="er-t">${ic('circle-x', 's14')}Database not reachable since ${hms(lostAt())} IST</span>`;
+    else {
+      const r = list()[0];
+      left = r ? `<span class="mf">Latest</span><span>${hms(r.rx)} IST · ${r.res === 'none' ? `alert DEMO NIFTY ${r.side}, no action` : r.res === 'dup' ? 'alert ignored, same candle again' : 'alert rejected, wrong secret code'}${r.d ? ` · <span class="mono">${r.d}</span>` : ''}</span>` : '<span class="mf">No events yet</span>';
+    }
+    return `<footer class="sb">${L ? `<span class="ph s">${ic('scroll-text', 's12')}Live log</span>` : ''}${left}<span class="sp"></span>${L ? '<span class="ph s">Next scheduled action · Market state</span>' : ''}<span>Mon 14 Dec 2026</span><span class="mono" id="adb-clk">${hms(S.clock)} IST</span><span class="ib xs${v === 'about' ? ' act' : ''}" data-go="${v === 'about' ? 'run' : 'about'}" title="About this copy">${ic('info')}</span>${v === 'about' ? aboutPop() : ''}</footer>`;
+  }
+  function aboutPop() {
+    const kv = [['Version', '0.1.0, development build'], ['Commit', '7f3c2e1'], ['Built', '14 Dec 2026, 12:10 IST'], ['Trading mode', 'PAPER'], ['Database', 'PostgreSQL 18.7 on 127.0.0.1:54329'], ['Alert receiver', '127.0.0.1:8443/hooks/tradingview'], ['Settings file', '~/.local/share/AlgoTrade/algotrade.toml'], ['Log folder', '~/.local/share/AlgoTrade/logs']];
+    return `<div class="pop ab"><div class="ab-h"><b>About this copy</b><span class="mf">Copy these details with the trace id when you report a problem.</span></div><dl>${kv.map(([k, val]) => `<dt>${k}</dt><dd class="${['Commit', 'Database', 'Alert receiver', 'Settings file', 'Log folder'].includes(k) ? 'mono' : ''}">${val}</dd>`).join('')}</dl><div class="ab-f"><span class="btn sm">${ic('copy', 's12')}Copy details</span></div></div>`;
+  }
+  function searchDlg() {
+    const item = (icon, label, keys, hl) => `<div class="mi${hl ? ' hl' : ''}">${ic(icon)}<span>${label}</span>${keys ? `<span class="k">${keys}</span>` : ''}</div>`;
+    return `<div class="dlg"><div class="si">${ic('search')}<span class="ff">Search pages and actions</span></div><div class="sl"><div class="mh">Pages</div>${item('layout-dashboard', 'Dashboard', 'Ctrl 1', true)}<div class="mh">Actions</div>${item('palette', 'Appearance')}${item('sun', 'Switch light or dark', 'Ctrl Shift L')}${item('panel-left-open', 'Show or hide the page list', 'Ctrl B')}${item('keyboard', 'Keyboard shortcuts', 'F1')}${item('info', 'About this copy')}${item('power', 'Quit AlgoTrade', 'Ctrl Q')}</div><div class="sf ff">Pages join the search as they are built.</div></div>`;
+  }
+  function sheet() {
+    const tiles = (opts, on) => `<div class="tiles" style="grid-template-columns:repeat(${opts.length},1fr)">${opts.map((o) => `<span class="tile${o === on ? ' on' : ''}">${o}</span>`).join('')}</div>`;
+    const sel = (val) => `<span class="sel"><span>${val}</span>${ic('chevron-down', 's14')}</span>`;
+    const f = (label, ctl, hint) => `<div><div class="fl">${label}</div>${ctl}${hint ? `<div class="fh">${hint}</div>` : ''}</div>`;
+    const mode = (label, looks, on) => `<div class="mode${on ? ' on' : ''}"><div class="look">${looks.map((l) => `<div class="lh ${l}"><span class="bar" style="width:72%"></span><span class="bar" style="width:46%"></span></div>`).join('')}</div><div class="mr"><span class="radio${on ? ' on' : ''}"></span>${label}</div></div>`;
+    return `<aside class="sheet"><div class="sh-h"><div class="sh-t">Appearance</div><div class="mf">Changes apply at once.</div><span class="ib sm x" data-go="run" title="Close">${ic('x')}</span></div><div class="sh-b">${f('Mode', `<div class="modes">${mode('Light', ['l'], false)}${mode('Dark', ['d'], false)}${mode('Follow system', ['l', 'd'], true)}</div>`)}${f('Font', sel('Inter'), 'Words: labels, names and headings.')}${f('Figures font', sel('Roboto Mono'), 'Numbers, prices and ids; always lined up in columns.')}${f('Font size', sel('12 px'), 'Text only; controls and rows keep their size. Normal is 12 px.')}${f('UI scale', tiles(['90%', '100%', '110%', '125%'], '100%'), 'Everything: text, controls, rows and spacing.')}${f('Row size', sel('Medium'), 'Grid rows on every page (Ctrl −, Ctrl 0, Ctrl =).')}${f('Sidebar', tiles(['Icons', 'Full', 'Hidden'], 'Icons'), 'Ctrl B shows or hides it.')}${f('Sidebar icons', tiles(['Centre', 'Top'], 'Centre'), 'Where the group icons sit while the sidebar shows icons.')}</div></aside>`;
+  }
+  function failScreen() {
+    const chk = (cls, icon, name, detail) => `<div class="chk ${cls}">${ic(icon)}<span class="cn">${name}</span><span class="cdt">${detail}</span></div>`;
+    return `<div class="fail"><div class="fcard"><div class="fhd"><div class="mark">${ic('chart-candlestick')}</div><b>AlgoTrade</b><span class="sp"></span><span class="paper sm">PAPER</span></div><div><div class="ftitle">AlgoTrade could not start</div><div class="mf">A startup check failed. Nothing is traded and no alert is received until every check passes.</div></div><div class="checks">${chk('ok', 'circle-check', 'Settings', '<span class="mono">~/.local/share/AlgoTrade/algotrade.toml</span>')}${chk('ok', 'circle-check', 'Log folder', '<span class="mono">~/.local/share/AlgoTrade/logs</span>')}${chk('bad', 'circle-x', 'Database', 'Not reachable at <span class="mono">127.0.0.1:54329</span>: connection refused. Check that AlgoTrade’s database is running, then press Retry.')}${chk('skip', 'circle-dashed', 'Alert receiver', 'Not checked yet: it waits for the database.')}</div><dl class="fkv"><dt>Log file</dt><dd class="mono">~/.local/share/AlgoTrade/logs/algotrade.2026-12-14.log</dd><dt>Trace id</dt><dd class="mono">4bf92f3577b34da6a3ce929d0e0e4736<span class="ib xs" title="Copy">${ic('copy')}</span></dd></dl><div class="fact"><span class="btn pri">${ic('rotate-cw', 's14')}Retry</span><span class="btn">${ic('folder-open', 's14')}Open log folder</span><span class="sp"></span><span class="btn gh">Quit</span></div></div></div>`;
+  }
+  function shell() {
+    const v = S.view;
+    const over = v === 'search' ? `<div class="scrim" data-go="run"></div>${searchDlg()}` : v === 'appearance' ? `<div class="scrim" data-go="run"></div>${sheet()}` : '';
+    const toast = S.toast ? `<div class="toast" role="status">${ic('circle-x')}<div><b>Alert refused</b><div class="mf">The database is not reachable, so TradingView got an error (503) and nothing was traded. The alert is in the app log.</div></div></div>` : '';
+    return `<div class="app">${v === 'full' ? sideFull() : rail()}<div class="col">${topbar()}${v === 'dblost' ? banner() : ''}<main class="panel" aria-label="Dashboard"><div class="scroll">${dashboard()}</div></main>${statusbar()}</div>${over}${toast}</div>`;
+  }
+
+  // ---------- render, fit, theme ----------
+  function render() {
+    const cv = root.querySelector('.cv');
+    cv.dataset.mode = S.mode;
+    cv.innerHTML = S.view === 'fail' ? failScreen() : shell();
+    root.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === S.view)));
+    root.querySelectorAll('[data-size]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.size === S.size)));
+    root.querySelectorAll('[data-zoom]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.zoom === S.zoom)));
+    root.querySelector('[data-later]').setAttribute('aria-pressed', String(S.later));
+    root.querySelectorAll('[data-md]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.md === S.md)));
+    fit();
+  }
+  function fit() {
+    const W = S.size === '1920' ? 1920 : 1366, H = S.size === '1920' ? 1080 : 768;
+    const stage = root.querySelector('.stage'), cv = root.querySelector('.cv');
+    cv.style.width = W + 'px';
+    cv.style.height = H + 'px';
+    if (S.zoom === 'fit') {
+      const s = Math.min(1, (stage.clientWidth || W) / W);
+      cv.style.transform = `scale(${s})`;
+      stage.style.height = Math.ceil(H * s) + 'px';
+      stage.classList.remove('real');
+    } else {
+      cv.style.transform = 'none';
+      stage.style.height = 'auto';
+      stage.classList.add('real');
+    }
+  }
+  function detectMode() {
+    const p = document.createElement('span');
+    p.style.color = 'var(--text-primary)';
+    root.appendChild(p);
+    const c = getComputedStyle(p).color;
+    p.remove();
+    const n = (c.match(/-?[\d.]+/g) || []).map(Number);
+    let lum = 0;
+    if (/^rgb/.test(c)) lum = (0.2126 * n[0] + 0.7152 * n[1] + 0.0722 * n[2]) / 255;
+    else if (/^color\(/.test(c)) lum = 0.2126 * n[0] + 0.7152 * n[1] + 0.0722 * n[2];
+    else if (n.length) lum = n[0] > 1 ? n[0] / 100 : n[0];
+    const m = lum > 0.5 ? 'dark' : 'light';
+    if (m !== S.mode) {
+      S.mode = m;
+      const cv = root.querySelector('.cv');
+      if (cv) cv.dataset.mode = m;
+    }
+  }
+
+  // ---------- behaviour ----------
+  function setView(v) {
+    S.view = v;
+    S.toast = false;
+    if (v === 'dblost') S.clock = Math.max(S.clock, lostAt() + 12000);
+    render();
+  }
+  function tryIt(kind) {
+    if (S.view === 'dblost') {
+      S.toast = true;
+      render();
+      clearTimeout(S.tt);
+      S.tt = setTimeout(() => { S.toast = false; render(); }, 6000);
+      return;
+    }
+    if (!['run', 'empty', 'full', 'group'].includes(S.view)) S.view = 'run';
+    const rows = list();
+    const last = rows.find((r) => r.res === 'none');
+    if (!last) kind = 'next';
+    const jitter = 60 + Math.floor(Math.random() * 90);
+    let r;
+    if (kind === 'next') {
+      const candle = Math.max(last ? last.candle + 60000 : 0, Math.floor(S.clock / 60000) * 60000 - 60000);
+      const rx = Math.max(candle + 65000 + jitter, S.clock + jitter);
+      r = { rx, side: NEXT_SIDES[S.seq++ % NEXT_SIDES.length], candle, res: 'none', d: 'D-' + S.nextD++, took: 2 + Math.floor(Math.random() * 3) + ' ms' };
+    } else if (kind === 'dup') {
+      r = { rx: Math.max(S.clock, last.rx) + 1200 + jitter, side: last.side, candle: last.candle, res: 'dup', ref: last.d, took: '1 ms' };
+    } else {
+      r = { rx: S.clock + 700 + jitter, side: last.side, candle: last.candle, res: 'rej', took: '<1 ms' };
+    }
+    S.clock = Math.max(S.clock, r.rx + 400);
+    rows.unshift(r);
+    S.flash = r.rx;
+    render();
+  }
+  root.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-md],[data-view],[data-size],[data-zoom],[data-later],[data-try],[data-go]');
+    if (!t || !root.contains(t)) return;
+    const d = t.dataset;
+    if (d.md) { S.md = d.md; render(); return; }
+    if (d.view) setView(d.view);
+    else if (d.size) { S.size = d.size; render(); }
+    else if (d.zoom) { S.zoom = d.zoom; render(); }
+    else if (d.later) { S.later = !S.later; render(); }
+    else if (d.try) tryIt(d.try);
+    else if (d.go) {
+      if (d.go.startsWith('group:')) { S.group = d.go.slice(6); setView('group'); }
+      else setView(d.go);
+    }
+  });
+  setInterval(() => {
+    S.clock += 1000;
+    const clk = root.querySelector('#adb-clk');
+    if (clk) clk.textContent = hms(S.clock) + ' IST';
+    const mdt = root.querySelector('#adb-mdt');
+    if (mdt && S.md === 'ok') mdt.textContent = hms(S.clock);
+    const rt = root.querySelector('#adb-rt');
+    if (rt) rt.textContent = `Retrying in ${5 - (Math.floor((S.clock - lostAt()) / 1000) % 5)} s.`;
+  }, 1000);
+  setInterval(detectMode, 2000);
+  if (window.ResizeObserver) new ResizeObserver(() => fit()).observe(root);
+  detectMode();
+  render();
+})();
+</script>
+</body>
+</html>

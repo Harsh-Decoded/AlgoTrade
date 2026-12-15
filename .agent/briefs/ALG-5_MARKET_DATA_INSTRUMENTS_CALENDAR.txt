@@ -1,0 +1,405 @@
+FEATURE BRIEF (Standard 2.7)
+FEATURE: Market Data, daily instrument list and trading calendar | ALG-5
+STATUS: APPROVED by Smit (owner) on 2026-12-14 at 18:43 UTC: "Approve all" on the approval card,
+covering this brief, its three screen previews (docs/design/screens/), PICK 1-11 and the parts
+5a, 5b and 5c, each committed only on the owner's word. Decision 0027. The one question the plan
+leaves open (Q-11, special sessions) was answered on screen on 2026-12-14: treat them as closed.
+Update after approval: see UPDATES AFTER APPROVAL at the end.
+SOURCE: "Algo Trading App Final Plan - V2 (Build preview).pdf" (page numbers below); kickoff
+items B22, R6, R7 and R13 (decision 0019); decisions 0001, 0003, 0011, 0023, 0026; XTS Binary
+Market Data API v2.0 (your RISHI-STE/XTS-API-Docs); addendum B.1, C.7, C.8, C.12, C.13, D, F.3,
+G.3, G.5. Step 2 of the build order you set on 2026-12-14 ("bottom to top").
+
+WHY
+Every trade needs three things this step provides. Prices: the strike is chosen from the call
+and put prices and their last trade times (plan p.15, your 60-second answer Q-8), the hedge from
+the spot price (p.17). The day's instrument list: lot size, freeze quantity, strikes and expiry
+dates are read from the broker every morning before 09:15 and never typed in (safety rule 12,
+p.21). The trading calendar: "the trading day before expiry" and every timed action depend on
+knowing which days the exchange is open (p.18, addendum C.8). The plan's build steps put "the
+price connection and the daily instrument list" first (p.27).
+
+WHO USES IT
+You: once, to enter the Market Data keys and pick the instruments to trade; then to watch the
+feed. The engine: the strategy runs (step 5) take their prices, contracts and trading days from
+here. Nothing trades in this step.
+
+USER FLOW
+  1. Connections > Market Data, first time: choose the provider (XTS; more later), type the
+     server address, API key and secret, press "Test and connect". The app logs in. Only after a
+     successful login does it keep the key and secret, in the computer's own key store (Windows
+     Credential Manager, Linux Secret Service), never in a file, the database, a log or a screen.
+     An audit entry records the change without the values.
+  2. The app downloads today's instrument list (NSE F&O and BSE F&O) and the index list, checks
+     them, saves them and shows what changed since the last list.
+  3. Connections > Instruments: search (NIFTY, SENSEX, a stock), open one to see its spot price,
+     lot size, freeze quantity, strike gap and expiries, and press "Pick to trade". Picked
+     instruments start streaming their spot price and the option prices around the money.
+  4. Every trading morning, with nothing for you to do: new login at 08:25 IST, list download at
+     08:30, subscriptions restored. By 09:15 the header's Data light is green.
+  5. During the day: the Market Data screen shows the connection, last tick and last candle
+     time, spot prices, option prices in the 4% window with the strike the rules would choose
+     right now (no order is sent), subscriptions used, and the connection log. The header shows
+     NIFTY 50 and SENSEX.
+  6. When something goes wrong (stream lost, login refused, no list by 09:15, prices not
+     moving), the app reconnects or retries by itself, the Data light turns amber or red with the
+     reason, and an in-app and desktop alert goes out (decision 0011).
+
+SCREENS (visual preview in the chat, standard 17.0; saved under docs/design/screens/ once
+approved)
+  - Market Data (new, Connections group): set-up form, connection, spot prices, today's list,
+    option prices in the 4% window, connection log, "Check now", "Reconnect", "Disconnect".
+  - Instruments (new, Connections group): search and filter, the list with each instrument's
+    lot size, freeze quantity, strike gap, nearest expiry and status, a details panel with every
+    expiry, "Pick to trade" / "Unpick", the trading calendar, changes since the last list.
+  - Changed: the header tickers (NIFTY 50, SENSEX) and the Data light come alive; the
+    Dashboard's "Market Data" signal shows the feed state and last tick time.
+  Both new screens follow the approved shell and theme (decisions 0020, 0023).
+
+BUSINESS RULES
+[plan] straight from the plan. [decided] settled by an earlier decision (number given).
+[XTS] from the XTS documents. [ASK n] a question the plan leaves open, asked on screen.
+[PICK n] a small call the plan does not make; the list at the end shows them all, and
+approving this brief approves them.
+
+K. Market Data connection and keys
+  K1 [plan p.2, decision 10] Market Data and Interactive (trading) are separate connections with
+     separate screens and lights. Screens say "Market Data", not "XTS" (screen flow, 14 Dec).
+  K2 [decided 0019, kickoff R13] Key and secret live only in the computer's key store. The
+     provider and server address are kept in the database; changing any of them writes an audit
+     entry with before and after, never the key or secret values (addendum D.3).
+  K3 [XTS] Login with key and secret gives a 24-hour session. Only one session per key: a login
+     anywhere else ends ours.
+  K4 [PICK 4] Log in when the app starts (if keys are stored) and at 08:25 IST each trading day,
+     so one session covers the whole market day; log in once more whenever XTS says the session
+     is no longer valid. No logins on non-trading days unless you press Connect. If another login
+     ends our session 3 times within 10 minutes, stop logging in, turn Data red and alert
+     "Another program is using this Market Data key".
+  K5 [PICK 4] Stream lost: reconnect after 1, 2, 4, 8 and 16 seconds, then every 30 seconds, all
+     day; after reconnecting, every subscription is restored. Each drop and reconnect is logged
+     and shown in the connection log.
+  K6 [decided 0003, kickoff R7] Our own small streaming client (XTS streams over Socket.IO). The
+     server's certificate is always checked; plain http is accepted only for 127.0.0.1, where
+     the pretend XTS runs in development and tests.
+  K7 [XTS] The login answer carries the date your Market Data API access ends. [PICK 9] The app
+     warns 14 days before it.
+
+L. Daily instrument list (plan p.2, p.16, p.21 rule 12; addendum B.1)
+  L1 [plan] Every trading morning before 09:15 the app downloads the broker's instrument list and
+     reads each instrument's lot size, freeze quantity, strikes and expiry dates. Nothing is
+     typed in by hand.
+  L2 [decided 0001] Segments: NSE F&O and BSE F&O. The index list (NSE and BSE cash segments)
+     gives the spot of each index; a stock's spot is its cash-segment price.
+  L3 [PICK 5] First try at 08:30 IST (or at start-up or when Market Data connects, if later), then
+     every 2 minutes until a list passes the checks, all day if needed. One download per trading
+     day ([XTS] "can be made once per day"); after a restart the day's saved list is read back.
+     A list that still holds contracts that expired before today is yesterday's list: rejected
+     and tried again.
+  L4 [plan p.16] Lot size and freeze quantity are read per contract, because the exchange changes
+     them from a given expiry on; the Instruments screen shows them per expiry when they differ.
+     Runs keep their lots across such a change (ALG-4 rule C4).
+  L5 [plan p.15] Strike gaps differ per instrument and come from the list. XTS has no strike gap
+     field, so [PICK 7] the screen shows the smallest step between neighbouring listed strikes
+     near spot, for each expiry. The rules never need the gap: they work on the listed strikes.
+  L6 [plan p.18, addendum C.8, kickoff B22] Expiry dates come only from the list, so an expiry
+     moved by a holiday is followed as listed.
+  L7 [PICK 6] Each instrument is checked: lot size above 0, freeze quantity at least one lot,
+     every expiry a trading day in the calendar, spot found. One that fails is "Not tradable
+     today" with the reason (the others are unaffected); a picked one also raises an alert.
+  L8 [screen flow B2.2] Changes since the last list are shown and logged: lot size, freeze
+     quantity, strike gap, expiries added or gone, instruments added or gone. [PICK 9] A lot size
+     or freeze quantity change on a picked instrument also raises an alert.
+  L9 [PICK 8] Each day's list is kept as a compressed file in the data folder (about 3 MB a day)
+     with its checksum in the database, until the record period (Q-3) is decided; the database
+     also keeps a short summary per instrument and day, for the changes and the screens.
+  L10 [decided 0026, rule D4] Orders are split below the freeze quantity in whole lots. What XTS's
+     number means exactly (FreezeQty 1801 with lot 65 in its documents) is still to be confirmed
+     with the broker (known issue K-11); the rule does not change.
+
+P. Prices
+  P1 [plan p.2] Spot is the instrument's own live price: NIFTY 50 from NSE's cash segment, SENSEX
+     from BSE's, a stock from its cash-segment price.
+  P2 [plan p.15, Q-8] For the strike choice each option needs its last traded price and the
+     exchange time of that trade; a call and put count only if both traded in the last 60 s.
+  P3 [PICK 1] The same 60 seconds for spot: a spot value the exchange has not updated in the last
+     60 s during market hours is stale. With a stale spot no strike or hedge can be chosen, so
+     nothing new opens (addendum C.13).
+  P4 [PICK 2] What streams for each picked instrument: its spot, plus the call and put of every
+     listed strike within the 4% window of ATM (plan p.15) and 2 more strikes each side, for the
+     expiry that new trades use today (ALG-4 rule C1); on the trading day before expiry and on
+     expiry day also the expiring contract, which holds positions until the 13:30 roll. The
+     window follows spot. The 3% hedge strike (p.17) is inside it. Held legs or hedges that
+     drift outside the window are added by the strategy runs brief (step 5).
+  P5 [XTS, PICK 3] XTS caps subscriptions per key (set by the broker; its documents show 50 as an
+     example). An instrument needs about twice as many on the day before its expiry and on
+     expiry day (two expiries stream, P4), so a pick is checked against the busiest case: every
+     picked instrument at its busiest at once. The screens show the subscriptions in use, that
+     busiest total and the limit; a pick that would not fit is refused, saying how many it
+     needs. Nothing streams half a window. Rough need at today's prices: NIFTY about 90 on a
+     normal day and 175 at its busiest; SENSEX about 135 and 270; both together up to about 445.
+  P6 Repeated or out-of-order price updates: the newest exchange time wins; older ones are
+     dropped and counted.
+  P7 [PICK 11] A price whose exchange time is more than 5 s ahead of the PC clock counts as stale
+     and the screen says "Check the PC clock" (the 60-second rule depends on the clock).
+  P8 Prices are kept in memory only. The prices a decision uses are stored with that decision
+     (addendum D.4, strategy runs brief).
+
+C. Trading calendar (addendum C.8)
+  C1 [decided 0019, kickoff B22] The holiday list comes from a yearly file built from the
+     exchanges' circulars and approved by you. Expiry dates come only from the instrument list.
+  C2 [plan decision 17] NSE and BSE share market hours, 09:15 to 15:30, so one calendar serves
+     both F&O segments. Their 2026 holiday lists are the same days. If a later year's lists
+     differ, that year's file comes to you first.
+  C3 The 2026 file (for your approval with this brief): NSE circular 212/2025 of 12 Dec 2025
+     (NSE/FAOP/71777), the same days in BSE's notice of the same date. Trading holidays:
+       Mon 26 Jan  Republic Day                 Fri 01 May  Maharashtra Day
+       Tue 03 Mar  Holi                         Thu 28 May  Bakri Id
+       Thu 26 Mar  Shri Ram Navami              Fri 26 Jun  Muharram
+       Tue 31 Mar  Shri Mahavir Jayanti         Mon 14 Sep  Ganesh Chaturthi
+       Fri 03 Apr  Good Friday                  Fri 02 Oct  Mahatma Gandhi Jayanti
+       Tue 14 Apr  Dr. Baba Saheb Ambedkar      Tue 20 Oct  Dussehra
+                   Jayanti                      Tue 10 Nov  Diwali-Balipratipada
+                                                Tue 24 Nov  Prakash Gurpurb Sri Guru Nanak Dev
+                                                Fri 25 Dec  Christmas
+     Four more fall on weekends (15 Feb, 21 Mar, 15 Aug, 8 Nov); Muhurat trading 2026 was on
+     Sunday 8 Nov. The 2027 list is not out yet; NSE usually publishes it in mid-December. Its
+     file comes to you as soon as it is.
+  C4 [ASK 1, Q-11] Special sessions such as Muhurat trading or a weekend Budget-day session.
+     Recommended: treated as closed (no orders, no timers; the hedge stays on; the latest signal
+     is matched at 09:15 on the next normal trading day). ANSWER (yours, 2026-12-14): treat
+     them as closed.
+  C5 [PICK 10] From 1 December the app warns if next year's file is missing. A day no file
+     covers counts as unknown: nothing new opens that day (addendum C.13).
+  C6 [PICK 10] A closure missing from the file (for example an election holiday announced
+     mid-year) is added by updating the year's file, approved like the first. Until then: if no
+     picked instrument's spot moves for 60 s after 09:15 on a day the calendar calls open,
+     nothing new opens and the app alerts "Prices are not moving: is the market closed today?".
+
+I. Picking instruments (plan p.22 "Search and pick the instruments to trade")
+  I1 [plan decision 16, decided 0001] Only instruments with options in NSE F&O or BSE F&O can be
+     picked, indices and stocks alike: a synthetic future needs a call and a put.
+  I2 Picking and unpicking write an audit entry. A picked instrument starts streaming at once
+     (within the subscription limit, P5). Unpicking an instrument that a strategy run uses will
+     be refused once runs exist (step 5).
+  I3 An instrument is "Ready" only with today's list in use, its own checks passed (L7) and its
+     spot and window streaming; otherwise the screen gives the reason.
+
+H. Health and alerts (plan p.22 "check data health"; addendum F.3; decisions 0011, 0023)
+  H1 Data light. Off: not set up. Green: connected, today's list in use and prices fresh (or
+     connected with today's list when the market is closed). Amber: reconnecting, a picked
+     instrument not ready, subscription limit reached. Red: not connected for 60 s or more in
+     market hours, login refused, no list by 09:15, prices stale in market hours, today not
+     covered by the calendar. Warnings that need no action today (next year's holiday file, API
+     access ending) go to the alerts and the screens, not the light.
+  H2 Alerts (in-app and desktop): everything that turns Data red; another program using the key;
+     an instrument not tradable; a lot size or freeze quantity change on a picked instrument;
+     next year's holiday file missing; API access ending within 14 days.
+  H3 "Check now" runs every check on demand and lists the results: session valid, stream
+     connected, subscriptions, last tick age, today's list, calendar coverage, PC clock.
+
+EDGE CASES AND ERRORS
+  - Wrong key or secret, wrong server address, certificate problem: "Test and connect" shows the
+    reason in plain words and keeps nothing.
+  - No system key store (a Linux desktop without Secret Service): the screen says so and Market
+    Data stays off. Keys are never written to a file instead.
+  - XTS slow or not answering: every call has a time limit; reads are retried with growing
+    waits; a "too many requests" answer makes the app wait before trying again.
+  - No list by 09:15: Data red, alert, nothing new opens that day until a list passes; squaring
+    off positions that are already held still works (those contracts are known).
+  - Bad rows in the list: skipped and counted; a picked instrument with bad rows is not tradable.
+  - An expiry on a calendar holiday: the instrument is not tradable and the app alerts (either
+    the file or the list is wrong).
+  - An instrument gone from the list: shown in the changes; if picked, not tradable and alerted.
+  - XTS refuses some subscriptions after a reconnect: that instrument is not ready and alerted;
+    its window is never left half-streamed.
+  - The busiest total grows past the limit later (more strikes listed, a lower limit set by the
+    broker): the instrument picked last is not ready and alerted; the others keep streaming.
+  - Disconnect: asks first ("Strategy runs open nothing new without prices"), then logs out.
+  - Keys changed: the old session is logged out first; audit entry.
+  - The app starts on a holiday or weekend: no login; the screen shows the next trading day's
+    08:25 login.
+
+IN SCOPE
+  - Market Data set-up with provider XTS: keys in the system key store, login and session
+    handling, the stream, reconnects.
+  - Daily instrument list and index list: download, checks, saved files, per-day summaries,
+    changes, alerts.
+  - Trading calendar: yearly files (2026 now, 2027 when published), coverage warning, the
+    special-session rule from Q-11.
+  - Picking instruments, the price window within the subscription limit, freshness.
+  - Screens: Market Data, Instruments; header tickers, Data light, Dashboard signal.
+  - A pretend XTS Market Data server for development and tests (addendum G.3: disconnects,
+    repeated and out-of-order updates, an ended session, slow answers, a bad or old list).
+  - Logs, audit entries, docs (XTS notes in docs/xts/, settings reference, glossary).
+OUT OF SCOPE (each comes with its own brief)
+  - Broker login, margin, orders, positions and the broker's exchange status (step 3, ALG-6).
+  - Strategies and alert mapping (step 4, ALG-7).
+  - Strategy runs: the strike choice at trade time with its stored price table, profit and loss,
+    max loss, the paper ledger, held contracts outside the window (step 5, ALG-8).
+  - Charts and candles beyond "last candle time"; storing ticks; MCX and currency segments; a
+    second Market Data provider; an installer.
+
+TECHNICAL IMPACT
+  - crates/domain (pure, no I/O): instrument list rules (contract, checks, strike gap, changes,
+    which strikes and expiries to stream), price freshness and "newest wins", calendar files
+    and coverage.
+  - crates/engine: market_data (session, stream, subscriptions, prices, health),
+    instruments (morning download, saved files, picks), brokers/xts (REST client, Socket.IO
+    client, list and price parsers), platform (key store with the system store and an in-memory
+    store for development, morning timers on the injected clock).
+  - Database migration 0002: Market Data source settings; connection events, list downloads and
+    per-day instrument summaries (append-only, kept like the alert records); instrument picks.
+  - calendar/2026.toml (and 2027.toml) built into the app, each naming its circulars.
+  - Desktop shell commands and events for the two screens (versioned like the existing ones).
+  - UI: two pages, header tickers, Data light, Dashboard signal.
+  - Development: "just fake-xts" runs the pretend XTS with made-up NIFTY and SENSEX prices;
+    "devtool xts-record" makes the short recording for the check on your PC (see WHAT I NEED).
+  - New dependencies (latest stable, licences on our list, pre-approved by decision 0025):
+    reqwest 0.13.5 (REST, rustls TLS with the system's certificate store through
+    rustls-platform-verifier 0.7.1), tokio-tungstenite 0.30.0 (WebSocket), keyring 4.2 family
+    (keyring-core 1.1.0, windows-native-keyring-store 1.1.0, zbus-secret-service-keyring-store
+    1.0.1), url 2.5.9, futures-util 0.3.34, flate2 1.1.11 (compressing the saved lists).
+    Licences MIT or Apache-2.0 (rustls and its crypto: Apache-2.0, ISC, MIT, BSD-3-Clause).
+    webpki-roots is left out: its CDLA licence is not on our list.
+  - XTS choices: JSON packets instead of the binary format (no hand-written binary decoder; the
+    binary format only if a measurement shows JSON is too slow); the date part of XTS's contract
+    expiry time is the expiry date.
+  - Logged events (stable names): market_data.logged_in, .login_failed, .session_ended,
+    .stream_connected, .stream_lost, .subscribed, .subscribe_failed, .prices_stale,
+    .prices_fresh; instrument_list.downloaded, .rejected, .changed; instrument.not_tradable;
+    calendar.year_missing, calendar.day_unknown.
+  - Audit events: market_data.source_saved, .keys_saved, .keys_removed, .logged_in,
+    .logged_out; instrument.picked, instrument.unpicked.
+  - The XTS key, secret and session token join the log redaction list, with a test.
+  - Recordings of real XTS data stay on your PC (git-ignored): exchange prices should not go
+    into the public repository. The repo's tests use made-up prices in the recorded shape.
+
+RISK LEVEL: R3 (addendum B.1: daily instrument list download and parsing, credentials and the
+  XTS session). Addendum B.2 wants a paper-trading run of the changed path; that comes with step
+  5, so like ALG-4 this step is reported PASS-WITH-GAPS until then. The real-XTS check also
+  needs the short recording from your PC.
+
+ACCEPTANCE CRITERIA (examples; every rule gets at least one test)
+  - Given no keys, when you enter server, key and secret and press "Test and connect" (pretend
+    XTS), then the app logs in, keeps key and secret in the key store only, writes an audit
+    entry without them, and Data turns green.
+  - Given a wrong secret, "Test and connect" shows "Login refused" with XTS's reason and keeps
+    nothing.
+  - Given the XTS documents' NIFTY option row, the app reads instrument 48225, lot size 65,
+    freeze quantity 1,801, expiry 17 Feb 2026, strike 25700, PE.
+  - Given a list that still holds a contract that expired yesterday, the list is rejected and
+    tried again 2 minutes later.
+  - Given no valid list by 09:15, Data is red, an alert says so, and any opening step is told
+    "no instrument list today".
+  - Given NIFTY picked with spot 24,238.65 (ATM 24250), the app streams the spot and the calls
+    and puts of the strikes from 23200 to 25300 for the expiry new trades use today.
+  - Given a limit of 350 and NIFTY picked (up to 173), picking SENSEX (up to 269) is refused with
+    "SENSEX needs up to 269 subscriptions; 177 are free".
+  - Given a call last traded 61 s ago, it is shown stale and left out of the strike the rules
+    would choose; given a spot not updated for 60 s in market hours, Data is red.
+  - Given the stream drops at 10:02:11, the app reconnects at 10:02:12, restores every
+    subscription and logs both events.
+  - Given our session ended by another login 3 times within 10 minutes, the app stops logging
+    in, Data is red and the alert names the cause.
+  - Given the 2026 file, 25 Dec 2026 is closed; given a list expiry of Mon 2 Mar 2026 (moved from
+    the Holi holiday on Tue 3 Mar), the trading day before it is Fri 27 Feb.
+  - Given 14 Dec 2026 and no 2027 file, the Instruments screen and an alert say the 2027 holiday
+    list is missing; given 1 Jan 2027 and still no file, nothing new opens that day.
+  - Given NIFTY's lot size differs from yesterday's list, the change is shown and alerted.
+
+TEST PLAN
+  - Unit (domain): list rules, window, freshness, strike gap, changes, calendar (every 2026
+    date, coverage, special sessions); XTS parsers from the documents' examples (list rows,
+    price and candle messages, login answer, time fields).
+  - Integration (engine with the pretend XTS and the test database): set-up, wrong key, ended
+    session, reconnect, list download, rejection and retry, restart reading the day's file,
+    picking within the limit, freshness and the Data light, the morning on an injected clock
+    (08:25, 08:30, 09:15).
+  - Scenario: a trading morning replayed from 08:20 to 09:20 against the pretend XTS.
+  - UI: vitest for both screens' states; tauri-driver end-to-end against the pretend XTS.
+  - On your PC when the build is ready: connect with your keys in market hours, compare a few
+    prices, NIFTY's lot size and expiries with the broker's terminal, and make the recording.
+  - just check passes with zero warnings.
+
+SIZE ESTIMATE: large. Main uncertainties: what the XTS documents leave unclear until we have a
+  recording (the stream's address and protocol version, the exact message shape, the time
+  fields; worked out from the documents' examples meanwhile), the system key store on Linux,
+  and your key's subscription limit.
+
+APPROVAL LINES (one brief, three parts, each built and committed separately on your word)
+  5a Trading calendar: rules C1-C6 and the 2026 file. Small.
+  5b Market Data connection and the daily instrument list: rules K, L, I and the Instruments
+     screen. Large.
+  5c Live prices: rules P and H, the Market Data screen, header tickers, Data light. Large.
+  Approving the brief approves all three parts and PICK 1-11; you can also approve part by part.
+
+SETTLED FROM THE PLAN AND EARLIER DECISIONS (not asked again)
+  1. Where holidays come from: a yearly file you approve (kickoff B22, decision 0019).
+  2. Expiries only from the instrument list (kickoff B22, addendum C.8, plan p.18).
+  3. Keys in the system key store (decision 0019, kickoff R13).
+  4. Our own XTS client: REST plus a small Socket.IO client (decision 0003, kickoff R6 and R7).
+  5. Market Data and Interactive kept apart (plan decision 10).
+  6. Lot size per contract; runs keep their lots across a change (plan p.16, ALG-4 C4).
+  7. Strike inputs: call and put prices with trade times, 60 s (Q-8, decision 0026).
+  8. No data, no new trades; positions kept; red light and alert (addendum C.13).
+  9. Download every morning before 09:15, nothing typed in (plan rule 12).
+  10. NSE and BSE share market hours (plan decision 17).
+  11. Child orders below the freeze quantity (ALG-4 D4); XTS's exact meaning to be confirmed
+      (K-11).
+
+QUESTIONS FOR THE OWNER (asked on screen, one at a time; recommended answer first)
+  1. Q-11 Special sessions (Muhurat trading, a weekend Budget-day session): (a) treat them as
+     closed; (b) trade full-day special sessions as normal days, skip Muhurat; (c) trade every
+     special session with its own hours. Recommend (a): the plan does not cover them, the
+     addendum's default is not to trade, and the hedge stays on while the app waits.
+     ANSWER: (a) treat them as closed (your answer on screen, 2026-12-14).
+
+WHAT I NEED FROM YOU (facts, no decision; none of it blocks the build)
+  a. Your Market Data key's subscription limit: the XTS API dashboard shows it, or the broker can
+     raise it (the documents say it is set per key). NIFTY and SENSEX together need up to about
+     445 (P5).
+  b. When the build is ready: a 5-minute recording on your PC in market hours, with your keys,
+     to confirm what the documents leave unclear. The keys never leave your PC.
+  c. If you can ask the broker: does FreezeQty 1801 (lot 65) mean the largest order is 1,800
+     units? (K-11.)
+
+FOUND WHILE PLANNING (for later briefs; nothing changes now)
+  - At 09:15:00 no option has traded yet that day, so a message kept overnight cannot find a
+    strike with trades in the last 60 s until the first trades arrive, a few seconds later. The
+    strategy runs brief (step 5) must let the 09:15 match wait briefly for fresh prices instead
+    of failing and pausing the run. Recorded as known issue K-14.
+  - Once the broker login exists (step 3), the broker's exchange status can double-check the
+    calendar each morning.
+
+SMALL PICKS (the plan does not cover these; approving this brief approves them)
+  PICK 1  Spot is stale after 60 s without an exchange update in market hours (Q-8's limit).
+  PICK 2  Stream the 4% window plus 2 strikes each side, for today's expiry for new trades, and
+          the expiring contract too on the day before expiry and on expiry day.
+  PICK 3  A pick is checked against the busiest case (every picked instrument with two expiries
+          streaming) and refused if that would exceed the subscription limit; never half a window.
+  PICK 4  Logins at start-up and 08:25 on trading days, none on other days; stop after our
+          session is ended 3 times in 10 minutes; reconnect after 1, 2, 4, 8, 16 s, then every
+          30 s.
+  PICK 5  List download from 08:30, every 2 minutes until good; once a day; read back after a
+          restart; a list with contracts that expired before today is rejected.
+  PICK 6  An instrument failing its checks is "Not tradable today"; the others carry on.
+  PICK 7  Strike gap shown = the smallest step between neighbouring strikes near spot.
+  PICK 8  Daily list files kept (about 3 MB a day) until the record period is decided; ticks
+          are not stored.
+  PICK 9  Alerts for a lot size or freeze quantity change on a picked instrument, and 14 days
+          before the Market Data API access ends.
+  PICK 10 Holiday file for next year missing: warning from 1 December, unknown days open nothing
+          new; prices not moving for 60 s after 09:15 on an "open" day: nothing new, alert.
+  PICK 11 A price time more than 5 s ahead of the PC clock counts as stale ("Check the PC
+          clock").
+
+UPDATES AFTER APPROVAL
+  2026-12-14 (Q-13, asked on screen): while building 5a, the 2026 file was checked again against
+    the exchanges' circulars. Both exchanges added Thu 15 Jan 2026 (Municipal Corporation
+    elections in Maharashtra) as an F&O trading holiday on 12 Jan 2026: NSE circular 04/2026
+    (NSE/FAOP/72262), partly modifying NSE/FAOP/71777, and BSE's notice of the same date. Rule C6
+    says such a closure is added to the year's file once approved. Recommended: add it (16
+    holidays). The day is past, so no trading day ahead changes.
+    ANSWER (Smit, 2026-12-14 19:00 UTC): "Does not matter we are in Dec 2026 next year is 2027
+    soon." The recommended option stands: the file keeps 15 Jan (16 holidays, the exchanges'
+    final 2026 list). Recorded in decision 0027.
