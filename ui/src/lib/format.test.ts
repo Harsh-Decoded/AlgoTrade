@@ -1,5 +1,24 @@
 import { describe, expect, it } from 'vitest'
-import { fmtBytes, fmtClock, fmtClockMs, fmtDate, fmtDateTime, fmtDay, fmtDayTime, fmtDecimal, fmtHm, fmtInt, fmtLongDate, fmtMicros, fmtPrice, fmtShortDate, fmtTime, toMs } from './format'
+import {
+  fmtBytes,
+  fmtClock,
+  fmtClockMs,
+  fmtDate,
+  fmtDateTime,
+  fmtDay,
+  fmtDayTime,
+  fmtDecimal,
+  fmtHm,
+  fmtInt,
+  fmtLongDate,
+  fmtMicros,
+  fmtPrice,
+  fmtShortDate,
+  fmtStrike,
+  fmtTime,
+  istDay,
+  toMs,
+} from './format'
 
 describe('toMs', () => {
   it('reads the engine’s nine fraction digits by cutting them to milliseconds', () => {
@@ -63,6 +82,11 @@ describe('Market Data times and calendar days (brief ALG-5)', () => {
     expect(fmtDate('14 Dec')).toBe('—')
     expect(fmtShortDate(null)).toBe('—')
   })
+  it('gives the IST day of an instant, which is the next UTC day from 18:30 UTC', () => {
+    expect(istDay('2026-12-14T18:29:59Z')).toBe('2026-12-14')
+    expect(istDay('2026-12-14T18:30:00Z')).toBe('2026-12-15')
+    expect(istDay(null)).toBeNull()
+  })
 })
 
 describe('prices and decimals from the engine’s text (standard 5.14, addendum F.5)', () => {
@@ -78,6 +102,13 @@ describe('prices and decimals from the engine’s text (standard 5.14, addendum 
     expect(fmtDecimal('2.50')).toBe('2.5')
     expect(fmtDecimal('0.05')).toBe('0.05')
     expect(fmtDecimal('1000')).toBe('1,000')
+  })
+  it('shows a strike as traders write it: no grouping, no trailing zeros', () => {
+    expect(fmtStrike('24250')).toBe('24250')
+    expect(fmtStrike('24250.00')).toBe('24250')
+    expect(fmtStrike('1262.50')).toBe('1262.5')
+    expect(fmtStrike(null)).toBe('—')
+    expect(fmtStrike('-5')).toBe('—')
   })
   it('shows a dash for a missing or unreadable number', () => {
     expect(fmtPrice(null)).toBe('—')

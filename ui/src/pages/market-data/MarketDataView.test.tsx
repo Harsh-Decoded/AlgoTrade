@@ -1,10 +1,12 @@
-// The Market Data page in the states of its approved preview that part 5b builds (brief ALG-5 test plan): set-up,
-// no key store, connected with its three cards and the log, and each banner. Drawn from plain values with React's
-// own server renderer, so no browser is needed.
+// The Market Data page in the states of its approved previews (brief ALG-5 test plan): set-up, no key store,
+// connected with its cards, the price cards and the log, each banner, the market closed, and the Check now results.
+// Drawn from plain values with React's own server renderer, so no browser is needed.
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import type { LogRow, MarketDataStatus } from '@/lib/engine/types'
-import { connected, marketData } from '@/test/rows'
+import { EngineError } from '@/lib/engine/api'
+import type { LogRow, MarketDataStatus, PricesView } from '@/lib/engine/types'
+import { checkReport, connected, expiryWindow, marketData, pricesView, strikeRows } from '@/test/rows'
+import { CheckBody } from './CheckDialog'
 import { MarketDataView, type MarketDataActions } from './MarketDataPage'
 
 const ENTITY: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', '#x27': "'" }
@@ -15,6 +17,7 @@ const actions: MarketDataActions = {
   reconnect: () => undefined,
   retryNow: () => undefined,
   disconnect: async () => undefined,
+  check: async () => checkReport(),
   busy: false,
 }
 
@@ -24,15 +27,28 @@ const LOG: LogRow[] = [
   { event_id: 1, at: '2026-12-14T02:55:03Z', event: 'market_data.logged_in', detail: 'session valid until Tue 15 Dec, 08:25 IST', trace_id: 'a1' },
 ]
 
-function draw(md?: MarketDataStatus, log: LogRow[] | undefined = LOG, error: unknown = null) {
-  const html = renderToStaticMarkup(
-    <MarketDataView md={md} log={log} error={error} logError={null} onRetry={() => undefined} onRetryLog={() => undefined} actions={actions} />,
-  )
-  const text = html
+const textOf = (html: string) =>
+  html
     .replace(/<[^>]+>/g, ' ')
     .replace(/\s+/g, ' ')
     .replace(/&(lt|gt|amp|quot|#x27);/g, (_, name: string) => ENTITY[name]!)
-  return { html, text }
+
+function draw(md?: MarketDataStatus, log: LogRow[] | undefined = LOG, error: unknown = null, prices?: PricesView, pricesError: unknown = null) {
+  const html = renderToStaticMarkup(
+    <MarketDataView
+      md={md}
+      log={log}
+      prices={prices}
+      error={error}
+      logError={null}
+      pricesError={pricesError}
+      onRetry={() => undefined}
+      onRetryLog={() => undefined}
+      onRetryPrices={() => undefined}
+      actions={actions}
+    />,
+  )
+  return { html, text: textOf(html) }
 }
 
 describe('Market Data page', () => {
@@ -86,11 +102,12 @@ describe('Market Data page', () => {
       connection: { state: 'key_in_use_elsewhere', since: '2026-12-14T05:11:07Z', reason: 'session ended' },
       session: null,
       stream: { state: 'off' },
-      light: { level: 'error', text: 'Market Data: stopped, another program is using the key' },
+      light: { level: 'error', text: 'Market Data: stopped, another program is using the key', code: 'key_in_use' },
     })
     const { text } = draw(md)
     expect(text).toContain('Stopped logging in at 10:41:07 IST: another program is using this Market Data key.')
     expect(text).toContain('Another login ended our session 3 times in 10 minutes.')
+    expect(text).toContain('then press Reconnect. Prices are stale; nothing new opens.')
     expect(text).toContain('Session ended by another login')
   })
 
@@ -99,7 +116,7 @@ describe('Market Data page', () => {
       connection: { state: 'login_refused', at: '2026-12-14T02:55:03Z', reason: 'Invalid secret key', trace_id: '7f1d2c3b' },
       session: null,
       stream: { state: 'off' },
-      light: { level: 'error', text: 'Market Data: login refused' },
+      light: { level: 'error', text: 'Market Data: login refused', code: 'login_refused' },
     })
     const { text } = draw(md)
     expect(text).toContain('Login refused at 08:25:03 IST. The server said: “Invalid secret key”.')
@@ -111,20 +128,135 @@ describe('Market Data page', () => {
   it('stream lost: reconnecting, the tries so far and the next one', () => {
     const md = connected({
       stream: { state: 'reconnecting', since: '2026-12-14T05:11:07Z', reason: 'the server closed the connection', tries: 2, next_try_at: '2026-12-14T05:11:15Z' },
-      light: { level: 'warn', text: 'Market Data: reconnecting the price stream' },
+      light: { level: 'warn', text: 'Market Data: reconnecting the price stream', code: 'stream_reconnecting' },
     })
-    expect(draw(md).text).toContain('Stream lost at 10:41:07 IST: the server closed the connection. Reconnecting. 2 tries so far; the next at 10:41:15.')
+    expect(draw(md).text).toContain(
+      'Stream lost at 10:41:07 IST: the server closed the connection. Reconnecting. 2 tries so far; the next at 10:41:15. Prices count as stale 60 s after their last update, and nothing new opens while they are stale.',
+    )
+    // rule H1: when it turns Data red, and once it has
+    const turning = draw(connected({ ...md, down_turns_red_at: '2026-12-14T05:12:07Z' })).text
+    expect(turning).toContain('while they are stale. Data turns red at 10:42:07 if the stream is still down.')
+    const red = draw(connected({ ...md, down_turns_red_at: '2026-12-14T05:12:07Z', light: { level: 'error', text: 'Market Data: price stream down since 10:41:07', code: 'down_too_long' } })).text
+    expect(red).toContain('while they are stale. Data is red: nothing new opens until it is back.')
   })
 
   it('no list by 09:15: nothing new opens, the tries and the next one, and Try now', () => {
     const md = connected({
       list: { state: 'failing', tries: 23, last_at: '2026-12-14T03:44:00Z', reason: 'refused', detail: 'HTTP 500 from the server', next_try_at: '2026-12-14T03:46:00Z', last_list_day: '2026-12-11' },
-      light: { level: 'error', text: 'Market Data: no instrument list for today' },
+      light: { level: 'error', text: 'Market Data: no instrument list for today', code: 'no_list' },
     })
     const { text } = draw(md)
     expect(text).toContain('No instrument list for today. Nothing new opens until one passes its checks.')
     expect(text).toContain('23 tries since 08:30 IST. The last, at 09:14:00, failed: HTTP 500 from the server. Next try at 09:16:00.')
     expect(text).toContain('Try now')
     expect(text).toContain('Last good list Fri 11 Dec 2026 (not used today)')
+  })
+
+  it('connected with prices: the stream figures, the header’s spots and the option window around ATM', () => {
+    const { html, text } = draw(connected(), LOG, null, pricesView())
+    expect(text).toContain('Check now')
+    // the Stream card (approved preview, state Connected)
+    expect(text).toContain('Last tick 11:24:31.482 IST')
+    expect(text).toContain('Last candle 11:23 IST (NIFTY 50, 1 minute)')
+    expect(text).toContain('Updates 18,412 in the last minute')
+    expect(text).toContain('PC clock within 1 s of the exchange')
+    // the Spot prices card
+    expect(text).toContain('The header shows NIFTY 50 and SENSEX; each picked instrument adds its own spot.')
+    expect(text).toContain('NIFTY 50 NSE index 24,238.65 +101.40 (+0.42%) 24,137.25 11:24:31 Fresh')
+    expect(text).toContain('SENSEX BSE index 79,912.40 +302.15 (+0.38%) 79,610.25 11:24:31 Fresh')
+    // the option window: the new-trades expiry first, its info line, the 9 strikes nearest ATM
+    expect(text).toContain('Option prices in the 4% window')
+    expect(text).toContain('Calls and puts AlgoTrade streams for each picked instrument. Nothing is sent from here.')
+    // the engine sends expiries by date; the tab for new trades comes first, as in the preview
+    expect(text).toContain('Tue 22 Dec 2026 New trades today Tue 15 Dec 2026 Expiring tomorrow')
+    expect(text).toContain('Spot 24,238.65 ATM 24250 4% window 23300 to 25200 Streaming 23200 to 25300 : 43 strikes, 86 options')
+    expect(text).toContain('11:24:30 189.60 24250 176.35 11:24:31 13.25 Rules would choose')
+    expect(text).toContain('11:24:30 100.35 24450 286.90 11:23:12 not used PE: no trade in 60 s')
+    expect(text).toContain('Showing 9 of 43 strikes, nearest ATM. Show all A strike counts only if its call and put both traded in the last 60 s.')
+    expect(text).not.toContain(' 24000 ')
+    expect(text).not.toContain(' 24500 ')
+    expect(html).toContain('role="tablist"')
+  })
+
+  it('market closed: closing prices, the day’s last trades and when the rules choose again', () => {
+    const closed = pricesView({
+      at: '2026-12-14T10:35:12Z',
+      market_open: false,
+      feed: { ...pricesView().feed, updates_last_minute: 0, clock: { state: 'not_checked' }, last_tick_at: '2026-12-14T10:00:00.912Z' },
+      spots: [pricesView().spots[0]!, pricesView().spots[1]!].map((r) => ({ ...r, state: { state: 'closed' as const } })),
+    })
+    const { text } = draw(connected({ prices: { state: 'market_closed' } }), LOG, null, closed)
+    expect(text).toContain('Updates none since the close')
+    expect(text).toContain('PC clock not checked while the market is closed')
+    expect(text).toContain('11:24:31 Close')
+    expect(text).toContain('Close 24,238.65 ATM 24250')
+    expect(text).toContain('Market closed: these are the day’s last trades. The rules choose nothing until 09:15 IST tomorrow.')
+    // the raw difference stays visible, with no tags
+    expect(text).toContain('11:24:30 100.35 24450 286.90 11:23:12 186.55')
+    expect(text).not.toContain('Rules would choose')
+  })
+
+  it('stream down: the prices’ age, and no strike once every price is older than 60 s', () => {
+    const md = connected({
+      stream: { state: 'reconnecting', since: '2026-12-14T04:32:11Z', reason: 'the server closed the connection', tries: 5, next_try_at: '2026-12-14T04:33:12Z' },
+      light: { level: 'warn', text: 'Market Data: stream lost at 10:02:11 IST, reconnecting', code: 'stream_reconnecting' },
+    })
+    const aging = pricesView({ feed: { ...pricesView().feed, last_tick_at: '2026-12-14T04:32:11.077Z', updates_last_minute: 0 } })
+    const { text } = draw(md, LOG, null, aging)
+    expect(text).toContain('Updates none since the stream stopped')
+    expect(text).toContain('No updates since 10:02:11. These prices turn stale 60 s after their last trade; the strike choice then finds nothing.')
+
+    const stale = strikeRows().map((r) => ({ ...r, verdict: r.verdict === 'outside_window' ? r.verdict : ('call_too_old' as const), call: null }))
+    const allStale = pricesView({ windows: [{ ...pricesView().windows[0]!, expiries: [expiryWindow({ chosen: null, rows: stale })] }] })
+    const kicked = draw(md, LOG, null, allStale).text
+    expect(kicked).toContain('No strike: every price is older than 60 s.')
+    expect(kicked).not.toContain('No updates since')
+  })
+
+  it('a spot that stops updating shows its age, then Stale, dimmed', () => {
+    const view = pricesView({ spots: [{ ...pricesView().spots[0]!, state: { state: 'aging', seconds: 41 } }, { ...pricesView().spots[1]!, state: { state: 'stale' } }] })
+    const { html, text } = draw(connected(), LOG, null, view)
+    expect(text).toContain('11:24:31 41 s old')
+    expect(text).toContain('11:24:31 Stale')
+    expect(html).toMatch(/<tr[^>]*text-muted-foreground[^>]*>(?:(?!<\/tr>).)*SENSEX/)
+  })
+
+  it('no list yet: the option window waits for it; a list with nothing picked points to Instruments', () => {
+    const noList = connected({ list: { state: 'waiting', from: '2026-12-14T03:00:00Z', last_list_day: '2026-12-11' } })
+    const waiting = draw(noList, LOG, null, pricesView({ windows: [] })).text
+    expect(waiting).toContain('Waiting for today’s instrument list Option prices stream once AlgoTrade knows today’s strikes and expiries. Spot prices already stream.')
+    expect(waiting).toContain('Subscriptions 308 in use (spot only)')
+    const nothing = draw(connected({ picks: [] }), LOG, null, pricesView({ windows: [] })).text
+    expect(nothing).toContain('No instrument picked')
+    expect(nothing).toContain('Open Instruments')
+  })
+
+  it('prices loading, then failed with its retry', () => {
+    expect(draw(connected()).text).toContain('Last tick —')
+    const failed = draw(connected(), LOG, null, undefined, new Error('engine stopped')).text
+    expect(failed).toContain('Could not read the prices engine stopped Retry')
+    expect(failed).toContain('Could not read the option prices engine stopped Retry')
+  })
+})
+
+describe('Check now results (approved dialog)', () => {
+  const body = (run: Parameters<typeof CheckBody>[0]['run']) => textOf(renderToStaticMarkup(<CheckBody run={run} />))
+
+  it('a row per check with its badge and what it found, the bold parts in bold', () => {
+    const html = renderToStaticMarkup(<CheckBody run={{ state: 'done', report: checkReport() }} />)
+    const text = textOf(html)
+    expect(text).toContain('Session Pass Valid until Tue 15 Dec, 08:25 IST . The server answered in 84 ms.')
+    expect(text).toContain('Trading calendar Warning Today is a trading day. The 2027 holiday file is missing : it is needed before Fri 1 Jan 2027.')
+    expect(text).toContain('PC clock Pass Within 1 s of the exchange.')
+    expect(html).toContain('<b class="font-medium text-foreground">2027 holiday file is missing</b>')
+  })
+
+  it('names every check while they run', () => {
+    expect(body({ state: 'checking' })).toBe(' Session Checking Stream Checking Subscriptions Checking Last tick Checking Today’s list Checking Trading calendar Checking PC clock Checking ')
+  })
+
+  it('says why the checks could not run, with the trace id', () => {
+    const error = new EngineError({ type: 'about:blank', title: 'Unavailable', status: 503, detail: 'Market Data is busy or stopping. Try again in a moment.', code: 'market_data.unavailable', trace_id: '7f3c9a1e' })
+    expect(body({ state: 'failed', error })).toContain('Could not run the checks Market Data is busy or stopping. Try again in a moment. Trace id 7f3c9a1e')
   })
 })

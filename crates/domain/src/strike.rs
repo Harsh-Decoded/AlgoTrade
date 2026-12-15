@@ -1,10 +1,14 @@
 //! Strike choice (plan p.15 "Choosing the strike", decision 7; addendum D.4; brief ALG-4 B1-B6, decision 0026).
 //!
 //! The strike is the one whose call and put last traded closest to each other, looking only at strikes within 4% of
-//! ATM. The choice returns the whole table it looked at, so every chosen strike can be explained later.
+//! ATM. The choice returns the whole table it looked at, so every chosen strike can be explained later. A trade time
+//! more than 5 s ahead of the PC clock counts as stale (brief ALG-5 rule P7, PICK 11), because the 60 seconds are
+//! measured on that clock.
 
 use jiff::{SignedDuration, Timestamp};
 use rust_decimal::Decimal;
+
+use crate::prices::is_ahead_of_clock;
 
 /// The plan's window: only strikes within 4% of the ATM strike are looked at (decision 7).
 pub const PLAN_STRIKE_WINDOW_PERCENT: Decimal = Decimal::from_parts(4, 0, 0, false, 0);
@@ -54,6 +58,10 @@ pub enum StrikeVerdict {
     CallTooOld,
     /// The put's last trade is older than the price age limit.
     PutTooOld,
+    /// The call's trade time is more than 5 s ahead of the PC clock (rule P7): check the PC clock.
+    CallAheadOfClock,
+    /// The put's trade time is more than 5 s ahead of the PC clock (rule P7): check the PC clock.
+    PutAheadOfClock,
 }
 
 impl StrikeVerdict {
@@ -67,6 +75,8 @@ impl StrikeVerdict {
             StrikeVerdict::NoPut => "no_put",
             StrikeVerdict::CallTooOld => "call_too_old",
             StrikeVerdict::PutTooOld => "put_too_old",
+            StrikeVerdict::CallAheadOfClock => "call_ahead_of_clock",
+            StrikeVerdict::PutAheadOfClock => "put_ahead_of_clock",
         }
     }
 }
@@ -134,6 +144,8 @@ fn judge(quote: &StrikeQuote, atm: Decimal, now: Timestamp, settings: &StrikeSet
             (_, None) => Some(StrikeVerdict::NoPut),
             (Some(call), _) if is_too_old(call, now, settings) => Some(StrikeVerdict::CallTooOld),
             (_, Some(put)) if is_too_old(put, now, settings) => Some(StrikeVerdict::PutTooOld),
+            (Some(call), _) if is_ahead_of_clock(call.at, now) => Some(StrikeVerdict::CallAheadOfClock),
+            (_, Some(put)) if is_ahead_of_clock(put.at, now) => Some(StrikeVerdict::PutAheadOfClock),
             (Some(_), Some(_)) => None,
         }
     };
@@ -252,6 +264,21 @@ mod tests {
     }
 
     #[test]
+    fn p7_a_trade_time_more_than_5_seconds_ahead_of_the_pc_clock_does_not_count() {
+        let quotes = [
+            StrikeQuote { strike: dec!(24200), call: trade(dec!(170), -6), put: trade(dec!(170), 1) },
+            StrikeQuote { strike: dec!(24250), call: trade(dec!(180), 1), put: trade(dec!(180), -6) },
+            StrikeQuote { strike: dec!(24300), call: trade(dec!(160), -5), put: trade(dec!(190), 1) },
+        ];
+        let choice = choose_strike(dec!(24250), &quotes, now(), &StrikeSettings::default());
+        assert_eq!(choice.rows[0].verdict, StrikeVerdict::CallAheadOfClock, "6 s ahead: check the PC clock");
+        assert_eq!(choice.rows[1].verdict, StrikeVerdict::PutAheadOfClock);
+        assert_eq!(choice.chosen, Some(dec!(24300)), "5 s ahead still counts");
+        assert_eq!(StrikeVerdict::CallAheadOfClock.as_str(), "call_ahead_of_clock");
+        assert_eq!(StrikeVerdict::PutAheadOfClock.as_str(), "put_ahead_of_clock");
+    }
+
+    #[test]
     fn equal_differences_go_to_the_strike_nearer_to_spot_then_the_lower_one() {
         let nearer = [quote(dec!(24200), dec!(200), dec!(190)), quote(dec!(24300), dec!(150), dec!(160))];
         let choice = choose_strike(dec!(24280), &nearer, now(), &StrikeSettings::default());
@@ -272,11 +299,12 @@ mod tests {
     }
 
     proptest! {
-        /// A chosen strike is always inside the window, priced fresh, and has the smallest difference of the table.
+        /// A chosen strike is always inside the window, priced fresh (neither older than 60 s nor more than 5 s ahead
+        /// of the clock), and has the smallest difference of the table.
         #[test]
         fn a_chosen_strike_is_inside_the_window_fresh_and_smallest(
             spot in 20_000i64..30_000,
-            prices in proptest::collection::vec((1i64..50_000, 1i64..50_000, 0i64..120, 0i64..120), 1..40),
+            prices in proptest::collection::vec((1i64..50_000, 1i64..50_000, -10i64..120, -10i64..120), 1..40),
         ) {
             let quotes: Vec<StrikeQuote> = prices
                 .iter()
@@ -293,8 +321,10 @@ mod tests {
                 let atm = choice.atm.unwrap();
                 prop_assert!((chosen - atm).abs() <= atm * dec!(4) / dec!(100));
                 let row = choice.rows.iter().find(|row| row.strike == chosen).unwrap();
-                prop_assert!(now().duration_since(row.call.unwrap().at) <= MAX_PRICE_AGE);
-                prop_assert!(now().duration_since(row.put.unwrap().at) <= MAX_PRICE_AGE);
+                for trade in [row.call.unwrap(), row.put.unwrap()] {
+                    prop_assert!(now().duration_since(trade.at) <= MAX_PRICE_AGE);
+                    prop_assert!(trade.at.duration_since(now()) <= crate::prices::MAX_CLOCK_LEAD);
+                }
                 let smallest = choice.rows.iter().filter_map(|row| row.difference).min().unwrap();
                 prop_assert_eq!(row.difference, Some(smallest));
             } else {

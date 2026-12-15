@@ -74,6 +74,12 @@ export function fmtHm(v: Instant): string {
   return x ? `${p2(x.h)}:${p2(x.mi)}` : '—'
 }
 
+/** The IST calendar day of an instant, written "2026-12-14" (to compare with the engine's days). */
+export function istDay(v: Instant): string | null {
+  const x = parts(v)
+  return x ? `${x.y}-${p2(x.mo + 1)}-${p2(x.d)}` : null
+}
+
 /** `Mon 14 Dec 2026` (the status bar's date). */
 export function fmtDay(v: Instant): string {
   const x = parts(v)
@@ -155,6 +161,14 @@ export function fmtDecimal(value: string | null | undefined): string {
   const [whole = '0', fraction = ''] = (negative ? value.slice(1) : value).split('.')
   const kept = fraction.replace(/0+$/, '')
   return `${negative ? '−' : ''}${groupIndian(whole)}${kept ? `.${kept}` : ''}`
+}
+
+/** A strike as traders write it, without grouping or trailing zeros: "24250.00" → "24250", "1262.50" → "1262.5". */
+export function fmtStrike(value: string | null | undefined): string {
+  if (value === null || value === undefined || !/^\d+(\.\d+)?$/.test(value)) return '—'
+  const [whole = '0', fraction = ''] = value.split('.')
+  const kept = fraction.replace(/0+$/, '')
+  return kept ? `${whole}.${kept}` : whole
 }
 
 /** A file size: `3.1 MB`, `820 KB`, `512 B`. */

@@ -1,14 +1,17 @@
-//! The words Market Data shows: the Data light's text (rule H1, connection and list parts), connection log details
-//! and alerts, with times in IST and numbers in Indian digit grouping (addendum F.5, F.6). One place, so the screens,
-//! the log and the alerts say the same thing.
+//! The words Market Data shows: the Data light's text (rule H1), connection log details and alerts (rule H2), with
+//! times in IST and numbers in Indian digit grouping (addendum F.5, F.6). One place, so the screens, the log and the
+//! alerts say the same thing.
 
 use jiff::civil::Date;
 use jiff::{SignedDuration, Timestamp};
 
 use domain::instruments::{Exchange, ListChange};
+use domain::market_data::is_down_too_long;
 use domain::market_time::{MARKET_OPEN, MarketMoment, market_time_zone};
 
-use super::status::{Connection, Light, LightLevel, ListView, PickView, Readiness, StreamView};
+use super::status::{
+    Connection, Light, LightLevel, ListView, PickView, PricesHealth, Readiness, StreamView, SubscriptionsView,
+};
 use crate::instruments::daily::DayList;
 
 /// A session lasts 24 hours from its login (rule K3).
@@ -48,6 +51,29 @@ pub fn ist_day_time(at: Timestamp) -> String {
 /// "29 Sep 2027".
 pub fn long_date(date: Date) -> String {
     date.strftime("%-d %b %Y").to_string()
+}
+
+/// "Fri 1 Jan 2027".
+pub fn day_date(date: Date) -> String {
+    date.strftime("%a %-d %b %Y").to_string()
+}
+
+/// "08:25", in IST.
+pub fn ist_hour_minute(at: Timestamp) -> String {
+    at.to_zoned_datetime(market_time_zone()).strftime("%H:%M").to_string()
+}
+
+/// "11:24:32.981", in IST.
+pub fn ist_time_millis(at: Timestamp) -> String {
+    at.to_zoned_datetime(market_time_zone()).strftime("%H:%M:%S%.3f").to_string()
+}
+
+/// "NIFTY 50 not updated since 10:41:07 IST"; "since the open" when it has not been updated today.
+pub fn stale_detail(name: &str, since: Option<Timestamp>) -> String {
+    match since {
+        Some(since) => format!("{name} not updated since {} IST", ist_time(since)),
+        None => format!("{name} not updated since the open"),
+    }
 }
 
 /// "1 s", "30 s".
@@ -154,7 +180,7 @@ pub fn change_text(change: &ListChange) -> String {
 }
 
 pub fn light_not_set_up() -> Light {
-    Light { level: LightLevel::Off, text: "Market Data: not set up".to_owned() }
+    Light { level: LightLevel::Off, text: "Market Data: not set up".to_owned(), code: "not_set_up" }
 }
 
 /// What the Data light is made from.
@@ -164,76 +190,228 @@ pub struct LightInput<'a> {
     pub stream: &'a StreamView,
     pub list: &'a ListView,
     pub picks: &'a [PickView],
+    pub subscriptions: &'a SubscriptionsView,
+    pub prices: &'a PricesHealth,
     pub moment: MarketMoment,
+    /// Today is a weekday that no holiday file covers (rule C5).
+    pub day_unknown: bool,
+    /// When the price stream went down; `None` while it streams.
+    pub down_since: Option<Timestamp>,
 }
 
-/// The Data light (rule H1), from the connection, the stream, today's list and the picks. Price freshness joins it
-/// with part 5c.
+fn lit(level: LightLevel, code: &'static str, text: impl Into<String>) -> Light {
+    Light { level, text: text.into(), code }
+}
+
+/// The Data light (rule H1). Red: not connected for 60 s or more in market hours, login refused, another program using
+/// the key, no list by 09:15, prices stale in market hours (rules P3, P7, C6), today not covered by the calendar.
+/// Amber: logging in or reconnecting, the list not yet downloaded, a picked instrument not ready, the subscription
+/// limit reached, the first minute after the open. Green otherwise; off while not set up or not connected outside
+/// market hours. A red reason always wins over an amber one.
 pub fn light(input: &LightInput<'_>) -> Light {
-    let light = |level, text: String| Light { level, text };
     match input.connection {
-        Connection::NotSetUp => light_not_set_up(),
+        Connection::NotSetUp => return light_not_set_up(),
         Connection::NoKeyStore { .. } => {
-            light(LightLevel::Off, "Market Data: off, this computer has no key store for the keys".to_owned())
+            return lit(
+                LightLevel::Off,
+                "no_key_store",
+                "Market Data: off, this computer has no key store for the keys",
+            );
         }
-        Connection::Waiting { next_login_at } => {
-            light(LightLevel::Off, format!("Market Data: not connected; next login {}", ist_day_time(*next_login_at)))
+        _ => {}
+    }
+    if input.day_unknown {
+        return lit(
+            LightLevel::Error,
+            "day_unknown",
+            "Market Data: today is not covered by a holiday file, so nothing new opens",
+        );
+    }
+    match input.connection {
+        Connection::LoginRefused { .. } => {
+            return lit(LightLevel::Error, "login_refused", "Market Data: login refused");
         }
-        Connection::LoggingIn { .. } => light(LightLevel::Warn, "Market Data: logging in".to_owned()),
-        Connection::Retrying { next_try_at, .. } => light(
+        Connection::KeyInUseElsewhere { .. } => {
+            return lit(LightLevel::Error, "key_in_use", "Market Data: stopped, another program is using the key");
+        }
+        _ => {}
+    }
+    if let Some(since) = input.down_since
+        && is_down_too_long(&input.moment, since)
+    {
+        let text = match input.connection {
+            Connection::Disconnected { .. } => {
+                "Market Data: disconnected in market hours, so nothing new opens".to_owned()
+            }
+            _ => format!("Market Data: no prices since {} IST", ist_time(since)),
+        };
+        return lit(LightLevel::Error, "down_too_long", text);
+    }
+    match input.connection {
+        Connection::Waiting { next_login_at } => lit(
+            LightLevel::Off,
+            "waiting",
+            format!("Market Data: not connected; next login {}", ist_day_time(*next_login_at)),
+        ),
+        Connection::LoggingIn { .. } => lit(LightLevel::Warn, "logging_in", "Market Data: logging in"),
+        Connection::Retrying { next_try_at, .. } => lit(
             LightLevel::Warn,
+            "retrying",
             format!("Market Data: the login failed; next try at {} IST", ist_time(*next_try_at)),
         ),
-        Connection::LoginRefused { .. } => light(LightLevel::Error, "Market Data: login refused".to_owned()),
-        Connection::KeyInUseElsewhere { .. } => {
-            light(LightLevel::Error, "Market Data: stopped, another program is using the key".to_owned())
-        }
-        Connection::Disconnected { .. } => light(LightLevel::Off, "Market Data: disconnected".to_owned()),
+        Connection::Disconnected { .. } => lit(LightLevel::Off, "disconnected", "Market Data: disconnected"),
         Connection::Connected { .. } => connected_light(input),
+        Connection::NotSetUp
+        | Connection::NoKeyStore { .. }
+        | Connection::LoginRefused { .. }
+        | Connection::KeyInUseElsewhere { .. } => light_not_set_up(),
     }
 }
 
 fn connected_light(input: &LightInput<'_>) -> Light {
-    let light = |level, text: String| Light { level, text };
+    let list_missing =
+        matches!(input.list, ListView::Waiting { .. } | ListView::Downloading { .. } | ListView::Failing { .. });
+    if list_missing && input.moment.is_at_or_after(MARKET_OPEN) {
+        return lit(LightLevel::Error, "no_list", "Market Data: no instrument list for today");
+    }
+    if let Some(red) = stale_light(input.prices) {
+        return red;
+    }
     match input.stream {
         StreamView::Reconnecting { since, .. } => {
-            return light(
+            return lit(
                 LightLevel::Warn,
+                "stream_reconnecting",
                 format!("Market Data: stream lost at {} IST, reconnecting", ist_time(*since)),
             );
         }
         StreamView::Off | StreamView::Connecting { .. } => {
-            return light(LightLevel::Warn, "Market Data: starting the price stream".to_owned());
+            return lit(LightLevel::Warn, "stream_starting", "Market Data: starting the price stream");
         }
         StreamView::Connected { .. } => {}
     }
-    match input.list {
-        ListView::InUse { .. } => {
-            if let Some(pick) = input.picks.iter().find(|pick| !pick.readiness.is_ready()) {
-                let name = &pick.name;
-                let text = match &pick.readiness {
-                    Readiness::NotTradable { .. } => format!("Market Data: {name} is not tradable today"),
-                    Readiness::NotStreaming { .. } => format!("Market Data: {name} is not streaming"),
-                    Readiness::Waiting { reason } => format!("Market Data: {name} is not ready ({reason})"),
-                    Readiness::Ready => String::new(),
-                };
-                return light(LightLevel::Warn, text);
-            }
-            if input.moment.is_market_open() {
-                light(LightLevel::Ok, "Market Data: connected, today's list in use".to_owned())
-            } else {
-                light(LightLevel::Ok, "Market Data: connected, market closed, today's list in use".to_owned())
-            }
-        }
-        ListView::NotNeeded { .. } => light(LightLevel::Ok, "Market Data: connected, market closed today".to_owned()),
-        ListView::Waiting { .. } | ListView::Downloading { .. } | ListView::Failing { .. } => {
-            if input.moment.is_at_or_after(MARKET_OPEN) {
-                light(LightLevel::Error, "Market Data: no instrument list for today".to_owned())
-            } else {
-                light(LightLevel::Warn, "Market Data: connected; today's list not downloaded yet (08:30)".to_owned())
-            }
-        }
+    if list_missing {
+        return lit(
+            LightLevel::Warn,
+            "list_waiting",
+            "Market Data: connected; today's list not downloaded yet (08:30)",
+        );
     }
+    if matches!(input.list, ListView::NotNeeded { .. }) {
+        return lit(LightLevel::Ok, "market_closed_today", "Market Data: connected, market closed today");
+    }
+    if let Some(pick) = input.picks.iter().find(|pick| !pick.readiness.is_ready()) {
+        let name = &pick.name;
+        let text = match &pick.readiness {
+            Readiness::NotTradable { .. } => format!("Market Data: {name} is not tradable today"),
+            Readiness::NotStreaming { .. } => format!("Market Data: {name} is not streaming"),
+            Readiness::Waiting { reason } => format!("Market Data: {name} is not ready ({reason})"),
+            Readiness::Ready => String::new(),
+        };
+        return lit(LightLevel::Warn, "pick_not_ready", text);
+    }
+    let subscriptions = input.subscriptions;
+    if let Some(limit) = subscriptions.limit
+        && subscriptions.in_use >= limit
+    {
+        let text = format!(
+            "Market Data: subscription limit reached ({} of {})",
+            indian(usize::try_from(subscriptions.in_use).unwrap_or(usize::MAX)),
+            indian(usize::try_from(limit).unwrap_or(usize::MAX))
+        );
+        return lit(LightLevel::Warn, "limit_reached", text);
+    }
+    match input.prices {
+        PricesHealth::Opening => {
+            lit(LightLevel::Warn, "prices_opening", "Market Data: waiting for the first prices after the open")
+        }
+        PricesHealth::Fresh => {
+            lit(LightLevel::Ok, "ok", "Market Data: connected, prices fresh, today\u{2019}s list in use")
+        }
+        _ => lit(LightLevel::Ok, "market_closed", "Market Data: connected, market closed, today\u{2019}s list in use"),
+    }
+}
+
+/// The red light of stale prices (rules P3, P7 and C6), if they are.
+fn stale_light(prices: &PricesHealth) -> Option<Light> {
+    let light = match prices {
+        PricesHealth::Stale { name, since } => {
+            lit(LightLevel::Error, "prices_stale", format!("Market Data: prices stale, {}", stale_detail(name, *since)))
+        }
+        PricesHealth::NotMoving => lit(
+            LightLevel::Error,
+            "prices_not_moving",
+            "Market Data: prices are not moving; is the market closed today?",
+        ),
+        PricesHealth::ClockBehind => lit(
+            LightLevel::Error,
+            "clock_behind",
+            "Market Data: price times are ahead of the PC clock; check the PC clock",
+        ),
+        PricesHealth::NotStreaming | PricesHealth::MarketClosed | PricesHealth::Opening | PricesHealth::Fresh => {
+            return None;
+        }
+    };
+    Some(light)
+}
+
+/// The alert for a red light (rule H2): its title and text, or `None` when the light's own cause already alerted
+/// (login refused, another program using the key), the calendar's reminder covers it (today unknown), or the person
+/// did it (Disconnect).
+pub fn red_alert(
+    light: &Light,
+    connection: &Connection,
+    list: &ListView,
+    clock_lead_secs: Option<i64>,
+) -> Option<(String, String)> {
+    let alert = match light.code {
+        "down_too_long" if !matches!(connection, Connection::Disconnected { .. }) => (
+            "No Market Data prices for 60 s".to_owned(),
+            format!(
+                "{}. Nothing new opens while prices are stale; the app keeps reconnecting by itself.",
+                sentence(light.text.trim_start_matches("Market Data: "))
+            ),
+        ),
+        "no_list" => {
+            let last = match list {
+                ListView::Failing { detail, .. } => format!(" The last try failed: {detail}."),
+                _ => String::new(),
+            };
+            (
+                "No instrument list for today".to_owned(),
+                format!(
+                    "Today's instrument list has not passed its checks by 09:15 IST.{last} Nothing new opens until one \
+                     does; positions already held can still be squared off. It is tried again every 2 minutes."
+                ),
+            )
+        }
+        "prices_stale" => (
+            "Market Data prices are stale".to_owned(),
+            format!(
+                "{}. Nothing new opens while prices are stale.",
+                sentence(light.text.trim_start_matches("Market Data: prices stale, "))
+            ),
+        ),
+        "prices_not_moving" => (
+            "Prices are not moving: is the market closed today?".to_owned(),
+            "No picked instrument's spot has moved since 09:15 IST, though the trading calendar calls today a trading \
+             day. Nothing new opens. If the exchanges are closed today, the year's holiday file needs updating (you \
+             approve it first)."
+                .to_owned(),
+        ),
+        "clock_behind" => {
+            let by = clock_lead_secs.map_or_else(|| "more than 5 s".to_owned(), |secs| format!("{secs} s"));
+            (
+                "Check the PC clock".to_owned(),
+                format!(
+                    "Price times are {by} ahead of this computer's clock, so prices count as stale and nothing new \
+                     opens. Set the clock right, for example by turning on automatic time."
+                ),
+            )
+        }
+        _ => return None,
+    };
+    Some(alert)
 }
 
 #[cfg(test)]
@@ -281,31 +459,158 @@ mod tests {
         }
     }
 
+    fn ist(time: &str) -> Timestamp {
+        moment(time, true).at
+    }
+
+    struct Scene {
+        connection: Connection,
+        stream: StreamView,
+        list: ListView,
+        picks: Vec<PickView>,
+        subscriptions: SubscriptionsView,
+        prices: PricesHealth,
+        day_unknown: bool,
+        down_since: Option<Timestamp>,
+    }
+
+    impl Scene {
+        /// Connected and streaming, today's list in use, prices fresh.
+        fn good() -> Self {
+            Self {
+                connection: Connection::Connected { since: Timestamp::UNIX_EPOCH },
+                stream: StreamView::Connected { since: Timestamp::UNIX_EPOCH },
+                list: ListView::NotNeeded { last_list_day: None },
+                picks: Vec::new(),
+                subscriptions: SubscriptionsView { in_use: 308, today: 308, busiest: 442, limit: Some(1000) },
+                prices: PricesHealth::Fresh,
+                day_unknown: false,
+                down_since: None,
+            }
+        }
+
+        fn in_use() -> ListView {
+            ListView::InUse {
+                trading_day: date(2026, 12, 14),
+                downloaded_at: Timestamp::UNIX_EPOCH,
+                instruments: 2,
+                contracts: 102_418,
+                contracts_nse: 91_906,
+                contracts_bse: 10_512,
+                skipped_rows: 0,
+                changes: 0,
+                previous_day: None,
+                file_name: String::new(),
+                file_bytes: 0,
+            }
+        }
+
+        fn light(&self, time: &str) -> Light {
+            light(&LightInput {
+                connection: &self.connection,
+                stream: &self.stream,
+                list: &self.list,
+                picks: &self.picks,
+                subscriptions: &self.subscriptions,
+                prices: &self.prices,
+                moment: moment(time, true),
+                day_unknown: self.day_unknown,
+                down_since: self.down_since,
+            })
+        }
+    }
+
     #[test]
     fn h1_the_light_shows_connection_and_list_problems() {
-        let connected = Connection::Connected { since: Timestamp::UNIX_EPOCH };
-        let stream = StreamView::Connected { since: Timestamp::UNIX_EPOCH };
         let waiting = ListView::Waiting { from: None, last_list_day: None };
-        let input = |connection, list, time| LightInput {
-            connection,
-            stream: &stream,
-            list,
-            picks: &[],
-            moment: moment(time, true),
-        };
-        assert_eq!(light(&input(&connected, &waiting, "08:27:00")).level, LightLevel::Warn);
-        let late = light(&input(&connected, &waiting, "09:16:40"));
+        let scene = Scene { list: waiting.clone(), prices: PricesHealth::MarketClosed, ..Scene::good() };
+        assert_eq!(scene.light("08:27:00").level, LightLevel::Warn);
+        let late = Scene { prices: PricesHealth::Fresh, ..scene }.light("09:16:40");
         assert_eq!((late.level, late.text.as_str()), (LightLevel::Error, "Market Data: no instrument list for today"));
-        let kicked = Connection::KeyInUseElsewhere { since: Timestamp::UNIX_EPOCH, reason: String::new() };
-        assert_eq!(light(&input(&kicked, &waiting, "10:41:30")).level, LightLevel::Error);
-        assert_eq!(light(&input(&Connection::NotSetUp, &waiting, "10:41:30")).level, LightLevel::Off);
-        let lost = StreamView::Reconnecting {
-            since: "2026-12-14T04:32:11Z".parse().unwrap(),
-            reason: String::new(),
-            tries: 5,
-            next_try_at: Timestamp::UNIX_EPOCH,
+        let kicked = Scene {
+            connection: Connection::KeyInUseElsewhere { since: Timestamp::UNIX_EPOCH, reason: String::new() },
+            ..Scene::good()
         };
-        let reconnecting = light(&LightInput { stream: &lost, ..input(&connected, &waiting, "10:02:52") });
+        assert_eq!(kicked.light("10:41:30").level, LightLevel::Error);
+        let not_set_up = Scene { connection: Connection::NotSetUp, ..Scene::good() };
+        assert_eq!(not_set_up.light("10:41:30").level, LightLevel::Off);
+        let lost = Scene {
+            stream: StreamView::Reconnecting {
+                since: ist("10:02:11"),
+                reason: String::new(),
+                tries: 5,
+                next_try_at: Timestamp::UNIX_EPOCH,
+            },
+            list: Scene::in_use(),
+            prices: PricesHealth::NotStreaming,
+            down_since: Some(ist("10:02:11")),
+            ..Scene::good()
+        };
+        let reconnecting = lost.light("10:02:52");
         assert_eq!(reconnecting.text, "Market Data: stream lost at 10:02:11 IST, reconnecting");
+        assert_eq!(reconnecting.level, LightLevel::Warn);
+        let red = lost.light("10:03:11");
+        assert_eq!((red.level, red.code), (LightLevel::Error, "down_too_long"));
+        assert_eq!(red.text, "Market Data: no prices since 10:02:11 IST");
+    }
+
+    #[test]
+    fn h1_stale_prices_a_slow_pc_clock_and_an_unknown_day_turn_data_red() {
+        let base = || Scene { list: Scene::in_use(), ..Scene::good() };
+        let stale = Scene {
+            prices: PricesHealth::Stale { name: "NIFTY 50".to_owned(), since: Some(ist("10:41:07")) },
+            ..base()
+        }
+        .light("10:42:10");
+        assert_eq!((stale.level, stale.code), (LightLevel::Error, "prices_stale"));
+        assert_eq!(stale.text, "Market Data: prices stale, NIFTY 50 not updated since 10:41:07 IST");
+        let clock = Scene { prices: PricesHealth::ClockBehind, ..base() }.light("10:42:10");
+        assert_eq!((clock.level, clock.code), (LightLevel::Error, "clock_behind"));
+        let not_moving = Scene { prices: PricesHealth::NotMoving, ..base() }.light("09:16:00");
+        assert_eq!(not_moving.text, "Market Data: prices are not moving; is the market closed today?");
+        let unknown = Scene { day_unknown: true, ..base() }.light("10:00:00");
+        assert_eq!((unknown.level, unknown.code), (LightLevel::Error, "day_unknown"));
+    }
+
+    #[test]
+    fn h1_the_first_minute_after_the_open_and_a_full_subscription_limit_are_amber() {
+        let base = || Scene { list: Scene::in_use(), ..Scene::good() };
+        let opening = Scene { prices: PricesHealth::Opening, ..base() }.light("09:15:20");
+        assert_eq!((opening.level, opening.code), (LightLevel::Warn, "prices_opening"));
+        let full = Scene {
+            subscriptions: SubscriptionsView { in_use: 1000, today: 1000, busiest: 1000, limit: Some(1000) },
+            ..base()
+        }
+        .light("10:00:00");
+        assert_eq!(full.text, "Market Data: subscription limit reached (1,000 of 1,000)");
+        let good = base().light("11:24:32");
+        assert_eq!((good.level, good.code), (LightLevel::Ok, "ok"));
+        assert_eq!(good.text, "Market Data: connected, prices fresh, today\u{2019}s list in use");
+        let closed = Scene { prices: PricesHealth::MarketClosed, ..base() }.light("15:45:00");
+        assert_eq!((closed.level, closed.code), (LightLevel::Ok, "market_closed"));
+    }
+
+    #[test]
+    fn h2_a_red_light_alerts_unless_its_cause_already_did_or_you_disconnected() {
+        let stale = lit(
+            LightLevel::Error,
+            "prices_stale",
+            "Market Data: prices stale, NIFTY 50 not updated since 10:41:07 IST",
+        );
+        let connected = Connection::Connected { since: Timestamp::UNIX_EPOCH };
+        let list = Scene::in_use();
+        let (title, text) = red_alert(&stale, &connected, &list, None).unwrap();
+        assert_eq!(title, "Market Data prices are stale");
+        assert!(text.starts_with("NIFTY 50 not updated since 10:41:07 IST. Nothing new opens"), "{text}");
+        let down =
+            lit(LightLevel::Error, "down_too_long", "Market Data: disconnected in market hours, so nothing new opens");
+        let disconnected = Connection::Disconnected { at: Timestamp::UNIX_EPOCH };
+        assert_eq!(red_alert(&down, &disconnected, &list, None), None, "you disconnected yourself");
+        let refused = lit(LightLevel::Error, "login_refused", "Market Data: login refused");
+        assert_eq!(red_alert(&refused, &connected, &list, None), None, "the login refusal alerted already");
+        let clock = lit(LightLevel::Error, "clock_behind", "");
+        let (title, text) = red_alert(&clock, &connected, &list, Some(7)).unwrap();
+        assert_eq!(title, "Check the PC clock");
+        assert!(text.contains("7 s ahead"), "{text}");
     }
 }

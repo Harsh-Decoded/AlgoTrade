@@ -40,7 +40,13 @@ describe('Dashboard stub', () => {
 
   it('Market Data: Starting until its status is read, then the connection in a word with the light’s words', () => {
     expect(draw(healthy, snapshot([]), null, null).text).toContain('Market Data Starting')
-    expect(draw(healthy, snapshot([]), null, connected()).text).toContain("Market Data Connected : Connected, today's list in use")
+    expect(draw(healthy, snapshot([]), null, connected({ prices: { state: 'not_streaming' } })).text).toContain('Market Data Connected : Connected, prices fresh, today’s list in use')
+    // with fresh prices: the newest spot update (brief ALG-5 part 5c, approved Dashboard preview v2)
+    expect(draw(healthy, snapshot([]), null, connected()).text).toContain('Market Data Fresh : Connected, prices fresh, today’s list in use')
+    const html = renderToStaticMarkup(
+      <DashboardView health={healthy} data={snapshot([])} isPending={false} error={null} onRetry={() => undefined} density="normal" marketData={connected()} newestPrice="2026-12-14T05:54:31Z" />,
+    )
+    expect(html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).toContain('Market Data Fresh · 11:24:31')
   })
 
   it('alerts arriving: each row with its result, decision id and handling time, and the day’s counts', () => {

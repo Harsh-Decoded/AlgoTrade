@@ -7,12 +7,16 @@
 //!   devtool send-alert [options]   post a test alert to the running app's alert receiver
 //!   devtool test-db create|drop    a throwaway database for one end-to-end test run
 //!   devtool icons                  make the app icons from brand/mark.svg
+//!   devtool xts-record --server URL [--minutes 5]
+//!                                  record a short XTS Market Data session on the owner's PC (record/)
 //!
-//! It never touches live trading: there is no live mode, and it talks only to 127.0.0.1.
+//! It never touches live trading: there is no live mode and no order call. Only xts-record leaves this computer: it
+//! reads prices from the Market Data server named on its command line.
 
 mod alert;
 mod database;
 mod icons;
+mod record;
 mod setup;
 
 use std::process::ExitCode;
@@ -26,6 +30,7 @@ fn main() -> ExitCode {
         Some("send-alert") => alert::send(&args[1..]),
         Some("test-db") => database::test_db(&args[1..]),
         Some("icons") => icons::run(),
+        Some("xts-record") => record::run(&args[1..]),
         _ => Err(USAGE.to_owned()),
     };
     match result {
@@ -39,7 +44,7 @@ fn main() -> ExitCode {
 
 const USAGE: &str = "usage: devtool <setup | db-up | db-down | send-alert [--side long|short|flat] [--same] \
 [--wrong-secret] [--candle <RFC 3339 time>] [--strategy CODE] [--instrument CODE] [--port N] | test-db create | \
-test-db drop NAME | icons>";
+test-db drop NAME | icons | xts-record --server URL [--minutes N] [--yes]>";
 
 /// Reads an environment variable that `just` loads from .env.
 fn env_var(name: &str) -> Result<String, String> {

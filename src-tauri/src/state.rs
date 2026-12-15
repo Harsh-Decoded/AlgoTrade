@@ -7,6 +7,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use engine::events::EngineEvent;
 use engine::{Check, CheckName, CheckState, Engine, EngineOptions, StartupReport, VersionInfo};
 use tauri::{AppHandle, Emitter, ExitRequestApi, Manager};
+use tauri_plugin_notification::NotificationExt;
 use tokio::sync::broadcast::error::RecvError;
 use uuid::Uuid;
 
@@ -146,7 +147,12 @@ fn forward_events(app: &AppHandle, engine: &Engine) {
     tauri::async_runtime::spawn(async move {
         loop {
             match events.recv().await {
-                Ok(event) => emit_event(&app, &event),
+                Ok(event) => {
+                    emit_event(&app, &event);
+                    if let EngineEvent::Notice { title, text, .. } = &event {
+                        notify_desktop(&app, title, text);
+                    }
+                }
                 Err(RecvError::Lagged(missed)) => {
                     tracing::warn!(
                         event = "ui.events_lagged",
@@ -159,6 +165,18 @@ fn forward_events(app: &AppHandle, engine: &Engine) {
             }
         }
     });
+}
+
+/// An alert also goes to the desktop's notifications (decision 0011; brief ALG-5 rule H2) while the window is not in
+/// front, where the in-app alert is already seen. A desktop without a notification service only logs it.
+fn notify_desktop(app: &AppHandle, title: &str, text: &str) {
+    let in_front = app.get_webview_window("main").and_then(|window| window.is_focused().ok()).unwrap_or(false);
+    if in_front {
+        return;
+    }
+    if let Err(e) = app.notification().builder().title(title).body(text).show() {
+        tracing::warn!(event = "ui.notification_failed", error = %e, "Could not show a desktop notification");
+    }
 }
 
 fn emit_event(app: &AppHandle, event: &EngineEvent) {

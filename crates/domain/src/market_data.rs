@@ -1,13 +1,14 @@
-//! Market Data timing rules (brief ALG-5 rules K4, K5, K7 and L3; PICK 4, 5 and 9): when the app logs in and
+//! Market Data timing rules (brief ALG-5 rules K4, K5, K7, L3 and H1; PICK 4, 5 and 9): when the app logs in and
 //! downloads the day's list, how it reconnects the price stream, when it stops logging in because another program
-//! uses the key, and when it warns that the API access is about to end.
+//! uses the key, when it warns that the API access is about to end, and when a price stream that is down turns the
+//! Data light red.
 
 use std::collections::VecDeque;
 
 use jiff::civil::{Date, Time};
 use jiff::{SignedDuration, Span, Timestamp};
 
-use crate::market_time::{TradingCalendar, ist_timestamp};
+use crate::market_time::{MARKET_OPEN, MarketMoment, TradingCalendar, ist_timestamp};
 
 /// K4: the morning login on each trading day, so one 24-hour session covers the whole market day.
 pub const MORNING_LOGIN: Time = Time::constant(8, 25, 0, 0);
@@ -38,6 +39,10 @@ pub const SESSION_ENDINGS_WINDOW: SignedDuration = SignedDuration::from_mins(10)
 
 /// K7, PICK 9: the app warns this many days before the Market Data API access ends.
 pub const ACCESS_ENDING_WARNING_DAYS: i64 = 14;
+
+/// H1: the price stream down for this long in market hours turns the Data light red (shorter drops are amber while it
+/// reconnects).
+pub const DOWN_TURNS_RED_AFTER: SignedDuration = SignedDuration::from_secs(60);
 
 /// K5: the wait before reconnect attempt number `attempt`, counted from 1 after each loss: 1, 2, 4, 8 and 16 s, then
 /// 30 s.
@@ -100,6 +105,25 @@ impl SessionEndings {
     pub fn clear(&mut self) {
         self.recent.clear();
     }
+}
+
+/// H1: when the Data light turns red for a price stream that has been down since `down_since`, if it is still down:
+/// 60 s of market hours after it went down; time before the open does not count. `None` when the market does not open
+/// again today.
+pub fn down_turns_red_at(moment: &MarketMoment, down_since: Timestamp) -> Option<Timestamp> {
+    if !moment.is_trading_day {
+        return None;
+    }
+    let open = ist_timestamp(moment.date, MARKET_OPEN);
+    let red_at = down_since.max(open).checked_add(DOWN_TURNS_RED_AFTER).ok()?;
+    let close = ist_timestamp(moment.date, crate::market_time::MARKET_CLOSE);
+    (red_at < close).then_some(red_at)
+}
+
+/// H1: whether a price stream down since `down_since` turns the Data light red at `moment`: down for 60 s or more of
+/// today's market hours.
+pub fn is_down_too_long(moment: &MarketMoment, down_since: Timestamp) -> bool {
+    moment.is_market_open() && down_turns_red_at(moment, down_since).is_some_and(|red_at| moment.at >= red_at)
 }
 
 /// K7, PICK 9: whether the Market Data API access, which ends on `ends_on`, ends within 14 days of `today` (or has
@@ -205,6 +229,31 @@ mod tests {
         assert!(endings.record(ist("2026-12-14T10:12:00")));
         endings.clear();
         assert!(!endings.record(ist("2026-12-14T10:13:00")));
+    }
+
+    #[test]
+    fn h1_a_stream_down_for_60_seconds_in_market_hours_turns_data_red() {
+        let calendar = calendar();
+        let lost = ist("2026-12-14T10:02:11");
+        let at = |text| calendar.moment(ist(text));
+        assert_eq!(down_turns_red_at(&at("2026-12-14T10:02:52"), lost), Some(ist("2026-12-14T10:03:11")));
+        assert!(!is_down_too_long(&at("2026-12-14T10:03:10"), lost));
+        assert!(is_down_too_long(&at("2026-12-14T10:03:11"), lost));
+    }
+
+    #[test]
+    fn h1_time_before_the_open_and_after_the_close_does_not_count() {
+        let calendar = calendar();
+        let at = |text| calendar.moment(ist(text));
+        let since_dawn = ist("2026-12-14T07:00:00");
+        assert_eq!(down_turns_red_at(&at("2026-12-14T08:00:00"), since_dawn), Some(ist("2026-12-14T09:16:00")));
+        assert!(!is_down_too_long(&at("2026-12-14T09:15:59"), since_dawn));
+        assert!(is_down_too_long(&at("2026-12-14T09:16:00"), since_dawn));
+        let near_close = ist("2026-12-14T15:29:30");
+        assert_eq!(down_turns_red_at(&at("2026-12-14T15:29:40"), near_close), None, "the close comes first");
+        assert!(!is_down_too_long(&at("2026-12-14T16:00:00"), since_dawn), "after the close");
+        assert!(!is_down_too_long(&at("2026-12-16T11:00:00"), since_dawn), "a holiday");
+        assert_eq!(down_turns_red_at(&at("2026-12-16T11:00:00"), since_dawn), None);
     }
 
     #[test]

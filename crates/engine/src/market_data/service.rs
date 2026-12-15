@@ -1,25 +1,30 @@
 //! The Market Data service task: its state, its loop and what it publishes. Logins and the stream are in `session`
-//! and `stream`, the day's list in `list`, picks and subscriptions in `subscriptions`.
+//! and `stream`, the day's list in `list`, picks and subscriptions in `subscriptions`, the prices' health and the
+//! window that follows spot in `health`, the screens' price views in `views` and Check now in `checks`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
 use jiff::Timestamp;
 use jiff::civil::Date;
+use rust_decimal::Decimal;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 use domain::instruments::SpotSource;
-use domain::market_data::{SessionEndings, access_ends_soon, next_list_download};
+use domain::market_data::{SessionEndings, access_ends_soon, down_turns_red_at, next_list_download};
+use domain::market_time::CalendarDay;
 
+use super::health::Watch;
 use super::plan::{PlanInput, StreamPlan, plan, spot_ref};
 use super::records::{self, Source};
 use super::status::{
-    Connection, KeyStoreView, ListView, MarketDataStatus, PickView, Readiness, SessionView, StreamView,
+    Connection, KeyStoreView, ListView, MarketDataStatus, PickView, PricesHealth, Readiness, SessionView, StreamView,
     SubscriptionsView,
 };
+use super::views::PickWindow;
 use super::words;
 use super::{Command, MarketDataDeps, PriceBook, Published};
 use crate::brokers::xts::InstrumentRef;
@@ -150,6 +155,13 @@ pub(super) struct Service {
     pub plan: StreamPlan,
     pub last_spot_refresh: Option<Timestamp>,
     pub spot_refresh_running: bool,
+
+    // Health (rules P3, P4, P7, C5, C6, H1 and H2).
+    /// Since when no price stream has been connected; `None` while one is.
+    pub down_since: Option<Timestamp>,
+    /// Where each picked instrument's window was placed: its spot's price then, by spot (rule P4).
+    pub anchors: HashMap<InstrumentRef, Decimal>,
+    pub health: Watch,
 }
 
 impl std::fmt::Debug for Service {
@@ -165,7 +177,8 @@ impl Service {
         commands: mpsc::Receiver<Command>,
     ) -> (Self, watch::Receiver<Published>) {
         let (notices_tx, notices) = mpsc::unbounded_channel();
-        let day = deps.calendar.trading.moment(deps.clock.now()).date;
+        let now = deps.clock.now();
+        let day = deps.calendar.trading.moment(now).date;
         let key_store = KeyStoreView { kind: deps.keys.kind(), problem: None };
         let status = MarketDataStatus {
             provider: None,
@@ -179,11 +192,18 @@ impl Service {
             subscriptions: SubscriptionsView::default(),
             picks: Vec::new(),
             next_login_at: None,
+            prices: PricesHealth::NotStreaming,
+            down_turns_red_at: None,
             light: words::light_not_set_up(),
             revision: 0,
         };
-        let initial =
-            Published { status, list: None, header_spots: Arc::new(Vec::new()), pick_streams: Arc::new(Vec::new()) };
+        let initial = Published {
+            status,
+            list: None,
+            header_spots: Arc::new(Vec::new()),
+            pick_streams: Arc::new(Vec::new()),
+            pick_windows: Arc::new(Vec::new()),
+        };
         let (published, receiver) = watch::channel(initial);
         let service = Self {
             deps,
@@ -220,12 +240,16 @@ impl Service {
             plan: StreamPlan::default(),
             last_spot_refresh: None,
             spot_refresh_running: false,
+            down_since: Some(now),
+            anchors: HashMap::new(),
+            health: Watch::default(),
         };
         (service, receiver)
     }
 
     pub async fn run(mut self) {
         self.load().await;
+        self.check_health().await;
         self.publish();
         loop {
             let wake_at = self.next_wake();
@@ -240,6 +264,7 @@ impl Service {
                 Some(notice) = self.notices.recv() => self.handle_notice(notice).await,
                 () = clock.sleep_until(wake_at) => self.on_timer().await,
             }
+            self.check_health().await;
             self.publish();
         }
         tracing::info!(event = "market_data.stopped", "Market Data stopped");
@@ -333,6 +358,10 @@ impl Service {
                 self.answer(reply, result);
             }
             Command::RefreshSpots => self.refresh_spots(),
+            Command::Check { trace_id, reply } => {
+                let report = self.run_checks(trace_id).await;
+                let _ = reply.send(report);
+            }
             Command::Stop { reply } => {
                 self.shut_down().await;
                 self.publish();
@@ -360,16 +389,24 @@ impl Service {
         }
     }
 
-    /// The earliest moment something is due: a login, a reconnect, the list download, or the next market day.
+    /// The earliest moment something is due: a login, a reconnect, the list download, the next health check or
+    /// calendar reminder, or the next market day.
     fn next_wake(&self) -> Timestamp {
         let now = self.now();
         let next_day =
             domain::market_time::ist_timestamp(self.day.tomorrow().unwrap_or(self.day), jiff::civil::Time::midnight());
-        [self.next_login.map(|(at, _)| at), self.next_reconnect_at, self.list_due_at(now), Some(next_day)]
-            .into_iter()
-            .flatten()
-            .min()
-            .unwrap_or(next_day)
+        [
+            self.next_login.map(|(at, _)| at),
+            self.next_reconnect_at,
+            self.list_due_at(now),
+            self.health.next_check_at,
+            self.health.next_reminder_at,
+            Some(next_day),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
+        .unwrap_or(next_day)
     }
 
     async fn on_timer(&mut self) {
@@ -430,17 +467,32 @@ impl Service {
         if let Some(task) = self.list_task.take() {
             task.handle.abort();
         }
+        self.anchors.clear();
         self.sync(Uuid::new_v4(), false).await;
         self.deps.bus.publish(EngineEvent::Instruments);
     }
 
-    /// Recomputes the stream plan from the state now, without subscribing.
+    /// Recomputes the stream plan from the state now, without subscribing. Each picked instrument's window stays
+    /// where it was placed until it has to follow spot (rule P4); a window placed for the first time is placed at the
+    /// spot price now, and remembered.
     pub fn replan(&mut self) {
-        let prices = Arc::clone(&self.prices);
-        let spot_price = move |spot: &SpotSource| prices.get(&spot_ref(spot)).map(|touchline| touchline.last_price);
-        let list = self.list.as_deref().filter(|list| list.trading_day == self.day);
+        let list = self.list.clone().filter(|list| list.trading_day == self.day);
+        let mut placed_at: HashMap<InstrumentRef, Decimal> = HashMap::new();
+        if let Some(list) = &list {
+            for pick in &self.picks {
+                let Some(spot) = list.list.get(&pick.key).and_then(|instrument| instrument.spot.as_ref()) else {
+                    continue;
+                };
+                let spot = spot_ref(spot);
+                let price = self.anchors.get(&spot).copied().or_else(|| self.prices.get(&spot).map(|t| t.last_price));
+                if let Some(price) = price {
+                    placed_at.insert(spot, price);
+                }
+            }
+        }
+        let spot_price = |spot: &SpotSource| placed_at.get(&spot_ref(spot)).copied();
         self.plan = plan(&PlanInput {
-            list,
+            list: list.as_deref(),
             today: self.day,
             calendar: &self.deps.calendar.trading,
             picks: &self.picks,
@@ -448,6 +500,7 @@ impl Service {
             spot_price: &spot_price,
             limit: self.limit,
         });
+        self.anchors = placed_at;
     }
 
     /// Writes a line of the connection log and sends it to the screens. A database problem is logged, not raised:
@@ -480,14 +533,16 @@ impl Service {
             list,
             header_spots: Arc::new(self.header_spots.clone()),
             pick_streams: Arc::new(self.plan.streams()),
+            pick_windows: Arc::new(self.pick_windows()),
         });
         if changed {
             self.deps.bus.publish(EngineEvent::MarketData { status: Box::new(status) });
         }
     }
 
-    fn status(&self) -> MarketDataStatus {
+    pub fn status(&self) -> MarketDataStatus {
         let now = self.now();
+        let moment = self.deps.calendar.trading.moment(now);
         let session = self.session.as_ref().map(|session| SessionView {
             logged_in_at: session.logged_in_at,
             valid_until: words::session_ends(session.logged_in_at),
@@ -502,12 +557,18 @@ impl Service {
             limit: self.limit,
         };
         let list = self.list_view(now);
+        let prices = self.prices_health(&moment);
+        let down_since = self.down_since.filter(|_| self.is_set_up());
         let light = words::light(&words::LightInput {
             connection: &self.connection,
             stream: &self.stream_view,
             list: &list,
             picks: &picks,
-            moment: self.deps.calendar.trading.moment(now),
+            subscriptions: &subscriptions,
+            prices: &prices,
+            moment,
+            day_unknown: self.deps.calendar.trading.day(self.day) == CalendarDay::Unknown,
+            down_since,
         });
         MarketDataStatus {
             provider: self.source.as_ref().map(|source| source.provider),
@@ -521,9 +582,37 @@ impl Service {
             subscriptions,
             picks,
             next_login_at: self.next_login.map(|(at, _)| at),
+            prices,
+            down_turns_red_at: down_since.and_then(|since| down_turns_red_at(&moment, since)),
             light,
             revision: self.revision,
         }
+    }
+
+    /// Each picked instrument's spot and where its window was placed, for the price views.
+    fn pick_windows(&self) -> Vec<PickWindow> {
+        let list = self.todays_list();
+        self.picks
+            .iter()
+            .map(|pick| {
+                let instrument = list.and_then(|list| list.list.get(&pick.key));
+                let spot = instrument.and_then(|instrument| instrument.spot.clone());
+                let window_streams = self
+                    .plan
+                    .pick(&pick.key)
+                    .is_some_and(|planned| planned.readiness.is_ready() && planned.refs.len() > 1);
+                let placed_at = spot
+                    .as_ref()
+                    .filter(|_| window_streams)
+                    .and_then(|spot| self.anchors.get(&spot_ref(spot)).copied());
+                PickWindow {
+                    key: pick.key.clone(),
+                    kind: instrument.map(|instrument| instrument.kind),
+                    spot,
+                    placed_at,
+                }
+            })
+            .collect()
     }
 
     /// Each pick as the screens show it (rule I3): ready only while its spot and window stream.

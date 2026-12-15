@@ -38,6 +38,11 @@ send-alert *ARGS:
 fake-xts *ARGS:
     cargo run -q -p fake-xts -- {{ ARGS }}
 
+# Record a short XTS Market Data session for the developer, on your PC in market hours with the app closed (the
+# recording stays in .dev/recordings/, with the key, secret and session token removed): --server URL [--minutes 5]
+xts-record *ARGS:
+    cargo run -q -p devtool -- xts-record {{ ARGS }}
+
 # Unit, property and integration tests (the Rust integration tests need "just db-up"), then the UI tests
 test:
     cargo test --workspace

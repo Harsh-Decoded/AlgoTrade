@@ -12,6 +12,7 @@ pub mod instruments;
 pub mod market_data;
 pub mod market_time;
 pub mod orders;
+pub mod prices;
 pub mod risk;
 pub mod run;
 pub mod secret;

@@ -1,15 +1,20 @@
 // Test data builders for the engine's rows (standard 13.8). Fake values only.
 import type {
+  CheckReport,
   DashboardSnapshot,
   DecisionSummary,
   ExpiryRow,
+  ExpiryWindow,
   Health,
   InstrumentDetails,
   InstrumentRow,
   InstrumentsView,
   MarketDataStatus,
   PickView,
+  PricesView,
   ReceiptRow,
+  SpotRow,
+  StrikeRowView,
 } from '@/lib/engine/types'
 
 let next = 0
@@ -94,7 +99,9 @@ export function marketData(over: Partial<MarketDataStatus> = {}): MarketDataStat
     subscriptions: { in_use: 0, today: 0, busiest: 0, limit: null },
     picks: [],
     next_login_at: null,
-    light: { level: 'off', text: 'Market Data: not set up' },
+    prices: { state: 'not_streaming' },
+    down_turns_red_at: null,
+    light: { level: 'off', text: 'Market Data: not set up', code: 'not_set_up' },
     revision: 1,
     ...over,
   }
@@ -137,7 +144,8 @@ export function connected(over: Partial<MarketDataStatus> = {}): MarketDataStatu
     subscriptions: { in_use: 308, today: 308, busiest: 442, limit: 1000 },
     picks: [pick('NSE', 'NIFTY'), pick('BSE', 'SENSEX')],
     next_login_at: '2026-12-15T02:55:00Z',
-    light: { level: 'ok', text: "Market Data: connected, today's list in use" },
+    prices: { state: 'fresh' },
+    light: { level: 'ok', text: 'Market Data: connected, prices fresh, today’s list in use', code: 'ok' },
     ...over,
   })
 }
@@ -246,6 +254,129 @@ export function niftyDetails(over: Partial<InstrumentDetails> = {}): InstrumentD
     problems: [],
     pick: pick('NSE', 'NIFTY'),
     picking: null,
+    ...over,
+  }
+}
+
+// ---- Live prices (brief ALG-5 part 5c): Mon 14 Dec 2026, 11:24:31 IST, the approved preview's made-up prices.
+
+/** A spot row: NIFTY 50 at 24,238.65 (+101.40 from 24,137.25), fresh; any field can be overridden. */
+export function spotRow(name = 'NIFTY 50', over: Partial<SpotRow> = {}): SpotRow {
+  return {
+    name,
+    exchange: 'NSE',
+    kind: 'index',
+    header: true,
+    picked_for: ['NIFTY'],
+    price: '24238.65',
+    close: '24137.25',
+    change: '101.40',
+    change_percent: '0.42',
+    updated_at: '2026-12-14T05:54:31Z',
+    state: { state: 'fresh' },
+    ...over,
+  }
+}
+
+/** The plan's example table around ATM 24250 (CE, PE), the rest made up; 24450's put last traded at 11:23:12. */
+const NEAR: Record<number, [string, string]> = {
+  24050: ['309.40', '104.15'],
+  24100: ['276.85', '121.30'],
+  24150: ['245.10', '140.20'],
+  24200: ['215.80', '159.50'],
+  24250: ['189.60', '176.35'],
+  24300: ['164.90', '201.70'],
+  24350: ['141.20', '227.95'],
+  24400: ['119.80', '256.45'],
+  24450: ['100.35', '286.90'],
+}
+
+/** The rows of NIFTY's 22 Dec expiry: 23200 to 25300 every 50 (43 strikes), 24250 chosen. */
+export function strikeRows(): StrikeRowView[] {
+  const rows: StrikeRowView[] = []
+  for (let k = 23200; k <= 25300; k += 50) {
+    const [ce, pe] = NEAR[k] ?? [String(Math.max(1, 24300 - k)) + '.00', String(Math.max(1, k - 24200)) + '.00']
+    const outside = k < 23300 || k > 25200
+    const putOld = k === 24450
+    const difference = (Math.abs(Math.round(Number(ce) * 100) - Math.round(Number(pe) * 100)) / 100).toFixed(2)
+    rows.push({
+      strike: String(k),
+      call: { price: ce, at: '2026-12-14T05:54:30Z' },
+      put: { price: pe, at: putOld ? '2026-12-14T05:53:12Z' : '2026-12-14T05:54:31Z' },
+      difference,
+      verdict: k === 24250 ? 'chosen' : outside ? 'outside_window' : putOld ? 'put_too_old' : 'not_smallest',
+    })
+  }
+  return rows
+}
+
+/** NIFTY's expiry for new trades today (Tue 22 Dec 2026); any field can be overridden. */
+export function expiryWindow(over: Partial<ExpiryWindow> = {}): ExpiryWindow {
+  return {
+    expiry: '2026-12-22',
+    role: 'new_trades',
+    chooses: true,
+    atm: '24250',
+    window_low: '23300',
+    window_high: '25200',
+    streaming_low: '23200',
+    streaming_high: '25300',
+    strikes: 43,
+    options: 86,
+    chosen: '24250',
+    rows: strikeRows(),
+    ...over,
+  }
+}
+
+/** The price cards at 11:24:31 IST: NIFTY 50 and SENSEX fresh, NIFTY picked with its 22 Dec and 15 Dec expiries. */
+export function pricesView(over: Partial<PricesView> = {}): PricesView {
+  return {
+    at: '2026-12-14T05:54:31Z',
+    market_open: true,
+    next_open: '2026-12-15T03:45:00Z',
+    feed: {
+      last_tick_at: '2026-12-14T05:54:31.482Z',
+      updates_last_minute: 18412,
+      spot_only: false,
+      dropped: 0,
+      clock: { state: 'within' },
+      last_candle: { name: 'NIFTY 50', minute: '2026-12-14T05:53:00Z' },
+    },
+    spots: [
+      spotRow(),
+      spotRow('SENSEX', { exchange: 'BSE', picked_for: [], price: '79912.40', close: '79610.25', change: '302.15', change_percent: '0.38' }),
+    ],
+    windows: [
+      {
+        exchange: 'NSE',
+        name: 'NIFTY',
+        spot_name: 'NIFTY 50',
+        spot: '24238.65',
+        spot_state: { state: 'fresh' },
+        // by date, as the engine sends them
+        expiries: [expiryWindow({ expiry: '2026-12-15', role: 'expiring_next_trading_day', chooses: false, chosen: null }), expiryWindow()],
+      },
+    ],
+    ...over,
+  }
+}
+
+/** A Check now report at 11:24:33 IST: six pass, the 2027 holiday file missing. */
+export function checkReport(over: Partial<CheckReport> = {}): CheckReport {
+  return {
+    checked_at: '2026-12-14T05:54:33Z',
+    took_ms: 84,
+    trace_id: '7f3c9a1e04b24d6c',
+    checks: [
+      { code: 'session', title: 'Session', state: 'pass', detail: 'Valid until **Tue 15 Dec, 08:25 IST**. The server answered in 84 ms.' },
+      { code: 'stream', title: 'Stream', state: 'pass', detail: 'Connected since 10:02:12 IST.' },
+      { code: 'subscriptions', title: 'Subscriptions', state: 'pass', detail: '308 in use, up to 442 of 1,000 on the busiest day.' },
+      { code: 'last_tick', title: 'Last tick', state: 'pass', detail: '0.4 s ago (11:24:32.981 IST). Every picked spot updated in the last 60 s.' },
+      { code: 'list', title: 'Today’s list', state: 'pass', detail: 'In use: 84,213 contracts, downloaded at 08:30:07 IST.' },
+      { code: 'calendar', title: 'Trading calendar', state: 'warning', detail: 'Today is a trading day. The **2027 holiday file is missing**: it is needed before Fri 1 Jan 2027.' },
+      { code: 'clock', title: 'PC clock', state: 'pass', detail: 'Within 1 s of the exchange.' },
+    ],
     ...over,
   }
 }

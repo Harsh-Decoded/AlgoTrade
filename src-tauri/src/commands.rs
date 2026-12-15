@@ -4,7 +4,7 @@
 use domain::instruments::{Exchange, InstrumentKey};
 use engine::dashboard::DashboardSnapshot;
 use engine::instruments::screen::{InstrumentDetails, InstrumentsView};
-use engine::market_data::{LogRow, MarketDataStatus, SetUp};
+use engine::market_data::{CheckReport, LogRow, MarketDataStatus, PricesView, SetUp, TickersView};
 use engine::platform::config::Secret;
 use engine::problem::Problem;
 use tauri::{AppHandle, State};
@@ -110,6 +110,24 @@ pub async fn market_data_retry_now(shared: State<'_, Shared>) -> Result<MarketDa
 #[tauri::command]
 pub async fn market_data_log(shared: State<'_, Shared>) -> Result<Vec<LogRow>, Problem> {
     shared.engine().ok_or_else(not_running)?.market_data_log().await
+}
+
+/// The Market Data screen's price cards: spots, the picked instruments' option windows, the stream's figures.
+#[tauri::command]
+pub fn market_data_prices(shared: State<'_, Shared>) -> Result<PricesView, Problem> {
+    Ok(shared.engine().ok_or_else(not_running)?.market_data().prices_view())
+}
+
+/// The header's tickers: NIFTY 50 and SENSEX.
+#[tauri::command]
+pub fn market_data_tickers(shared: State<'_, Shared>) -> Result<TickersView, Problem> {
+    Ok(shared.engine().ok_or_else(not_running)?.market_data().tickers())
+}
+
+/// Check now (rule H3).
+#[tauri::command]
+pub async fn market_data_check(shared: State<'_, Shared>) -> Result<CheckReport, Problem> {
+    shared.engine().ok_or_else(not_running)?.market_data().check().await
 }
 
 /// The Instruments screen: today's list, the picked instruments, the changes since the last list, the calendar.

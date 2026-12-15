@@ -1,6 +1,7 @@
 // The Market Data page's banners (approved preview: Reconnecting, Key used elsewhere, No list by 09:15; plus the
 // stored keys refused at a timed login, which the alert of rule K4 points to). Each says what happened, what the app
-// does about it, and the one action that helps.
+// does about it, and the one action that helps. Stale prices, prices not moving and a slow PC clock show on the Data
+// light, in the price cards and as alerts (brief ALG-5 part 5c), not as banners.
 import type { ReactNode } from 'react'
 import { CircleXIcon, DownloadIcon, KeyRoundIcon, PlugZapIcon, RefreshCwIcon, TriangleAlertIcon } from 'lucide-react'
 import { AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -26,6 +27,12 @@ function Action({ label, icon, onClick, primary, busy }: { label: string; icon: 
   )
 }
 
+/** When a stream down in market hours turns Data red (rule H1), or that it has: " Data turns red at 10:03:11 if …". */
+function redWords(md: MarketDataStatus): string {
+  if (md.light.code === 'down_too_long') return ' Data is red: nothing new opens until it is back.'
+  return md.down_turns_red_at ? ` Data turns red at ${fmtTime(md.down_turns_red_at)} if the stream is still down.` : ''
+}
+
 /** The banners for the state now; usually none. */
 export function Banners({ md, actions }: { md: MarketDataStatus; actions: BannerActions }) {
   const c = md.connection
@@ -37,7 +44,7 @@ export function Banners({ md, actions }: { md: MarketDataStatus; actions: Banner
         <AlertTitle>Stopped logging in at {fmtTime(c.since)} IST: another program is using this Market Data key.</AlertTitle>
         <AlertDescription>
           Another login ended our session 3 times in 10 minutes. Only one session is allowed per key, so close the other program (or the other copy of{' '}
-          {brand.product}), then press Reconnect. Nothing new opens without prices.
+          {brand.product}), then press Reconnect. Prices are stale; nothing new opens.
         </AlertDescription>
         <AlertAction>
           <Action label="Reconnect" icon={<RefreshCwIcon data-icon="inline-start" />} onClick={actions.onReconnect} primary busy={actions.busy} />
@@ -79,7 +86,8 @@ export function Banners({ md, actions }: { md: MarketDataStatus; actions: Banner
           Stream lost at {fmtTime(s.since)} IST: {s.reason}. Reconnecting.
         </AlertTitle>
         <AlertDescription>
-          {s.tries === 0 ? 'No tries yet' : s.tries === 1 ? '1 try so far' : `${s.tries} tries so far`}; the next at {fmtTime(s.next_try_at)}.
+          {s.tries === 0 ? 'No tries yet' : s.tries === 1 ? '1 try so far' : `${s.tries} tries so far`}; the next at {fmtTime(s.next_try_at)}. Prices count as
+          stale 60 s after their last update, and nothing new opens while they are stale.{redWords(md)}
         </AlertDescription>
         <AlertAction>
           <Action label="Try now" icon={<RefreshCwIcon data-icon="inline-start" />} onClick={actions.onRetryNow} busy={actions.busy} />

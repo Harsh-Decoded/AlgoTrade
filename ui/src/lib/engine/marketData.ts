@@ -1,22 +1,28 @@
-// Market Data and the Instruments screen's data (brief ALG-5 part 5b): the service's status, today's connection log,
-// the Instruments view and one instrument's details. Each is read once the engine runs, then kept current by engine
-// events (lib/engine/live.ts): the status arrives whole with every change, a log line is added on top, and the
-// Instruments view is read again when the list, the picks or the status change.
+// Market Data and the Instruments screen's data (brief ALG-5 parts 5b and 5c): the service's status, today's
+// connection log, the Instruments view, one instrument's details, the price cards and the header's tickers. The
+// status, log and Instruments view are read once the engine runs, then kept current by engine events
+// (lib/engine/live.ts): the status arrives whole with every change, a log line is added on top, and the Instruments
+// view is read again when the list, the picks or the status change. Prices change many times a second, so the price
+// cards and tickers are read again every second while they are shown.
 import { useQuery, type QueryClient } from '@tanstack/react-query'
 import { engine } from './api'
 import { useAppState } from './app'
-import type { Exchange, LogRow, MarketDataStatus } from './types'
+import type { Exchange, LogRow, MarketDataStatus, PricesView, TickersView } from './types'
 
 export const MARKET_DATA_KEY = ['engine', 'market-data'] as const
 export const MARKET_DATA_LOG_KEY = ['engine', 'market-data-log'] as const
 /** The Instruments view; every instrument's details sit under it, so one invalidation reaches both. */
 export const INSTRUMENTS_KEY = ['engine', 'instruments'] as const
 export const instrumentDetailsKey = (exchange: Exchange, name: string) => [...INSTRUMENTS_KEY, exchange, name] as const
+export const PRICES_KEY = ['engine', 'market-data-prices'] as const
+export const TICKERS_KEY = ['engine', 'market-data-tickers'] as const
 
 /** Log lines kept in the window, as many as the engine sends at most. */
 const LOG_ROWS = 500
 /** The spot column of the Instruments table is read again this often while the page is open. */
 const INSTRUMENTS_REFRESH_MS = 10_000
+/** The price cards and the header's tickers are read again this often while shown. */
+const PRICES_REFRESH_MS = 1_000
 
 const useRunning = () => useAppState()?.state === 'running'
 
@@ -35,6 +41,34 @@ export function useMarketData<T = MarketDataStatus>(select?: (s: MarketDataStatu
 /** Today's connection log, newest first. */
 export function useMarketDataLog() {
   return useQuery({ queryKey: MARKET_DATA_LOG_KEY, queryFn: () => engine.marketDataLog(), enabled: useRunning(), staleTime: Infinity, retry: false })
+}
+
+/** Whether Market Data is set up, so there can be prices to read. */
+const useSetUp = () => useMarketData((s) => s.connection.state !== 'not_set_up' && s.connection.state !== 'no_key_store').data ?? false
+
+/** The Market Data screen's price cards; read every second while the page is open and Market Data is set up. */
+export function usePrices() {
+  const setUp = useSetUp()
+  return useQuery<PricesView>({
+    queryKey: PRICES_KEY,
+    queryFn: () => engine.marketDataPrices(),
+    enabled: useRunning() && setUp,
+    refetchInterval: PRICES_REFRESH_MS,
+    retry: false,
+  })
+}
+
+/** The header's tickers (NIFTY 50 and SENSEX); read every second while Market Data is set up. */
+export function useTickers<T = TickersView>(select?: (t: TickersView) => T) {
+  const setUp = useSetUp()
+  return useQuery({
+    queryKey: TICKERS_KEY,
+    queryFn: () => engine.marketDataTickers(),
+    enabled: useRunning() && setUp,
+    refetchInterval: PRICES_REFRESH_MS,
+    retry: false,
+    select,
+  })
 }
 
 export function useInstruments() {

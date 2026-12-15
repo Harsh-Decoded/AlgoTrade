@@ -1,9 +1,9 @@
-// Market Data (brief ALG-5 part 5b, approved preview docs/design/screens/market-data): set up the provider, see the
-// connection, the stream, today's instrument list and the connection log, and reconnect, change the keys or
-// disconnect. Spot prices, the option window, "Check now" and price freshness come with live prices (part 5c).
-import { useState } from 'react'
+// Market Data (brief ALG-5 parts 5b and 5c, approved previews docs/design/screens/market-data): set up the provider,
+// see the connection, the stream, today's instrument list, the spot prices, the option prices in each picked
+// instrument's 4% window and the connection log; run Check now, reconnect, change the keys or disconnect.
+import { useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { EllipsisVerticalIcon, KeyRoundIcon, PlugZapIcon, RefreshCwIcon, UnplugIcon } from 'lucide-react'
+import { EllipsisVerticalIcon, KeyRoundIcon, ListChecksIcon, PlugZapIcon, RefreshCwIcon, UnplugIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -14,11 +14,13 @@ import { PageHeader } from '@/components/app/data'
 import { ErrorState } from '@/components/app/states'
 import { brand } from '@/lib/brand'
 import { EngineError, engine } from '@/lib/engine/api'
-import { acceptStatus, useMarketData, useMarketDataLog } from '@/lib/engine/marketData'
-import type { LogRow, MarketDataStatus } from '@/lib/engine/types'
+import { acceptStatus, useMarketData, useMarketDataLog, usePrices } from '@/lib/engine/marketData'
+import type { CheckReport, LogRow, MarketDataStatus, PricesView } from '@/lib/engine/types'
 import { toast } from '@/lib/toast'
 import { Banners } from './banners'
 import { ConnectionCard, ListCard, LogCard, StreamCard } from './cards'
+import { CheckDialog, type CheckRun } from './CheckDialog'
+import { SpotCard, WindowCard } from './prices'
 import { SetUpForm, type SetUpValues } from './SetUpForm'
 
 const DESCRIPTION = 'Spot and option prices and the daily instrument list, from your Market Data provider.'
@@ -29,6 +31,8 @@ export type MarketDataActions = {
   reconnect: () => void
   retryNow: () => void
   disconnect: () => Promise<void>
+  /** Check now (rule H3): every check, run at once. */
+  check: () => Promise<CheckReport>
   busy: boolean
 }
 
@@ -124,10 +128,26 @@ function ChangeKeysDialog({ open, onOpenChange, md, onSetUp }: { open: boolean; 
   )
 }
 
-function HeaderActions({ md, actions, onChangeKeys, onDisconnect }: { md: MarketDataStatus; actions: MarketDataActions; onChangeKeys: () => void; onDisconnect: () => void }) {
+function HeaderActions({
+  md,
+  actions,
+  onCheck,
+  onChangeKeys,
+  onDisconnect,
+}: {
+  md: MarketDataStatus
+  actions: MarketDataActions
+  onCheck: () => void
+  onChangeKeys: () => void
+  onDisconnect: () => void
+}) {
   const loggedIn = md.session !== null
   return (
     <>
+      <Button variant="outline" onClick={onCheck}>
+        <ListChecksIcon data-icon="inline-start" />
+        Check now
+      </Button>
       {loggedIn ? (
         <Button variant="outline" disabled={actions.busy} onClick={actions.reconnect}>
           <RefreshCwIcon data-icon="inline-start" />
@@ -173,23 +193,50 @@ function HeaderActions({ md, actions, onChangeKeys, onDisconnect }: { md: Market
 export type MarketDataViewProps = {
   md?: MarketDataStatus
   log?: LogRow[]
+  prices?: PricesView
   error: unknown
   logError: unknown
+  pricesError: unknown
   onRetry: () => void
   onRetryLog: () => void
+  onRetryPrices: () => void
   actions: MarketDataActions
 }
 
+/** Check now: one run at a time; a run's answer is shown only while the dialog it was started from is open. */
+function useCheckNow(check: () => Promise<CheckReport>) {
+  const [run, setRun] = useState<CheckRun | null>(null)
+  const latest = useRef(0)
+  const start = () => {
+    const id = ++latest.current
+    setRun({ state: 'checking' })
+    check().then(
+      (report) => id === latest.current && setRun({ state: 'done', report }),
+      (error: unknown) => id === latest.current && setRun({ state: 'failed', error }),
+    )
+  }
+  const close = () => {
+    latest.current += 1
+    setRun(null)
+  }
+  return { run, start, close }
+}
+
 /** The page without its data sources, so every state can be drawn from plain values (tests). */
-export function MarketDataView({ md, log, error, logError, onRetry, onRetryLog, actions }: MarketDataViewProps) {
+export function MarketDataView({ md, log, prices, error, logError, pricesError, onRetry, onRetryLog, onRetryPrices, actions }: MarketDataViewProps) {
   const [dialog, setDialog] = useState<'disconnect' | 'keys' | null>(null)
+  const checkNow = useCheckNow(actions.check)
   const setUp = md && md.connection.state !== 'not_set_up' && md.connection.state !== 'no_key_store'
   return (
     <div className="mx-auto flex w-full max-w-[1280px] flex-col gap-4 p-4">
       <PageHeader
         title="Market Data"
         description={DESCRIPTION}
-        actions={setUp && md ? <HeaderActions md={md} actions={actions} onChangeKeys={() => setDialog('keys')} onDisconnect={() => setDialog('disconnect')} /> : undefined}
+        actions={
+          setUp && md ? (
+            <HeaderActions md={md} actions={actions} onCheck={checkNow.start} onChangeKeys={() => setDialog('keys')} onDisconnect={() => setDialog('disconnect')} />
+          ) : undefined
+        }
       />
       {!md && !error && (
         <div className="grid gap-4 lg:grid-cols-3" aria-busy="true" aria-label="Loading">
@@ -205,10 +252,13 @@ export function MarketDataView({ md, log, error, logError, onRetry, onRetryLog, 
           <Banners md={md} actions={{ onReconnect: actions.reconnect, onRetryNow: actions.retryNow, onChangeKeys: () => setDialog('keys'), busy: actions.busy }} />
           <div className="grid items-start gap-4 lg:grid-cols-3">
             <ConnectionCard md={md} />
-            <StreamCard md={md} />
+            <StreamCard md={md} prices={prices} />
             <ListCard md={md} />
           </div>
+          <SpotCard prices={prices} error={pricesError} onRetry={onRetryPrices} />
+          <WindowCard prices={prices} md={md} error={pricesError} onRetry={onRetryPrices} />
           <LogCard rows={log} error={logError} onRetry={onRetryLog} />
+          <CheckDialog run={checkNow.run} onClose={checkNow.close} onRunAgain={checkNow.start} />
           <DisconnectDialog open={dialog === 'disconnect'} onOpenChange={(o) => setDialog(o ? 'disconnect' : null)} picks={md.picks.length} onDisconnect={actions.disconnect} />
           <ChangeKeysDialog open={dialog === 'keys'} onOpenChange={(o) => setDialog(o ? 'keys' : null)} md={md} onSetUp={actions.setUp} />
         </>
@@ -227,6 +277,7 @@ export function MarketDataPage() {
   const qc = useQueryClient()
   const status = useMarketData()
   const log = useMarketDataLog()
+  const prices = usePrices()
   const [busy, setBusy] = useState(false)
   const run = (what: string, call: () => Promise<MarketDataStatus>) => async () => {
     setBusy(true)
@@ -245,16 +296,20 @@ export function MarketDataPage() {
     reconnect: () => void run('Could not reconnect', engine.reconnectMarketData)(),
     retryNow: () => void run('Could not try again', engine.retryMarketDataNow)(),
     disconnect: run('Could not disconnect', engine.disconnectMarketData),
+    check: engine.checkMarketData,
     busy,
   }
   return (
     <MarketDataView
       md={status.data}
       log={log.data}
+      prices={prices.data}
       error={status.error}
       logError={log.error}
+      pricesError={prices.error}
       onRetry={() => void status.refetch()}
       onRetryLog={() => void log.refetch()}
+      onRetryPrices={() => void prices.refetch()}
       actions={actions}
     />
   )

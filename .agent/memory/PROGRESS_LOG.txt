@@ -178,3 +178,33 @@ DECISIONS MADE: none new (judgement calls are listed in the 5b report,
 NOTES: K-16 to K-20 added, R-1 and K-11 updated. just e2e picks NIFTY only on a trading day
   after 08:30 IST (K-20). Screenshots of the built screens (made-up data, clock shifted with
   libfaketime): /mnt/project-files/build/screens-ALG-5b-2026-12-14/.
+
+DATE: 2026-12-15   AGENT/PERSON: Claude (with Smit)   TASKS: ALG-5 (part 5c)
+DONE: Part 5c built and checked; committed on the owner's word (2026-12-15 03:31 UTC).
+  Smit approved the Check now results dialog preview 2026-12-15 02:05 UTC ("Approve as shown"; saved as
+  docs/design/screens/market-data/2026-12-15_v2_check-now_preview.html).
+  Domain: prices.rs (spot freshness P3, clock lead P7), strike P7 verdicts, window_needs_move
+  (P4: the window follows spot), down_turns_red_at (H1), market_seems_closed (C6). Engine:
+  price book with the feed figures, health check each second (stale prices, PC clock, stream
+  down 60 s, window moves, C6, red-light alerts once per reason in 10 minutes, calendar
+  reminders at start-up and 08:25 on weekdays), the views for the price cards and the header,
+  Check now (7 checks). Desktop: tauri-plugin-notification (desktop notification while the
+  window is not in front), commands market_data_prices / _tickers / _check. UI: Spot prices
+  card, option prices in the 4% window (tabs per expiry, the new-trades one first; 9 strikes
+  nearest ATM or all), Check now dialog, stream card figures, banners' stale wording, header
+  tickers, Dashboard signal freshness. devtool xts-record (just xts-record) with --pretend.
+  Tests: domain 191, engine 89 + market_data_service 19 + xts_client 13 + alert_intake 8,
+  scenarios 10, devtool 6, fake-xts 5, desktop 4, UI 119, end-to-end 3 (3 runs in a row).
+  The screenshots found a false "No instrument list for today" alert (and log line) when the
+  app starts after 09:15 during its first list download; fixed (alert only after a failed
+  try), with two service tests, the first failing before the fix.
+IN PROGRESS: none.
+NEXT STEP: Smit runs "just xts-record" on his PC in market hours and shares the summary
+  (K-18, K-11, Q-12); then ALG-6 (client account and broker login, needs Q-2).
+BLOCKERS / WAITING ON: the owner's recording (K-18); Q-12; the 2027 holiday circulars
+  (checked again 2026-12-15 18:30 IST).
+DECISIONS MADE: none new (judgement calls in /mnt/project-files/build/ALG-5c_REPORT_2026-12-15.txt).
+NOTES: K-19 resolved, K-21 added, K-18 updated. Screenshots (made-up data; app and pretend XTS
+  on one shifted clock with libfaketime; the pretend XTS binary runs under the Nix glibc
+  loader for libfaketime): /mnt/project-files/build/screens-ALG-5c-2026-12-15/. Prices
+  refresh on screen every second only while the window is shown (polling pauses when hidden).

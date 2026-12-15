@@ -1,10 +1,13 @@
-//! Market Data (brief ALG-5 part 5b, rules K1-K7, L1-L9 and I1-I3; decision 0027): the connection to the Market Data
-//! provider (XTS first), the day's instrument list, the picked instruments and their price stream.
+//! Market Data (brief ALG-5 parts 5b and 5c, rules K1-K7, L1-L9, I1-I3, P1-P8 and H1-H3; decision 0027): the
+//! connection to the Market Data provider (XTS first), the day's instrument list, the picked instruments, their price
+//! stream and how fresh its prices are.
 //!
 //! One service task owns the connection and everything that depends on it, so every change of state happens in one
 //! place and in order (standard 5.24). The screens read what it publishes and send it commands; the price stream
 //! writes prices straight into the [`PriceBook`].
 
+mod checks;
+mod health;
 mod list;
 mod plan;
 pub mod prices;
@@ -14,6 +17,7 @@ mod session;
 pub mod status;
 mod stream;
 mod subscriptions;
+pub mod views;
 mod words;
 
 use std::path::PathBuf;
@@ -28,12 +32,14 @@ use uuid::Uuid;
 
 use domain::instruments::{InstrumentKey, PickedStream, SpotSource};
 
+pub use checks::{CheckReport, CheckResult, CheckState};
 pub use prices::PriceBook;
 pub use records::{LogRow, Provider};
 pub use status::{
-    Connection, KeyStoreView, Light, LightLevel, ListView, MarketDataStatus, NeedView, PickView, Readiness,
-    SessionView, StreamView, SubscriptionsView,
+    Connection, KeyStoreView, Light, LightLevel, ListView, MarketDataStatus, NeedView, PickView, PricesHealth,
+    Readiness, SessionView, StreamView, SubscriptionsView,
 };
+pub use views::{PickWindow, PricesView, TickersView};
 
 use crate::clock::Clock;
 use crate::events::EventBus;
@@ -83,6 +89,8 @@ pub struct Published {
     pub header_spots: Arc<Vec<SpotSource>>,
     /// Each picked instrument's share of the subscriptions, oldest pick first (for checking a new pick, PICK 3).
     pub pick_streams: Arc<Vec<PickedStream>>,
+    /// Each picked instrument's spot and where its window was placed, oldest pick first (for the price views).
+    pub pick_windows: Arc<Vec<PickWindow>>,
 }
 
 /// The handle the engine keeps. Cheap to clone; every clone talks to the same service.
@@ -91,6 +99,8 @@ pub struct MarketData {
     commands: mpsc::Sender<Command>,
     published: watch::Receiver<Published>,
     prices: Arc<PriceBook>,
+    clock: Arc<dyn Clock>,
+    calendar: Arc<Calendar>,
 }
 
 /// What the screens ask the service to do.
@@ -104,6 +114,7 @@ pub(crate) enum Command {
     Pick { key: InstrumentKey, trace_id: Uuid, reply: Reply },
     Unpick { key: InstrumentKey, trace_id: Uuid, reply: Reply },
     RefreshSpots,
+    Check { trace_id: Uuid, reply: oneshot::Sender<CheckReport> },
     Stop { reply: oneshot::Sender<()> },
 }
 
@@ -115,9 +126,11 @@ impl MarketData {
     pub fn start(deps: MarketDataDeps) -> (Self, JoinHandle<()>) {
         let prices = Arc::new(PriceBook::new());
         let (commands, receiver) = mpsc::channel(32);
+        let clock = Arc::clone(&deps.clock);
+        let calendar = Arc::clone(&deps.calendar);
         let (service, published) = service::Service::new(deps, Arc::clone(&prices), receiver);
         let task = tokio::spawn(service.run());
-        (Self { commands, published, prices }, task)
+        (Self { commands, published, prices, clock, calendar }, task)
     }
 
     pub fn published(&self) -> Published {
@@ -130,6 +143,49 @@ impl MarketData {
 
     pub fn prices(&self) -> &PriceBook {
         &self.prices
+    }
+
+    /// The Market Data screen's price cards now: spots, each picked instrument's option window, the stream's figures
+    /// (rules P1-P4, P7 and H3).
+    pub fn prices_view(&self) -> PricesView {
+        let published = self.published();
+        views::prices_view(&self.view_input(&published))
+    }
+
+    /// The header's tickers now: NIFTY 50 and SENSEX.
+    pub fn tickers(&self) -> TickersView {
+        let published = self.published();
+        views::tickers_view(&self.view_input(&published))
+    }
+
+    fn view_input<'a>(&'a self, published: &'a Published) -> views::ViewInput<'a> {
+        views::ViewInput {
+            now: self.clock.now(),
+            calendar: &self.calendar.trading,
+            list: published.list.as_deref(),
+            header_spots: &published.header_spots,
+            picks: &published.pick_windows,
+            prices: &self.prices,
+        }
+    }
+
+    /// Check now (rule H3): runs every check and says what each found.
+    pub async fn check(&self) -> Result<CheckReport, Problem> {
+        let trace_id = Uuid::new_v4();
+        let unavailable = || {
+            Problem::new(
+                503,
+                "market_data.unavailable",
+                "Market Data is busy or stopping. Try again in a moment.",
+                trace_id,
+            )
+        };
+        let (reply, answer) = oneshot::channel();
+        self.commands.send(Command::Check { trace_id, reply }).await.map_err(|_| unavailable())?;
+        match tokio::time::timeout(COMMAND_TIMEOUT, answer).await {
+            Ok(Ok(report)) => Ok(report),
+            _ => Err(unavailable()),
+        }
     }
 
     /// "Test and connect" (rules K2 and K3): logs in with the new details and keeps them only if the login works.

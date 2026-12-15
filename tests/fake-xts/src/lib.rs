@@ -106,6 +106,12 @@ impl FakeXts {
         lock(&self.shared).set_spot(name, paise);
     }
 
+    /// Where the exchange times of the prices come from (the computer's clock unless set): a test's clock, so the
+    /// prices are as fresh as the time the app is told.
+    pub fn set_time_source(&self, now: impl Fn() -> jiff::Timestamp + Send + Sync + 'static) {
+        lock(&self.shared).time = Arc::new(now);
+    }
+
     /// The key's subscription limit.
     pub fn set_limit(&self, limit: u32) {
         lock(&self.shared).limit = limit;

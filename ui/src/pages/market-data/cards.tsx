@@ -1,6 +1,6 @@
-// The Market Data page's cards (approved preview, state Connected and its variants): the connection, the stream and
-// today's instrument list side by side, and the connection log. The stream's last tick, last candle, update count
-// and clock check, and the spot and option price cards, come with live prices (brief ALG-5 part 5c).
+// The Market Data page's cards (approved preview, state Connected and its variants): the connection, the stream (with
+// its last tick, last candle, update count and PC clock check from the price book, brief ALG-5 part 5c) and today's
+// instrument list side by side, and the connection log. The price cards are in prices.tsx.
 import type { ReactNode } from 'react'
 import { LockIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -9,9 +9,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { StatusBadge } from '@/components/app/badges'
 import { KeyValues, Meter, type KeyValue } from '@/components/app/data'
 import { EmptyState, ErrorState } from '@/components/app/states'
-import { connectionBadge, listBadge, logTitle, streamBadge } from '@/components/app/marketWords'
-import type { LogRow, MarketDataStatus } from '@/lib/engine/types'
-import { fmtBytes, fmtDate, fmtDayTime, fmtInt, fmtLongDate, fmtShortDate, fmtTime } from '@/lib/format'
+import { clockWords, connectionBadge, listBadge, logTitle, streamBadge, updatesWords } from '@/components/app/marketWords'
+import type { LogRow, MarketDataStatus, PricesView } from '@/lib/engine/types'
+import { fmtBytes, fmtClockMs, fmtDate, fmtDayTime, fmtHm, fmtInt, fmtLongDate, fmtShortDate, fmtTime } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import { workspace } from '@/workspace/controller'
 
 function Since({ text }: { text?: string }) {
@@ -79,12 +80,16 @@ export function ConnectionCard({ md }: { md: MarketDataStatus }) {
   )
 }
 
-/** "308 in use, up to 442 of 1,000" with its meter; the limit is known once XTS has answered a subscription. */
-function SubscriptionWords({ md }: { md: Pick<MarketDataStatus, 'subscriptions'> }) {
+/**
+ * "308 in use, up to 442 of 1,000" with its meter; "(spot only)" while no list streams options. The limit is known once
+ * XTS has answered a subscription.
+ */
+function SubscriptionWords({ md }: { md: Pick<MarketDataStatus, 'subscriptions' | 'list'> }) {
   const s = md.subscriptions
+  const spotOnly = s.in_use > 0 && md.list.state !== 'in_use'
   return (
     <>
-      <span className="font-mono">{fmtInt(s.in_use)}</span> in use, up to <span className="font-mono">{fmtInt(s.busiest)}</span>
+      <span className="font-mono">{fmtInt(s.in_use)}</span> in use{spotOnly && ' (spot only)'}, up to <span className="font-mono">{fmtInt(s.busiest)}</span>
       {s.limit !== null ? (
         <>
           {' '}
@@ -98,8 +103,43 @@ function SubscriptionWords({ md }: { md: Pick<MarketDataStatus, 'subscriptions'>
   )
 }
 
-export function StreamCard({ md }: { md: MarketDataStatus }) {
+const NOT_YET = <span className="text-muted-foreground">none yet</span>
+const READING = <span className="text-muted-foreground">—</span>
+
+/** The Stream card's figures from the price book; a dash until the prices are read. */
+function feedRows(md: MarketDataStatus, prices: PricesView | undefined): { tick: ReactNode; candle: ReactNode; updates: ReactNode; clock: ReactNode } {
+  if (!prices) return { tick: READING, candle: READING, updates: READING, clock: READING }
+  const f = prices.feed
+  const updates = updatesWords(f, prices.market_open, md.stream.state === 'connected')
+  const clock = clockWords(f.clock, prices.market_open)
+  return {
+    tick: f.last_tick_at ? (
+      <>
+        <span className="font-mono">{fmtClockMs(f.last_tick_at)}</span> IST
+      </>
+    ) : (
+      NOT_YET
+    ),
+    candle: f.last_candle ? (
+      <>
+        <span className="font-mono">{fmtHm(f.last_candle.minute)}</span> IST ({f.last_candle.name}, 1 minute)
+      </>
+    ) : (
+      NOT_YET
+    ),
+    updates: (
+      <>
+        {updates.count && <span className="font-mono">{updates.count}</span>}
+        {updates.text}
+      </>
+    ),
+    clock: <span className={cn(clock.tone === 'warning' && 'text-warning', clock.tone === 'destructive' && 'text-destructive')}>{clock.text}</span>,
+  }
+}
+
+export function StreamCard({ md, prices }: { md: MarketDataStatus; prices?: PricesView }) {
   const status = streamBadge(md.stream)
+  const feed = feedRows(md, prices)
   return (
     <SmallCard title="Stream">
       <KeyValues
@@ -113,7 +153,11 @@ export function StreamCard({ md }: { md: MarketDataStatus }) {
               </>
             ),
           },
+          { name: 'Last tick', value: feed.tick },
+          { name: 'Last candle', value: feed.candle },
+          { name: 'Updates', value: feed.updates },
           { name: 'Subscriptions', value: <SubscriptionWords md={md} /> },
+          { name: 'PC clock', value: feed.clock },
         ]}
       />
     </SmallCard>

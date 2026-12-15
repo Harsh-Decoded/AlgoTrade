@@ -20,36 +20,68 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { ModeBadge } from '@/components/app/badges'
 import { AppBrand } from '@/components/app/brand'
 import { Light } from '@/components/app/lights'
+import { signedPercent, tickerNote } from '@/components/app/marketWords'
 import { Keys } from '@/components/app/text'
 import { brand } from '@/lib/brand'
 import { useAppState } from '@/lib/engine/app'
 import { useDashboard } from '@/lib/engine/dashboard'
 import { useHealth } from '@/lib/engine/health'
-import { useMarketData } from '@/lib/engine/marketData'
-import type { Health, MarketDataStatus, TradingMode } from '@/lib/engine/types'
+import { useMarketData, useTickers } from '@/lib/engine/marketData'
+import type { Health, MarketDataStatus, SpotRow, TradingMode } from '@/lib/engine/types'
+import { fmtPrice } from '@/lib/format'
 import { isBool, usePref, useSidebarMode } from '@/lib/prefs'
 import { shell } from '@/lib/shellState'
+import { cn } from '@/lib/utils'
 import { quitApp } from './commands'
 import { headerLights } from './lights'
 
 const PAPER_NOTE = 'Paper trading: orders are simulated and none goes to the broker'
 
-/** The index tickers; their prices show with live prices (brief ALG-5 part 5c). */
+/** The index tickers before Market Data has prices for them. */
 const TICKERS = ['NIFTY 50', 'SENSEX'] as const
 
+/** One ticker: the name, the price and the change since the previous close, signed and coloured (addendum F.5). */
+function Ticker({ row }: { row: TickerRow }) {
+  const percent = row.change_percent === null ? null : signedPercent(row.change_percent)
+  return (
+    <span className="flex items-baseline gap-1.5 pr-3.5">
+      <span className="text-muted-foreground">{row.name}</span>
+      {row.price === null ? (
+        <span className="text-muted-foreground/70">No feed</span>
+      ) : (
+        <>
+          <span className="font-mono">{fmtPrice(row.price)}</span>
+          {percent && (
+            <span className={cn('font-mono', percent.startsWith('+') && 'text-success', percent.startsWith('−') && 'text-destructive')}>{percent}</span>
+          )}
+        </>
+      )}
+    </span>
+  )
+}
+
+type TickerRow = Pick<SpotRow, 'name' | 'price' | 'change_percent'>
+
+/** NIFTY 50 and SENSEX with live prices (brief ALG-5 part 5c), and how old they are when not fresh. */
 function Tickers() {
-  const setUp = useMarketData((s) => s.connection.state !== 'not_set_up').data ?? false
+  const setUp = useMarketData((s) => s.connection.state !== 'not_set_up' && s.connection.state !== 'no_key_store').data ?? false
+  const tickers = useTickers().data
+  const rows: TickerRow[] = setUp && tickers?.tickers.length ? tickers.tickers : TICKERS.map((name) => ({ name, price: null, change_percent: null }))
+  return <TickerStrip rows={rows} note={setUp ? tickerNote(tickers) : { title: 'Prices start once Market Data is set up' }} />
+}
+
+/** The tickers as drawn, from plain values (tests). */
+export function TickerStrip({ rows, note }: { rows: TickerRow[]; note: { note?: string; title: string } }) {
   return (
     <Tooltip>
       <TooltipTrigger render={<div />} className="flex items-baseline gap-1.5 text-sm whitespace-nowrap">
-        {TICKERS.map((name) => (
-          <span key={name} className="flex items-baseline gap-1.5 pr-3.5">
-            <span className="text-muted-foreground">{name}</span>
-            <span className="text-muted-foreground/70">No feed</span>
-          </span>
+        {rows.map((row) => (
+          <Ticker key={row.name} row={row} />
         ))}
+        {note.note && <span className="pr-3.5 text-muted-foreground/70">{note.note}</span>}
+        <span className="sr-only">: {note.title}</span>
       </TooltipTrigger>
-      <TooltipContent>{setUp ? 'Index prices show here in a coming update' : 'Prices start once Market Data is set up'}</TooltipContent>
+      <TooltipContent>{note.title}</TooltipContent>
     </Tooltip>
   )
 }

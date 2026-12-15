@@ -5,8 +5,8 @@ import { PinIcon, SearchIcon } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { StatusBadge } from '@/components/app/badges'
+import { Segmented } from '@/components/app/segmented'
 import { rowStatusBadge } from '@/components/app/marketWords'
 import type { InstrumentRow, InstrumentsView } from '@/lib/engine/types'
 import { fmtDecimal, fmtInt, fmtPrice, fmtShortDate } from '@/lib/format'
@@ -21,21 +21,6 @@ type ExchangeFilter = 'both' | 'NSE' | 'BSE'
 export function filterRows(rows: InstrumentRow[], query: string, which: Which, exchange: ExchangeFilter): InstrumentRow[] {
   const q = query.trim().toLowerCase()
   return rows.filter((r) => (which === 'all' || r.picked) && (exchange === 'both' || r.exchange === exchange) && (!q || r.name.toLowerCase().includes(q)))
-}
-
-const SEGMENTED =
-  'rounded-md border bg-card p-0.5 [&_[data-slot=toggle-group-item]]:h-6 [&_[data-slot=toggle-group-item]]:px-2.5 [&_[data-slot=toggle-group-item]]:text-muted-foreground [&_[data-slot=toggle-group-item][aria-pressed=true]]:bg-muted [&_[data-slot=toggle-group-item][aria-pressed=true]]:font-medium [&_[data-slot=toggle-group-item][aria-pressed=true]]:text-foreground'
-
-function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
-  return (
-    <ToggleGroup aria-label={label} value={[value]} onValueChange={(v: string[]) => v[0] !== undefined && onChange(v[0] as T)} spacing={0.5} className={SEGMENTED}>
-      {options.map((o) => (
-        <ToggleGroupItem key={o.value} value={o.value}>
-          {o.label}
-        </ToggleGroupItem>
-      ))}
-    </ToggleGroup>
-  )
 }
 
 function Row({ r, selected, onSelect }: { r: InstrumentRow; selected: boolean; onSelect: () => void }) {

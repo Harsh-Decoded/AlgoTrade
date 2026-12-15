@@ -1,9 +1,36 @@
-// The Market Data words (brief ALG-5 part 5b, approved previews): badges, the connection log's lines, the changes
-// since the last list, the Data light's tone and the Dashboard's Market Data signal.
+// The Market Data words (brief ALG-5 parts 5b and 5c, approved previews): badges, the connection log's lines, the
+// changes since the last list, the Data light's tone, the Dashboard's Market Data signal, the header tickers, and the
+// price cards' and Check now's words.
 import { describe, expect, it } from 'vitest'
-import type { ChangeRow } from '@/lib/engine/types'
-import { connected, marketData } from '@/test/rows'
-import { changeWhat, connectionBadge, lightTone, listBadge, logLine, logTitle, marketDataSignal, rowStatusBadge, streamBadge } from './marketWords'
+import type { ChangeRow, TickersView } from '@/lib/engine/types'
+import { checkReport, connected, expiryWindow, marketData, pricesView, spotRow, strikeRows } from '@/test/rows'
+import {
+  boldParts,
+  changeWhat,
+  checkBadge,
+  checkSummary,
+  clockWords,
+  closedNote,
+  connectionBadge,
+  expiryRoleBadge,
+  lightTone,
+  listBadge,
+  logLine,
+  logTitle,
+  marketDataSignal,
+  nearestRows,
+  noStrikeNote,
+  reconnectNote,
+  rowStatusBadge,
+  signedChange,
+  signedPercent,
+  spotBadge,
+  streamBadge,
+  strikeTag,
+  tickerNote,
+  tookWords,
+  updatesWords,
+} from './marketWords'
 
 const change = (over: Partial<ChangeRow>): ChangeRow => ({
   exchange: 'NSE',
@@ -83,15 +110,15 @@ describe('Data light and Dashboard signal', () => {
   })
 
   it('says Connected on the light’s tone, Reconnecting while the stream is lost, and No list today at 09:15 without a list', () => {
-    expect(marketDataSignal(connected())).toEqual({ tone: 'success', word: 'Connected', detail: "Connected, today's list in use" })
+    expect(marketDataSignal(connected({ prices: { state: 'not_streaming' } }))).toEqual({ tone: 'success', word: 'Connected', detail: 'Connected, prices fresh, today’s list in use' })
     const lost = connected({
       stream: { state: 'reconnecting', since: '2026-12-14T05:11:07Z', reason: 'closed', tries: 1, next_try_at: '2026-12-14T05:11:11Z' },
-      light: { level: 'warn', text: 'Market Data: reconnecting the price stream' },
+      light: { level: 'warn', text: 'Market Data: reconnecting the price stream', code: 'stream_reconnecting' },
     })
     expect(marketDataSignal(lost)).toEqual({ tone: 'warning', word: 'Reconnecting', detail: 'Reconnecting the price stream' })
     const noList = connected({
       list: { state: 'failing', tries: 23, last_at: '2026-12-14T03:44:00Z', reason: 'refused', detail: 'HTTP 500', next_try_at: '2026-12-14T03:46:00Z', last_list_day: '2026-12-11' },
-      light: { level: 'error', text: 'Market Data: no instrument list for today' },
+      light: { level: 'error', text: 'Market Data: no instrument list for today', code: 'no_list' },
     })
     expect(marketDataSignal(noList)).toEqual({ tone: 'destructive', word: 'No list today', detail: 'No instrument list for today' })
   })
@@ -100,8 +127,163 @@ describe('Data light and Dashboard signal', () => {
     const refused = marketData({
       keys_stored: true,
       connection: { state: 'login_refused', at: '2026-12-14T02:55:03Z', reason: 'Invalid secret', trace_id: '0f3c' },
-      light: { level: 'error', text: 'Market Data: login refused' },
+      light: { level: 'error', text: 'Market Data: login refused', code: 'login_refused' },
     })
     expect(marketDataSignal(refused)).toEqual({ tone: 'destructive', word: 'Login refused', detail: 'Login refused' })
   })
 })
+
+describe('Dashboard signal with live prices (rule P3)', () => {
+  it('says Fresh with the newest spot update, and the state of stale, still or clock-ahead prices', () => {
+    expect(marketDataSignal(connected(), '2026-12-14T05:54:31Z').word).toBe('Fresh · 11:24:31')
+    expect(marketDataSignal(connected()).word).toBe('Fresh')
+    const stale = connected({ prices: { state: 'stale', name: 'NIFTY 50', since: '2026-12-14T05:11:07Z' }, light: { level: 'error', text: 'Market Data: prices stale, NIFTY 50 not updated since 10:41:07 IST', code: 'prices_stale' } })
+    expect(marketDataSignal(stale)).toEqual({ tone: 'destructive', word: 'Stale', detail: 'Prices stale, NIFTY 50 not updated since 10:41:07 IST' })
+    expect(marketDataSignal(connected({ prices: { state: 'not_moving' } })).word).toBe('Not moving')
+    expect(marketDataSignal(connected({ prices: { state: 'clock_behind' } })).word).toBe('Check the PC clock')
+    expect(marketDataSignal(connected({ prices: { state: 'opening' } })).word).toBe('Opening')
+  })
+})
+
+describe('header tickers', () => {
+  const view = (over: Partial<TickersView> = {}): TickersView => ({ at: '2026-12-14T05:54:31Z', market_open: true, tickers: pricesView().spots, ...over })
+
+  it('show a signed, coloured change, with nothing more while prices are fresh', () => {
+    expect(signedPercent('0.42')).toBe('+0.42%')
+    expect(signedPercent('-0.31')).toBe('−0.31%')
+    expect(signedPercent('0.00')).toBe('0.00%')
+    expect(tickerNote(view())).toEqual({ title: 'Spot prices from Market Data, updated 11:24:31 IST' })
+  })
+
+  it('say how old the prices are when they lag, Stale past 60 s, and Close after the close (approved preview)', () => {
+    const lag = view({ tickers: [spotRow('NIFTY 50', { updated_at: '2026-12-14T04:32:11Z', state: { state: 'aging', seconds: 41 } })] })
+    expect(tickerNote(lag)).toEqual({ note: '41 s ago', title: 'No updates since 10:02:11 IST' })
+    const stale = view({ tickers: [spotRow('NIFTY 50', { updated_at: '2026-12-14T05:11:07Z', state: { state: 'stale' } })] })
+    expect(tickerNote(stale)).toEqual({ note: 'stale since 10:41:07', title: 'Prices stopped updating at 10:41:07 IST' })
+    expect(tickerNote(view({ market_open: false }))).toEqual({ note: 'Close', title: 'Market closed: closing prices' })
+    expect(tickerNote(view({ tickers: [spotRow('NIFTY 50', { price: null, updated_at: null })] }))).toEqual({ title: 'Prices start once Market Data has connected' })
+    expect(tickerNote(undefined)).toEqual({ title: 'Prices start once Market Data has connected' })
+  })
+})
+
+describe('price cards', () => {
+  it('give a spot’s change since the previous close with its sign', () => {
+    expect(signedChange('101.40', '0.42')).toEqual({ text: '+101.40 (+0.42%)', direction: 'up' })
+    expect(signedChange('-12.5', '-0.05')).toEqual({ text: '−12.50 (−0.05%)', direction: 'down' })
+    expect(signedChange('0.00', '0.00')).toEqual({ text: '0.00 (0.00%)', direction: 'flat' })
+    expect(signedChange(null, null)).toBeNull()
+  })
+
+  it('give a spot’s freshness: Fresh up to 10 s, then its age, then Stale (rule P3)', () => {
+    expect(spotBadge({ state: 'fresh' })).toEqual({ tone: 'success', word: 'Fresh' })
+    expect(spotBadge({ state: 'aging', seconds: 41 })).toEqual({ tone: 'warning', word: '41 s old' })
+    expect(spotBadge({ state: 'stale' })).toEqual({ tone: 'destructive', word: 'Stale' })
+    expect(spotBadge({ state: 'closed' })).toEqual({ tone: 'neutral', word: 'Close' })
+    expect(spotBadge({ state: 'ahead_of_clock' })).toEqual({ tone: 'destructive', word: 'Check the PC clock' })
+  })
+
+  it('say the Stream card’s update count and the PC clock check (rules H3, P7)', () => {
+    const feed = pricesView().feed
+    expect(updatesWords(feed, true, true)).toEqual({ count: '18,412', text: ' in the last minute' })
+    expect(updatesWords({ ...feed, spot_only: true, updates_last_minute: 61 }, true, true)).toEqual({ count: '61', text: ' in the last minute (spot only)' })
+    expect(updatesWords({ ...feed, updates_last_minute: 0 }, true, false).text).toBe('none since the stream stopped')
+    expect(updatesWords({ ...feed, updates_last_minute: 0 }, false, true).text).toBe('none since the close')
+    expect(clockWords({ state: 'within' }, true)).toEqual({ text: 'within 1 s of the exchange' })
+    expect(clockWords({ state: 'behind', seconds: 7, too_far: true }, true)).toEqual({ text: '7 s behind the exchange: check the PC clock', tone: 'destructive' })
+    expect(clockWords({ state: 'behind', seconds: 3, too_far: false }, true)).toEqual({ text: '3 s behind the exchange', tone: 'warning' })
+    expect(clockWords({ state: 'not_checked' }, false).text).toBe('not checked while the market is closed')
+  })
+
+  it('show the 9 strikes nearest ATM, as many above as below, held inside the list at its ends', () => {
+    const rows = strikeRows()
+    expect(nearestRows(rows, '24250').map((r) => r.strike)).toEqual(['24050', '24100', '24150', '24200', '24250', '24300', '24350', '24400', '24450'])
+    expect(nearestRows(rows, '24250.00')[4]!.strike).toBe('24250')
+    expect(nearestRows(rows, '24262.5')[4]!.strike).toBe('24300')
+    expect(nearestRows(rows, '23200')[0]!.strike).toBe('23200')
+    expect(nearestRows(rows, '25300').at(-1)!.strike).toBe('25300')
+    expect(nearestRows(rows, null)).toHaveLength(9)
+    expect(nearestRows(rows.slice(0, 5), '24250')).toHaveLength(5)
+  })
+
+  it('tag the strike the rules would choose, and why others are left out, only while the market is open (rule P7)', () => {
+    const rows = strikeRows()
+    const e = expiryWindow()
+    const at = (strike: string) => rows.find((r) => r.strike === strike)!
+    expect(strikeTag(at('24250'), e, true)).toEqual({ tone: 'success', word: 'Rules would choose', dim: false })
+    expect(strikeTag(at('24250'), e, false)).toBeNull()
+    expect(strikeTag(at('24250'), expiryWindow({ chooses: false }), true)).toBeNull()
+    expect(strikeTag(at('24300'), e, true)).toBeNull()
+    expect(strikeTag(at('24450'), e, true)).toEqual({ tone: 'neutral', word: 'PE: no trade in 60 s', dim: true })
+    expect(strikeTag({ ...at('24300'), verdict: 'call_too_old', put: null }, e, true)).toEqual({ tone: 'destructive', word: 'Stale', dim: true })
+    expect(strikeTag({ ...at('24300'), verdict: 'no_put', put: null }, e, true)).toEqual({ tone: 'neutral', word: 'PE: no trade yet', dim: true })
+    expect(strikeTag(at('23200'), e, true)).toEqual({ tone: 'neutral', word: 'Outside the 4% window', dim: true })
+    expect(strikeTag({ ...at('24300'), verdict: 'call_ahead_of_clock' }, e, true)?.word).toBe('Check the PC clock')
+  })
+
+  it('name an expiry tab’s role today (approved preview)', () => {
+    expect(expiryRoleBadge({ role: 'new_trades', expiry: '2026-12-22' }, '2026-12-14')).toEqual({ tone: 'success', word: 'New trades today' })
+    expect(expiryRoleBadge({ role: 'expiring_next_trading_day', expiry: '2026-12-15' }, '2026-12-14')).toEqual({ tone: 'warning', word: 'Expiring tomorrow' })
+    expect(expiryRoleBadge({ role: 'expiring_next_trading_day', expiry: '2026-12-21' }, '2026-12-18')).toEqual({ tone: 'warning', word: 'Expiring Mon 21 Dec' })
+    expect(expiryRoleBadge({ role: 'expiring_today', expiry: '2026-12-15' }, '2026-12-15')).toEqual({ tone: 'warning', word: 'Expiring today' })
+    expect(expiryRoleBadge({ role: null, expiry: '2026-12-29' }, '2026-12-14')).toBeNull()
+  })
+
+  it('say when the rules choose again while the market is closed: after the close, before the open, over a weekend', () => {
+    const after = closedNote('2026-12-14T10:35:12Z', '2026-12-15T03:45:00Z', '2026-12-14T09:59:59Z')
+    expect(after).toBe('Market closed: these are the day’s last trades. The rules choose nothing until 09:15 IST tomorrow.')
+    const before = closedNote('2026-12-15T03:10:00Z', '2026-12-15T03:45:00Z', '2026-12-14T09:59:59Z')
+    expect(before).toBe('Market not open yet: these are the last trades of Mon 14 Dec. The rules choose nothing until 09:15 IST.')
+    const early = closedNote('2026-12-15T03:10:00Z', '2026-12-15T03:45:00Z', '2026-12-15T03:09:58Z')
+    expect(early).toBe('Market not open yet: these are the latest trades. The rules choose nothing until 09:15 IST.')
+    const weekend = closedNote('2026-12-19T06:00:00Z', '2026-12-21T03:45:00Z', '2026-12-18T09:59:58Z')
+    expect(weekend).toBe('Market closed: these are the last trades of Fri 18 Dec. The rules choose nothing until 09:15 IST on Mon 21 Dec.')
+    expect(closedNote('2026-12-19T06:00:00Z', null, null)).toBe('Market closed: no trades yet. The rules choose nothing until the market opens.')
+  })
+
+  it('say why there is no strike, and what a stream down means for the prices', () => {
+    const stale = strikeRows().map((r) => (r.verdict === 'outside_window' ? r : { ...r, verdict: 'put_too_old' as const }))
+    expect(noStrikeNote(expiryWindow({ chosen: null, rows: stale }), true)).toBe('every price is older than 60 s.')
+    const clock = strikeRows().map((r) => ({ ...r, verdict: r.strike === '24250' ? ('call_ahead_of_clock' as const) : ('no_call' as const) }))
+    expect(noStrikeNote(expiryWindow({ chosen: null, rows: clock }), true)).toBe('price times are ahead of the PC clock; check the PC clock.')
+    expect(noStrikeNote(expiryWindow({ chosen: null, rows: clock.map((r) => ({ ...r, verdict: 'no_call' as const })) }), true)).toBe(
+      'no strike in the window has a call and a put that both traded in the last 60 s.',
+    )
+    expect(noStrikeNote(expiryWindow(), true)).toBeNull()
+    expect(noStrikeNote(expiryWindow({ chosen: null, rows: stale }), false)).toBeNull()
+    expect(noStrikeNote(expiryWindow({ chosen: null, chooses: false, rows: stale }), true)).toBeNull()
+    expect(reconnectNote('2026-12-14T04:32:11Z')).toBe('No updates since 10:02:11. These prices turn stale 60 s after their last trade; the strike choice then finds nothing.')
+    expect(reconnectNote(null)).toMatch(/^No updates yet\. /)
+  })
+})
+
+describe('Check now words (approved dialog)', () => {
+  it('count the results, leaving out the counts of none', () => {
+    expect(checkSummary(checkReport())).toBe('Checked at 11:24:33 IST. 6 pass, 1 warning.')
+    const down = checkReport({
+      checked_at: '2026-12-14T04:32:52Z',
+      checks: checkReport().checks.map((c, i) => ({ ...c, state: i < 3 ? ('pass' as const) : i < 6 ? ('warning' as const) : ('fail' as const) })),
+    })
+    expect(checkSummary(down)).toBe('Checked at 10:02:52 IST. 3 pass, 3 warnings, 1 fail.')
+    const closed = checkReport({ checks: checkReport().checks.map((c) => ({ ...c, state: c.code === 'clock' ? ('not_checked' as const) : ('pass' as const) })) })
+    expect(checkSummary(closed)).toBe('Checked at 11:24:33 IST. 6 pass, 1 not checked.')
+  })
+
+  it('give each result its badge, the time taken, and the bold parts', () => {
+    expect(checkBadge('pass')).toEqual({ tone: 'success', word: 'Pass' })
+    expect(checkBadge('warning')).toEqual({ tone: 'warning', word: 'Warning' })
+    expect(checkBadge('fail')).toEqual({ tone: 'destructive', word: 'Fail' })
+    expect(checkBadge('not_checked')).toEqual({ tone: 'neutral', word: 'Not checked' })
+    expect(tookWords(84)).toBe('Took 0.1 s')
+    expect(tookWords(1240)).toBe('Took 1.3 s')
+    expect(boldParts('The **2027 holiday file is missing**: needed.')).toEqual([
+      { text: 'The ', bold: false },
+      { text: '2027 holiday file is missing', bold: true },
+      { text: ': needed.', bold: false },
+    ])
+    expect(boldParts('**7 s behind.** Then more.')).toEqual([
+      { text: '7 s behind.', bold: true },
+      { text: ' Then more.', bold: false },
+    ])
+  })
+})
+

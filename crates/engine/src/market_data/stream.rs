@@ -35,12 +35,13 @@ impl Service {
         let (stop, stopped) = oneshot::channel();
         let tls = Arc::clone(tls);
         let prices = Arc::clone(&self.prices);
+        let clock = Arc::clone(&self.deps.clock);
         let notices = self.notices_tx.clone();
         let handle = tokio::spawn(async move {
             let events = notices.clone();
             let on_event = move |event: StreamEvent| match event {
                 StreamEvent::Touchline(touchline) => {
-                    prices.update(touchline);
+                    prices.record_tick(touchline, clock.now());
                 }
                 other => {
                     let _ = events.send(Notice::Stream { stream_id, event: other });

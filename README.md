@@ -39,6 +39,10 @@ is rejected, `--side short|flat` changes the side. `just db-down` stops the data
 Connections > Market Data. On a computer without a key store, set `key_store = "memory"`
 under `[market_data]` in `.dev/settings.toml` (the keys are then forgotten when the app stops).
 
+`just xts-record` records a few minutes of your own XTS Market Data session on your PC (market
+hours, app closed, the keys the app saved) into `.dev/recordings/`, with the key, secret and
+session token removed; the file stays on your PC. See `docs/xts/XTS_MARKET_DATA_NOTES.txt`.
+
 Development keeps everything in `.dev/` (settings, `logs/app.<IST date>.log`, the database
 cluster) and the secrets in `.env`; git ignores both. Installed copies use the user data
 folder named in `brand/brand.json` (Linux `~/.local/share/<folder>`, Windows
@@ -48,7 +52,8 @@ folder named in `brand/brand.json` (Linux `~/.local/share/<folder>`, Windows
 
     just test       # Rust unit, property and integration tests (needs just db-up), UI tests
     just e2e        # builds the app, starts it through tauri-driver: sends an alert and sees its
-                    # row, sets up Market Data against the pretend XTS, opens Instruments
+                    # row, sets up Market Data against the pretend XTS, opens Instruments,
+                    # sees live prices on the Market Data screen and the header, runs Check now
     just check      # everything before a commit: format, lint, types, tests, build,
                     # licence and advisory checks, secret scan
 

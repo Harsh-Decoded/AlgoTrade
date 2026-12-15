@@ -1,5 +1,5 @@
-//! What the Market Data service publishes for the screens and the header's Data light (rules K1-K7, L3, I3; H1 for
-//! the light's connection and list parts, prices join it with part 5c). Times are UTC; the screens show them in IST.
+//! What the Market Data service publishes for the screens and the header's Data light (rules K1-K7, L3, I3, P3, P7,
+//! C6 and H1). Times are UTC; the screens show them in IST.
 
 use jiff::Timestamp;
 use jiff::civil::Date;
@@ -29,6 +29,11 @@ pub struct MarketDataStatus {
     pub picks: Vec<PickView>,
     /// The next morning login (rule K4), when one is due.
     pub next_login_at: Option<Timestamp>,
+    /// Whether the prices that stream are fresh (rules P3, P7 and C6).
+    pub prices: PricesHealth,
+    /// While the price stream is down: when Data turns red if it is still down (rule H1); `None` when that does not
+    /// happen today.
+    pub down_turns_red_at: Option<Timestamp>,
     pub light: Light,
     /// Grows by one with every change, so a screen never replaces a newer status with an older one: an answer to a
     /// command can reach the window after the event of a later change.
@@ -227,12 +232,38 @@ impl From<SubscriptionNeed> for NeedView {
     }
 }
 
+/// How fresh the streaming prices are (rules P3, P7 and C6). Changes only when the state changes, so the status is
+/// not sent again every second; the ages are on the prices view.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum PricesHealth {
+    /// No price stream: the connection and stream states say why.
+    NotStreaming,
+    /// Outside market hours: the prices are the last of a session.
+    MarketClosed,
+    /// The first minute after the open, before the first updates arrive.
+    Opening,
+    Fresh,
+    /// A picked instrument's spot has not been updated for more than 60 s of market hours (rule P3), or, with nothing
+    /// picked, neither header spot has: `name` is the spot, `since` its last exchange update.
+    Stale {
+        name: String,
+        since: Option<Timestamp>,
+    },
+    /// By 09:16 no picked instrument's spot has moved since 09:15 on a day the calendar calls open (rule C6).
+    NotMoving,
+    /// Price times run more than 5 s ahead of the PC clock (rule P7): they count as stale.
+    ClockBehind,
+}
+
 /// The header's Data light (rule H1).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Light {
     pub level: LightLevel,
     /// What the light means right now, as its tooltip says it.
     pub text: String,
+    /// The stable reason, such as "prices_stale": one alert per red reason (rule H2).
+    pub code: &'static str,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

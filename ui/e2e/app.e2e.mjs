@@ -1,6 +1,7 @@
 // End-to-end tests: the built desktop app, started through tauri-driver on its own throwaway database, data folder
-// and port. It receives one alert and shows its row on the Dashboard with the decision id (brief ALG-3 test plan), and
-// Market Data is set up on its screen against the pretend XTS (brief ALG-5 test plan), with the keys in memory only.
+// and port. It receives one alert and shows its row on the Dashboard with the decision id (brief ALG-3 test plan),
+// Market Data is set up on its screen against the pretend XTS (brief ALG-5 test plan), with the keys in memory only,
+// and the live prices show in the Spot prices card and the header, and Check now runs every check (part 5c).
 //
 // Run them with "just e2e", which builds the app and the pretend XTS first. Needs "just db-up", tauri-driver ("cargo
 // install tauri-driver --locked") and, on Linux, WebKitWebDriver on PATH (package webkit2gtk-driver or the WebKitGTK
@@ -101,6 +102,8 @@ function webdriver(port) {
 }
 
 const pageText = 'return document.body.innerText'
+const headerText = "return document.querySelector('[data-region=topbar]').innerText"
+const dialogText = "return document.querySelector('[role=dialog]')?.innerText ?? ''"
 const lightLabels = "return [...document.querySelectorAll('header [role=img]')].map((e) => e.getAttribute('aria-label'))"
 /** Opens the page with this Ctrl number (Ctrl 2 Market Data, Ctrl 3 Instruments). */
 const openPage = (digit) =>
@@ -232,3 +235,39 @@ test('Market Data set up on its screen against the pretend XTS: logged in, strea
     t.diagnostic(`today’s list: ${list} (the pick is checked when the test runs on a trading day after 08:30 IST)`)
   }
 })
+
+test('Live prices: the spot prices card and the header tickers, and Check now runs every check', async (t) => {
+  await openPage(2)
+  let last = ''
+  // The spots' first prices can come from a quote before the stream's first tick, so both are waited for.
+  await waitFor('NIFTY 50 and SENSEX in the Spot prices card, and the stream’s last tick', async () => {
+    last = await browser.script(pageText)
+    return (
+      /Spot prices[\s\S]*NIFTY 50\s+NSE index\s+[\d,]+\.\d\d[\s\S]*SENSEX\s+BSE index\s+[\d,]+\.\d\d/.test(last) &&
+      /Last tick\s+\d\d:\d\d:\d\d\.\d{3}\s+IST/.test(last)
+    )
+  }).catch((error) => {
+    t.diagnostic(`the page said: ${last}`)
+    throw error
+  })
+  const header = await waitFor('prices in the header', async () => {
+    const text = await browser.script(headerText)
+    return /NIFTY 50\s+[\d,]+\.\d\d\s+[+−]?\d+\.\d\d%/.test(text) ? text : null
+  })
+  assert.match(header, /SENSEX\s+[\d,]+\.\d\d/)
+
+  assert.ok(await pressButton('Check now'), 'the header has Check now')
+  const dialog = await waitFor('the check results', async () => {
+    const text = await browser.script(dialogText)
+    return /Checked at \d\d:\d\d:\d\d IST\./.test(text) ? text : null
+  })
+  for (const check of ['Session', 'Stream', 'Subscriptions', 'Last tick', 'Today’s list', 'Trading calendar', 'PC clock']) {
+    assert.match(dialog, new RegExp(`${check}\\s+(Pass|Warning|Fail|Not checked)`), `${check} has a result`)
+  }
+  assert.match(dialog, /Session\s+Pass/)
+  assert.match(dialog, /Took \d+\.\d s/)
+  t.diagnostic(dialog.match(/Checked at[^\n]*/)?.[0] ?? dialog)
+  assert.ok(await pressButton('Close'), 'the dialog closes')
+  await waitFor('the dialog closed', async () => (await browser.script(dialogText)) === '')
+})
+

@@ -91,11 +91,15 @@ pub(crate) struct World {
     pub(crate) heartbeat: (u64, u64),
     pub(crate) access_ends: String,
     pub(crate) stats: Stats,
+    pub(crate) time: TimeSource,
     sequence: u64,
     random: u64,
 }
 
 pub(crate) type Shared = Arc<Mutex<World>>;
+
+/// Where the pretend server takes the exchange time of its prices from: the computer's clock, or a test's clock.
+pub(crate) type TimeSource = Arc<dyn Fn() -> Timestamp + Send + Sync>;
 
 pub(crate) fn lock(shared: &Shared) -> MutexGuard<'_, World> {
     shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -119,6 +123,7 @@ impl World {
             heartbeat: (25_000, 60_000),
             access_ends: "29-09-2027".to_owned(),
             stats: Stats::default(),
+            time: Arc::new(Timestamp::now),
             sequence: 0,
             random: 0x2545_f491_4f6c_dd1d,
         };
@@ -195,7 +200,7 @@ impl World {
             (premium_paise(contract, self.spot_now[contract.underlying], day), premium_paise(contract, opening, day))
         };
         self.sequence += 1;
-        Some(touchline_json(key, price, close, xts_seconds(Timestamp::now()), self.sequence))
+        Some(touchline_json(key, price, close, xts_seconds((self.time)()), self.sequence))
     }
 
     /// The stream event text for one touchline.

@@ -123,6 +123,19 @@ export type PickView = { exchange: Exchange; name: string; picked_at: string; re
 
 export type LightLevel = 'off' | 'ok' | 'warn' | 'error'
 
+/** How fresh the streaming prices are (rules P3, P7 and C6); changes only when the state does. */
+export type PricesHealth =
+  | { state: 'not_streaming' }
+  | { state: 'market_closed' }
+  | { state: 'opening' }
+  | { state: 'fresh' }
+  | { state: 'stale'; name: string; since: string | null }
+  | { state: 'not_moving' }
+  | { state: 'clock_behind' }
+
+/** The header's Data light (rule H1); `code` is the stable reason, such as "prices_stale". */
+export type Light = { level: LightLevel; text: string; code: string }
+
 export type MarketDataStatus = {
   provider: 'xts' | null
   server: string | null
@@ -135,10 +148,97 @@ export type MarketDataStatus = {
   subscriptions: SubscriptionsView
   picks: PickView[]
   next_login_at: string | null
-  light: { level: LightLevel; text: string }
+  prices: PricesHealth
+  /** While the stream is down: when Data turns red if it is still down (rule H1). */
+  down_turns_red_at: string | null
+  light: Light
   /** Grows with every change: an answer to a command can reach the window after the event of a later change. */
   revision: number
 }
+
+// ---- Live prices (brief ALG-5 part 5c): read every second while shown, built from the price book.
+
+/** How fresh a spot is: Fresh up to 10 s, then its age up to 60 s, then Stale (rules P3, P7). */
+export type SpotState =
+  | { state: 'no_price' }
+  | { state: 'closed' }
+  | { state: 'opening' }
+  | { state: 'fresh' }
+  | { state: 'aging'; seconds: number }
+  | { state: 'stale' }
+  | { state: 'ahead_of_clock' }
+
+export type SpotRow = {
+  name: string
+  exchange: Exchange
+  kind: 'index' | 'stock'
+  header: boolean
+  picked_for: string[]
+  price: DecimalText | null
+  close: DecimalText | null
+  change: DecimalText | null
+  change_percent: DecimalText | null
+  updated_at: string | null
+  state: SpotState
+}
+
+export type ClockView =
+  | { state: 'not_checked' }
+  | { state: 'within' }
+  | { state: 'behind'; seconds: number; too_far: boolean }
+  | { state: 'late'; seconds: number }
+
+export type FeedView = {
+  last_tick_at: string | null
+  updates_last_minute: number
+  spot_only: boolean
+  dropped: number
+  clock: ClockView
+  last_candle: { name: string; minute: string } | null
+}
+
+export type TradeView = { price: DecimalText; at: string }
+
+export type StrikeVerdict =
+  | 'chosen'
+  | 'not_smallest'
+  | 'outside_window'
+  | 'no_call'
+  | 'no_put'
+  | 'call_too_old'
+  | 'put_too_old'
+  | 'call_ahead_of_clock'
+  | 'put_ahead_of_clock'
+
+export type StrikeRowView = { strike: DecimalText; call: TradeView | null; put: TradeView | null; difference: DecimalText | null; verdict: StrikeVerdict }
+
+export type ExpiryWindow = {
+  expiry: Day
+  role: 'new_trades' | 'expiring_today' | 'expiring_next_trading_day' | null
+  chooses: boolean
+  atm: DecimalText | null
+  window_low: DecimalText | null
+  window_high: DecimalText | null
+  streaming_low: DecimalText | null
+  streaming_high: DecimalText | null
+  strikes: number
+  options: number
+  chosen: DecimalText | null
+  rows: StrikeRowView[]
+}
+
+export type WindowView = { exchange: Exchange; name: string; spot_name: string; spot: DecimalText | null; spot_state: SpotState; expiries: ExpiryWindow[] }
+
+export type PricesView = { at: string; market_open: boolean; next_open: string | null; feed: FeedView; spots: SpotRow[]; windows: WindowView[] }
+
+export type TickersView = { at: string; market_open: boolean; tickers: SpotRow[] }
+
+export type MdCheckState = 'pass' | 'warning' | 'fail' | 'not_checked'
+
+/** One Check now result; a part between double asterisks is shown in bold. */
+export type MdCheck = { code: string; title: string; state: MdCheckState; detail: string }
+
+export type CheckReport = { checked_at: string; took_ms: number; trace_id: string; checks: MdCheck[] }
 
 /** One line of the Market Data connection log. */
 export type LogRow = { event_id: number; at: string; event: string; detail: string; trace_id: string }

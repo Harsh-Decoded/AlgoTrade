@@ -1,10 +1,29 @@
-// What the Market Data service's states mean, in words (brief ALG-5 part 5b, approved previews): the connection,
-// stream and list badges, a picked instrument's readiness, the connection log's event names, the changes since the
-// last list, the header's Data light and the Dashboard's Market Data signal. Pure, unit-tested.
+// What the Market Data service's states mean, in words (brief ALG-5 parts 5b and 5c, approved previews): the
+// connection, stream and list badges, a picked instrument's readiness, the connection log's event names, the changes
+// since the last list, the header's Data light and tickers, the Dashboard's Market Data signal, and the price cards'
+// freshness, clock and strike words. Pure, unit-tested.
 import type { LightTone } from './lights'
 import type { Tone } from './badges'
-import { fmtClock, fmtLongDate, fmtShortDate } from '@/lib/format'
-import type { ChangeRow, Connection, LightLevel, ListView, MarketDataStatus, Readiness, RowStatus, StreamView } from '@/lib/engine/types'
+import { fmtClock, fmtHm, fmtInt, fmtLongDate, fmtPrice, fmtShortDate, fmtStrike, fmtTime, istDay, toMs } from '@/lib/format'
+import type {
+  ChangeRow,
+  CheckReport,
+  ClockView,
+  Connection,
+  ExpiryWindow,
+  FeedView,
+  LightLevel,
+  ListView,
+  MarketDataStatus,
+  MdCheckState,
+  Readiness,
+  RowStatus,
+  SpotRow,
+  SpotState,
+  StreamView,
+  StrikeRowView,
+  TickersView,
+} from '@/lib/engine/types'
 
 export type Badge = { tone: Tone; word: string }
 
@@ -100,6 +119,14 @@ const LOG_TITLE: Record<string, string> = {
   'instrument_list.rejected': 'Instrument list refused',
   'instrument_list.failed': 'List download failed',
   'instrument.not_tradable': 'Not tradable today',
+  'instrument_list.missing': 'No list by 09:15',
+  'market_data.window_moved': 'Window moved',
+  'market_data.market_open': 'Market open',
+  'market_data.market_closed': 'Market closed',
+  'market_data.prices_stale': 'Prices stale',
+  'market_data.prices_fresh': 'Prices fresh',
+  'market_data.prices_not_moving': 'Prices not moving',
+  'market_data.clock_behind': 'PC clock behind',
 }
 
 /** The connection log's Event column; an event this version does not know keeps its code. */
@@ -145,9 +172,9 @@ export function lightDetail(text: string): string {
 
 /**
  * The Dashboard's Market Data signal (approved Dashboard preview v2): the connection in a word on the light's tone,
- * the light's words on hover. Price freshness ("Fresh · 11:24:31") joins it with live prices (part 5c).
+ * the light's words on hover; with fresh prices, "Fresh · 11:24:31" (the newest spot update, from the tickers).
  */
-export function marketDataSignal(md: MarketDataStatus | null): Badge & { detail: string } {
+export function marketDataSignal(md: MarketDataStatus | null, newestUpdate: string | null = null): Badge & { detail: string } {
   if (!md) return { tone: 'neutral', word: 'Starting', detail: 'Market Data: starting' }
   const tone: Tone = { off: 'neutral', ok: 'success', warn: 'warning', error: 'destructive' }[md.light.level] as Tone
   const detail = lightDetail(md.light.text)
@@ -156,7 +183,249 @@ export function marketDataSignal(md: MarketDataStatus | null): Badge & { detail:
   if (c.state === 'connected') {
     if (md.stream.state === 'reconnecting') return { tone, word: 'Reconnecting', detail }
     if (md.light.level === 'error' && md.list.state !== 'in_use') return { tone, word: 'No list today', detail }
+    switch (md.prices.state) {
+      case 'fresh':
+        return { tone, word: newestUpdate ? `Fresh · ${fmtTime(newestUpdate)}` : 'Fresh', detail }
+      case 'stale':
+        return { tone, word: 'Stale', detail }
+      case 'not_moving':
+        return { tone, word: 'Not moving', detail }
+      case 'clock_behind':
+        return { tone, word: 'Check the PC clock', detail }
+      case 'opening':
+        return { tone, word: 'Opening', detail }
+    }
     return { tone, word: 'Connected', detail }
   }
   return { tone, word: connectionBadge(c).word, detail }
+}
+
+/** A spot's freshness badge (approved Spot prices card): Fresh, "41 s old", Stale, Close. */
+export function spotBadge(s: SpotState): Badge {
+  switch (s.state) {
+    case 'fresh':
+      return { tone: 'success', word: 'Fresh' }
+    case 'aging':
+      return { tone: 'warning', word: `${s.seconds} s old` }
+    case 'stale':
+      return { tone: 'destructive', word: 'Stale' }
+    case 'closed':
+      return { tone: 'neutral', word: 'Close' }
+    case 'opening':
+      return { tone: 'info', word: 'Waiting for the open' }
+    case 'ahead_of_clock':
+      return { tone: 'destructive', word: 'Check the PC clock' }
+    case 'no_price':
+      return { tone: 'neutral', word: 'No price' }
+  }
+}
+
+/** The header tickers' note after the prices, and the words on hover (approved preview: "stale since 10:41:07"). */
+export function tickerNote(t: TickersView | undefined): { note?: string; title: string } {
+  const rows = t?.tickers ?? []
+  if (rows.every((r) => r.price === null)) return { title: 'Prices start once Market Data has connected' }
+  if (!t?.market_open) return { note: 'Close', title: 'Market closed: closing prices' }
+  const newest = newestUpdate(rows)
+  if (rows.some((r) => r.state.state === 'stale'))
+    return { note: newest ? `stale since ${fmtTime(newest)}` : 'stale', title: newest ? `Prices stopped updating at ${fmtTime(newest)} IST` : 'Prices are stale' }
+  const aging = rows.map((r) => (r.state.state === 'aging' ? r.state.seconds : 0)).reduce((a, b) => Math.max(a, b), 0)
+  if (aging > 0 && newest) return { note: `${aging} s ago`, title: `No updates since ${fmtTime(newest)} IST` }
+  if (rows.some((r) => r.state.state === 'ahead_of_clock')) return { note: 'check the PC clock', title: 'Price times are ahead of the PC clock' }
+  return { title: newest ? `Spot prices from Market Data, updated ${fmtTime(newest)} IST` : 'Spot prices from Market Data' }
+}
+
+/** The newest exchange update of some spots. */
+export function newestUpdate(rows: SpotRow[]): string | null {
+  return rows.reduce<string | null>((newest, r) => (r.updated_at && (!newest || toMs(r.updated_at) > toMs(newest)) ? r.updated_at : newest), null)
+}
+
+/** The Stream card's PC clock (rule P7). */
+export function clockWords(c: ClockView, marketOpen: boolean): { text: string; tone?: Tone } {
+  switch (c.state) {
+    case 'within':
+      return { text: 'within 1 s of the exchange' }
+    case 'behind':
+      return c.too_far ? { text: `${c.seconds} s behind the exchange: check the PC clock`, tone: 'destructive' } : { text: `${c.seconds} s behind the exchange`, tone: 'warning' }
+    case 'late':
+      return { text: `updates arrive ${c.seconds} s late`, tone: 'warning' }
+    case 'not_checked':
+      return { text: marketOpen ? 'not checked: no update in the last 10 s' : 'not checked while the market is closed' }
+  }
+}
+
+/** The Stream card's Updates (rule H3): the count, shown as a figure, and the words after it. */
+export function updatesWords(feed: FeedView, marketOpen: boolean, streaming: boolean): { count: string | null; text: string } {
+  if (feed.updates_last_minute > 0) return { count: fmtInt(feed.updates_last_minute), text: ` in the last minute${feed.spot_only ? ' (spot only)' : ''}` }
+  if (!streaming) return { count: null, text: 'none since the stream stopped' }
+  return { count: null, text: marketOpen ? 'none in the last minute' : 'none since the close' }
+}
+
+export type Direction = 'up' | 'down' | 'flat'
+
+/** Which way a signed decimal written as text points. */
+function directionOf(value: string): Direction {
+  if (value.startsWith('-')) return 'down'
+  return /^[0.]+$/.test(value) ? 'flat' : 'up'
+}
+
+/** A signed percentage with its sign in front (addendum F.5, standard 17.19): "+0.42%", "−0.31%", "0.00%". */
+export function signedPercent(percent: string): string {
+  const d = directionOf(percent)
+  return `${d === 'up' ? '+' : ''}${fmtPrice(percent)}%`
+}
+
+/** A spot's change since the previous close (approved Spot prices card): "+101.40 (+0.42%)", coloured by its direction. */
+export function signedChange(change: string | null, percent: string | null): { text: string; direction: Direction } | null {
+  if (change === null) return null
+  const direction = directionOf(change)
+  const amount = `${direction === 'up' ? '+' : ''}${fmtPrice(change)}`
+  return { text: percent === null ? amount : `${amount} (${signedPercent(percent)})`, direction }
+}
+
+/**
+ * The option window's note while the market is closed (approved preview: "Market closed: these are the day’s last
+ * trades. The rules choose nothing until 09:15 IST tomorrow."), said right before the open and after a holiday too.
+ */
+export function closedNote(at: string, nextOpen: string | null, newestTrade: string | null): string {
+  const today = istDay(at) ?? ''
+  const openDay = nextOpen ? istDay(nextOpen) : null
+  const opensToday = openDay === today
+  const tradeDay = newestTrade ? istDay(newestTrade) : null
+  // Before the open, today's trades can only be early ones (spot values in the pre-open), not the day's last.
+  const trades = !tradeDay
+    ? 'no trades yet'
+    : tradeDay !== today
+      ? `these are the last trades of ${fmtShortDate(tradeDay)}`
+      : opensToday
+        ? 'these are the latest trades'
+        : 'these are the day’s last trades'
+  const until = !nextOpen || !openDay
+    ? 'until the market opens'
+    : opensToday
+      ? `until ${fmtHm(nextOpen)} IST`
+      : isNextDay(today, openDay)
+        ? `until ${fmtHm(nextOpen)} IST tomorrow`
+        : `until ${fmtHm(nextOpen)} IST on ${fmtShortDate(openDay)}`
+  return `${opensToday ? 'Market not open yet' : 'Market closed'}: ${trades}. The rules choose nothing ${until}.`
+}
+
+/** The option window's note while the stream is down in market hours (approved preview, state Reconnecting). */
+export function reconnectNote(lastTick: string | null): string {
+  return `${lastTick ? `No updates since ${fmtTime(lastTick)}.` : 'No updates yet.'} These prices turn stale 60 s after their last trade; the strike choice then finds nothing.`
+}
+
+/**
+ * Why the expiry for new trades has no strike while the market is open (rule P7; approved preview: "No strike: every
+ * price is older than 60 s."); null when it has one, or when the expiry chooses nothing (an expiring one).
+ */
+export function noStrikeNote(expiry: ExpiryWindow, marketOpen: boolean): string | null {
+  if (!marketOpen || !expiry.chooses || expiry.chosen !== null || expiry.rows.length === 0) return null
+  const counted = expiry.rows.filter((r) => r.verdict !== 'outside_window')
+  if (counted.length > 0 && counted.every((r) => r.verdict === 'call_too_old' || r.verdict === 'put_too_old')) return 'every price is older than 60 s.'
+  if (counted.some((r) => r.verdict === 'call_ahead_of_clock' || r.verdict === 'put_ahead_of_clock')) return 'price times are ahead of the PC clock; check the PC clock.'
+  return 'no strike in the window has a call and a put that both traded in the last 60 s.'
+}
+
+/** A Check now result's badge (approved dialog): Pass, Warning, Fail, Not checked. */
+export function checkBadge(state: MdCheckState): Badge {
+  switch (state) {
+    case 'pass':
+      return { tone: 'success', word: 'Pass' }
+    case 'warning':
+      return { tone: 'warning', word: 'Warning' }
+    case 'fail':
+      return { tone: 'destructive', word: 'Fail' }
+    case 'not_checked':
+      return { tone: 'neutral', word: 'Not checked' }
+  }
+}
+
+/** The Check now dialog's line under its title: "Checked at 11:24:33 IST. 6 pass, 1 warning." (counts of none left out). */
+export function checkSummary(report: CheckReport): string {
+  const count = (state: MdCheckState) => report.checks.filter((c) => c.state === state).length
+  const warnings = count('warning')
+  const counts = [
+    [count('pass'), `${count('pass')} pass`],
+    [warnings, `${warnings} ${warnings === 1 ? 'warning' : 'warnings'}`],
+    [count('fail'), `${count('fail')} fail`],
+    [count('not_checked'), `${count('not_checked')} not checked`],
+  ] as const
+  const said = counts.filter(([n]) => n > 0).map(([, words]) => words)
+  return `Checked at ${fmtClock(report.checked_at)}.${said.length ? ` ${said.join(', ')}.` : ''}`
+}
+
+/** How long the checks took, to the next tenth of a second: "Took 0.1 s". */
+export function tookWords(ms: number): string {
+  return `Took ${(Math.ceil(ms / 100) / 10).toFixed(1)} s`
+}
+
+/** A check's detail split at its double asterisks: the parts between them are shown in bold. */
+export function boldParts(detail: string): { text: string; bold: boolean }[] {
+  return detail
+    .split('**')
+    .map((text, i) => ({ text, bold: i % 2 === 1 }))
+    .filter((p) => p.text !== '')
+}
+
+/** A strike row's tag in the option window (approved preview): what the rules make of it now. */
+export function strikeTag(row: StrikeRowView, expiry: ExpiryWindow, marketOpen: boolean): (Badge & { dim: boolean }) | null {
+  if (!marketOpen) return null
+  switch (row.verdict) {
+    case 'chosen':
+      return expiry.chooses ? { tone: 'success', word: 'Rules would choose', dim: false } : null
+    case 'not_smallest':
+      return null
+    case 'outside_window':
+      return { tone: 'neutral', word: 'Outside the 4% window', dim: true }
+    case 'call_too_old':
+    case 'put_too_old': {
+      const callOld = row.verdict === 'call_too_old' || row.call === null
+      const putOld = row.verdict === 'put_too_old' || row.put === null
+      if (callOld && putOld) return { tone: 'destructive', word: 'Stale', dim: true }
+      return { tone: 'neutral', word: putOld ? 'PE: no trade in 60 s' : 'CE: no trade in 60 s', dim: true }
+    }
+    case 'no_call':
+      return { tone: 'neutral', word: 'CE: no trade yet', dim: true }
+    case 'no_put':
+      return { tone: 'neutral', word: 'PE: no trade yet', dim: true }
+    case 'call_ahead_of_clock':
+    case 'put_ahead_of_clock':
+      return { tone: 'destructive', word: 'Check the PC clock', dim: true }
+  }
+}
+
+/**
+ * The rows shown before Show all: the `count` strikes nearest ATM, as many above as below (approved preview: "Showing 9
+ * of 43 strikes, nearest ATM"). The rows come sorted by strike; without an ATM the middle ones are shown.
+ */
+export function nearestRows<T extends { strike: string }>(rows: T[], atm: string | null, count = 9): T[] {
+  if (rows.length <= count) return rows
+  const exact = atm === null ? -1 : rows.findIndex((r) => sameStrike(r.strike, atm))
+  const above = atm === null ? -1 : rows.findIndex((r) => Number(r.strike) >= Number(atm))
+  const centre = exact >= 0 ? exact : above >= 0 ? above : atm === null ? Math.floor(rows.length / 2) : rows.length - 1
+  const start = Math.min(Math.max(centre - Math.floor(count / 2), 0), rows.length - count)
+  return rows.slice(start, start + count)
+}
+
+/** Whether two strikes written as text are the same price ("24250" and "24250.00"). */
+const sameStrike = (a: string, b: string) => fmtStrike(a) === fmtStrike(b)
+
+/** An expiry's tab badge (approved preview: "New trades today", "Expiring tomorrow"); `today` is "2026-12-14". */
+export function expiryRoleBadge(w: Pick<ExpiryWindow, 'role' | 'expiry'>, today: string): Badge | null {
+  switch (w.role) {
+    case 'new_trades':
+      return { tone: 'success', word: 'New trades today' }
+    case 'expiring_today':
+      return { tone: 'warning', word: 'Expiring today' }
+    case 'expiring_next_trading_day':
+      return { tone: 'warning', word: isNextDay(today, w.expiry) ? 'Expiring tomorrow' : `Expiring ${fmtShortDate(w.expiry)}` }
+    case null:
+      return null
+  }
+}
+
+/** Whether `day` is the calendar day after `today` (both "2026-12-14"). */
+function isNextDay(today: string, day: string): boolean {
+  const ms = (d: string) => Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10)))
+  return ms(day) - ms(today) === 86_400_000
 }

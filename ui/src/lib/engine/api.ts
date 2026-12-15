@@ -1,7 +1,19 @@
 // The engine's commands, called through the desktop shell (Tauri IPC). A failed command rejects with an EngineError
 // carrying the engine's problem and trace id.
 import { invoke } from '@tauri-apps/api/core'
-import type { AppState, DashboardSnapshot, Exchange, InstrumentDetails, InstrumentsView, LogRow, MarketDataStatus, Problem } from './types'
+import type {
+  AppState,
+  CheckReport,
+  DashboardSnapshot,
+  Exchange,
+  InstrumentDetails,
+  InstrumentsView,
+  LogRow,
+  MarketDataStatus,
+  PricesView,
+  Problem,
+  TickersView,
+} from './types'
 
 export class EngineError extends Error {
   readonly problem: Problem
@@ -40,6 +52,10 @@ export const engine = {
   reconnectMarketData: () => call<MarketDataStatus>('market_data_reconnect'),
   retryMarketDataNow: () => call<MarketDataStatus>('market_data_retry_now'),
   marketDataLog: () => call<LogRow[]>('market_data_log'),
+  marketDataPrices: () => call<PricesView>('market_data_prices'),
+  marketDataTickers: () => call<TickersView>('market_data_tickers'),
+  /** Check now (rule H3): every Market Data check, run at once. */
+  checkMarketData: () => call<CheckReport>('market_data_check'),
   instruments: () => call<InstrumentsView>('instruments'),
   instrumentDetails: (exchange: Exchange, name: string) => call<InstrumentDetails>('instrument_details', { exchange, name }),
   pickInstrument: (exchange: Exchange, name: string) => call<MarketDataStatus>('instrument_pick', { exchange, name }),

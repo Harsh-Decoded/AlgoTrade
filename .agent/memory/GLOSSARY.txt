@@ -57,3 +57,17 @@ Data light: the header light for Market Data: green when connected with today's 
 connection log: today's Market Data events on the Market Data screen (logins, the stream, the
   list, subscriptions).
 pretend XTS: tests/fake-xts, a local made-up XTS server for development and tests.
+
+Terms added by live prices (ALG-5 part 5c, 2026-12-15):
+fresh / stale price: a spot the exchange updated in the last 60 s in market hours is fresh;
+  older, it is stale and nothing new opens (Data red). Outside market hours prices show as
+  "Close". An option counts for the strike only if its call and put both traded in the last
+  60 s.
+last tick: when the app last received a price from the stream (PC time); a price's own time
+  ("Updated", "last trade") is the exchange's.
+PC clock check: the exchange's price times against this computer's clock; a price more than
+  5 s ahead of the clock counts as stale ("Check the PC clock").
+Check now: the Market Data screen's button that runs every Market Data check on demand.
+header tickers: NIFTY 50 and SENSEX with their change, at the top of every screen.
+recording: "just xts-record", a few minutes of the owner's own XTS session saved on the
+  owner's PC without the key, secret or token, to check what the XTS documents leave open.

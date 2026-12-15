@@ -52,3 +52,19 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
     also sets up Market Data against it.
   - Docs: docs/xts/XTS_MARKET_DATA_NOTES.txt (what the app relies on, and what is still to be
     checked against a real session).
+- Live prices (ALG-5 part 5c, decision 0027):
+  - Spot prices card and the option prices in the 4% window on the Market Data screen, per
+    picked instrument and expiry: last trades, the difference, and what the strike rule makes
+    of each strike (the one it would choose, or why a strike does not count).
+  - Prices count only while fresh: a spot not updated for 60 s in market hours, or a price time
+    more than 5 s ahead of the PC clock, is stale and nothing new opens (Data red). The window
+    follows spot. A stream down for 60 s in market hours turns Data red.
+  - Check now: every Market Data check on demand (session, stream, subscriptions, last tick,
+    today's list, trading calendar, PC clock).
+  - NIFTY 50 and SENSEX in the header; the Dashboard's Market Data signal says how fresh the
+    prices are.
+  - Desktop notifications for what turns Data red (once per reason in 10 minutes) and the
+    calendar's warnings at start-up and at 08:25 on weekdays; "is the market closed today?"
+    when no picked spot moves after the open on a day the calendar calls open.
+  - `just xts-record`: a short recording of your own XTS session on your PC, with the key,
+    secret and session token removed, to check what the XTS documents leave open.

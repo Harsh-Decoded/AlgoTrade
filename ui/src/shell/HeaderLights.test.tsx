@@ -1,10 +1,11 @@
 // The header's three lights in each engine state, as drawn (decision 0023, pick 7): each light says its state in
-// words to a screen reader and on hover, so colour is never the only sign (standard 17.7).
+// words to a screen reader and on hover, so colour is never the only sign (standard 17.7). And the index tickers
+// (brief ALG-5 part 5c, approved preview): price, signed change, and how old the prices are when not fresh.
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { Health, MarketDataStatus } from '@/lib/engine/types'
 import { databaseLost, healthy } from '@/test/rows'
-import { HeaderLights } from './TopBar'
+import { HeaderLights, TickerStrip } from './TopBar'
 
 function lights(health: Health | null, data: MarketDataStatus['light'] | null = null) {
   const html = renderToStaticMarkup(<HeaderLights health={health} lastAlertAt={null} data={data} />)
@@ -19,10 +20,31 @@ describe('HeaderLights', () => {
     expect(lights(healthy)[2]).toBe('ok TradingView: listening on 127.0.0.1:8443; last alert none')
   })
   it('Market Data: the engine’s light, red for its error level', () => {
-    expect(lights(healthy, { level: 'error', text: 'Market Data: login refused' })[0]).toBe('bad Market Data: login refused')
-    expect(lights(healthy, { level: 'ok', text: 'Market Data: connected, market closed today' })[0]).toBe('ok Market Data: connected, market closed today')
+    expect(lights(healthy, { level: 'error', text: 'Market Data: login refused', code: 'login_refused' })[0]).toBe('bad Market Data: login refused')
+    expect(lights(healthy, { level: 'ok', text: 'Market Data: connected, market closed today', code: 'market_closed_today' })[0]).toBe('ok Market Data: connected, market closed today')
   })
   it('database lost', () => {
     expect(lights(databaseLost)[2]).toBe('warn TradingView: refusing alerts, the database is not reachable')
   })
 })
+
+describe('TickerStrip', () => {
+  const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+
+  it('no feed before Market Data has prices', () => {
+    const html = renderToStaticMarkup(<TickerStrip rows={[{ name: 'NIFTY 50', price: null, change_percent: null }]} note={{ title: 'Prices start once Market Data is set up' }} />)
+    expect(text(html)).toBe('NIFTY 50 No feed : Prices start once Market Data is set up')
+  })
+
+  it('the price and the signed change on its colour, then how old the prices are', () => {
+    const rows = [
+      { name: 'NIFTY 50', price: '24231.20', change_percent: '0.39' },
+      { name: 'SENSEX', price: '79880.45', change_percent: '-0.12' },
+    ]
+    const html = renderToStaticMarkup(<TickerStrip rows={rows} note={{ note: '41 s ago', title: 'No updates since 10:02:11 IST' }} />)
+    expect(text(html)).toBe('NIFTY 50 24,231.20 +0.39% SENSEX 79,880.45 −0.12% 41 s ago : No updates since 10:02:11 IST')
+    expect(html).toContain('text-success">+0.39%')
+    expect(html).toContain('text-destructive">−0.12%')
+  })
+})
+

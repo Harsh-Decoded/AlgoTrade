@@ -24,7 +24,7 @@ pub use list::{
 };
 pub use window::{
     EXTRA_STRIKES_EACH_SIDE, PickCheck, PickedStream, SubscriptionBudget, SubscriptionNeed, stream_strikes,
-    strike_window, subscription_need,
+    strike_window, subscription_need, window_needs_move,
 };
 
 /// The exchanges whose F&O segments v1 trades (decision 0001). Their cash segments give the spot prices (rule L2).

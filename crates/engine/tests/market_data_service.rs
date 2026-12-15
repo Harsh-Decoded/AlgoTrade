@@ -1,7 +1,9 @@
-//! The Market Data service against the pretend XTS and a throwaway database (brief ALG-5 part 5b test plan; addendum
-//! G.3 and G.5): set-up, logins at start and 08:25, ended sessions, the stream's reconnects, the day's list at 08:30
-//! and its retries, picks within the subscription limit, and a restart. The clock is a test clock, so every timer
-//! runs at once when the test moves it. Needs `just db-up`; `just test` loads APP_DB_PASSWORD from .env.
+//! The Market Data service against the pretend XTS and a throwaway database (brief ALG-5 parts 5b and 5c test plans;
+//! addendum G.3 and G.5): set-up, logins at start and 08:25, ended sessions, the stream's reconnects, the day's list
+//! at 08:30 and its retries, picks within the subscription limit, a restart, stale prices, the window that follows
+//! spot, prices that do not move after the open, a stream down in market hours and Check now. The clock is a test
+//! clock, so every timer runs at once when the test moves it, and the pretend prices carry its time. Needs
+//! `just db-up`; `just test` loads APP_DB_PASSWORD from .env.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -13,7 +15,8 @@ use engine::clock::{Clock, ManualClock};
 use engine::events::{EngineEvent, EventBus};
 use engine::instruments::calendar::Calendar;
 use engine::market_data::{
-    Connection, LightLevel, ListView, MarketData, MarketDataDeps, MarketDataStatus, Readiness, SetUp, StreamView,
+    CheckState, Connection, LightLevel, ListView, MarketData, MarketDataDeps, MarketDataStatus, PricesHealth,
+    Readiness, SetUp, StreamView,
 };
 use engine::platform::config::{Secret, TradingMode};
 use engine::platform::keystore::{KeyStore, KeyStoreKind};
@@ -21,6 +24,7 @@ use engine::platform::{db, tls};
 use fake_xts::{Call, Dataset, Failure, FakeXts, KEY, SECRET};
 use jiff::civil::{Date, date, time};
 use jiff::{SignedDuration, Timestamp};
+use rust_decimal_macros::dec;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{ConnectOptions, Connection as _, PgConnection, PgPool};
 use tokio::sync::broadcast;
@@ -82,6 +86,9 @@ impl Harness {
         db::migrate(&pool).await.unwrap();
         let fake = FakeXts::start(Dataset::standard(monday())).await.unwrap();
         let clock = Arc::new(ManualClock::new(at));
+        // The pretend prices carry the test clock's time, as real ones carry the exchange's (rule P7).
+        let prices_clock = Arc::clone(&clock);
+        fake.set_time_source(move || prices_clock.now());
         let keys = KeyStore::new(KeyStoreKind::Memory, "Engine test");
         let bus = EventBus::new();
         let list_dir = std::env::temp_dir().join(format!("market-data-test-{}", Uuid::new_v4().simple()));
@@ -150,6 +157,45 @@ impl Harness {
                 && matches!(s.list, ListView::InUse { .. })
         })
         .await
+    }
+
+    /// Sends a price of everything subscribed, stamped with the test clock's time, waits until every spot has it,
+    /// then moves the clock on by a second so the service's health check runs.
+    async fn tick(&self) {
+        let stamped = Timestamp::from_second(self.clock.now().as_second()).unwrap();
+        self.fake.push_ticks();
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let view = self.md.prices_view();
+            if !view.spots.is_empty() && view.spots.iter().all(|spot| spot.updated_at.is_some_and(|at| at >= stamped)) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "the prices of {stamped} did not arrive: {:#?}", view.spots);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        self.clock.advance(SignedDuration::from_secs(1));
+    }
+
+    /// Runs the market until `until`: prices every 30 s, as a quiet market would send them at least.
+    async fn trade_until(&self, until: Timestamp) {
+        loop {
+            self.tick().await;
+            let now = self.clock.now();
+            if now >= until {
+                return;
+            }
+            self.clock.set(until.min(now + SignedDuration::from_secs(29)));
+        }
+    }
+
+    /// Connected at `at` on Monday with today's list and NIFTY picked.
+    async fn nifty_picked(at: Timestamp) -> Self {
+        let h = Self::start(ist(monday(), 8, 31)).await;
+        h.set_up().await;
+        h.connected_with_list().await;
+        h.md.pick(nifty()).await.unwrap();
+        h.clock.set(at);
+        h
     }
 
     async fn audited(&self) -> Vec<String> {
@@ -530,16 +576,204 @@ async fn scenario_a_trading_morning_from_0820_to_0920() {
         .await;
     assert_eq!(status.light.level, LightLevel::Ok, "{}", status.light.text);
 
-    for (hour, minute) in [(9, 15), (9, 20)] {
-        h.clock.set(ist(monday(), hour, minute));
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        let status = h.md.status();
-        assert_eq!(status.light.level, LightLevel::Ok, "{hour}:{minute}: {}", status.light.text);
-        assert!(status.picks.iter().all(|p| p.readiness.is_ready()), "{hour}:{minute}: {:?}", status.picks);
-    }
+    // 09:15: the market opens. Data waits for the day's first prices (amber, rule P3), then is green while they
+    // stay fresh.
+    h.clock.set(ist(monday(), 9, 15));
+    let status = h.wait_for("waiting for the first prices", |s| s.prices == PricesHealth::Opening).await;
+    assert_eq!(status.light.level, LightLevel::Warn, "{}", status.light.text);
+    h.tick().await;
+    let status = h.wait_for("fresh prices after the open", |s| s.prices == PricesHealth::Fresh).await;
+    assert_eq!(status.light.level, LightLevel::Ok, "{}", status.light.text);
+    h.trade_until(ist(monday(), 9, 20)).await;
+    let status = h.md.status();
+    assert_eq!(status.light.level, LightLevel::Ok, "09:20: {}", status.light.text);
+    assert!(status.picks.iter().all(|p| p.readiness.is_ready()), "09:20: {:?}", status.picks);
     assert_eq!(h.fake.stats().master_downloads, 2, "Friday's list and Monday's");
     assert_eq!(h.fake.stats().logins, logins + 1, "no login after 08:25");
     let logged = h.logged().await;
     assert_eq!(logged.iter().filter(|e| *e == "instrument_list.downloaded").count(), 2, "{logged:?}");
+    assert_eq!(logged.iter().filter(|e| *e == "market_data.market_open").count(), 1, "{logged:?}");
+    assert!(!logged.iter().any(|e| e == "market_data.prices_stale"), "{logged:?}");
+    h.stop().await;
+}
+
+/// Rules P3, H1 and H2: NIFTY's spot stops updating at 10:00:01; at 10:01:02 it is older than 60 s, Data turns red
+/// and one alert goes out. Prices again: green again, and the log says so.
+#[tokio::test]
+async fn p3_h2_prices_that_stop_updating_turn_data_red_and_alert_once() {
+    let h = Harness::nifty_picked(ist(monday(), 10, 0)).await;
+    let mut events = h.bus.subscribe();
+    h.tick().await;
+    let status = h.wait_for("fresh", |s| s.prices == PricesHealth::Fresh && s.light.level == LightLevel::Ok).await;
+    assert_eq!(status.light.code, "ok");
+
+    h.clock.advance(SignedDuration::from_secs(61));
+    let status = h.wait_for("stale", |s| matches!(s.prices, PricesHealth::Stale { .. })).await;
+    assert_eq!((status.light.level, status.light.code), (LightLevel::Error, "prices_stale"));
+    assert_eq!(status.light.text, "Market Data: prices stale, NIFTY 50 not updated since 10:00:00 IST");
+    h.clock.advance(SignedDuration::from_secs(5));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let alerts = notices(&mut events);
+    assert_eq!(alerts.iter().filter(|t| *t == "Market Data prices are stale").count(), 1, "one alert: {alerts:?}");
+
+    h.tick().await;
+    let status = h.wait_for("fresh again", |s| s.prices == PricesHealth::Fresh).await;
+    assert_eq!(status.light.level, LightLevel::Ok, "{}", status.light.text);
+    let logged = h.logged().await;
+    assert!(logged.iter().any(|e| e == "market_data.prices_stale"), "{logged:?}");
+    assert!(logged.iter().any(|e| e == "market_data.prices_fresh"), "{logged:?}");
+    h.stop().await;
+}
+
+/// Rule H2: started after 09:15, the app has no list until its first download ends, so Data is red for those seconds;
+/// that is no reason to alert or to log "no list by 09:15". The list arrives: nothing alerted.
+#[tokio::test]
+async fn h2_started_after_the_open_the_first_list_download_does_not_alert() {
+    let h = Harness::start(ist(monday(), 11, 20)).await;
+    let mut events = h.bus.subscribe();
+    h.set_up().await;
+    h.connected_with_list().await;
+    h.clock.advance(SignedDuration::from_secs(2));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let alerts = notices(&mut events);
+    assert!(!alerts.iter().any(|t| t == "No instrument list for today"), "{alerts:?}");
+    let logged = h.logged().await;
+    assert!(!logged.iter().any(|e| e == "instrument_list.missing"), "{logged:?}");
+    h.stop().await;
+}
+
+/// Rule H2: started after 09:15 and the first list download fails: Data is red, one alert goes out and the log says
+/// no list by 09:15.
+#[tokio::test]
+async fn h2_started_after_the_open_a_failed_list_download_alerts_once() {
+    let h = Harness::start(ist(monday(), 11, 20)).await;
+    let mut events = h.bus.subscribe();
+    h.fake.fail_next(Call::Master, Failure::Status(400), 1);
+    h.set_up().await;
+    let status = h.wait_for("the first try failed", |s| matches!(s.list, ListView::Failing { .. })).await;
+    assert_eq!((status.light.level, status.light.code), (LightLevel::Error, "no_list"));
+    h.clock.advance(SignedDuration::from_secs(5));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let alerts = notices(&mut events);
+    assert_eq!(alerts.iter().filter(|t| *t == "No instrument list for today").count(), 1, "{alerts:?}");
+    let logged = h.logged().await;
+    assert_eq!(logged.iter().filter(|e| *e == "instrument_list.missing").count(), 1, "{logged:?}");
+    h.stop().await;
+}
+
+/// Rule C6: on a day the calendar calls open, no picked spot has moved by 09:16: Data turns red and asks whether the
+/// market is closed today.
+#[tokio::test]
+async fn c6_no_picked_spot_moving_after_the_open_asks_whether_the_market_is_closed() {
+    let h = Harness::nifty_picked(ist(monday(), 9, 15)).await;
+    let mut events = h.bus.subscribe();
+    h.wait_for("waiting for the first prices", |s| s.prices == PricesHealth::Opening).await;
+    h.clock.set(ist(monday(), 9, 16));
+    let status = h.wait_for("not moving", |s| s.prices == PricesHealth::NotMoving).await;
+    assert_eq!((status.light.level, status.light.code), (LightLevel::Error, "prices_not_moving"));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let alerts = notices(&mut events);
+    assert!(alerts.iter().any(|t| t == "Prices are not moving: is the market closed today?"), "{alerts:?}");
+    assert!(h.logged().await.iter().any(|e| e == "market_data.prices_not_moving"));
+    h.stop().await;
+}
+
+/// Rule P4: NIFTY's window follows spot. A move of 0.6% (24,238.65 to 24,390) brings the 4% window to strikes that
+/// do not stream: they are subscribed, the far side is unsubscribed, and the log says how the window moved.
+#[tokio::test]
+async fn p4_the_window_follows_spot_when_the_4_percent_window_reaches_a_strike_that_does_not_stream() {
+    let h = Harness::nifty_picked(ist(monday(), 10, 0)).await;
+    h.trade_until(ist(monday(), 10, 1)).await;
+    let before = h.md.prices_view();
+    let window = &before.windows[0].expiries[0];
+    assert_eq!((window.streaming_low, window.streaming_high), (Some(dec!(23200)), Some(dec!(25300))), "{window:#?}");
+    let subscribed = h.fake.stats().subscribed.len();
+
+    h.fake.set_spot("NIFTY", 2_429_000);
+    h.trade_until(ist(monday(), 10, 2)).await;
+    assert!(h.md.status().picks.iter().all(|p| p.readiness.is_ready()));
+    let small = h.md.prices_view();
+    assert_eq!(small.windows[0].expiries[0].streaming_high, Some(dec!(25300)), "a small move keeps the window");
+
+    h.fake.set_spot("NIFTY", 2_439_000);
+    h.tick().await;
+    let deadline = Instant::now() + WAIT;
+    while h.md.prices_view().windows[0].expiries[0].streaming_high != Some(dec!(25450)) {
+        assert!(Instant::now() < deadline, "the window did not move: {:#?}", h.md.prices_view().windows);
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let after = h.md.prices_view();
+    let window = &after.windows[0].expiries[0];
+    assert_eq!((window.streaming_low, window.atm), (Some(dec!(23350)), Some(dec!(24400))));
+    h.wait_for_fake("the window's subscriptions", |s| s.subscribed.len() == subscribed).await;
+    let logged: Vec<(String, String)> =
+        sqlx::query_as("SELECT event, detail FROM market_data_event WHERE event = 'market_data.window_moved'")
+            .fetch_all(&h.pool)
+            .await
+            .unwrap();
+    assert_eq!(logged.len(), 1, "{logged:?}");
+    assert!(logged[0].1.starts_with("NIFTY: ATM 24250 to 24400: strikes 25350 to 25450 added"), "{logged:?}");
+    h.stop().await;
+}
+
+/// Rule H1: not connected for 60 s in market hours turns Data red. A lost stream shows when that happens; your own
+/// Disconnect turns red too, without an alert.
+#[tokio::test]
+async fn h1_a_stream_down_in_market_hours_turns_data_red_after_60_seconds() {
+    let h = Harness::nifty_picked(ist(monday(), 10, 2)).await;
+    let mut events = h.bus.subscribe();
+    h.tick().await;
+    h.wait_for("fresh", |s| s.prices == PricesHealth::Fresh).await;
+
+    h.fake.drop_streams();
+    let status = h.wait_for("reconnecting", |s| matches!(s.stream, StreamView::Reconnecting { .. })).await;
+    let StreamView::Reconnecting { since, .. } = status.stream else { unreachable!() };
+    assert_eq!(status.down_turns_red_at, Some(since + SignedDuration::from_secs(60)));
+    assert_eq!(status.light.level, LightLevel::Warn, "{}", status.light.text);
+    h.clock.advance(SignedDuration::from_secs(1));
+    h.wait_for("streaming again", |s| matches!(s.stream, StreamView::Connected { .. })).await;
+
+    let status = h.md.disconnect().await.unwrap();
+    assert_eq!(status.light.code, "disconnected");
+    h.clock.advance(SignedDuration::from_secs(61));
+    let status = h.wait_for("red", |s| s.light.level == LightLevel::Error).await;
+    assert_eq!(status.light.text, "Market Data: disconnected in market hours, so nothing new opens");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let alerts = notices(&mut events);
+    assert!(
+        !alerts.iter().any(|t| t.contains("No Market Data prices")),
+        "no alert for your own Disconnect: {alerts:?}"
+    );
+    h.stop().await;
+}
+
+/// Rule H3: Check now runs every check and says what it found.
+#[tokio::test]
+async fn h3_check_now_runs_every_check() {
+    let h = Harness::nifty_picked(ist(monday(), 11, 24)).await;
+    h.trade_until(ist(monday(), 11, 25)).await;
+    h.fake.push_ticks();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let report = h.md.check().await.unwrap();
+    let found: Vec<(&str, CheckState)> = report.checks.iter().map(|c| (c.code, c.state)).collect();
+    assert_eq!(
+        found,
+        [
+            ("session", CheckState::Pass),
+            ("stream", CheckState::Pass),
+            ("subscriptions", CheckState::Pass),
+            ("last_tick", CheckState::Pass),
+            ("list", CheckState::Pass),
+            ("calendar", CheckState::Warning),
+            ("clock", CheckState::Pass),
+        ],
+        "{:#?}",
+        report.checks
+    );
+    let detail = |code: &str| report.checks.iter().find(|c| c.code == code).unwrap().detail.clone();
+    assert!(detail("session").contains("The server answered in"), "{}", detail("session"));
+    assert!(detail("subscriptions").ends_with("NIFTY streams its whole window."), "{}", detail("subscriptions"));
+    assert!(detail("calendar").contains("**2027 holiday file is missing**"), "{}", detail("calendar"));
+    assert_eq!(detail("clock"), "Within 1 s of the exchange.");
     h.stop().await;
 }

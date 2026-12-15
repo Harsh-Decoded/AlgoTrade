@@ -1,9 +1,10 @@
 TRADING RULES: WHERE EACH RULE LIVES AND WHICH TESTS PROVE IT
 Feature ALG-4 (trading rules core). Brief: .agent/briefs/ALG-4_TRADING_RULES_CORE.txt.
 Decision 0026. Source: "Algo Trading App Final Plan - V2 (Build preview).pdf" (page numbers below).
-Sections J and K: feature ALG-5 (trading calendar; Market Data connection and the daily instrument
-list). Brief: .agent/briefs/ALG-5_MARKET_DATA_INSTRUMENTS_CALENDAR.txt. Decision 0027.
-Updated: 2026-12-14
+Sections J, K and L: feature ALG-5 (trading calendar; Market Data connection and the daily
+instrument list; live prices). Brief: .agent/briefs/ALG-5_MARKET_DATA_INSTRUMENTS_CALENDAR.txt.
+Decision 0027.
+Updated: 2026-12-15
 
 How to read this file
   Each rule has its brief id, its source and where it is proven. Tests are named after the rule:
@@ -392,10 +393,72 @@ K. MARKET DATA CONNECTION AND THE DAILY INSTRUMENT LIST (ALG-5 part 5b; addendum
       engine market_data::prices::tests::p6_the_newest_exchange_time_wins_and_older_or_...
       engine market_data::prices::tests::p6_an_update_without_a_time_never_replaces_one_with_...
   H1  (in part) The Data light from the connection, today's list and the picks; price
-      freshness joins it with part 5c.
+      freshness joins it in part 5c (section L).
       engine market_data::words::tests::h1_the_light_shows_connection_and_list_problems
-  The rest of rules P (freshness, the PC clock) and H (desktop alerts, Check now) and the C6
-  check come with part 5c.
+
+L. LIVE PRICES, THE DATA LIGHT AND ALERTS (ALG-5 part 5c; rules P, H and C6 of the brief)
+  Where the tests are: as in section K; the screens' words in ui/src/components/app/
+  marketWords.test.ts and ui/src/pages/market-data/MarketDataView.test.tsx; the built app in
+  ui/e2e/app.e2e.mjs (just e2e).
+  P1  Spot is the instrument's own live price: NIFTY 50 from NSE's cash segment, SENSEX from
+      BSE's, a stock from its cash row [plan p.2].
+      engine brokers::xts::master::tests::l2_a_stock_options_spot_is_its_cash_row
+      engine brokers::xts::master::tests::l2_an_index_missing_from_the_index_list_leaves_the_...
+  P2  An option counts for the strike choice only if its call and put both traded in the last
+      60 s, by the exchange's trade time [plan p.15, Q-8].
+      strike::tests::a_price_counts_only_if_it_traded_in_the_last_60_seconds
+      engine brokers::xts::socket::tests::p2_a_touchline_event_carries_its_json_as_text
+  P3  A spot the exchange has not updated for 60 s in market hours is stale; any stale picked
+      spot makes prices stale: Data red, nothing new opens [PICK 1, addendum C.13].
+      prices::tests::p3_a_spot_updated_in_the_last_60_seconds_is_fresh_and_one_not_updated_...
+      prices::tests::p3_freshness_does_not_apply_outside_market_hours
+      prices::tests::p3_the_first_minute_after_the_open_waits_for_the_first_update
+      engine market_data::health::tests::p3_any_stale_picked_spot_makes_prices_stale_but_the_...
+      engine market_data::health::tests::p3_an_update_before_the_open_waits_for_the_first_...
+      engine market_data::views::tests::p3_a_spot_shows_fresh_up_to_10_seconds_then_its_age_...
+      service: p3_h2_prices_that_stop_updating_turn_data_red_and_alert_once
+  P4  (the rest) The window follows spot: it moves once the 4% window reaches a strike that does
+      not stream, and not while spot wavers between two strikes [PICK 2].
+      instruments::window::tests::p4_the_window_follows_spot_once_the_4_percent_window_...
+      instruments::window::tests::p4_a_spot_wavering_between_two_strikes_does_not_move_the_...
+      engine market_data::health::tests::p4_the_log_says_how_the_window_moved
+      service: p4_the_window_follows_spot_when_the_4_percent_window_reaches_a_strike_that_...
+  P7  A price time more than 5 s ahead of the PC clock counts as stale; the screens say "Check
+      the PC clock" [PICK 11].
+      prices::tests::p7_a_price_time_more_than_5_seconds_ahead_of_the_pc_clock_counts_as_stale
+      strike::tests::p7_a_trade_time_more_than_5_seconds_ahead_of_the_pc_clock_does_not_count
+      engine market_data::health::tests::p7_a_spot_time_more_than_5_seconds_ahead_of_the_...
+      engine market_data::prices::tests::p7_the_clock_lead_is_the_freshest_exchange_time_of_...
+      engine market_data::views::tests::p7_the_pc_clock_is_within_1_second_behind_by_more_or_...
+  P8  Prices are kept in memory only. By construction: crates/engine/src/market_data/prices.rs
+      (the price book) has no database or file; the prices a decision uses are stored with that
+      decision (strategy runs brief).
+  H1  The Data light: red when the stream is down for 60 s in market hours, prices are stale,
+      the PC clock is too far behind or today is not covered by the calendar; amber in the first
+      minute after the open.
+      market_data::tests::h1_a_stream_down_for_60_seconds_in_market_hours_turns_data_red
+      market_data::tests::h1_time_before_the_open_and_after_the_close_does_not_count
+      engine market_data::words::tests::h1_stale_prices_a_slow_pc_clock_and_an_unknown_day_...
+      engine market_data::words::tests::h1_the_first_minute_after_the_open_and_a_full_...
+      service: h1_a_stream_down_in_market_hours_turns_data_red_after_60_seconds
+  H2  A red light alerts in the app and on the desktop, once per reason in 10 minutes; the
+      calendar's warnings at start-up and at 08:25 on weekdays. Started after 09:15, the first
+      list download alerts nothing; a failed one does [build].
+      engine market_data::words::tests::h2_a_red_light_alerts_unless_its_cause_already_did_...
+      engine market_data::health::tests::c5_calendar_reminders_come_at_0825_on_weekdays
+      service: h2_started_after_the_open_the_first_list_download_does_not_alert
+      service: h2_started_after_the_open_a_failed_list_download_alerts_once
+  H3  Check now runs every check: session, stream, subscriptions, last tick, today's list,
+      calendar, PC clock.
+      engine market_data::checks::tests::h3_ages_read_as_the_dialog_shows_them
+      engine market_data::prices::tests::h3_the_feed_counts_the_stream_updates_of_the_last_...
+      service: h3_check_now_runs_every_check
+  C6  No picked spot moving by 09:16 on a day the calendar calls open: Data red and the alert
+      "is the market closed today?" [PICK 10].
+      calendar::tests::c6_no_spot_update_by_09_16_on_an_open_day_means_the_market_seems_closed
+      calendar::tests::c6_the_check_does_not_apply_while_the_calendar_calls_the_market_closed
+      engine instruments::calendar::tests::c6_on_15_jan_2026_without_its_late_notice_...
+      service: c6_no_picked_spot_moving_after_the_open_asks_whether_the_market_is_closed
 
 FAILURE HANDLING ACROSS RULES (safety rules 1, 3-5; addendum C.9, C.13)
   Safety rule 1, margin short before an entry, a reverse, a roll or a hedge: nothing is sent,

@@ -1,5 +1,5 @@
 PROJECT CONTEXT: ALGOTRADE APP
-Updated: 2026-12-14
+Updated: 2026-12-15
 
 WHAT IT IS
 A desktop app that receives each strategy's current side (Long/Short/Flat) from
@@ -29,8 +29,10 @@ it counts as done after the ALG-8 paper run (addendum B.2). ALG-5 brief and prev
 2026-12-14 (decision 0027); built in three parts, each committed on the owner's word: 5a trading
 calendar (yearly holiday files in crates/engine/calendar/, owner-approved), 5b Market Data
 connection + daily instrument list + Instruments screen, 5c live prices + the rest of the
-Market Data screen. 5a and 5b committed on main 2026-12-15 (owner's word); 5c next; XTS
-notes in docs/xts/; tests/fake-xts is the pretend XTS ("just fake-xts").
+Market Data screen. 5a and 5b committed on main 2026-12-15 (owner's word); 5c built
+2026-12-15 (live prices, Check now, header tickers, desktop notifications, "just xts-record"),
+committed on the owner's word; XTS notes in docs/xts/; tests/fake-xts is the pretend XTS
+("just fake-xts").
 
 STACK (decisions 0005-0008, 0019)
 Rust engine (stable 1.100.x, edition 2024) in a Tauri 2 desktop shell; UI Vite + React 19
@@ -55,7 +57,8 @@ just setup (UI packages, .env with random dev secrets, .dev/settings.toml); just
 1420); just send-alert [--same | --wrong-secret | --side short|flat]; just fake-xts (pretend
 XTS Market Data on 127.0.0.1:18080, made-up prices); just test (needs db-up); just e2e
 (tauri-driver; also sets up Market Data against the pretend XTS); just check (all local
-checks before a commit, 0014).
+checks before a commit, 0014); just xts-record (on the owner's PC: a short recording of the
+owner's XTS session in .dev/recordings/, keys and token removed).
 Dev files stay in .dev/ and .env (git-ignored).
 
 WORKING RULES (0013, 0014, 0025)

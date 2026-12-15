@@ -36,6 +36,19 @@ pub fn stream_strikes(strikes: &[Decimal], spot: Decimal, window_percent: Decima
     &strikes[from..to]
 }
 
+/// Rule P4: the window follows spot. The strikes that stream were placed around the spot `placed_at`; they move once
+/// the strike choice's window around today's ATM (the listed strike nearest to `spot`) reaches a listed strike that does
+/// not stream. The 2 extra strikes each side (PICK 2) let a small move stay covered, so a spot that wavers between two
+/// strikes does not subscribe and unsubscribe again and again. `strikes` are the listed strikes, lowest first.
+pub fn window_needs_move(strikes: &[Decimal], placed_at: Decimal, spot: Decimal, window_percent: Decimal) -> bool {
+    let streamed = stream_strikes(strikes, placed_at, window_percent);
+    let Some(atm) = atm_strike(spot, strikes.iter().copied()) else {
+        return false;
+    };
+    let window = strike_window(atm, window_percent);
+    strikes.iter().filter(|strike| window.contains(*strike)).any(|strike| streamed.binary_search(strike).is_err())
+}
+
 /// How many subscriptions an instrument takes (rule P5): its spot, plus every streamed call and put.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SubscriptionNeed {
@@ -256,6 +269,31 @@ mod tests {
             .collect();
         let streamed = stream_strikes(&strikes, spot, PLAN_STRIKE_WINDOW_PERCENT);
         assert_eq!(&streamed[EXTRA_STRIKES_EACH_SIDE..streamed.len() - EXTRA_STRIKES_EACH_SIDE], &looked_at[..]);
+    }
+
+    #[test]
+    fn p4_the_window_follows_spot_once_the_4_percent_window_reaches_a_strike_that_does_not_stream() {
+        // Strikes 50 apart; placed at 24,238.65 the window streams 23,200 to 25,300 (ATM 24250, 4% window 23,300 to
+        // 25,200). The window moves when today's 4% window needs 25,350 or 23,150.
+        let strikes: Vec<Decimal> = (0..=80).map(|i| Decimal::from(22_500 + 50 * i)).collect();
+        let placed = dec!(24238.65);
+        let moved = |spot| window_needs_move(&strikes, placed, spot, PLAN_STRIKE_WINDOW_PERCENT);
+        assert!(!moved(dec!(24238.65)));
+        assert!(!moved(dec!(24290)), "ATM 24300: window 23,328 to 25,272, all streaming");
+        assert!(!moved(dec!(24340)), "ATM 24350: window 23,376 to 25,324, all streaming");
+        assert!(moved(dec!(24390)), "ATM 24400: window up to 25,376 needs 25,350");
+        assert!(!moved(dec!(24160)), "ATM 24150: window from 23,184 needs nothing below 23,200");
+        assert!(moved(dec!(24120)), "ATM 24100: window from 23,136 needs 23,150");
+    }
+
+    #[test]
+    fn p4_a_spot_wavering_between_two_strikes_does_not_move_the_window() {
+        let strikes: Vec<Decimal> = (0..=80).map(|i| Decimal::from(22_500 + 50 * i)).collect();
+        let placed = dec!(24224.90);
+        for spot in [dec!(24225.10), dec!(24224.90), dec!(24225.10)] {
+            assert!(!window_needs_move(&strikes, placed, spot, PLAN_STRIKE_WINDOW_PERCENT));
+        }
+        assert!(!window_needs_move(&[], placed, dec!(25000), PLAN_STRIKE_WINDOW_PERCENT), "nothing listed");
     }
 
     #[test]

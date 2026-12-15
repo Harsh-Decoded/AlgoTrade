@@ -1,6 +1,7 @@
 XTS MARKET DATA API: WHAT THE APP RELIES ON
 Written 2026-12-14 with ALG-5 part 5b (brief .agent/briefs/ALG-5_MARKET_DATA_INSTRUMENTS_CALENDAR.txt,
-decision 0027). Code: crates/engine/src/brokers/xts/ (REST client, list parser, quotes, stream).
+decision 0027); the recording tool added 2026-12-15 with part 5c. Code: crates/engine/src/brokers/xts/
+(REST client, list parser, quotes, stream).
 
 SOURCES
 - The owner's copy of the XTS API documents (folder RISHI-STE/XTS-API-Docs on Smit's PC): "Binary
@@ -96,6 +97,22 @@ SEGMENTS (ClientConfig)
 NOT IN XTS
 - No holiday or trading-calendar API: the calendar is the app's own year files (rules C1 to C6).
 - Subscriptions are capped per key; the cap is set by the broker (open question Q-12).
+
+THE RECORDING ("just xts-record", part 5c; scripts/devtool/src/record/)
+- Run on the owner's PC in market hours, with the app closed (one session per key): it logs in
+  with the keys the app saved in the computer's key store, reads the index lists, the instrument
+  list and two quotes (NIFTY 50, SENSEX), subscribes those two spots and four NIFTY options near
+  ATM, records the stream for 5 minutes (--minutes N, at most 30), then unsubscribes and logs out.
+  It asks before it starts (--yes skips the question). It only reads prices: no order call.
+- Writes .dev/recordings/xts-<IST date>_<time>.jsonl, one JSON line per answer and stream frame, with
+  the key, secret, session token and user id replaced by placeholders before anything is written.
+  git ignores .dev/: the file stays on the PC and goes nowhere by itself.
+- Its summary says what the app's own readers made of it: the login's answer, the index lists,
+  the list's contracts, expiries, strike gaps, lot sizes and freeze quantities, the subscription
+  count left (open question Q-12), which stream path answered, touchlines read and the time base
+  (exchange time against the PC clock). That settles the UNVERIFIED items above (K-18).
+- "just xts-record --server http://127.0.0.1:18080 --pretend" runs it against the pretend XTS
+  (its made-up key; plain http only for 127.0.0.1).
 
 THE PRETEND XTS (tests/fake-xts; "just fake-xts" runs it on 127.0.0.1)
 - Speaks the calls and the stream above with made-up NIFTY, SENSEX, BANKNIFTY and RELIANCE data

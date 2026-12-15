@@ -1,5 +1,6 @@
-//! The desktop window (Tauri 2): starts the engine, shows the UI, forwards engine events and stops in order on quit.
-//! The window title and the user data folder come from the brand file (decision 0022).
+//! The desktop window (Tauri 2): starts the engine, shows the UI, forwards engine events (alerts also as desktop
+//! notifications, decision 0011) and stops in order on quit. The window title and the user data folder come from the
+//! brand file (decision 0022).
 
 mod brand;
 mod commands;
@@ -29,6 +30,7 @@ pub fn run() {
     let brand = Brand::load();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![
             commands::app_state,
             commands::retry_startup,
@@ -43,6 +45,9 @@ pub fn run() {
             commands::market_data_reconnect,
             commands::market_data_retry_now,
             commands::market_data_log,
+            commands::market_data_prices,
+            commands::market_data_tickers,
+            commands::market_data_check,
             commands::instruments,
             commands::instrument_details,
             commands::instrument_pick,
