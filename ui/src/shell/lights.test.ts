@@ -9,6 +9,12 @@ describe('headerLights (decision 0023, pick 7)', () => {
     expect(data).toEqual({ tone: 'off', label: 'Data', detail: 'Market Data: not set up' })
     expect(broker).toEqual({ tone: 'off', label: 'Broker', detail: 'Broker: no client account yet' })
   })
+  it('d1 shows the Broker light the client accounts give: amber before today’s login, red with the market open', () => {
+    const broker = (level: 'ok' | 'warn' | 'error', text: string) => headerLights(healthy, null, null, { level, text, code: 'x' })[1]!
+    expect(broker('ok', 'Broker: CLIENT-04 logged in today at 08:52:14 IST')).toEqual({ tone: 'ok', label: 'Broker', detail: 'Broker: CLIENT-04 logged in today at 08:52:14 IST' })
+    expect(broker('warn', 'Broker: CLIENT-04 needs today’s login; the market opens at 09:15 IST').tone).toBe('warn')
+    expect(broker('error', 'Broker: CLIENT-04 is not logged in and the market is open').tone).toBe('bad')
+  })
   it('shows TradingView off while starting, green while listening and amber while refusing alerts', () => {
     expect(headerLights(null, null)[2]).toMatchObject({ tone: 'off', detail: 'TradingView: starting' })
     expect(headerLights(healthy, null)[2]).toMatchObject({ tone: 'ok', detail: 'TradingView: listening on 127.0.0.1:8443; last alert none' })

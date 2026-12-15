@@ -11,30 +11,9 @@ use crate::audit::{self, Actor, AuditEntry};
 use crate::brokers::ServerAddress;
 use crate::platform::config::TradingMode;
 
-/// The Market Data provider. XTS is the first; screens say "Market Data", not the provider's name (rule K1).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Provider {
-    Xts,
-}
-
-impl Provider {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Provider::Xts => "xts",
-        }
-    }
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Provider::Xts => "XTS",
-        }
-    }
-
-    pub fn parse(text: &str) -> Option<Self> {
-        (text == "xts").then_some(Provider::Xts)
-    }
-}
+/// The Market Data provider: one of the broker API providers (XTS first); screens say "Market Data", not the
+/// provider's name (rule K1).
+pub use crate::brokers::Provider;
 
 /// The saved provider and server address.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -6,6 +6,7 @@ use serde::Serialize;
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
+use crate::accounts::{AccountsStatus, SessionLogRow};
 use crate::health::Health;
 use crate::market_data::{LogRow, MarketDataStatus};
 
@@ -82,7 +83,11 @@ pub enum EngineEvent {
     MarketDataLog { row: LogRow },
     /// Today's instrument list, the picks or the spot prices changed: the Instruments screen reads them again.
     Instruments,
-    /// An in-app alert (brief ALG-5: rules K4, K7, L7 and L8).
+    /// The client accounts, the login under way or the Broker light changed (brief ALG-6).
+    Accounts { status: Box<AccountsStatus> },
+    /// A new line of the broker session log (brief ALG-6 rule C6).
+    AccountsLog { row: SessionLogRow },
+    /// An in-app alert (brief ALG-5: rules K4, K7, L7 and L8; brief ALG-6 rule D2).
     Notice {
         /// `warning` or `error`.
         level: &'static str,

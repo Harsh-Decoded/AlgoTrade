@@ -315,7 +315,7 @@ mod tests {
     }
 
     #[test]
-    fn redacts_secrets_tokens_and_passwords() {
+    fn redacts_secrets_tokens_passwords_and_the_broker_login_values() {
         let lines = capture(|| {
             let span = tracing::info_span!("login", access_token = "tok-in-span-123");
             let _entered = span.enter();
@@ -325,15 +325,28 @@ mod tests {
                 db_password = "pw-value",
                 api_key = "key-value",
                 account_number = "1234567890",
+                session_token = "v2.local.session-value",
+                return_address = "https://broker-login.invalid/return?accessToken=at-value",
+                unique_key = "uk-value",
                 "Checking redaction"
             );
         });
         let text = lines[0].to_string();
-        for leaked in ["s3cret-value", "pw-value", "key-value", "1234567890", "tok-in-span-123"] {
+        for leaked in [
+            "s3cret-value",
+            "pw-value",
+            "key-value",
+            "1234567890",
+            "tok-in-span-123",
+            "session-value",
+            "at-value",
+            "uk-value",
+        ] {
             assert!(!text.contains(leaked), "{leaked} leaked: {text}");
         }
         assert_eq!(lines[0]["secret"], REDACTED);
         assert_eq!(lines[0]["access_token"], REDACTED);
+        assert_eq!(lines[0]["return_address"], REDACTED, "brief ALG-6 rule E3");
     }
 
     #[test]

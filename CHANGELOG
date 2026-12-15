@@ -68,3 +68,24 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
     when no picked spot moves after the open on a day the calendar calls open.
   - `just xts-record`: a short recording of your own XTS session on your PC, with the key,
     secret and session token removed, to check what the XTS documents leave open.
+- Client accounts and the daily broker login (ALG-6 part 6a, decision 0028):
+  - Client accounts screen (Connections, Ctrl+4): add an account (provider, name, Interactive
+    API server, key, secret, return URL), its login state and session, Log in, Log in again,
+    Edit, Log out, Unlink (the account and its records stay) and Link again; how the daily
+    login works; the account history from the audit log.
+  - The daily login: "Log in" opens the broker's own login page in the app's login window
+    (private, https only, no pop-ups; its title shows the account and the page's address). The
+    app takes the access token from the return address before anything loads, then opens the
+    API session; a dealer key asks which client the account trades for. Password and TOTP are
+    typed only on the broker's page; the app never reads or keeps them.
+  - Key, secret and the day's session only in the system key store; a restart during the day
+    needs no new login. A session counts only for the trading day it was made on: "Log in
+    needed" with reminders at start-up, 08:45 and 09:05 IST and at the open; the session is
+    checked every minute from 08:30 to 15:45 IST on trading days.
+  - Header account picker (lists the accounts and their state, Add account, Manage client
+    accounts), the Broker light, alerts in the app and on the desktop, and the latest session
+    event in the status bar.
+  - The pretend XTS serves the Interactive login too (investor and dealer users, made up);
+    `just e2e` adds a client account that logs in through the login window.
+  - Docs: docs/xts/XTS_INTERACTIVE_NOTES.txt (what the login relies on, and what the first
+    real login checks).

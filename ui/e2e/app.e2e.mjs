@@ -1,7 +1,10 @@
 // End-to-end tests: the built desktop app, started through tauri-driver on its own throwaway database, data folder
 // and port. It receives one alert and shows its row on the Dashboard with the decision id (brief ALG-3 test plan),
 // Market Data is set up on its screen against the pretend XTS (brief ALG-5 test plan), with the keys in memory only,
-// and the live prices show in the Spot prices card and the header, and Check now runs every check (part 5c).
+// and the live prices show in the Spot prices card and the header, and Check now runs every check (part 5c). A client
+// account is added and logs in through the login window on the pretend broker page, logs out and logs in again (brief
+// ALG-6 part 6a). The login window is a private window, which WebDriver cannot reach on Linux, so the pretend page logs
+// in by itself (fake-xts --auto-login) as a person would type: the test sees the app catch the broker's return.
 //
 // Run them with "just e2e", which builds the app and the pretend XTS first. Needs "just db-up", tauri-driver ("cargo
 // install tauri-driver --locked") and, on Linux, WebKitWebDriver on PATH (package webkit2gtk-driver or the WebKitGTK
@@ -22,7 +25,12 @@ const FAKE_XTS = join(ROOT, 'target', 'debug', `fake-xts${EXE}`)
 /** The pretend XTS's own made-up key and secret (tests/fake-xts). */
 const FAKE_KEY = 'pretend-key'
 const FAKE_SECRET = 'pretend-secret'
+/** The pretend XTS's made-up Interactive API key and secret of its investor user PRETEND01. */
+const FAKE_INTERACTIVE_KEY = 'pretend-interactive-key'
+const FAKE_INTERACTIVE_SECRET = 'pretend-interactive-secret'
 const WAIT_MS = 30_000
+/** The WebDriver key code of Enter. */
+const ENTER = '\uE007'
 /** Brief ALG-3 acceptance: the alert shows with its decision id within 1 s. */
 const ROW_WITHIN_MS = 1_000
 
@@ -89,7 +97,7 @@ function webdriver(port) {
     },
     /** Runs a script in the app's page and returns its result. */
     script: (source, args = []) => call('POST', `/session/${session}/execute/sync`, { script: source, args }),
-    /** Types into the element `css` finds, as a person would. */
+    /** Types into the element `css` finds, as a person would; on a button, ENTER presses it from the keyboard. */
     async type(css, text) {
       const found = await call('POST', `/session/${session}/element`, { using: 'css selector', value: css })
       await call('POST', `/session/${session}/element/${Object.values(found)[0]}/value`, { text })
@@ -105,9 +113,14 @@ const pageText = 'return document.body.innerText'
 const headerText = "return document.querySelector('[data-region=topbar]').innerText"
 const dialogText = "return document.querySelector('[role=dialog]')?.innerText ?? ''"
 const lightLabels = "return [...document.querySelectorAll('header [role=img]')].map((e) => e.getAttribute('aria-label'))"
-/** Opens the page with this Ctrl number (Ctrl 2 Market Data, Ctrl 3 Instruments). */
-const openPage = (digit) =>
-  browser.script(`window.dispatchEvent(new KeyboardEvent('keydown', { key: '${digit}', code: 'Digit${digit}', ctrlKey: true, bubbles: true }))`)
+/**
+ * Opens the page with this Ctrl number (Ctrl 2 Market Data, Ctrl 3 Instruments, Ctrl 4 Client accounts), once the app
+ * shell is up, so that a test run on its own does not press the keys before the app listens for them.
+ */
+async function openPage(digit) {
+  await waitFor('the app shell', () => browser.script("return !!document.querySelector('[data-region=topbar]')"))
+  await browser.script(`window.dispatchEvent(new KeyboardEvent('keydown', { key: '${digit}', code: 'Digit${digit}', ctrlKey: true, bubbles: true }))`)
+}
 /** Presses the enabled button with exactly this label; false when there is none. */
 const pressButton = (label) =>
   browser.script("const b = [...document.querySelectorAll('button')].find((e) => e.innerText.trim() === arguments[0] && !e.disabled); b?.click(); return !!b", [label])
@@ -127,16 +140,17 @@ before(async () => {
 
   assert.ok(existsSync(FAKE_XTS), `no pretend XTS at ${FAKE_XTS}: run "just e2e", which builds it first`)
   fakeXtsPort = await freePort()
-  fakeXts = spawn(FAKE_XTS, ['--port', String(fakeXtsPort)], { stdio: ['ignore', 'ignore', 'inherit'] })
+  fakeXts = spawn(FAKE_XTS, ['--port', String(fakeXtsPort), '--auto-login'], { stdio: ['ignore', 'ignore', 'inherit'] })
   database = devtool('test-db', 'create')
   receiverPort = await freePort()
   dataDir = mkdtempSync(join(tmpdir(), 'app-e2e-'))
   const example = readFileSync(join(ROOT, 'config', 'settings.example.toml'), 'utf8')
-  // the keys of the pretend XTS stay in memory: the test never writes to this computer's key store
+  // the keys of the pretend XTS (Market Data and client accounts) stay in memory: the test never writes to this
+  // computer's key store
   const settings = example
     .replace('name = "trading"', `name = "${database}"`)
     .replace('port = 8443', `port = ${receiverPort}`)
-    .replace('key_store = "system"', 'key_store = "memory"')
+    .replaceAll('key_store = "system"', 'key_store = "memory"')
   assert.ok(settings.includes(database) && settings.includes(String(receiverPort)) && settings.includes('key_store = "memory"'))
   writeFileSync(join(dataDir, 'settings.toml'), settings)
 
@@ -271,3 +285,64 @@ test('Live prices: the spot prices card and the header tickers, and Check now ru
   await waitFor('the dialog closed', async () => (await browser.script(dialogText)) === '')
 })
 
+
+/** The text of the accounts table's row of this account, or null. */
+const accountRow = (name) =>
+  browser.script("return [...document.querySelectorAll('tbody tr')].map((r) => r.innerText).find((t) => t.startsWith(arguments[0])) ?? null", [name])
+
+test('Client accounts: CLIENT-04 added against the pretend XTS logs in through the login window, logs out and logs in again; the keys never shown', async (t) => {
+  await openPage(4)
+  await waitFor('the empty Client accounts page', async () => (await browser.script(pageText)).includes('No client account yet'))
+  assert.ok(await pressButton('Add account'), 'the empty page offers Add account')
+  await waitFor('the Add dialog', async () => (await browser.script(dialogText)).includes('Add a client account'))
+  await browser.type('#account-name', 'CLIENT-04')
+  await browser.type('#account-server', `http://127.0.0.1:${fakeXtsPort}`)
+  await browser.type('#account-key', FAKE_INTERACTIVE_KEY)
+  await browser.type('#account-secret', FAKE_INTERACTIVE_SECRET)
+  assert.ok(await pressButton('Log in'), 'the Add dialog has its Log in button')
+
+  // the login window opens the pretend broker page, which logs in; the app catches the return and finishes
+  let last = ''
+  const done = await waitFor('the finished login', async () => {
+    last = await browser.script(dialogText)
+    return last.includes('CLIENT-04 is logged in') ? last : null
+  }).catch((error) => {
+    t.diagnostic(`the dialog said: ${last}`)
+    throw error
+  })
+  assert.match(done, /Client code\s+PRETEND01\s+\(investor key\)/)
+  assert.match(done, /Segments\s+NSE F&O, BSE F&O, NSE cash, BSE cash/)
+  assert.match(done, /Key and secret\s+kept in memory only/)
+  assert.ok(await pressButton('Done'), 'the finished login has Done')
+
+  const row = await waitFor('CLIENT-04 logged in', async () => {
+    const text = await accountRow('CLIENT-04')
+    return text && /Logged in/.test(text) ? text : null
+  })
+  assert.match(row, /XTS\s+PRETEND01\s+Investor/)
+  const broker = (await browser.script(lightLabels)).find((label) => label.startsWith('Broker:'))
+  assert.match(String(broker), /^Broker: CLIENT-04 logged in today at \d\d:\d\d:\d\d IST$/)
+  assert.ok(await browser.script("return !!document.querySelector('[aria-label=\"Client account: CLIENT-04\"]')"), 'the header picks CLIENT-04')
+  const page = await browser.script(pageText)
+  assert.doesNotMatch(page, new RegExp(`${FAKE_INTERACTIVE_KEY}|${FAKE_INTERACTIVE_SECRET}|pretend-access|pretend-session`), 'no key, secret or token is shown')
+  assert.match(page, /Account history[\s\S]*Logged in[\s\S]*Account added/)
+
+  // Log out from the row's menu, then Log in again with the saved keys. The menu opens from the keyboard: a WebDriver
+  // element click reaches no pointer event on this button in WebKitGTK, while key presses do.
+  await browser.type('[aria-label^="More for CLIENT-04"]', ENTER)
+  await waitFor('the account menu', async () => (await browser.script(pageText)).includes('Log in again'))
+  assert.ok(
+    await browser.script("const m = [...document.querySelectorAll('[role=menuitem]')].find((e) => e.innerText.trim() === 'Log out'); m?.click(); return !!m"),
+    'the menu has Log out',
+  )
+  await waitFor('CLIENT-04 logged out', async () => {
+    const text = await accountRow('CLIENT-04')
+    return text && !/Logged in/.test(text)
+  })
+  const again = await waitFor('the Log in button', async () => ((await pressButton('Log in')) ? true : null))
+  assert.ok(again)
+  await waitFor('the second finished login', async () => (await browser.script(dialogText)).includes('CLIENT-04 is logged in'))
+  assert.ok(await pressButton('Done'), 'the second finished login has Done')
+  await waitFor('CLIENT-04 logged in again', async () => /Logged in/.test((await accountRow('CLIENT-04')) ?? ''))
+  t.diagnostic(`row: ${(await accountRow('CLIENT-04')).replace(/\s+/g, ' ')}`)
+})

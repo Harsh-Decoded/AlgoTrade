@@ -1,14 +1,41 @@
 //! Adapters for the outside systems (addendum E "brokers"; standard 12.7): one adapter per system, behind the
-//! engine's own types. The Market Data provider XTS is the first (decision 0027); the trading (Interactive) side comes
-//! with the broker login brief (ALG-6).
+//! engine's own types. XTS is the first provider, for Market Data (decision 0027) and for the client accounts'
+//! Interactive API (decision 0028).
 
 use std::fmt;
 use std::net::IpAddr;
 
+use serde::Serialize;
 use thiserror::Error;
 use url::{Host, Url};
 
 pub mod xts;
+
+/// A broker API provider, for Market Data (brief ALG-5 rule K1) and for client accounts (brief ALG-6 rule A3). XTS is
+/// the first; more come later.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Provider {
+    Xts,
+}
+
+impl Provider {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Provider::Xts => "xts",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Provider::Xts => "XTS",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        (text == "xts").then_some(Provider::Xts)
+    }
+}
 
 /// A provider's server address as the person types it, such as `https://xts.example.com` (rule K6). Encrypted
 /// (https) always, except plain http to this computer itself (127.0.0.1), where the pretend XTS runs in development

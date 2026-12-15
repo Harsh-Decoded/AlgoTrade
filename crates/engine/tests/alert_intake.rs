@@ -92,7 +92,7 @@ fn write_settings(database: &str, db_port: u16, receiver_port: u16) -> PathBuf {
         .replace("name = \"trading\"", &format!("name = \"{database}\""))
         .replace("port = 54329", &format!("port = {db_port}"))
         .replace("port = 8443", &format!("port = {receiver_port}"))
-        // no system key store in a test run; Market Data is not set up in these tests anyway
+        // no system key store in a test run (both stores); Market Data and accounts are not set up in these tests
         .replace("key_store = \"system\"", "key_store = \"memory\"");
     std::fs::write(dir.join("settings.toml"), text).unwrap();
     dir

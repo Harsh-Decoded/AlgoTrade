@@ -2,6 +2,7 @@
 //! shell starts it with [`start`] and talks to it through the [`Engine`] handle; the engine knows nothing about the
 //! window or the brand (decision 0022).
 
+pub mod accounts;
 pub mod audit;
 pub mod brokers;
 pub mod clock;

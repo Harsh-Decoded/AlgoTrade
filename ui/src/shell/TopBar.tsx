@@ -1,9 +1,9 @@
 // Top bar, on the shell's grey ground with no line under it (PrimeRMS ui-new layout). Left: the brand while the page
 // list is hidden (with the button that shows it again, Ctrl B), then the index tickers. Right: search (Ctrl K), the
-// client account picker, the connection lights, the trading mode and the app menu (Appearance, status bar, shortcuts,
-// About, Quit). Every piece is a stock shadcn component.
+// client account picker (brief ALG-6 rule A2), the connection lights, the trading mode and the app menu (Appearance,
+// status bar, shortcuts, About, Quit). Every piece is a stock shadcn component.
 import type { ReactNode } from 'react'
-import { ChevronDownIcon, EllipsisVerticalIcon, InfoIcon, KeyboardIcon, PaletteIcon, PowerIcon, SearchIcon, UsersIcon } from 'lucide-react'
+import { CheckIcon, ChevronDownIcon, EllipsisVerticalIcon, InfoIcon, KeyboardIcon, PaletteIcon, PowerIcon, SearchIcon, UserPlusIcon, UsersIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -17,21 +17,26 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { SidebarTrigger } from '@/components/ui/sidebar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { ModeBadge } from '@/components/app/badges'
+import { loginBadge } from '@/components/app/accountWords'
+import { ModeBadge, StatusBadge } from '@/components/app/badges'
 import { AppBrand } from '@/components/app/brand'
 import { Light } from '@/components/app/lights'
 import { signedPercent, tickerNote } from '@/components/app/marketWords'
 import { Keys } from '@/components/app/text'
 import { brand } from '@/lib/brand'
+import { linkedAccounts, useAccounts, usePickedAccount } from '@/lib/engine/accounts'
 import { useAppState } from '@/lib/engine/app'
 import { useDashboard } from '@/lib/engine/dashboard'
 import { useHealth } from '@/lib/engine/health'
 import { useMarketData, useTickers } from '@/lib/engine/marketData'
-import type { Health, MarketDataStatus, SpotRow, TradingMode } from '@/lib/engine/types'
+import type { AccountView, Health, Light as LightState, SpotRow, TradingMode } from '@/lib/engine/types'
 import { fmtPrice } from '@/lib/format'
+import { useToday } from '@/hooks/use-today'
 import { isBool, usePref, useSidebarMode } from '@/lib/prefs'
 import { shell } from '@/lib/shellState'
 import { cn } from '@/lib/utils'
+import { accountDialog } from '@/pages/accounts/dialogState'
+import { workspace } from '@/workspace/controller'
 import { quitApp } from './commands'
 import { headerLights } from './lights'
 
@@ -99,28 +104,97 @@ function IconButton({ label, keys, onClick, children }: { label: string; keys?: 
   )
 }
 
-/** The client account picker: empty and disabled until client accounts exist (Connections, a later brief). */
+/** The client account picker (rule A2): disabled until an account exists, then the linked accounts with their state. */
 function AccountPicker() {
+  const accounts = useAccounts((s) => s.accounts).data ?? []
+  const [picked, pick] = usePickedAccount()
+  const today = useToday()
+  return <AccountPickerView accounts={linkedAccounts(accounts)} picked={picked} today={today} onPick={pick} />
+}
+
+/** The picker as drawn, from plain values (tests). */
+export function AccountPickerView({ accounts, picked, today, onPick }: { accounts: AccountView[]; picked: AccountView | null; today: string; onPick: (accountId: string) => void }) {
+  if (!picked)
+    return (
+      <Tooltip>
+        {/* a disabled button takes no pointer events, so the tooltip sits on this wrapper */}
+        <TooltipTrigger render={<span />}>
+          <Button variant="outline" disabled className="w-44 justify-start gap-1.5 bg-transparent font-normal" aria-label="Client account: none yet">
+            <UsersIcon />
+            No client account
+            <ChevronDownIcon className="ml-auto" />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>Add a client account in Connections, Client accounts</TooltipContent>
+      </Tooltip>
+    )
   return (
-    <Tooltip>
-      {/* a disabled button takes no pointer events, so the tooltip sits on this wrapper */}
-      <TooltipTrigger render={<span />}>
-        <Button variant="outline" disabled className="w-44 justify-start gap-1.5 bg-transparent font-normal" aria-label="Client account: none yet">
+    <DropdownMenu>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <DropdownMenuTrigger
+              render={<Button variant="outline" className="w-44 justify-start gap-1.5 bg-transparent font-normal" aria-label={`Client account: ${picked.name}`} />}
+            />
+          }
+        >
           <UsersIcon />
-          No client account
+          <span className="truncate">{picked.name}</span>
           <ChevronDownIcon className="ml-auto" />
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent>Client accounts are added in Connections (not built yet)</TooltipContent>
-    </Tooltip>
+        </TooltipTrigger>
+        <TooltipContent>The client account the pages show; the Dashboard shows all of them</TooltipContent>
+      </Tooltip>
+      <DropdownMenuContent align="end" className="w-64">
+        <DropdownMenuGroup aria-label="Client accounts">
+          {accounts.map((a) => {
+            const badge = loginBadge(a, today)
+            return (
+              <DropdownMenuItem key={a.account_id} onClick={() => onPick(a.account_id)}>
+                {a.account_id === picked.account_id ? <CheckIcon /> : <span className="size-4" aria-hidden="true" />}
+                {a.name}
+                <StatusBadge tone={badge.tone} className="ml-auto">
+                  {badge.word}
+                </StatusBadge>
+              </DropdownMenuItem>
+            )
+          })}
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuGroup>
+          <DropdownMenuItem
+            onClick={() => {
+              workspace.open('/accounts')
+              accountDialog.add()
+            }}
+          >
+            <UserPlusIcon />
+            Add account
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => workspace.open('/accounts')}>
+            <UsersIcon />
+            Manage client accounts
+          </DropdownMenuItem>
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
 /** Data, Broker and TradingView (decision 0023, pick 7). */
-export function HeaderLights({ health, lastAlertAt, data = null }: { health: Health | null; lastAlertAt: string | null; data?: MarketDataStatus['light'] | null }) {
+export function HeaderLights({
+  health,
+  lastAlertAt,
+  data = null,
+  broker = null,
+}: {
+  health: Health | null
+  lastAlertAt: string | null
+  data?: LightState | null
+  broker?: LightState | null
+}) {
   return (
     <div role="group" aria-label="Connections" className="flex items-center gap-0.5">
-      {headerLights(health, lastAlertAt, data).map((l) => (
+      {headerLights(health, lastAlertAt, data, broker).map((l) => (
         <Light key={l.label} tone={l.tone} label={l.label} detail={l.detail} />
       ))}
     </div>
@@ -180,6 +254,7 @@ export function TopBar() {
   const health = useHealth()
   const lastAlertAt = useDashboard((d) => d.receipts.find((r) => r.outcome === 'accepted')?.received_at ?? null).data ?? null
   const dataLight = useMarketData((s) => s.light).data ?? null
+  const brokerLight = useAccounts((s) => s.light).data ?? null
   return (
     <header data-region="topbar" className="flex h-(--header-height) shrink-0 items-center gap-2 bg-sidebar px-2">
       {!shown && (
@@ -199,7 +274,7 @@ export function TopBar() {
           <SearchIcon />
         </IconButton>
         <AccountPicker />
-        <HeaderLights health={health} lastAlertAt={lastAlertAt} data={dataLight} />
+        <HeaderLights health={health} lastAlertAt={lastAlertAt} data={dataLight} broker={brokerLight} />
         <Tooltip>
           <TooltipTrigger render={<span />}>
             <ModeBadge mode={mode} />

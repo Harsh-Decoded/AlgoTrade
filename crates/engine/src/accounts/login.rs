@@ -1,0 +1,1066 @@
+//! The broker login (rules A3, A5-A9, B1-B3, B7, B8 and C7): "Add account", "Log in", "Link again" and an Edit with a
+//! new server, key or secret start a login on the broker's own page; the address the broker returns to gives the
+//! access token; a fresh host lookup and the session login finish it; and only then are the key, secret and day's
+//! session kept in the key store and the account in the database, with audit entries that never hold them. Any
+//! failure keeps nothing new.
+
+use jiff::{SignedDuration, Timestamp};
+use serde_json::json;
+use url::Url;
+use uuid::Uuid;
+
+use domain::accounts::AccountName;
+
+use super::records::{self, AccountRow, Audit, Change};
+use super::service::{Account, Service, Session};
+use super::session::{keys_entry, not_found, saved_session_text, session_entry};
+use super::status::{CancelReason, LoginOutcome, LoginResult, LoginStage, LoginView, Purpose};
+use super::words;
+use super::{AddAccount, EditAccount, LinkAgain, LoginStart};
+use crate::audit::Actor;
+use crate::brokers::xts::interactive::{
+    ApiAddress, ApiSession, InteractiveClient, InteractiveLogin, KeyKind, NoToken, access_token,
+};
+use crate::brokers::xts::rest::XtsError;
+use crate::brokers::{Provider, ServerAddress};
+use crate::platform::config::Secret;
+use crate::platform::keystore::StoredKeys;
+use crate::problem::Problem;
+
+/// How long a login may wait for the broker's page, and then for a dealer key's client choice.
+const LOGIN_TIME_LIMIT: SignedDuration = SignedDuration::from_mins(10);
+/// The longest key or secret accepted; XTS's are a few dozen characters.
+const MAX_KEY_CHARS: usize = 200;
+/// The longest return URL the database keeps.
+const MAX_RETURN_URL_CHARS: usize = 500;
+
+/// The login under way (one at a time, rule B7).
+#[derive(Debug)]
+pub(super) struct Login {
+    pub login_id: Uuid,
+    /// One trace id for the whole login, from its start to its outcome (addendum D.1).
+    pub trace_id: Uuid,
+    pub purpose: Purpose,
+    pub draft: Draft,
+    pub keys: StoredKeys,
+    /// The key and secret were typed for this login, so they are saved when it works.
+    pub new_keys: bool,
+    pub client: InteractiveClient,
+    pub page_host: String,
+    pub started_at: Timestamp,
+    pub deadline: Timestamp,
+    pub stage: Stage,
+    pub page_opened: bool,
+}
+
+/// The account a login is for, with the details it will have once the login works.
+#[derive(Debug, Clone)]
+pub(super) struct Draft {
+    pub account_id: Uuid,
+    /// Saved already (Log in, Link again, Edit), not a new account (Add).
+    pub existing: bool,
+    pub name: AccountName,
+    pub provider: Provider,
+    pub server: ServerAddress,
+    pub return_url: Url,
+}
+
+impl Draft {
+    fn of(row: &AccountRow) -> Self {
+        Self {
+            account_id: row.account_id,
+            existing: true,
+            name: row.name.clone(),
+            provider: row.provider,
+            server: row.server.clone(),
+            return_url: row.return_url.clone(),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(super) enum Stage {
+    /// The login window shows the broker's page.
+    Waiting,
+    /// The access token is back: the host lookup and the session login are running.
+    Finishing,
+    /// A dealer key's session is open, waiting for the client this account trades for (rule A6).
+    PickClient { opened: Opened },
+}
+
+/// A session opened at the broker but not yet kept.
+#[derive(Debug)]
+pub(super) struct Opened {
+    pub api: ApiAddress,
+    pub login: InteractiveLogin,
+}
+
+impl Opened {
+    fn session(&self, dealer_client: Option<String>) -> ApiSession {
+        ApiSession { api: self.api.clone(), token: self.login.token.clone(), dealer_client }
+    }
+}
+
+impl Login {
+    pub fn view(&self) -> LoginView {
+        LoginView {
+            login_id: self.login_id,
+            account_id: self.saved_account_id(),
+            account_name: self.draft.name.as_str().to_owned(),
+            purpose: self.purpose,
+            stage: match &self.stage {
+                Stage::Waiting => LoginStage::Waiting,
+                Stage::Finishing => LoginStage::Finishing,
+                Stage::PickClient { opened } => {
+                    LoginStage::PickClient { client_codes: opened.login.client_codes.clone() }
+                }
+            },
+            page_host: self.page_host.clone(),
+            started_at: self.started_at,
+            deadline: self.deadline,
+        }
+    }
+
+    /// The account's id when it is saved already; `None` while adding one.
+    pub fn saved_account_id(&self) -> Option<Uuid> {
+        self.draft.existing.then_some(self.draft.account_id)
+    }
+
+    /// The session opened for a dealer key's choice, which is logged out if the login ends without it.
+    pub fn opened_session(&self) -> Option<ApiSession> {
+        match &self.stage {
+            Stage::PickClient { opened } => Some(opened.session(None)),
+            _ => None,
+        }
+    }
+}
+
+/// Why a login failed: what the dialog says, and what the session log says.
+struct Failure {
+    status: u16,
+    code: &'static str,
+    detail: String,
+    log: String,
+}
+
+/// Which broker call a failure came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    HostLookup,
+    Session,
+}
+
+impl Service {
+    /// "Add account" (rules A3, A6 and A7): checks the details, asks the broker where its login page is, and starts
+    /// the login. Nothing is kept until the login works.
+    pub async fn add(&mut self, request: AddAccount, trace_id: Uuid) -> Result<LoginStart, Problem> {
+        self.no_login_under_way(trace_id)?;
+        let provider = Provider::parse(request.provider.trim()).ok_or_else(|| {
+            bad(trace_id, "accounts.unknown_provider", "Choose the provider: XTS is the only one so far.")
+        })?;
+        let name = parse_name(&request.name, trace_id)?;
+        self.name_free(&name, None, trace_id)?;
+        let server = parse_server(&request.server, trace_id)?;
+        let keys = typed_keys(&request.key, &request.secret, trace_id)?;
+        let return_url = parse_return_url(&request.return_url, trace_id)?;
+        self.key_free(&keys.key, None, trace_id)?;
+        let account_id = Uuid::new_v4();
+        self.probe_key_store(account_id, trace_id).await?;
+        let draft = Draft { account_id, existing: false, name, provider, server, return_url };
+        self.begin(draft, keys, true, Purpose::Add, trace_id).await
+    }
+
+    /// "Log in" or "Log in again" with the saved key and secret (rule B5).
+    pub async fn log_in(&mut self, account_id: Uuid, trace_id: Uuid) -> Result<LoginStart, Problem> {
+        self.no_login_under_way(trace_id)?;
+        let index = self.index_of(account_id).ok_or_else(|| not_found(trace_id))?;
+        let account = &self.accounts[index];
+        let name = account.name().to_owned();
+        if !account.is_linked() {
+            return Err(Problem::new(
+                409,
+                "accounts.unlinked",
+                format!("{name} is unlinked: use Link again, which asks for its key and secret."),
+                trace_id,
+            ));
+        }
+        let Some(keys) = account.keys.clone() else {
+            return Err(Problem::new(
+                409,
+                "accounts.keys_unavailable",
+                format!("{name}’s key and secret are not in this computer’s key store. Type them again with Edit."),
+                trace_id,
+            ));
+        };
+        let draft = Draft::of(&account.row);
+        self.begin(draft, keys, false, Purpose::LogIn, trace_id).await
+    }
+
+    /// "Link again" (rule A9): the key and secret typed again, and a new login.
+    pub async fn link_again(&mut self, request: LinkAgain, trace_id: Uuid) -> Result<LoginStart, Problem> {
+        self.no_login_under_way(trace_id)?;
+        let index = self.index_of(request.account_id).ok_or_else(|| not_found(trace_id))?;
+        if self.accounts[index].is_linked() {
+            let name = self.accounts[index].name().to_owned();
+            return Err(Problem::new(409, "accounts.linked", format!("{name} is linked: use Log in."), trace_id));
+        }
+        let server = parse_server(&request.server, trace_id)?;
+        let keys = typed_keys(&request.key, &request.secret, trace_id)?;
+        let return_url = parse_return_url(&request.return_url, trace_id)?;
+        self.key_free(&keys.key, Some(request.account_id), trace_id)?;
+        self.probe_key_store(request.account_id, trace_id).await?;
+        let mut draft = Draft::of(&self.accounts[index].row);
+        draft.server = server;
+        draft.return_url = return_url;
+        self.begin(draft, keys, true, Purpose::LinkAgain, trace_id).await
+    }
+
+    /// "Save" in the Edit dialog (rule A8, PICK 3): a new name or return URL is saved straight away; a new server, key
+    /// or secret starts a login, and the account keeps its old keys and session until it works.
+    pub async fn edit(&mut self, request: EditAccount, trace_id: Uuid) -> Result<Option<LoginStart>, Problem> {
+        let account_id = request.account_id;
+        let index = self.index_of(account_id).ok_or_else(|| not_found(trace_id))?;
+        if self.login.as_ref().is_some_and(|login| login.saved_account_id() == Some(account_id)) {
+            let name = self.accounts[index].name().to_owned();
+            return Err(Problem::new(
+                409,
+                "accounts.login_in_progress",
+                format!("A login to {name} is under way. Finish or cancel it first."),
+                trace_id,
+            ));
+        }
+        let name = parse_name(&request.name, trace_id)?;
+        self.name_free(&name, Some(account_id), trace_id)?;
+        let server = parse_server(&request.server, trace_id)?;
+        let return_url = parse_return_url(&request.return_url, trace_id)?;
+        fn typed(text: &Option<Secret>) -> Option<&Secret> {
+            text.as_ref().filter(|text| !text.expose().trim().is_empty())
+        }
+        let key = typed(&request.key)
+            .map(|key| checked(key).ok_or_else(|| bad(trace_id, "accounts.invalid_key", KEY_WORDS)))
+            .transpose()?;
+        let secret = typed(&request.secret)
+            .map(|secret| checked(secret).ok_or_else(|| bad(trace_id, "accounts.invalid_secret", SECRET_WORDS)))
+            .transpose()?;
+        let account = &self.accounts[index];
+        let saved = account.keys.clone();
+        let differs = |typed: &Option<Secret>, saved: Option<&Secret>| {
+            typed.as_ref().is_some_and(|typed| saved.is_none_or(|saved| saved.expose() != typed.expose()))
+        };
+        let key_changed = differs(&key, saved.as_ref().map(|keys| &keys.key));
+        let secret_changed = differs(&secret, saved.as_ref().map(|keys| &keys.secret));
+        let needs_login = server != account.row.server || key_changed || secret_changed;
+        let old_name = account.name().to_owned();
+        if needs_login && !account.is_linked() {
+            return Err(Problem::new(
+                409,
+                "accounts.unlinked",
+                format!("{old_name} is unlinked: use Link again for a new server, key or secret."),
+                trace_id,
+            ));
+        }
+        let login_keys = if needs_login {
+            self.no_login_under_way(trace_id)?;
+            let key = key.or_else(|| saved.as_ref().map(|keys| keys.key.clone()));
+            let secret = secret.or_else(|| saved.as_ref().map(|keys| keys.secret.clone()));
+            let (Some(key), Some(secret)) = (key, secret) else {
+                return Err(bad(
+                    trace_id,
+                    "accounts.keys_needed",
+                    format!("Type the key and secret: {old_name} has none in this computer’s key store."),
+                ));
+            };
+            if key_changed {
+                self.key_free(&key, Some(account_id), trace_id)?;
+            }
+            self.probe_key_store(account_id, trace_id).await?;
+            Some(StoredKeys { key, secret })
+        } else {
+            None
+        };
+        let renamed = self.save_name_and_return_url(index, name, return_url, trace_id).await?;
+        let Some(keys) = login_keys else { return Ok(None) };
+        let mut draft = Draft::of(&self.accounts[index].row);
+        draft.server = server;
+        match self.begin(draft, keys, key_changed || secret_changed, Purpose::ChangeKeys, trace_id).await {
+            Ok(start) => Ok(Some(start)),
+            Err(mut problem) => {
+                if renamed {
+                    problem.detail.push_str(" The new name and return URL were saved.");
+                }
+                Err(problem)
+            }
+        }
+    }
+
+    /// Rule A8: a new name or return URL is saved at once, with its audit entry. Whether anything changed.
+    async fn save_name_and_return_url(
+        &mut self,
+        index: usize,
+        name: AccountName,
+        return_url: Url,
+        trace_id: Uuid,
+    ) -> Result<bool, Problem> {
+        let before = self.accounts[index].row.clone();
+        if before.name == name && before.return_url == return_url {
+            return Ok(false);
+        }
+        let mut after = before.clone();
+        after.name = name;
+        after.return_url = return_url;
+        let details = json!({
+            "account_id": after.account_id,
+            "name": after.name.as_str(),
+            "before": before.describe(),
+            "after": after.describe(),
+        });
+        let change = Change { at: self.now(), actor: Actor::Operator, mode: self.deps.mode, trace_id };
+        records::update_account(&self.deps.pool, &after, change, &[("client_account.changed", details)]).await.map_err(
+            |e| {
+                tracing::error!(event = "client_account.save_failed", trace_id = %trace_id.simple(), account_id = %after.account_id, error = %e, "Could not save the account's new name or return URL");
+                Problem::new(
+                    503,
+                    "accounts.not_saved",
+                    format!("Could not save the change: {}. Nothing was changed.", crate::platform::db::describe(&e)),
+                    trace_id,
+                )
+            },
+        )?;
+        tracing::info!(event = "client_account.changed", trace_id = %trace_id.simple(), account_id = %after.account_id, "Client account name or return URL changed");
+        self.accounts[index].row = after;
+        Ok(true)
+    }
+
+    /// Asks the broker where its login page is (the host lookup) and starts the login.
+    async fn begin(
+        &mut self,
+        draft: Draft,
+        keys: StoredKeys,
+        new_keys: bool,
+        purpose: Purpose,
+        trace_id: Uuid,
+    ) -> Result<LoginStart, Problem> {
+        let account_id = draft.existing.then_some(draft.account_id);
+        let name = draft.name.as_str().to_owned();
+        let tls = self.deps.tls.clone().map_err(|e| {
+            let words = crate::market_data::words::sentence(&crate::market_data::words::no_certificates(&e));
+            Problem::new(503, "accounts.no_certificates", format!("{words}. Nothing was kept."), trace_id)
+        })?;
+        let client = InteractiveClient::new(draft.server.clone(), &tls).map_err(|e| {
+            let failure = broker_failure(&e, Step::HostLookup);
+            Problem::new(failure.status, failure.code, failure.detail, trace_id)
+        })?;
+        let lookup = match client.host_lookup().await {
+            Ok(lookup) => lookup,
+            Err(error) => {
+                let failure = broker_failure(&error, Step::HostLookup);
+                self.log(account_id, &name, "broker_login.failed", &failure.log, trace_id).await;
+                tracing::warn!(event = "broker_login.failed", trace_id = %trace_id.simple(), account_id = %draft.account_id, purpose = purpose.as_str(), step = "host_lookup", reason = error.code(), error = %error, "The broker login could not start");
+                return Err(Problem::new(failure.status, failure.code, failure.detail, trace_id));
+            }
+        };
+        let page = lookup.api.login_page(&keys.key, &draft.return_url);
+        let now = self.now();
+        let deadline = now.checked_add(LOGIN_TIME_LIMIT).unwrap_or(now);
+        let start = LoginStart {
+            login_id: Uuid::new_v4(),
+            account_name: name.clone(),
+            plain_origin: (page.scheme() == "http").then(|| page.origin()),
+            page,
+            return_url: draft.return_url.clone(),
+            deadline,
+        };
+        if start.is_return_address(start.page()) {
+            return Err(bad(
+                trace_id,
+                "accounts.invalid_return_url",
+                "The return URL cannot be the broker’s login page itself. Keep the suggested one if the key has none \
+                 registered.",
+            ));
+        }
+        let page_host = lookup.api.describe();
+        let detail = format!("for {name}; the broker’s page at {page_host}");
+        self.log(account_id, &name, "broker_login.started", &detail, trace_id).await;
+        tracing::info!(event = "broker_login.started", trace_id = %trace_id.simple(), login_id = %start.login_id, account_id = %draft.account_id, purpose = purpose.as_str(), page = %page_host, "A broker login started");
+        self.last_login = None;
+        self.login = Some(Login {
+            login_id: start.login_id,
+            trace_id,
+            purpose,
+            draft,
+            keys,
+            new_keys,
+            client,
+            page_host,
+            started_at: now,
+            deadline,
+            stage: Stage::Waiting,
+            page_opened: false,
+        });
+        Ok(start)
+    }
+
+    /// The login window has shown the broker's page (logged once per login).
+    pub async fn page_opened(&mut self, login_id: Uuid) {
+        let Some(login) = self.login.as_mut().filter(|login| login.login_id == login_id && !login.page_opened) else {
+            return;
+        };
+        login.page_opened = true;
+        let (account_id, name, trace_id) =
+            (login.saved_account_id(), login.draft.name.as_str().to_owned(), login.trace_id);
+        self.log(account_id, &name, "broker_login.page_opened", &format!("the broker’s page, for {name}"), trace_id)
+            .await;
+        tracing::info!(event = "broker_login.page_opened", trace_id = %trace_id.simple(), login_id = %login_id, "The login window shows the broker's page");
+    }
+
+    /// The broker sent the login window to the return URL (rules B2 and B8). The outcome, kept or failed, is in the
+    /// published status; an error means the login had already ended.
+    pub async fn returned(&mut self, login_id: Uuid, returned: Url) -> Result<(), Problem> {
+        let Some(login) =
+            self.login.as_mut().filter(|login| login.login_id == login_id && matches!(login.stage, Stage::Waiting))
+        else {
+            return Err(no_login(Uuid::new_v4()));
+        };
+        let trace_id = login.trace_id;
+        let token = match access_token(&returned) {
+            Ok(token) => token,
+            Err(NoToken::BrokerSaid(said)) => {
+                self.fail(Failure {
+                    status: 401,
+                    code: "accounts.login_refused",
+                    detail: format!("Login refused. The broker said: “{said}”. Nothing was kept."),
+                    log: format!("the broker returned “{said}” instead of an access token"),
+                })
+                .await;
+                return Ok(());
+            }
+            Err(NoToken::Missing { parts }) => {
+                tracing::warn!(event = "broker_login.no_access_token", trace_id = %trace_id.simple(), parts = ?parts, "The return address had no access token");
+                let names = if parts.is_empty() { "none".to_owned() } else { parts.join(", ") };
+                self.fail(Failure {
+                    status: 503,
+                    code: "accounts.no_access_token",
+                    detail: "The broker sent no access token. Nothing was kept.".to_owned(),
+                    log: format!("the return address had no access token (the names of its parts: {names})"),
+                })
+                .await;
+                return Ok(());
+            }
+        };
+        // the address holds the token: it is not kept
+        drop(returned);
+        login.stage = Stage::Finishing;
+        let (client, keys) = (login.client.clone(), login.keys.clone());
+        self.publish();
+        let lookup = match client.host_lookup().await {
+            Ok(lookup) => lookup,
+            Err(error) => {
+                self.fail(broker_failure(&error, Step::HostLookup)).await;
+                return Ok(());
+            }
+        };
+        match client.open_session(&lookup, &keys.key, &keys.secret, &token).await {
+            Ok(login) => self.choose_client(Opened { api: lookup.api, login }).await,
+            Err(error) => self.fail(broker_failure(&error, Step::Session)).await,
+        }
+        Ok(())
+    }
+
+    /// Rule A6: the client code from the login. An investor key has one; a dealer key's list is offered for a new
+    /// account, and must hold the saved client for an existing one. A saved account never changes client: a key of
+    /// another client is refused (fail-safe; add it as a new account).
+    async fn choose_client(&mut self, opened: Opened) {
+        let Some(login) = self.login.as_ref() else { return };
+        let name = login.draft.name.as_str().to_owned();
+        let saved = login
+            .saved_account_id()
+            .and_then(|id| self.index_of(id))
+            .map(|index| self.accounts[index].row.client_code.clone());
+        let codes = opened.login.client_codes.clone();
+        let chosen = match (opened.login.kind, saved, codes.first()) {
+            (KeyKind::Investor, _, None) => Err(no_client(&name)),
+            (KeyKind::Dealer, _, None) => Err(no_dealer_clients()),
+            (KeyKind::Investor, None, Some(code)) => Ok(Some(code.clone())),
+            (KeyKind::Investor, Some(saved), Some(code)) if *code == saved => Ok(Some(saved)),
+            (KeyKind::Investor, Some(saved), Some(code)) => Err(other_client(&name, code, &saved)),
+            (KeyKind::Dealer, Some(saved), _) if codes.contains(&saved) => Ok(Some(saved)),
+            (KeyKind::Dealer, Some(saved), _) => Err(dealer_without(&name, &saved)),
+            (KeyKind::Dealer, None, _) => Ok(None),
+        };
+        match chosen {
+            Ok(Some(code)) => self.keep(opened, code).await,
+            Ok(None) => {
+                let now = self.now();
+                let Some(login) = self.login.as_mut() else { return };
+                login.stage = Stage::PickClient { opened };
+                login.deadline = now.checked_add(LOGIN_TIME_LIMIT).unwrap_or(now);
+                let (account_id, trace_id) = (login.saved_account_id(), login.trace_id);
+                let detail = format!("a dealer key with {} clients: pick the one {name} trades for", codes.len());
+                self.log(account_id, &name, "broker_login.dealer_key", &detail, trace_id).await;
+                tracing::info!(event = "broker_login.dealer_key", trace_id = %trace_id.simple(), clients = codes.len(), "Dealer key: waiting for the client choice");
+            }
+            Err(failure) => {
+                let (client, trace_id) = (login.client.clone(), login.trace_id);
+                self.log_out_quietly(&client, &opened.session(None), trace_id).await;
+                self.fail(failure).await;
+            }
+        }
+    }
+
+    /// The client a dealer key's account trades for (rule A6).
+    pub async fn pick_client(&mut self, login_id: Uuid, client_code: String) -> Result<(), Problem> {
+        let client_code = client_code.trim().to_owned();
+        let Some(login) = self.login.as_mut().filter(|login| login.login_id == login_id) else {
+            return Err(no_login(Uuid::new_v4()));
+        };
+        let trace_id = login.trace_id;
+        let Stage::PickClient { opened } = &login.stage else {
+            return Err(no_login(trace_id));
+        };
+        if !opened.login.client_codes.contains(&client_code) {
+            return Err(bad(trace_id, "accounts.unknown_client", "Pick one of the clients the broker listed."));
+        }
+        let Stage::PickClient { opened } = std::mem::replace(&mut login.stage, Stage::Finishing) else {
+            return Err(no_login(trace_id));
+        };
+        self.keep(opened, client_code).await;
+        Ok(())
+    }
+
+    /// The login window was closed, Cancel was pressed, the window could not open, or the time ran out. Nothing is
+    /// kept; a session opened for a dealer key's choice is logged out. Cancelling a login that has ended does nothing.
+    pub async fn cancel(&mut self, login_id: Uuid, reason: CancelReason) {
+        let Some(login) = self.login.take_if(|login| login.login_id == login_id) else { return };
+        let trace_id = login.trace_id;
+        if let Some(api) = login.opened_session() {
+            self.log_out_quietly(&login.client, &api, trace_id).await;
+        }
+        let name = login.draft.name.as_str().to_owned();
+        self.log(login.saved_account_id(), &name, "broker_login.cancelled", words::cancelled_detail(reason), trace_id)
+            .await;
+        tracing::info!(event = "broker_login.cancelled", trace_id = %trace_id.simple(), login_id = %login_id, reason = reason.as_str(), "The broker login was cancelled; nothing was kept");
+        self.last_login = Some(LoginOutcome {
+            login_id,
+            account_id: login.saved_account_id(),
+            account_name: name,
+            purpose: login.purpose,
+            at: self.now(),
+            result: LoginResult::Cancelled { reason },
+        });
+    }
+
+    /// Keeps a login that worked (rules A4, B4 and C7): the key and secret (when typed), then the day's session in the
+    /// key store, then the account and its audit entries in one transaction. A failure at any step puts back what was
+    /// there before and logs the new session out.
+    async fn keep(&mut self, opened: Opened, client_code: String) {
+        let Some(login) = self.login.as_ref() else { return };
+        let (trace_id, purpose, new_keys) = (login.trace_id, login.purpose, login.new_keys);
+        let (draft, keys, client) = (login.draft.clone(), login.keys.clone(), login.client.clone());
+        let now = self.now();
+        let kind = opened.login.kind;
+        let id = draft.account_id;
+        let index = if draft.existing { self.index_of(id) } else { None };
+        let session = Session {
+            api: opened.session((kind == KeyKind::Dealer).then(|| client_code.clone())),
+            user_id: opened.login.user_id.clone(),
+            logged_in_at: now,
+            segments: opened.login.segments.clone(),
+        };
+        let before = index.map(|index| self.accounts[index].row.clone());
+        let old_keys = index.and_then(|index| self.accounts[index].keys.clone());
+        let old_session = index.and_then(|index| self.accounts[index].session.clone());
+
+        if new_keys && let Err(e) = self.deps.keys.save(&keys_entry(id), &keys).await {
+            self.key_store_problem = Some(e.to_string());
+            self.log_out_quietly(&client, &session.api, trace_id).await;
+            self.fail(not_kept(format!("The login worked, but the key and secret could not be kept: {e}."))).await;
+            return;
+        }
+        let saved_session = match saved_session_text(&session) {
+            Ok(text) => self.deps.keys.save_text(&session_entry(id), &text).await.map_err(|e| e.to_string()),
+            Err(e) => Err(e),
+        };
+        if let Err(e) = saved_session {
+            self.put_back_keys(id, new_keys, old_keys.as_ref(), trace_id).await;
+            self.log_out_quietly(&client, &session.api, trace_id).await;
+            self.fail(not_kept(format!("The login worked, but the session could not be kept: {e}."))).await;
+            return;
+        }
+        let row = AccountRow {
+            account_id: id,
+            name: draft.name.clone(),
+            provider: draft.provider,
+            server: draft.server.clone(),
+            return_url: draft.return_url.clone(),
+            client_code: client_code.clone(),
+            key_kind: kind,
+            unlinked_at: None,
+            created_at: before.as_ref().map_or(now, |before| before.created_at),
+        };
+        let session_day = words::ist_date(now);
+        let audits = login_audits(&LoginAudit {
+            purpose,
+            before: before.as_ref(),
+            row: &row,
+            new_keys,
+            api: &session.api.api,
+            segments: &session.segments,
+            session_day: &session_day.to_string(),
+            key_store: self.deps.keys.kind().as_str(),
+        });
+        let change = Change { at: now, actor: Actor::Operator, mode: self.deps.mode, trace_id };
+        let saved = match &before {
+            None => records::insert_account(&self.deps.pool, &row, change, &audits).await,
+            Some(before) if *before != row => records::update_account(&self.deps.pool, &row, change, &audits).await,
+            Some(_) => records::audit_only(&self.deps.pool, change, &audits).await,
+        };
+        if let Err(e) = saved {
+            tracing::error!(event = "client_account.save_failed", trace_id = %trace_id.simple(), account_id = %id, error = %e, "The login worked but the account could not be saved");
+            self.put_back_session(id, old_session.as_ref(), trace_id).await;
+            self.put_back_keys(id, new_keys, old_keys.as_ref(), trace_id).await;
+            self.log_out_quietly(&client, &session.api, trace_id).await;
+            let detail =
+                format!("The login worked, but the account could not be saved: {}.", crate::platform::db::describe(&e));
+            self.fail(not_kept(detail)).await;
+            return;
+        }
+
+        let Some(login) = self.login.take() else { return };
+        let index = index.unwrap_or_else(|| {
+            self.accounts.push(Account::new(row.clone(), None));
+            self.accounts.len() - 1
+        });
+        let segments = session.segments.clone();
+        let account = &mut self.accounts[index];
+        account.row = row;
+        if new_keys {
+            account.keys = Some(keys);
+            self.key_store_problem = None;
+        }
+        let account = &mut self.accounts[index];
+        account.keys_problem = None;
+        account.session = Some(session);
+        account.ended = None;
+        account.check_failed = None;
+        account.last_login_at = Some(now);
+        account.client = Some(client);
+        let name = account.name().to_owned();
+        self.log_account(index, "broker_login.finished", &words::login_finished(&client_code, kind.as_str()), trace_id)
+            .await;
+        tracing::info!(event = "broker_login.finished", trace_id = %trace_id.simple(), login_id = %login.login_id, account_id = %id, purpose = purpose.as_str(), key_kind = kind.as_str(), segments = segments.len(), "Logged in to the broker; the session is in the key store");
+        let missing = words::cannot_trade(&segments);
+        if !missing.is_empty() {
+            let verb = if missing.len() > 1 { "are" } else { "is" };
+            let detail = format!("{} {verb} not among the account’s segments", missing.join(" and "));
+            self.log_account(index, "client_account.cannot_trade_segment", &detail, trace_id).await;
+            tracing::warn!(event = "client_account.cannot_trade_segment", trace_id = %trace_id.simple(), account_id = %id, missing = ?missing, "The account lacks a traded F&O segment");
+            self.alert_once(id, "cannot_trade", words::cannot_trade_alert(&name, &missing));
+        }
+        let next_login_day = self.deps.calendar.trading.next_trading_day(session_day);
+        self.last_login = Some(LoginOutcome {
+            login_id: login.login_id,
+            account_id: Some(id),
+            account_name: name,
+            purpose,
+            at: now,
+            result: LoginResult::LoggedIn {
+                client_code,
+                key_kind: kind,
+                session_day,
+                segments: segments.iter().map(|segment| words::segment_name(segment)).collect(),
+                cannot_trade: missing,
+                next_login_day,
+            },
+        });
+    }
+
+    /// The login failed: nothing new is kept; the outcome goes to the dialog that started it.
+    async fn fail(&mut self, failure: Failure) {
+        let Some(login) = self.login.take() else { return };
+        let trace_id = login.trace_id;
+        let name = login.draft.name.as_str().to_owned();
+        self.log(login.saved_account_id(), &name, "broker_login.failed", &failure.log, trace_id).await;
+        tracing::warn!(event = "broker_login.failed", trace_id = %trace_id.simple(), login_id = %login.login_id, account_id = %login.draft.account_id, purpose = login.purpose.as_str(), code = failure.code, status = failure.status, "The broker login failed; nothing was kept");
+        self.last_login = Some(LoginOutcome {
+            login_id: login.login_id,
+            account_id: login.saved_account_id(),
+            account_name: name,
+            purpose: login.purpose,
+            at: self.now(),
+            result: LoginResult::Failed { code: failure.code.to_owned(), detail: failure.detail, trace_id },
+        });
+    }
+
+    /// Puts the key store's key and secret back as they were before a failed login.
+    async fn put_back_keys(&mut self, account_id: Uuid, new_keys: bool, old: Option<&StoredKeys>, trace_id: Uuid) {
+        if !new_keys {
+            return;
+        }
+        let entry = keys_entry(account_id);
+        let put_back = match old {
+            Some(old) => self.deps.keys.save(&entry, old).await,
+            None => self.deps.keys.remove(&entry).await,
+        };
+        if let Err(e) = put_back {
+            tracing::error!(event = "client_account.key_store_restore_failed", trace_id = %trace_id.simple(), account_id = %account_id, error = %e, "Could not put the old key and secret back in the key store");
+        }
+    }
+
+    /// Puts the key store's session back as it was before a failed login.
+    async fn put_back_session(&mut self, account_id: Uuid, old: Option<&Session>, trace_id: Uuid) {
+        let entry = session_entry(account_id);
+        let put_back = match old.map(saved_session_text) {
+            Some(Ok(text)) => self.deps.keys.save_text(&entry, &text).await.map_err(|e| e.to_string()),
+            Some(Err(e)) => Err(e),
+            None => self.deps.keys.remove(&entry).await.map_err(|e| e.to_string()),
+        };
+        if let Err(e) = put_back {
+            tracing::error!(event = "client_account.key_store_restore_failed", trace_id = %trace_id.simple(), account_id = %account_id, error = %e, "Could not put the old session back in the key store");
+        }
+    }
+
+    /// One login at a time (rule B7).
+    fn no_login_under_way(&self, trace_id: Uuid) -> Result<(), Problem> {
+        match &self.login {
+            Some(login) => Err(Problem::new(
+                409,
+                "accounts.login_in_progress",
+                format!(
+                    "A login to {} is under way. Finish or cancel it first: one login at a time.",
+                    login.draft.name
+                ),
+                trace_id,
+            )),
+            None => Ok(()),
+        }
+    }
+
+    /// Rule A6: names are unique whatever their letter case, unlinked accounts included (rule A9).
+    fn name_free(&self, name: &AccountName, except: Option<Uuid>, trace_id: Uuid) -> Result<(), Problem> {
+        let Some(other) = self
+            .accounts
+            .iter()
+            .find(|account| Some(account.id()) != except && account.row.name.same_as(name.as_str()))
+        else {
+            return Ok(());
+        };
+        let detail = if other.is_linked() {
+            format!("{} already has this name. Names are unique, whatever their letter case.", other.name())
+        } else {
+            format!(
+                "The unlinked account {} keeps this name: use Link again on it, or choose another name.",
+                other.name()
+            )
+        };
+        Err(Problem::new(409, "accounts.name_taken", detail, trace_id))
+    }
+
+    /// Rule A7, PICK 2: one key belongs to one account.
+    fn key_free(&self, key: &Secret, except: Option<Uuid>, trace_id: Uuid) -> Result<(), Problem> {
+        let Some(other) = self.accounts.iter().find(|account| {
+            Some(account.id()) != except
+                && account.is_linked()
+                && account.keys.as_ref().is_some_and(|keys| keys.key.expose() == key.expose())
+        }) else {
+            return Ok(());
+        };
+        Err(Problem::new(
+            409,
+            "accounts.key_in_use",
+            format!(
+                "This API key belongs to {}. One key belongs to one account: the broker allows one session per key.",
+                other.name()
+            ),
+            trace_id,
+        ))
+    }
+
+    /// Rule A4: the key store must work before anything is typed into a login, so a key is never written elsewhere.
+    async fn probe_key_store(&mut self, account_id: Uuid, trace_id: Uuid) -> Result<(), Problem> {
+        match self.deps.keys.load(&keys_entry(account_id)).await {
+            Ok(_) => Ok(()),
+            Err(e) => {
+                self.key_store_problem = Some(e.to_string());
+                Err(Problem::new(
+                    503,
+                    "accounts.no_key_store",
+                    format!("{e}. Nothing was kept: the key and secret are never written anywhere else."),
+                    trace_id,
+                ))
+            }
+        }
+    }
+}
+
+/// What a kept login's audit entries are made from.
+struct LoginAudit<'a> {
+    purpose: Purpose,
+    before: Option<&'a AccountRow>,
+    row: &'a AccountRow,
+    new_keys: bool,
+    api: &'a ApiAddress,
+    segments: &'a [String],
+    session_day: &'a str,
+    key_store: &'a str,
+}
+
+/// The audit entries of a kept login (addendum D.3): the account added or changed, the keys saved, the login. Never a
+/// key, secret or token.
+fn login_audits(input: &LoginAudit<'_>) -> Vec<Audit> {
+    let row = input.row;
+    let (id, name) = (row.account_id, row.name.as_str());
+    let mut audits = Vec::new();
+    match input.before {
+        None => {
+            let mut details = row.describe();
+            details["account_id"] = json!(id);
+            audits.push(("client_account.added", details));
+        }
+        Some(before) if before != row => audits.push((
+            "client_account.changed",
+            json!({ "account_id": id, "name": name, "before": before.describe(), "after": row.describe() }),
+        )),
+        Some(_) => {}
+    }
+    if input.new_keys {
+        audits.push((
+            "client_account.keys_saved",
+            json!({ "account_id": id, "name": name, "key_store": input.key_store }),
+        ));
+    }
+    audits.push((
+        "broker.logged_in",
+        json!({
+            "account_id": id,
+            "name": name,
+            "purpose": input.purpose.as_str(),
+            "client_code": row.client_code,
+            "key_kind": row.key_kind.as_str(),
+            "api": input.api.describe(),
+            "segments": input.segments,
+            "session_day": input.session_day,
+        }),
+    ));
+    audits
+}
+
+const KEY_WORDS: &str = "Enter the Interactive API key your broker gave you.";
+const SECRET_WORDS: &str = "Enter the Interactive API secret your broker gave you.";
+
+fn bad(trace_id: Uuid, code: &str, detail: impl Into<String>) -> Problem {
+    Problem::new(400, code, detail, trace_id)
+}
+
+fn no_login(trace_id: Uuid) -> Problem {
+    Problem::new(409, "accounts.no_login", "This login has already ended.", trace_id)
+}
+
+fn parse_name(text: &str, trace_id: Uuid) -> Result<AccountName, Problem> {
+    AccountName::parse(text).map_err(|e| bad(trace_id, "accounts.invalid_name", e.to_string()))
+}
+
+fn parse_server(text: &str, trace_id: Uuid) -> Result<ServerAddress, Problem> {
+    ServerAddress::parse(text.trim())
+        .map_err(|e| bad(trace_id, "accounts.invalid_server", format!("Server address: {e}.")))
+}
+
+fn typed_keys(key: &Secret, secret: &Secret, trace_id: Uuid) -> Result<StoredKeys, Problem> {
+    let key = checked(key).ok_or_else(|| bad(trace_id, "accounts.invalid_key", KEY_WORDS))?;
+    let secret = checked(secret).ok_or_else(|| bad(trace_id, "accounts.invalid_secret", SECRET_WORDS))?;
+    Ok(StoredKeys { key, secret })
+}
+
+/// A typed key or secret without the spaces around it: 1 to 200 characters, no control characters.
+fn checked(text: &Secret) -> Option<Secret> {
+    let text = text.expose().trim();
+    let fine = !text.is_empty() && text.chars().count() <= MAX_KEY_CHARS && !text.chars().any(char::is_control);
+    fine.then(|| Secret::new(text))
+}
+
+/// Rule B7: the return URL registered with the key, or the suggested one. Any address works, since the login window
+/// stops at it before it loads; it must be a full http or https address.
+fn parse_return_url(text: &str, trace_id: Uuid) -> Result<Url, Problem> {
+    let text = text.trim();
+    let invalid = || {
+        bad(
+            trace_id,
+            "accounts.invalid_return_url",
+            "Return URL: enter the full address registered with the key, starting with https://, or keep the \
+             suggested one.",
+        )
+    };
+    let length = text.chars().count();
+    if !(8..=MAX_RETURN_URL_CHARS).contains(&length) {
+        return Err(invalid());
+    }
+    let url = Url::parse(text).map_err(|_| invalid())?;
+    let plain = matches!(url.scheme(), "https" | "http");
+    if !plain || url.host_str().is_none() || !url.username().is_empty() || url.password().is_some() {
+        return Err(invalid());
+    }
+    Ok(url)
+}
+
+fn not_kept(detail: String) -> Failure {
+    Failure {
+        status: 503,
+        code: "accounts.not_saved",
+        log: detail.clone(),
+        detail: format!("{detail} Nothing was kept."),
+    }
+}
+
+fn no_client(name: &str) -> Failure {
+    Failure {
+        status: 503,
+        code: "accounts.no_client",
+        detail: "The broker’s answer named no client code. Nothing was kept.".to_owned(),
+        log: format!("the login answer for {name} named no client code"),
+    }
+}
+
+fn no_dealer_clients() -> Failure {
+    Failure {
+        status: 409,
+        code: "accounts.no_clients",
+        detail: "The dealer key’s login lists no clients, so there is no client to trade for. Nothing was kept."
+            .to_owned(),
+        log: "a dealer key with no clients in its list".to_owned(),
+    }
+}
+
+fn other_client(name: &str, code: &str, saved: &str) -> Failure {
+    Failure {
+        status: 409,
+        code: "accounts.other_client",
+        detail: format!(
+            "This key logs in as client {code}, but {name} trades for client {saved}. Nothing was changed: add client \
+             {code} as a new account instead."
+        ),
+        log: format!("the key logs in as client {code}, not {saved}"),
+    }
+}
+
+fn dealer_without(name: &str, saved: &str) -> Failure {
+    Failure {
+        status: 409,
+        code: "accounts.other_client",
+        detail: format!(
+            "This dealer key’s clients do not include {saved}, the client {name} trades for. Nothing was changed."
+        ),
+        log: format!("the dealer key's clients do not include {saved}"),
+    }
+}
+
+/// A broker call that failed, in the dialog's and the session log's words (edge cases of the brief).
+fn broker_failure(error: &XtsError, step: Step) -> Failure {
+    let what = match step {
+        Step::HostLookup => "host lookup",
+        Step::Session => "session login",
+    };
+    match error {
+        XtsError::Refused { status, code, description } if *status < 500 => refused(code, description, step, what),
+        XtsError::SessionEnded { code, description } => refused(code, description, step, what),
+        XtsError::TooManyRequests => Failure {
+            status: 503,
+            code: "accounts.too_many_requests",
+            detail: "The broker answered “too many requests”. Try again in a minute. Nothing was kept.".to_owned(),
+            log: format!("{what}: the broker answered “too many requests”"),
+        },
+        XtsError::BadAnswer(problem) => Failure {
+            status: 503,
+            code: "accounts.bad_answer",
+            detail: format!("The broker’s answer could not be read: {problem}. Nothing was kept."),
+            log: format!("{what}: {problem}"),
+        },
+        other => Failure {
+            status: 503,
+            code: "accounts.unreachable",
+            detail: format!(
+                "Could not reach the broker: {other}. Check the server address and the internet connection. Nothing \
+                 was kept."
+            ),
+            log: format!("{what}: {other}"),
+        },
+    }
+}
+
+fn refused(code: &str, description: &str, step: Step, what: &str) -> Failure {
+    let hint = match step {
+        Step::HostLookup => " Check the server address.",
+        Step::Session if mentions_ip(description) => {
+            " Check that this PC’s public IP is the static IP registered with the key."
+        }
+        Step::Session => " Check that these are the Interactive API key and secret, not the Market Data ones.",
+    };
+    Failure {
+        status: 401,
+        code: "accounts.login_refused",
+        detail: format!("Login refused. The broker said: “{description}”. Nothing was kept.{hint}"),
+        log: format!("the broker refused the {what}: “{description}” ({code})"),
+    }
+}
+
+/// Whether the broker's words are about the PC's IP address (rule B1a: the key works only from its registered IP).
+fn mentions_ip(words: &str) -> bool {
+    words
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|word| matches!(word.to_ascii_lowercase().as_str(), "ip" | "ips" | "whitelist" | "whitelisted"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn b7_the_return_url_must_be_a_full_web_address() {
+        let trace_id = Uuid::nil();
+        assert!(parse_return_url("https://broker-login.invalid/return", trace_id).is_ok());
+        assert!(
+            parse_return_url("https://developers.symphonyfintech.in/1interactive/testapi#!/logIn", trace_id).is_ok()
+        );
+        assert!(parse_return_url("http://127.0.0.1:5000/return", trace_id).is_ok());
+        for refused in ["", "broker-login.invalid/return", "ftp://broker.invalid/x", "https://user:pw@broker.invalid/r"]
+        {
+            assert!(parse_return_url(refused, trace_id).is_err(), "{refused}");
+        }
+    }
+
+    #[test]
+    fn a6_keys_lose_the_spaces_around_them_and_cannot_be_empty() {
+        assert_eq!(checked(&Secret::new("  abc123 ")).map(|key| key.expose().to_owned()), Some("abc123".to_owned()));
+        assert!(checked(&Secret::new("   ")).is_none());
+        assert!(checked(&Secret::new("a\tb")).is_none());
+        assert!(checked(&Secret::new("k".repeat(201))).is_none());
+    }
+
+    #[test]
+    fn edge_a_refused_session_login_suggests_the_ip_or_the_interactive_keys() {
+        let ip = broker_failure(
+            &XtsError::Refused {
+                status: 400,
+                code: "e-ip".to_owned(),
+                description: "Request from unregistered IP".to_owned(),
+            },
+            Step::Session,
+        );
+        assert!(
+            ip.detail.ends_with("Check that this PC’s public IP is the static IP registered with the key."),
+            "{}",
+            ip.detail
+        );
+        let keys = broker_failure(
+            &XtsError::Refused {
+                status: 400,
+                code: "e-user".to_owned(),
+                description: "Invalid appKey or secretKey".to_owned(),
+            },
+            Step::Session,
+        );
+        assert!(
+            keys.detail.starts_with("Login refused. The broker said: “Invalid appKey or secretKey”. Nothing was kept.")
+        );
+        assert!(keys.detail.ends_with("not the Market Data ones."));
+        assert!(!mentions_ip("Invalid description of the zip"));
+    }
+}

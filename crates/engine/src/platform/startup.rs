@@ -18,6 +18,7 @@ use super::keystore::KeyStore;
 use super::logging::{self, LogIdentity};
 use super::paths::AppPaths;
 use super::tls;
+use crate::accounts::{Accounts, AccountsDeps};
 use crate::audit::{self, Actor, AuditEntry};
 use crate::clock::{Clock, SystemClock};
 use crate::engine::{About, Engine, Parts, Running};
@@ -341,8 +342,17 @@ async fn open(
     };
     let calendar = Arc::new(calendar);
     let tls = tls::client_config().map_err(|e| {
-        tracing::error!(event = "market_data.no_certificates", error = %e, "The system's certificates cannot be used, so Market Data stays off");
+        tracing::error!(event = "market_data.no_certificates", error = %e, "The system's certificates cannot be used, so Market Data and the broker logins stay off");
         e.to_string()
+    });
+    let (accounts, accounts_task) = Accounts::start(AccountsDeps {
+        pool: pool.clone(),
+        clock: clock.clone(),
+        calendar: Arc::clone(&calendar),
+        keys: KeyStore::for_accounts(settings.accounts.key_store, &options.product),
+        tls: tls.clone(),
+        bus: bus.clone(),
+        mode: settings.mode,
     });
     let (market_data, market_data_task) = MarketData::start(MarketDataDeps {
         pool: pool.clone(),
@@ -354,7 +364,7 @@ async fn open(
         mode: settings.mode,
         list_dir: paths.list_dir.clone(),
     });
-    let running = Running { receiver, decision_task, health_task, stop_health, market_data_task };
+    let running = Running { receiver, decision_task, health_task, stop_health, market_data_task, accounts_task };
     Ok(Engine::assemble(Parts {
         pool,
         mode: settings.mode,
@@ -365,6 +375,7 @@ async fn open(
         about,
         calendar,
         market_data,
+        accounts,
         running,
     }))
 }

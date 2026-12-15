@@ -1,0 +1,386 @@
+//! Client accounts and the daily broker login (brief ALG-6 part 6a, rules A1-A9, B1-B8, C7, D1-D3 and E1-E3;
+//! decision 0028): the accounts the app trades for, each with its own Interactive API key and its own broker session,
+//! the daily login on the broker's own page in the app's login window, the session checks, reminders and alerts, and
+//! the Broker light.
+//!
+//! One service task owns the accounts and their sessions, so every change happens in one place and in order
+//! (standard 5.24). The desktop shell opens the login window for a [`LoginStart`] and tells the service where the
+//! broker sent it ([`Accounts::login_returned`]) or that it was closed. No order call exists here (rule E1).
+
+mod login;
+pub mod records;
+mod service;
+mod session;
+pub mod status;
+mod words;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use jiff::Timestamp;
+use rustls::ClientConfig;
+use sqlx::PgPool;
+use tokio::sync::{mpsc, oneshot, watch};
+use tokio::task::JoinHandle;
+use url::Url;
+use uuid::Uuid;
+
+pub use records::{HistoryRow, SessionLogRow};
+pub use status::{
+    AccountState, AccountView, AccountsStatus, CancelReason, CheckFailed, LoginOutcome, LoginResult, LoginStage,
+    LoginView, Purpose,
+};
+
+use crate::clock::Clock;
+use crate::events::EventBus;
+use crate::instruments::calendar::Calendar;
+use crate::platform::config::{Secret, TradingMode};
+use crate::platform::db;
+use crate::platform::keystore::KeyStore;
+use crate::problem::Problem;
+
+/// How long a command may wait for the service: a login's calls can take up to a minute together.
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(90);
+/// How long shutdown waits for the service.
+const STOP_TIMEOUT: Duration = Duration::from_secs(10);
+/// The most history lines the screen gets.
+const HISTORY_ROWS: i64 = 200;
+
+/// What the service needs.
+#[derive(Debug, Clone)]
+pub struct AccountsDeps {
+    pub pool: PgPool,
+    pub clock: Arc<dyn Clock>,
+    pub calendar: Arc<Calendar>,
+    /// The client accounts' key store (rules A4 and B4).
+    pub keys: KeyStore,
+    /// The TLS settings for every broker connection; why there are none, if the system's certificates could not be
+    /// loaded.
+    pub tls: Result<Arc<ClientConfig>, String>,
+    pub bus: EventBus,
+    pub mode: TradingMode,
+}
+
+/// "Add account" (rules A3, A6 and B2): the account is kept only if its first login works.
+#[derive(Debug, Clone)]
+pub struct AddAccount {
+    pub provider: String,
+    pub name: String,
+    pub server: String,
+    pub key: Secret,
+    pub secret: Secret,
+    pub return_url: String,
+}
+
+/// "Save" in the Edit dialog (rule A8). A new name or return URL is saved straight away; a new server, key or secret
+/// starts a login, and the account keeps its old keys and session until that login works. An empty key or secret
+/// keeps the saved one.
+#[derive(Debug, Clone)]
+pub struct EditAccount {
+    pub account_id: Uuid,
+    pub name: String,
+    pub server: String,
+    pub key: Option<Secret>,
+    pub secret: Option<Secret>,
+    pub return_url: String,
+}
+
+/// "Link again" for an unlinked account (rule A9): the keys typed again and a new login.
+#[derive(Debug, Clone)]
+pub struct LinkAgain {
+    pub account_id: Uuid,
+    pub server: String,
+    pub key: Secret,
+    pub secret: Secret,
+    pub return_url: String,
+}
+
+/// A login that waits for the broker's page: what the desktop shell needs to open the login window (rules B2 and B7).
+#[derive(Clone)]
+pub struct LoginStart {
+    pub login_id: Uuid,
+    pub account_name: String,
+    /// The broker's login page. It carries the API key, so it is opened but never logged or shown whole.
+    page: Url,
+    return_url: Url,
+    /// Plain http is opened only for the pretend XTS on this computer: its scheme, host and port.
+    plain_origin: Option<url::Origin>,
+    pub deadline: Timestamp,
+}
+
+impl std::fmt::Debug for LoginStart {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LoginStart")
+            .field("login_id", &self.login_id)
+            .field("account_name", &self.account_name)
+            .field("page", &address_without_query(&self.page))
+            .finish_non_exhaustive()
+    }
+}
+
+impl LoginStart {
+    /// The page to open.
+    pub fn page(&self) -> &Url {
+        &self.page
+    }
+
+    /// Rule B2: whether the window is being sent to the return URL: same scheme, server and path, whatever the query
+    /// or fragment (where the token is). Such an address is never loaded.
+    pub fn is_return_address(&self, url: &Url) -> bool {
+        let path = |url: &Url| url.path().trim_end_matches('/').to_owned();
+        url.scheme() == self.return_url.scheme()
+            && url.host_str() == self.return_url.host_str()
+            && url.port_or_known_default() == self.return_url.port_or_known_default()
+            && path(url) == path(&self.return_url)
+    }
+
+    /// Rule B7: whether the login window may open `url`: https pages (and pages they draw in frames: about:blank,
+    /// about:srcdoc, blob: of an https page), and plain http only on the pretend XTS's own address. Everything else
+    /// (http elsewhere, file:, data:, the app's own pages) is refused.
+    pub fn may_open(&self, url: &Url) -> bool {
+        match url.scheme() {
+            "https" => true,
+            "about" => matches!(url.path(), "blank" | "srcdoc"),
+            "blob" => Url::parse(url.path()).is_ok_and(|inner| self.may_open(&inner) && inner.scheme() != "blob"),
+            "http" => self.plain_origin.as_ref().is_some_and(|origin| url.origin() == *origin),
+            _ => false,
+        }
+    }
+}
+
+/// `https://host/path` without the query or fragment: the login window's title (rule B7) and what logs may say.
+pub fn address_without_query(url: &Url) -> String {
+    let mut shown = url.clone();
+    shown.set_query(None);
+    shown.set_fragment(None);
+    let _ = shown.set_username("");
+    let _ = shown.set_password(None);
+    shown.as_str().trim_end_matches('/').to_owned()
+}
+
+/// What the service publishes after every change.
+#[derive(Debug, Clone)]
+pub struct Published {
+    pub status: AccountsStatus,
+}
+
+/// The handle the engine keeps. Cheap to clone; every clone talks to the same service.
+#[derive(Debug, Clone)]
+pub struct Accounts {
+    commands: mpsc::Sender<Command>,
+    published: watch::Receiver<Published>,
+    pool: PgPool,
+}
+
+/// What the screens and the login window ask the service to do.
+#[derive(Debug)]
+pub(crate) enum Command {
+    Add { request: AddAccount, trace_id: Uuid, reply: oneshot::Sender<Result<LoginStart, Problem>> },
+    LogIn { account_id: Uuid, trace_id: Uuid, reply: oneshot::Sender<Result<LoginStart, Problem>> },
+    LinkAgain { request: LinkAgain, trace_id: Uuid, reply: oneshot::Sender<Result<LoginStart, Problem>> },
+    Edit { request: EditAccount, trace_id: Uuid, reply: oneshot::Sender<Result<Option<LoginStart>, Problem>> },
+    PageOpened { login_id: Uuid },
+    Returned { login_id: Uuid, returned: Url, reply: Reply },
+    Cancel { login_id: Uuid, reason: CancelReason, reply: Reply },
+    PickClient { login_id: Uuid, client_code: String, reply: Reply },
+    LogOut { account_id: Uuid, trace_id: Uuid, reply: Reply },
+    Unlink { account_id: Uuid, trace_id: Uuid, reply: Reply },
+    Stop { reply: oneshot::Sender<()> },
+}
+
+pub(crate) type Reply = oneshot::Sender<Result<(), Problem>>;
+
+impl Accounts {
+    /// Starts the service. It reads the accounts, their keys and saved sessions, checks each session with the broker
+    /// (rule B4) and sends the start-up reminders (rule B5).
+    pub fn start(deps: AccountsDeps) -> (Self, JoinHandle<()>) {
+        let (commands, receiver) = mpsc::channel(32);
+        let pool = deps.pool.clone();
+        let (service, published) = service::Service::new(deps, receiver);
+        let task = tokio::spawn(service.run());
+        (Self { commands, published, pool }, task)
+    }
+
+    pub fn status(&self) -> AccountsStatus {
+        self.published.borrow().status.clone()
+    }
+
+    /// Changes of the published state, for the login window: it closes when its login ends.
+    pub fn watch(&self) -> watch::Receiver<Published> {
+        self.published.clone()
+    }
+
+    /// "Add account": checks the details, asks the broker where its login page is and starts the login. The login
+    /// window then opens [`LoginStart::page`].
+    pub async fn add(&self, request: AddAccount) -> Result<LoginStart, Problem> {
+        self.ask_start(|trace_id, reply| Command::Add { request, trace_id, reply }).await
+    }
+
+    /// "Log in" or "Log in again" with the saved keys (rule B5).
+    pub async fn log_in(&self, account_id: Uuid) -> Result<LoginStart, Problem> {
+        self.ask_start(|trace_id, reply| Command::LogIn { account_id, trace_id, reply }).await
+    }
+
+    /// "Link again" (rule A9).
+    pub async fn link_again(&self, request: LinkAgain) -> Result<LoginStart, Problem> {
+        self.ask_start(|trace_id, reply| Command::LinkAgain { request, trace_id, reply }).await
+    }
+
+    /// "Save" in the Edit dialog (rule A8): a login when the server, key or secret changed.
+    pub async fn edit(&self, request: EditAccount) -> Result<Option<LoginStart>, Problem> {
+        let trace_id = Uuid::new_v4();
+        let (reply, answer) = oneshot::channel();
+        self.send(Command::Edit { request, trace_id, reply }, trace_id).await?;
+        wait(answer, trace_id).await
+    }
+
+    /// The login window has shown the broker's page (logged once per login).
+    pub fn login_page_opened(&self, login_id: Uuid) {
+        // a full queue means the service is busy; the line is only for the log
+        let _ = self.commands.try_send(Command::PageOpened { login_id });
+    }
+
+    /// The broker sent the login window to the return URL (rule B2): the service reads the access token from
+    /// `returned` and finishes the login. `returned` carries the token: it is never logged or shown.
+    pub async fn login_returned(&self, login_id: Uuid, returned: Url) -> Result<AccountsStatus, Problem> {
+        self.ask(|_, reply| Command::Returned { login_id, returned, reply }).await
+    }
+
+    /// The login window was closed, "Cancel login" was pressed, or the window could not open.
+    pub async fn cancel_login(&self, login_id: Uuid, reason: CancelReason) -> Result<AccountsStatus, Problem> {
+        self.ask(|_, reply| Command::Cancel { login_id, reason, reply }).await
+    }
+
+    /// A dealer key's client for the account (rule A6).
+    pub async fn pick_client(&self, login_id: Uuid, client_code: String) -> Result<AccountsStatus, Problem> {
+        self.ask(|_, reply| Command::PickClient { login_id, client_code, reply }).await
+    }
+
+    /// "Log out": ends the API session at the broker and removes it from the key store (rule B4).
+    pub async fn log_out(&self, account_id: Uuid) -> Result<AccountsStatus, Problem> {
+        self.ask(|trace_id, reply| Command::LogOut { account_id, trace_id, reply }).await
+    }
+
+    /// "Unlink" (rule A9): logs out, removes key, secret and session; the account stays, unlinked.
+    pub async fn unlink(&self, account_id: Uuid) -> Result<AccountsStatus, Problem> {
+        self.ask(|trace_id, reply| Command::Unlink { account_id, trace_id, reply }).await
+    }
+
+    /// The account history from the audit log, newest first.
+    pub async fn history(&self) -> Result<Vec<HistoryRow>, Problem> {
+        records::read_history(&self.pool, HISTORY_ROWS).await.map_err(|e| {
+            let trace_id = Uuid::new_v4();
+            tracing::warn!(event = "client_account.history_unavailable", trace_id = %trace_id.simple(), error = %e, "Could not read the account history");
+            Problem::new(
+                503,
+                "accounts.history_unavailable",
+                format!("Could not read the account history: {}.", db::describe(&e)),
+                trace_id,
+            )
+        })
+    }
+
+    /// Stops the service (standard 9.8). Sessions stay at the broker and in the key store, so a restart the same day
+    /// needs no new login (rule B4). Calling it again does nothing.
+    pub async fn stop(&self) {
+        let (reply, answer) = oneshot::channel();
+        if self.commands.send(Command::Stop { reply }).await.is_ok() {
+            let _ = tokio::time::timeout(STOP_TIMEOUT, answer).await;
+        }
+    }
+
+    async fn send(&self, command: Command, trace_id: Uuid) -> Result<(), Problem> {
+        self.commands.send(command).await.map_err(|_| unavailable(trace_id))
+    }
+
+    async fn ask_start(
+        &self,
+        command: impl FnOnce(Uuid, oneshot::Sender<Result<LoginStart, Problem>>) -> Command,
+    ) -> Result<LoginStart, Problem> {
+        let trace_id = Uuid::new_v4();
+        let (reply, answer) = oneshot::channel();
+        self.send(command(trace_id, reply), trace_id).await?;
+        wait(answer, trace_id).await
+    }
+
+    async fn ask(&self, command: impl FnOnce(Uuid, Reply) -> Command) -> Result<AccountsStatus, Problem> {
+        let trace_id = Uuid::new_v4();
+        let (reply, answer) = oneshot::channel();
+        self.send(command(trace_id, reply), trace_id).await?;
+        wait(answer, trace_id).await.map(|()| self.status())
+    }
+}
+
+async fn wait<T>(answer: oneshot::Receiver<Result<T, Problem>>, trace_id: Uuid) -> Result<T, Problem> {
+    match tokio::time::timeout(COMMAND_TIMEOUT, answer).await {
+        Ok(Ok(result)) => result,
+        _ => Err(unavailable(trace_id)),
+    }
+}
+
+fn unavailable(trace_id: Uuid) -> Problem {
+    Problem::new(503, "accounts.unavailable", "Client accounts are busy or stopping. Try again in a moment.", trace_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn start(return_url: &str, plain: Option<&str>) -> LoginStart {
+        LoginStart {
+            login_id: Uuid::nil(),
+            account_name: "CLIENT-04".to_owned(),
+            page: Url::parse("https://xts.example.com/interactive/thirdparty?appKey=key-value-1&returnURL=x").unwrap(),
+            return_url: Url::parse(return_url).unwrap(),
+            plain_origin: plain.map(|origin| Url::parse(origin).unwrap().origin()),
+            deadline: Timestamp::UNIX_EPOCH,
+        }
+    }
+
+    fn url(text: &str) -> Url {
+        Url::parse(text).unwrap()
+    }
+
+    #[test]
+    fn b2_the_return_address_is_known_by_server_and_path_whatever_its_query() {
+        let login = start("https://broker-login.invalid/return", None);
+        assert!(login.is_return_address(&url("https://broker-login.invalid/return?accessToken=abc")));
+        assert!(login.is_return_address(&url("https://broker-login.invalid/return/#x")));
+        assert!(!login.is_return_address(&url("https://broker-login.invalid/other?accessToken=abc")));
+        assert!(!login.is_return_address(&url("https://xts.example.com/return?accessToken=abc")));
+        assert!(!login.is_return_address(&url("http://broker-login.invalid/return?accessToken=abc")));
+        let doc = start("https://developers.symphonyfintech.in/1interactive/testapi#!/logIn", None);
+        assert!(doc.is_return_address(&url(
+            "https://developers.symphonyfintech.in/1interactive/testapi?accessToken=t#!/logIn"
+        )));
+    }
+
+    #[test]
+    fn b7_the_login_window_opens_https_and_only_the_pretend_xts_over_http() {
+        let login = start("https://broker-login.invalid/return", None);
+        assert!(login.may_open(&url("https://xts.example.com/interactive/thirdparty")));
+        assert!(login.may_open(&url("about:blank")));
+        assert!(login.may_open(&url("blob:https://xts.example.com/5b1c")));
+        for refused in [
+            "http://xts.example.com/login",
+            "http://127.0.0.1:1420/",
+            "tauri://localhost/",
+            "file:///etc/passwd",
+            "data:text/html,hello",
+            "javascript:alert(1)",
+            "blob:http://127.0.0.1:1420/x",
+        ] {
+            assert!(!login.may_open(&url(refused)), "{refused}");
+        }
+        let pretend = start("https://broker-login.invalid/return", Some("http://127.0.0.1:18080"));
+        assert!(pretend.may_open(&url("http://127.0.0.1:18080/interactive/thirdparty")));
+        assert!(!pretend.may_open(&url("http://127.0.0.1:1420/")), "not the app's own development server");
+    }
+
+    #[test]
+    fn b7_the_title_shows_the_address_without_the_part_after_the_question_mark() {
+        let page = url("https://xts.example.com/interactive/thirdparty?appKey=key-value-1&returnURL=x#f");
+        assert_eq!(address_without_query(&page), "https://xts.example.com/interactive/thirdparty");
+        assert!(!format!("{:?}", start("https://broker-login.invalid/return", None)).contains("key-value-1"));
+    }
+}

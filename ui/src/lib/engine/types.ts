@@ -58,6 +58,8 @@ export type EngineEvent =
   | { kind: 'market_data'; status: MarketDataStatus }
   | { kind: 'market_data_log'; row: LogRow }
   | { kind: 'instruments' }
+  | { kind: 'accounts'; status: AccountsStatus }
+  | { kind: 'accounts_log'; row: SessionLogRow }
   | { kind: 'notice'; level: 'warning' | 'error'; title: string; text: string; at: string }
 
 // ---- Market Data and instruments (brief ALG-5 part 5b). Dates are "2026-12-14" (IST calendar days); prices and
@@ -358,3 +360,109 @@ type Phase =
 
 /** The desktop shell's state; `revision` grows with every change, so a late answer never replaces a newer one. */
 export type AppState = Phase & { revision: number; version: VersionInfo }
+
+// ---- Client accounts and the daily broker login (brief ALG-6 part 6a). Never a key, secret, access token or session
+// token: those stay in the engine and the computer's key store.
+
+export type Provider = 'xts'
+/** An investor key trades for one client; a dealer key for several (every call then names the client). */
+export type KeyKind = 'investor' | 'dealer'
+
+/** How an account stands (rules B4-B6, A9). */
+export type AccountState =
+  | { state: 'logged_in' }
+  | { state: 'log_in_needed' }
+  | { state: 'ended'; at: string; reason: string }
+  | { state: 'no_login_needed'; next_trading_day: Day }
+  | { state: 'keys_unavailable'; problem: string }
+  | { state: 'unlinked' }
+
+export type AccountView = {
+  account_id: string
+  name: string
+  provider: Provider
+  server: string
+  return_url: string
+  client_code: string
+  key_kind: KeyKind
+  state: AccountState
+  /** the current session's login time, while one counts */
+  logged_in_at: string | null
+  /** the IST day of the last finished login */
+  last_login_day: Day | null
+  /** the current session's exchange segments, such as "NSE F&O" */
+  segments: string[]
+  /** F&O segments the account cannot trade (rule C7) */
+  cannot_trade: string[]
+  /** the latest session check, if it failed without ending the session */
+  check_failed: { at: string; reason: string } | null
+  created_at: string
+  unlinked_at: string | null
+}
+
+export type Purpose = 'add' | 'log_in' | 'link_again' | 'change_keys'
+
+export type LoginStage = { stage: 'waiting' } | { stage: 'finishing' } | { stage: 'pick_client'; client_codes: string[] }
+
+/** The login under way (one at a time, rule B7). */
+export type LoginView = {
+  login_id: string
+  account_id: string | null
+  account_name: string
+  purpose: Purpose
+  stage: LoginStage
+  /** the broker's login page, host and path only, such as "xts.example.com/interactive" */
+  page_host: string
+  started_at: string
+  /** when the login is cancelled if it has not ended */
+  deadline: string
+}
+
+export type CancelReason = 'window_closed' | 'you_cancelled' | 'timed_out' | 'window_failed'
+
+export type LoginResult =
+  | {
+      result: 'logged_in'
+      client_code: string
+      key_kind: KeyKind
+      session_day: Day
+      segments: string[]
+      cannot_trade: string[]
+      next_login_day: Day
+    }
+  | { result: 'failed'; code: string; detail: string; trace_id: string }
+  | { result: 'cancelled'; reason: CancelReason }
+
+/** How the latest login ended. */
+export type LoginOutcome = {
+  login_id: string
+  account_id: string | null
+  account_name: string
+  purpose: Purpose
+  at: string
+  result: LoginResult
+}
+
+export type AccountsStatus = {
+  key_store: { kind: 'system' | 'memory'; problem: string | null }
+  /** linked accounts first, each group oldest first */
+  accounts: AccountView[]
+  login: LoginView | null
+  last_login: LoginOutcome | null
+  light: Light
+  revision: number
+}
+
+/** One line of the account history, from the audit log. */
+export type HistoryRow = { audit_id: number; at: string; event: string; account_id: string | null; account_name: string; detail: string }
+
+/** One line of the broker session log (rule C6). */
+export type SessionLogRow = {
+  event_id: number
+  account_id: string | null
+  account_name: string
+  at: string
+  event: string
+  detail: string
+  trace_id: string
+}

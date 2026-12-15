@@ -4,8 +4,9 @@
 /// What a redacted value is replaced with.
 pub const REDACTED: &str = "[redacted]";
 
-/// Parts of a field name that mark its value as sensitive.
-const SENSITIVE_PARTS: [&str; 10] = [
+/// Parts of a field name that mark its value as sensitive. "token" covers the broker's access token and session token;
+/// "return_address" the address the broker's login returns to, which carries the access token (brief ALG-6 rule E3).
+const SENSITIVE_PARTS: [&str; 16] = [
     "secret",
     "password",
     "passwd",
@@ -16,6 +17,12 @@ const SENSITIVE_PARTS: [&str; 10] = [
     "appkey",
     "authorization",
     "account_number",
+    "unique_key",
+    "uniquekey",
+    "access_password",
+    "accesspassword",
+    "return_address",
+    "returnaddress",
 ];
 
 /// Field names that are sensitive only as a whole word (a part match would hit ordinary words).
@@ -47,6 +54,13 @@ mod tests {
             "account_number",
             "otp",
             "login_pin",
+            // the broker login (brief ALG-6 rule E3)
+            "accessToken",
+            "session_token",
+            "uniqueKey",
+            "accesspassword",
+            "return_address",
+            "returnAddress",
         ] {
             assert!(is_sensitive_key(name), "{name}");
         }

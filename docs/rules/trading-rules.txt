@@ -4,6 +4,8 @@ Decision 0026. Source: "Algo Trading App Final Plan - V2 (Build preview).pdf" (p
 Sections J, K and L: feature ALG-5 (trading calendar; Market Data connection and the daily
 instrument list; live prices). Brief: .agent/briefs/ALG-5_MARKET_DATA_INSTRUMENTS_CALENDAR.txt.
 Decision 0027.
+Section M: feature ALG-6 part 6a (client accounts and the daily broker login). Brief:
+.agent/briefs/ALG-6_CLIENT_ACCOUNT_BROKER_LOGIN.txt. Decision 0028.
 Updated: 2026-12-15
 
 How to read this file
@@ -459,6 +461,97 @@ L. LIVE PRICES, THE DATA LIGHT AND ALERTS (ALG-5 part 5c; rules P, H and C6 of t
       calendar::tests::c6_the_check_does_not_apply_while_the_calendar_calls_the_market_closed
       engine instruments::calendar::tests::c6_on_15_jan_2026_without_its_late_notice_...
       service: c6_no_picked_spot_moving_after_the_open_asks_whether_the_market_is_closed
+
+M. CLIENT ACCOUNTS AND THE DAILY BROKER LOGIN (ALG-6 part 6a; addendum B.1: credentials, client
+   account linking and XTS sessions; rules A, B, C6, C7, D and E of the brief)
+  Where the tests are: domain accounts::tests (crates/domain/src/accounts.rs); engine accounts::
+  and xts::interactive:: unit tests (crates/engine/src/accounts/, brokers/xts/interactive.rs);
+  service: crates/engine/tests/accounts_service.rs (the engine with the pretend XTS and a test
+  database); desktop: src-tauri/src/login_window.rs; UI: accountWords.test.ts,
+  AccountsView.test.tsx, lights.test.ts; end-to-end: ui/e2e/app.e2e.mjs.
+  A4  Key and secret only in the key store; name, provider, server, return URL and client code in
+      the database; every change audited without secret values [decided 0019].
+      service: a4_b2_add_logs_in_on_the_broker_page_and_keeps_keys_and_session_only_in_the_key_store
+      engine platform::config::tests::a4_the_accounts_key_store_defaults_to_the_system_store_...
+      engine platform::keystore::tests::a4_entries_are_kept_apart_by_name_and_texts_beside_keys
+  A5  The login answer tells an investor key (one client) from a dealer key (several) [XTS].
+      engine brokers::xts::interactive::tests::a5_reads_an_investor_keys_session_answer
+      engine brokers::xts::interactive::tests::a5_reads_a_dealer_keys_session_answer_with_its_clients
+  A6  Name 1 to 32 characters, unique ignoring case; the client code comes from the login (a
+      dealer key: picked from the list) [PICK 1].
+      domain accounts::tests::a6_a_name_has_1_to_32_characters_without_control_characters
+      domain accounts::tests::a6_names_that_differ_only_in_case_are_the_same_name
+      service: a6_a_dealer_key_asks_for_the_client_and_every_read_names_it
+  A7  One key belongs to one account [PICK 2] (known issue K-25).
+      service: a7_one_key_belongs_to_one_account_and_names_are_unique
+  A8  A new server, key or secret needs a login and keeps the old keys and session until it
+      works; a new name or return URL is saved at once [PICK 3].
+      service: a8_a_new_name_is_saved_at_once_and_a_new_secret_needs_a_login_that_keeps_the_...
+  A9  Unlink asks, logs out, removes key, secret and session; the account and its records stay,
+      listed with Link again [PICK 4].
+      service: b4_a9_log_out_and_unlink_remove_what_the_key_store_holds_and_keep_the_records
+      UI: a9 keeps an unlinked account listed with "Link again"
+  B1  Host lookup, the broker's page, a fresh host lookup, then the session login with key,
+      secret, unique key and access token [XTS] (docs/xts/XTS_INTERACTIVE_NOTES.txt).
+      engine brokers::xts::interactive::tests::b1_reads_the_documents_host_lookup_answer
+  B2  The broker's page opens in the login window; the app takes the token from the return
+      address before it loads [Q-2].
+      engine brokers::xts::interactive::tests::b2_the_login_page_carries_the_key_and_the_return_url
+      engine accounts::tests::b2_the_return_address_is_known_by_server_and_path_whatever_its_query
+      service: a4_b2_add_logs_in_on_the_broker_page_and_keeps_keys_and_session_only_in_the_...
+      end-to-end: Client accounts: CLIENT-04 added against the pretend XTS logs in through the
+      login window, logs out and logs in again; the keys never shown
+  B3  Password and TOTP only on the broker's page; no script added, only addresses watched [flow].
+      By construction: src-tauri/src/login_window.rs adds no script and reads only navigations.
+  B4  The day's session is kept in the key store: a restart during the day needs no new login;
+      it is checked with the broker first [PICK 5].
+      service: b4_a_restart_during_the_day_reuses_the_saved_session
+  B5  A session counts only for the trading day it was made on; Log in needed with reminders at
+      start-up, 08:45, 09:05 and the open [PICK 6].
+      domain accounts::tests::b5_on_a_trading_day_only_a_session_made_that_day_counts (and 4 more b5_)
+      service: b5_a_session_from_yesterday_needs_todays_login_with_reminders_and_red_at_the_open
+  B6  Session checked every minute 08:30-15:45 IST on trading days; an ended session turns the
+      light red with one alert; no automatic retry [PICK 7].
+      domain accounts::tests::b6_sessions_are_checked_every_minute_from_08_30_to_15_45_on_trading_days
+      service: b6_a_session_the_broker_ends_turns_the_light_red_with_one_alert
+  B7  The login window: one login at a time, https only (plain http only for the pretend XTS on
+      127.0.0.1), no pop-ups, downloads or permissions, a private session, title = account and
+      page address without the query, closing it cancels; ten minutes at most [PICK 8].
+      engine accounts::tests::b7_the_login_window_opens_https_and_only_the_pretend_xts_over_http
+      engine accounts::tests::b7_the_title_shows_the_address_without_the_part_after_the_question_mark
+      desktop login_window::tests::b7_the_title_names_the_account_and_the_page_without_its_query
+      service: b7_one_login_at_a_time, edge_closing_the_login_window_or_waiting_ten_minutes_...
+  B8  The token is read from the query, a "session" value or after a "#!/" fragment [XTS,
+      UNVERIFIED, K-24].
+      engine brokers::xts::interactive::tests::b8_... (3 tests: query, fragment and session, none)
+      service: b8_the_token_is_read_from_the_query_the_session_value_and_the_fragment
+  C6  The session log (logins, refusals with the broker's words, ended sessions, logouts) is
+      kept in the database; the status bar shows its latest line [PICK 11]. Its screen is 6b.
+      UI: writes the status bar's line for each session log event, with a tone when it needs
+      attention
+  C7  An account without NSE F&O or BSE F&O says "Cannot trade ..." and alerts [PICK 12].
+      engine accounts::words::tests::c7_a_missing_fo_segment_is_named_and_an_empty_list_flags_nothing
+      service: c7_an_account_without_bse_fo_shows_it_and_alerts
+  D1  Broker light: off without a linked account; green when every linked account has today's
+      session; amber while a login waits or before the open; red in market hours without one
+      [PICK 13].
+      domain accounts::tests::d1_... (5 tests); engine accounts::words::tests::d1_... (5 tests)
+      UI: d1 shows the Broker light the client accounts give
+  D2  Alerts in the app and on the desktop, each reason once per account per 10 minutes
+      [PICK 14].
+      domain accounts::tests::d2_an_accounts_alert_repeats_at_most_once_in_10_minutes_per_reason
+      engine accounts::words::tests::d2_the_reminders_and_the_ended_alert_say_the_briefs_words
+  E1  No order call: neither the app nor the pretend XTS can place, change or cancel an order.
+      By construction: crates/engine/src/brokers/xts/interactive.rs has no order call.
+  E2  Certificates always checked; plain http only for 127.0.0.1 [decided 0027].
+      engine brokers::xts::interactive::tests::e2_the_api_address_must_be_https_except_the_...
+  E3  Key, secret, access and session tokens and the return address never logged or shown.
+      engine platform::redact::tests::marks_secrets_tokens_passwords_and_account_numbers
+      engine brokers::xts::interactive::tests::e3_the_api_address_shown_never_holds_the_key
+      end-to-end: no key, secret or token is shown on the page
+  Edge cases: a refused secret shows the broker's words and keeps nothing (service:
+  edge_a_wrong_secret_is_refused_with_the_brokers_words_and_nothing_is_kept); a refusal about
+  the IP suggests the static IP (service: edge_the_ip_refusal_suggests_checking_the_static_ip).
 
 FAILURE HANDLING ACROSS RULES (safety rules 1, 3-5; addendum C.9, C.13)
   Safety rule 1, margin short before an entry, a reverse, a roll or a hedge: nothing is sent,

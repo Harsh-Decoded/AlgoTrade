@@ -71,3 +71,28 @@ Check now: the Market Data screen's button that runs every Market Data check on 
 header tickers: NIFTY 50 and SENSEX with their change, at the top of every screen.
 recording: "just xts-record", a few minutes of the owner's own XTS session saved on the
   owner's PC without the key, secret or token, to check what the XTS documents leave open.
+
+Terms added by client accounts and the broker login (ALG-6 part 6a, 2026-12-15):
+client account: a trading account the app trades for (such as CLIENT-04), with its provider,
+  Interactive API server, key and secret, return URL and client code; each strategy run trades
+  for one (plan p.3, p.23). Its key and secret live only in the computer's key store.
+client code: the broker's code of the client an account trades for; it comes from the login,
+  never typed.
+investor key / dealer key: an Interactive API key for one client (investor) or for several
+  (dealer: the login lists them and the person picks the one the account trades for).
+Interactive API: the broker's API for orders, positions and margin, with its own key and
+  secret, apart from Market Data.
+login window: the app's window that shows the broker's own login page (user ID, password,
+  TOTP); its title names the account and the page's address. The app reads nothing typed in it.
+return URL: the address registered with the key that the broker sends the login window to
+  with the access token; the app takes the token from it before anything loads.
+access token: what the broker's login page gives back; used once, with the host lookup's
+  unique key, to open the API session. Never kept.
+API session (broker session): the Interactive API login of one account, good for the trading
+  day it was made on; the broker ends it before the next trading day, so each trading morning
+  starts with a login. Kept in the key store for the day so a restart needs no new login.
+Log in needed: an account without a session good for today on a trading day; reminders at
+  08:45 and 09:05 IST and at the open.
+Unlink / Link again: Unlink logs out and removes the key, secret and session; the account and
+  its records stay, marked unlinked. Link again asks for the key and secret and a new login.
+Broker light: the header light for the client accounts' sessions (off, green, amber, red).

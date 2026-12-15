@@ -42,3 +42,12 @@ port = 8443
 #   "memory"  kept only while the app runs, then forgotten: for development and tests on a computer without a key
 #             store. The provider, server address and keys themselves are entered on the Market Data screen.
 key_store = "system"
+
+[accounts]
+# Where each client account's Interactive API key and secret, and its day's broker session, are kept (brief ALG-6
+# rules A4 and B4; decision 0028). Optional; default "system". Same choices as market_data.key_store:
+#   "system"  this computer's key store (Windows Credential Manager, or the Linux Secret Service). Without one, no
+#             client account can be added: the keys are never written to a file, the database or a log instead.
+#   "memory"  kept only while the app runs, then forgotten (development and tests). The accounts, their servers
+#             and keys themselves are entered on the Client accounts screen.
+key_store = "system"

@@ -1,5 +1,6 @@
 //! The pretend XTS REST calls, in the documents' shapes: `{type, code, description, result}`, a one-element list for
-//! the unsubscribe answer as in the documents, `authorization` header with the session token.
+//! the unsubscribe answer as in the documents, `authorization` header with the session token. The Interactive login
+//! calls are in `interactive`.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -16,6 +17,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use crate::dataset::{Contract, Dataset, Exchange, Spot, premium_paise, xts_seconds};
+use crate::interactive::{self, Desk};
 use crate::stream;
 
 /// The pretend key, secret and user. Made up: they open nothing but this pretend server.
@@ -35,6 +37,14 @@ pub enum Call {
     Quotes,
     Subscribe,
     Unsubscribe,
+    /// Interactive: the host lookup.
+    HostLookup,
+    /// Interactive: the session login with the access token.
+    InteractiveSession,
+    /// Interactive: the session logout.
+    InteractiveLogout,
+    /// Interactive: the balance read (the session check).
+    Balance,
 }
 
 /// How the next answer to a call goes wrong.
@@ -48,6 +58,8 @@ pub enum Failure {
     Delay(Duration),
     /// Answer that the session is no longer valid.
     SessionEnded,
+    /// Answer HTTP 400 with these words, such as the broker's refusal of an unregistered IP.
+    Refused(&'static str),
 }
 
 /// What the pretend server has seen, for tests.
@@ -94,6 +106,8 @@ pub(crate) struct World {
     pub(crate) time: TimeSource,
     sequence: u64,
     random: u64,
+    /// The Interactive login and sessions (brief ALG-6).
+    pub(crate) interactive: Desk,
 }
 
 pub(crate) type Shared = Arc<Mutex<World>>;
@@ -126,6 +140,7 @@ impl World {
             time: Arc::new(Timestamp::now),
             sequence: 0,
             random: 0x2545_f491_4f6c_dd1d,
+            interactive: Desk::new(),
         };
         world.set_dataset(dataset);
         world
@@ -284,29 +299,29 @@ pub(crate) fn router(shared: Shared) -> Router {
         .route("/instruments/quotes", post(quotes))
         .route("/instruments/subscription", post(subscribe).put(unsubscribe))
         .route("/socket.io/", get(stream::upgrade))
-        .with_state(shared);
-    Router::new().nest("/apibinarymarketdata", api)
+        .with_state(Arc::clone(&shared));
+    Router::new().nest("/apibinarymarketdata", api).merge(interactive::routes().with_state(shared))
 }
 
 fn answer(status: StatusCode, body: &Value) -> Response {
     (status, [(header::CONTENT_TYPE, "application/json")], body.to_string()).into_response()
 }
 
-fn success(code: &str, description: &str, result: Value) -> Response {
+pub(crate) fn success(code: &str, description: &str, result: Value) -> Response {
     answer(StatusCode::OK, &json!({ "type": "success", "code": code, "description": description, "result": result }))
 }
 
-fn error(status: u16, code: &str, description: &str) -> Response {
+pub(crate) fn error(status: u16, code: &str, description: &str) -> Response {
     let status = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
     answer(status, &json!({ "type": "error", "code": code, "description": description }))
 }
 
-fn session_error() -> Response {
+pub(crate) fn session_error() -> Response {
     error(400, "e-session-0002", "Invalid Token")
 }
 
 /// Applies a steered failure of `call`, if one is waiting.
-async fn before(shared: &Shared, call: Call) -> Option<Response> {
+pub(crate) async fn before(shared: &Shared, call: Call) -> Option<Response> {
     let failure = lock(shared).failures.get_mut(&call).and_then(VecDeque::pop_front)?;
     match failure {
         Failure::Delay(wait) => {
@@ -316,10 +331,11 @@ async fn before(shared: &Shared, call: Call) -> Option<Response> {
         Failure::Status(status) => Some(error(status, "e-pretend-0001", "Pretend failure")),
         Failure::TooManyRequests => Some(error(429, "e-pretend-0429", "Too many requests")),
         Failure::SessionEnded => Some(session_error()),
+        Failure::Refused(words) => Some(error(400, "e-pretend-0400", words)),
     }
 }
 
-fn token(headers: &HeaderMap) -> Option<&str> {
+pub(crate) fn token(headers: &HeaderMap) -> Option<&str> {
     headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok())
 }
 

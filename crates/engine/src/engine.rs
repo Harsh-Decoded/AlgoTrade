@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use domain::instruments::InstrumentKey;
 
+use crate::accounts::{self, Accounts, SessionLogRow};
 use crate::audit::{self, Actor, AuditEntry};
 use crate::clock::Clock;
 use crate::dashboard::{self, DashboardSnapshot};
@@ -65,6 +66,7 @@ struct Inner {
     about: About,
     calendar: Arc<Calendar>,
     market_data: MarketData,
+    accounts: Accounts,
     running: Mutex<Option<Running>>,
 }
 
@@ -76,6 +78,7 @@ pub(crate) struct Running {
     pub health_task: JoinHandle<()>,
     pub stop_health: watch::Sender<bool>,
     pub market_data_task: JoinHandle<()>,
+    pub accounts_task: JoinHandle<()>,
 }
 
 /// Everything a started engine is made of; built by start-up.
@@ -90,6 +93,7 @@ pub(crate) struct Parts {
     pub about: About,
     pub calendar: Arc<Calendar>,
     pub market_data: MarketData,
+    pub accounts: Accounts,
     pub running: Running,
 }
 
@@ -106,6 +110,7 @@ impl Engine {
                 about: parts.about,
                 calendar: parts.calendar,
                 market_data: parts.market_data,
+                accounts: parts.accounts,
                 running: Mutex::new(Some(parts.running)),
             }),
         }
@@ -136,6 +141,11 @@ impl Engine {
     /// The Market Data connection, the day's list and the picked instruments (brief ALG-5 part 5b).
     pub fn market_data(&self) -> &MarketData {
         &self.inner.market_data
+    }
+
+    /// The client accounts, their daily broker login and sessions (brief ALG-6 part 6a).
+    pub fn accounts(&self) -> &Accounts {
+        &self.inner.accounts
     }
 
     /// The time on the engine's clock.
@@ -184,6 +194,16 @@ impl Engine {
         })
     }
 
+    /// Today's broker session log (brief ALG-6 rule C6) for every account, newest first.
+    pub async fn accounts_log(&self) -> Result<Vec<SessionLogRow>, Problem> {
+        let since = crate::clock::start_of_market_day(self.inner.clock.now());
+        accounts::records::read_log(&self.inner.pool, since, LOG_ROWS).await.map_err(|e| {
+            let trace_id = Uuid::new_v4();
+            tracing::warn!(event = "client_account.log_unavailable", trace_id = %trace_id.simple(), error = %e, "Could not read the session log");
+            Problem::new(503, "accounts.log_unavailable", format!("Could not read the session log: {}.", db::describe(&e)), trace_id)
+        })
+    }
+
     /// Checks the database at once instead of at the next 5-second tick ("Retry now" on the banner).
     pub fn check_database_now(&self) {
         self.inner.wake_health.notify_one();
@@ -212,6 +232,11 @@ impl Engine {
         let mut market_data_task = running.market_data_task;
         if tokio::time::timeout(DRAIN_TIMEOUT, &mut market_data_task).await.is_err() {
             market_data_task.abort();
+        }
+        self.inner.accounts.stop().await;
+        let mut accounts_task = running.accounts_task;
+        if tokio::time::timeout(DRAIN_TIMEOUT, &mut accounts_task).await.is_err() {
+            accounts_task.abort();
         }
         // The receiver held the last sender of the decision queue, so the worker ends once the queue is empty.
         if tokio::time::timeout(DRAIN_TIMEOUT, running.decision_task).await.is_err() {

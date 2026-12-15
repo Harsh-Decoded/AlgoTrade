@@ -1,8 +1,10 @@
-//! The computer's own key store for the Market Data key and secret (rule K2, decision 0019): Windows Credential Manager
-//! or the Linux Secret Service, through the keyring crates. Never a file, the database, a log or a screen. For
-//! development and tests the settings can choose a store in memory instead (`[market_data] key_store = "memory"`),
-//! which forgets the keys when the app closes.
+//! The computer's own key store (decision 0019): Windows Credential Manager or the Linux Secret Service, through the
+//! keyring crates. It keeps the Market Data key and secret (brief ALG-5 rule K2) and each client account's key, secret
+//! and day's session (brief ALG-6 rules A4 and B4), each under its own entry name. Never a file, the database, a log
+//! or a screen. For development and tests the settings can choose a store in memory instead (`key_store = "memory"`
+//! under `[market_data]` or `[accounts]`), which forgets everything when the app closes.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, Mutex};
 
@@ -47,7 +49,10 @@ impl fmt::Debug for StoredKeys {
     }
 }
 
-/// Why the key store could not be used. The words are shown on the Market Data screen; they never hold a key.
+/// The longest text a byte entry holds: Windows keeps at most 2,560 bytes per credential.
+const MAX_ENTRY_BYTES: usize = 2560;
+
+/// Why the key store could not be used. The words are shown on the screens; they never hold a key.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum KeyStoreError {
     #[error("this computer has no key store that can keep the keys ({0})")]
@@ -63,13 +68,14 @@ struct EntryText {
     secret: String,
 }
 
-/// The key store the engine uses. Cheap to clone.
+/// The key store the engine uses, for one service name. Cheap to clone; clones share the store.
 #[derive(Clone)]
 pub struct KeyStore {
     kind: KeyStoreKind,
-    /// The entry's service name, such as "AlgoTrade Market Data" (the product name comes from the brand file).
+    /// The entries' service name, such as "AlgoTrade Market Data" (the product name comes from the brand file).
     service: String,
-    memory: Arc<Mutex<Option<String>>>,
+    /// The memory store's entries, by name.
+    memory: Arc<Mutex<HashMap<String, String>>>,
     /// The system store once opened. Opening is tried again on the next use after a failure (a locked or not yet
     /// started Secret Service).
     system: Arc<Mutex<Option<Arc<keyring_core::CredentialStore>>>>,
@@ -82,25 +88,30 @@ impl fmt::Debug for KeyStore {
 }
 
 impl KeyStore {
+    /// The Market Data keys' store ("<product> Market Data").
     pub fn new(kind: KeyStoreKind, product: &str) -> Self {
-        Self {
-            kind,
-            service: format!("{product} Market Data"),
-            memory: Arc::new(Mutex::new(None)),
-            system: Arc::new(Mutex::new(None)),
-        }
+        Self::named(kind, format!("{product} Market Data"))
+    }
+
+    /// The client accounts' store ("<product> Client accounts"): each account's keys and day's session.
+    pub fn for_accounts(kind: KeyStoreKind, product: &str) -> Self {
+        Self::named(kind, format!("{product} Client accounts"))
+    }
+
+    fn named(kind: KeyStoreKind, service: String) -> Self {
+        Self { kind, service, memory: Arc::new(Mutex::new(HashMap::new())), system: Arc::new(Mutex::new(None)) }
     }
 
     pub fn kind(&self) -> KeyStoreKind {
         self.kind
     }
 
-    /// The provider's keys, if any are stored.
-    pub async fn load(&self, provider: &str) -> Result<Option<StoredKeys>, KeyStoreError> {
+    /// The key and secret kept under `entry` (such as "xts" for Market Data), if any.
+    pub async fn load(&self, entry: &str) -> Result<Option<StoredKeys>, KeyStoreError> {
         let text = match self.kind {
-            KeyStoreKind::Memory => self.memory_slot().clone(),
+            KeyStoreKind::Memory => self.memory_entries().get(entry).cloned(),
             KeyStoreKind::System => {
-                let entry = self.system_entry(provider).await?;
+                let entry = self.system_entry(entry).await?;
                 blocking(move || match entry.get_password() {
                     Ok(text) => Ok(Some(text)),
                     Err(keyring_core::Error::NoEntry) => Ok(None),
@@ -115,8 +126,8 @@ impl KeyStore {
         Ok(Some(StoredKeys { key: Secret::new(entry.key), secret: Secret::new(entry.secret) }))
     }
 
-    /// Stores the provider's keys, replacing any before.
-    pub async fn save(&self, provider: &str, keys: &StoredKeys) -> Result<(), KeyStoreError> {
+    /// Keeps a key and secret under `entry`, replacing any before.
+    pub async fn save(&self, entry: &str, keys: &StoredKeys) -> Result<(), KeyStoreError> {
         let text = serde_json::to_string(&EntryText {
             key: keys.key.expose().to_owned(),
             secret: keys.secret.expose().to_owned(),
@@ -124,25 +135,63 @@ impl KeyStore {
         .map_err(|e| KeyStoreError::Refused(e.to_string()))?;
         match self.kind {
             KeyStoreKind::Memory => {
-                *self.memory_slot() = Some(text);
+                self.memory_entries().insert(entry.to_owned(), text);
                 Ok(())
             }
             KeyStoreKind::System => {
-                let entry = self.system_entry(provider).await?;
+                let entry = self.system_entry(entry).await?;
                 blocking(move || entry.set_password(&text).map_err(|e| refused(&e))).await
             }
         }
     }
 
-    /// Removes the provider's keys; nothing stored is not an error.
-    pub async fn remove(&self, provider: &str) -> Result<(), KeyStoreError> {
+    /// The text kept under `entry` by [`KeyStore::save_text`], such as a client account's day's session.
+    pub async fn load_text(&self, entry: &str) -> Result<Option<Secret>, KeyStoreError> {
+        let text = match self.kind {
+            KeyStoreKind::Memory => self.memory_entries().get(entry).cloned(),
+            KeyStoreKind::System => {
+                let entry = self.system_entry(entry).await?;
+                blocking(move || match entry.get_secret() {
+                    Ok(bytes) => String::from_utf8(bytes)
+                        .map(Some)
+                        .map_err(|_| KeyStoreError::Refused("the stored entry is not in the expected form".to_owned())),
+                    Err(keyring_core::Error::NoEntry) => Ok(None),
+                    Err(e) => Err(refused(&e)),
+                })
+                .await?
+            }
+        };
+        Ok(text.map(Secret::new))
+    }
+
+    /// Keeps a text of up to 2,560 bytes under `entry`, replacing any before. Kept as bytes, not as a password, so
+    /// Windows' limit counts bytes rather than UTF-16 characters.
+    pub async fn save_text(&self, entry: &str, text: &Secret) -> Result<(), KeyStoreError> {
+        let text = text.expose().to_owned();
+        if text.len() > MAX_ENTRY_BYTES {
+            return Err(KeyStoreError::Refused(format!("the entry is longer than {MAX_ENTRY_BYTES} bytes")));
+        }
         match self.kind {
             KeyStoreKind::Memory => {
-                *self.memory_slot() = None;
+                self.memory_entries().insert(entry.to_owned(), text);
                 Ok(())
             }
             KeyStoreKind::System => {
-                let entry = self.system_entry(provider).await?;
+                let entry = self.system_entry(entry).await?;
+                blocking(move || entry.set_secret(text.as_bytes()).map_err(|e| refused(&e))).await
+            }
+        }
+    }
+
+    /// Removes what is kept under `entry`; nothing stored is not an error.
+    pub async fn remove(&self, entry: &str) -> Result<(), KeyStoreError> {
+        match self.kind {
+            KeyStoreKind::Memory => {
+                self.memory_entries().remove(entry);
+                Ok(())
+            }
+            KeyStoreKind::System => {
+                let entry = self.system_entry(entry).await?;
                 blocking(move || match entry.delete_credential() {
                     Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
                     Err(e) => Err(refused(&e)),
@@ -152,11 +201,11 @@ impl KeyStore {
         }
     }
 
-    fn memory_slot(&self) -> std::sync::MutexGuard<'_, Option<String>> {
+    fn memory_entries(&self) -> std::sync::MutexGuard<'_, HashMap<String, String>> {
         self.memory.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    async fn system_entry(&self, provider: &str) -> Result<keyring_core::Entry, KeyStoreError> {
+    async fn system_entry(&self, entry: &str) -> Result<keyring_core::Entry, KeyStoreError> {
         let opened = Arc::clone(&self.system);
         let store = blocking(move || {
             let mut opened = opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -168,7 +217,7 @@ impl KeyStore {
             Ok(store)
         })
         .await?;
-        keyring_core::Entry::new_in_store(&store, &self.service, provider).map_err(|e| refused(&e))
+        keyring_core::Entry::new_in_store(&store, &self.service, entry).map_err(|e| refused(&e))
     }
 }
 
@@ -218,6 +267,24 @@ mod tests {
         store.clone().remove("xts").await.unwrap();
         assert!(store.load("xts").await.unwrap().is_none(), "clones share the store");
         store.remove("xts").await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a4_entries_are_kept_apart_by_name_and_texts_beside_keys() {
+        let store = KeyStore::for_accounts(KeyStoreKind::Memory, "AlgoTrade");
+        let keys = |key: &str| StoredKeys { key: Secret::new(key), secret: Secret::new("s") };
+        store.save("a.keys", &keys("key-a")).await.unwrap();
+        store.save("b.keys", &keys("key-b")).await.unwrap();
+        store.save_text("a.session", &Secret::new("{\"token\":\"t\"}")).await.unwrap();
+        assert_eq!(store.load("a.keys").await.unwrap().unwrap().key.expose(), "key-a");
+        assert_eq!(store.load("b.keys").await.unwrap().unwrap().key.expose(), "key-b");
+        assert_eq!(store.load_text("a.session").await.unwrap().unwrap().expose(), "{\"token\":\"t\"}");
+        store.remove("a.keys").await.unwrap();
+        assert!(store.load("a.keys").await.unwrap().is_none());
+        assert!(store.load("b.keys").await.unwrap().is_some(), "removing one entry keeps the others");
+        assert!(store.load_text("b.session").await.unwrap().is_none());
+        let too_long = Secret::new("x".repeat(MAX_ENTRY_BYTES + 1));
+        assert!(matches!(store.save_text("b.session", &too_long).await, Err(KeyStoreError::Refused(_))));
     }
 
     #[test]

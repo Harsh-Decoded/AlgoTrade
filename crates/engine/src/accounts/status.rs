@@ -1,0 +1,190 @@
+//! What the accounts service publishes for the Client accounts screen, the header's account picker and the Broker
+//! light (brief ALG-6 rules A2-A9, B4-B7, C7 and D1). Times are UTC; the screens show them in IST. Never a key,
+//! secret, access token or session token.
+
+use jiff::Timestamp;
+use jiff::civil::Date;
+use serde::Serialize;
+use uuid::Uuid;
+
+use crate::brokers::Provider;
+use crate::brokers::xts::interactive::KeyKind;
+use crate::market_data::{KeyStoreView, Light};
+
+/// Everything the screens show about the client accounts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AccountsStatus {
+    pub key_store: KeyStoreView,
+    /// Linked accounts first, each group oldest first.
+    pub accounts: Vec<AccountView>,
+    /// The login under way, if any (one at a time, rule B7).
+    pub login: Option<LoginView>,
+    /// How the latest login ended, for the dialog that started it.
+    pub last_login: Option<LoginOutcome>,
+    pub light: Light,
+    /// Grows by one with every change, so a screen never replaces a newer status with an older one.
+    pub revision: u64,
+}
+
+/// One client account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AccountView {
+    pub account_id: Uuid,
+    pub name: String,
+    pub provider: Provider,
+    pub server: String,
+    pub return_url: String,
+    pub client_code: String,
+    pub key_kind: KeyKind,
+    pub state: AccountState,
+    /// The current session's login time, while one counts (rule B5).
+    pub logged_in_at: Option<Timestamp>,
+    /// The IST day of the last finished login, for "Mon 14 Dec's session has ended".
+    pub last_login_day: Option<Date>,
+    /// The exchange segments of the current session (rule C7).
+    pub segments: Vec<String>,
+    /// F&O segments the account cannot trade, such as "BSE F&O" (rule C7, PICK 12).
+    pub cannot_trade: Vec<String>,
+    /// The last session check that failed without ending the session (no answer, a server error), if the latest one
+    /// did (rule B6).
+    pub check_failed: Option<CheckFailed>,
+    pub created_at: Timestamp,
+    pub unlinked_at: Option<Timestamp>,
+}
+
+/// How an account stands (rules B4-B6, A9).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum AccountState {
+    /// A session good for today (on a day without trading: still valid).
+    LoggedIn,
+    /// A trading day without today's session: "Log in needed for today".
+    LogInNeeded,
+    /// The broker ended today's session (rule B6): no automatic retry, a new session needs your login.
+    Ended { at: Timestamp, reason: String },
+    /// A day without trading and no valid session: the next login is due on `next_trading_day`.
+    NoLoginNeeded { next_trading_day: Date },
+    /// The key store cannot be read, or holds no key for the account: it cannot log in until that is fixed or the
+    /// keys are typed again (Edit).
+    KeysUnavailable { problem: String },
+    /// Unlinked (rule A9): kept with its records; "Link again" needs the keys and a new login.
+    Unlinked,
+}
+
+/// A session check that failed for a reason that may pass.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CheckFailed {
+    pub at: Timestamp,
+    pub reason: String,
+}
+
+/// What a login is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Purpose {
+    /// "Add account": a new account, kept only if the login works.
+    Add,
+    /// "Log in" or "Log in again" with the saved keys.
+    LogIn,
+    /// "Link again" for an unlinked account, with its keys typed again.
+    LinkAgain,
+    /// Edit with a new server, key or secret (rule A8): the old keys and session stay until it works.
+    ChangeKeys,
+}
+
+impl Purpose {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Purpose::Add => "add",
+            Purpose::LogIn => "log_in",
+            Purpose::LinkAgain => "link_again",
+            Purpose::ChangeKeys => "change_keys",
+        }
+    }
+}
+
+/// The login under way.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LoginView {
+    pub login_id: Uuid,
+    pub account_id: Option<Uuid>,
+    pub account_name: String,
+    pub purpose: Purpose,
+    pub stage: LoginStage,
+    /// The broker's login page, host and path only, such as "xts.example.com/interactive".
+    pub page_host: String,
+    pub started_at: Timestamp,
+    /// When the login is cancelled if it has not ended.
+    pub deadline: Timestamp,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "stage", rename_all = "snake_case")]
+pub enum LoginStage {
+    /// The login window shows the broker's page: waiting for your login there.
+    Waiting,
+    /// The broker returned the access token: the app opens the API session.
+    Finishing,
+    /// A dealer key: pick the client this account trades for (rule A6).
+    PickClient { client_codes: Vec<String> },
+}
+
+/// How a login ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LoginOutcome {
+    pub login_id: Uuid,
+    pub account_id: Option<Uuid>,
+    pub account_name: String,
+    pub purpose: Purpose,
+    pub at: Timestamp,
+    pub result: LoginResult,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "result", rename_all = "snake_case")]
+pub enum LoginResult {
+    LoggedIn {
+        client_code: String,
+        key_kind: KeyKind,
+        /// The IST day the session counts for.
+        session_day: Date,
+        segments: Vec<String>,
+        cannot_trade: Vec<String>,
+        /// The next trading day, when the next login is due before 09:15 IST.
+        next_login_day: Date,
+    },
+    /// The broker refused, sent no token, or could not be reached. Nothing was kept.
+    Failed {
+        code: String,
+        detail: String,
+        #[serde(with = "uuid::serde::simple")]
+        trace_id: Uuid,
+    },
+    /// The login window was closed, Cancel was pressed or the login took too long. Nothing was kept.
+    Cancelled { reason: CancelReason },
+}
+
+/// Why a login was cancelled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CancelReason {
+    /// The login window was closed before the broker returned.
+    WindowClosed,
+    /// "Cancel login", or Cancel on the dealer key's client choice.
+    YouCancelled,
+    /// Not finished within 10 minutes.
+    TimedOut,
+    /// The login window could not be opened.
+    WindowFailed,
+}
+
+impl CancelReason {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            CancelReason::WindowClosed => "window_closed",
+            CancelReason::YouCancelled => "you_cancelled",
+            CancelReason::TimedOut => "timed_out",
+            CancelReason::WindowFailed => "window_failed",
+        }
+    }
+}

@@ -208,3 +208,62 @@ NOTES: K-19 resolved, K-21 added, K-18 updated. Screenshots (made-up data; app a
   on one shifted clock with libfaketime; the pretend XTS binary runs under the Nix glibc
   loader for libfaketime): /mnt/project-files/build/screens-ALG-5c-2026-12-15/. Prices
   refresh on screen every second only while the window is shown (polling pauses when hidden).
+
+DATE: 2026-12-15   AGENT/PERSON: Claude (with Smit)   TASKS: ALG-6
+DONE: Q-2 asked again on a card after the owner said the Interactive login is a login API that
+  takes inputs and returns a token; both XTS documents' login sections and screenshots reread.
+  The owner chose 2026-12-15 03:54 UTC: the TOTP page in an app window (the broker's login page
+  opens in an AlgoTrade window; the app reads the access token from the return address before
+  that page loads). ALG-6 brief written on that basis (two parts: 6a client accounts, broker
+  login, header account picker, Broker light; 6b Interactive API screen and the Dashboard
+  signal; PICK 1-14) with two screen previews (Client accounts, 13 states; Interactive API,
+  8 states). Approved 2026-12-15 04:27 UTC ("Approve all"): decision 0028, brief in
+  .agent/briefs/, previews in docs/design/screens/client-accounts and interactive-api.
+IN PROGRESS: part 6a.
+NEXT STEP: check that the login window sees the broker's redirect on WebKitGTK (Linux) and
+  WebView2 (Windows), then build 6a: migration 0003, key store named entries, XTS Interactive
+  login calls and the pretend XTS for them, the accounts service, the login window, the Client
+  accounts screen, the header picker and the Broker light.
+BLOCKERS / WAITING ON: for a real login later: the Interactive API key and secret (owner's PC
+  only), its registered return URL, and the static IP registered for it. Still open from
+  ALG-5: the owner's XTS recording (K-18), Q-12, the 2027 holiday circulars.
+DECISIONS MADE: 0028.
+NOTES: the Interactive document contradicts itself on the login fields (its table marks only
+  appKey and secretKey as mandatory; its example also sends uniqueKey and accessToken); the
+  brief follows the example and the screenshots, to be checked on the owner's first login.
+
+DATE: 2026-12-15   AGENT/PERSON: Claude   TASKS: ALG-6 (part 6a)
+DONE: Part 6a built and checked (not committed: waits for the owner's word).
+  Login window check first: a throwaway Tauri example on WebKitGTK caught the return address
+  for 302, 303, script and meta-refresh redirects, a fragment address, a double redirect and a
+  GET form (a POST form gives no token); Windows by source only (K-23).
+  Domain: accounts.rs (names A6, sessions per trading day B5, reminders 08:45/09:05/open, session
+  checks 08:30-15:45 B6, Broker light D1, alert gate D2). Engine: migration 0003 (client_account,
+  broker_session_event), key store named entries (key, secret, day's session; memory store for
+  development), XTS Interactive calls (host lookup, login page, session, logout, balance as the
+  session check, the access token from the return address in three forms), accounts service
+  (add, log in, dealer client pick, log out, edit, unlink, link again, start-up checks, timers,
+  alerts, audit entries), redaction of the new secrets. Desktop: login window (private session,
+  https only except the pretend XTS on 127.0.0.1, no pop-ups, downloads or permissions, title =
+  account and page address without the query, closing cancels), 12 commands. Pretend XTS: the
+  Interactive login (investor PRETEND01, dealer PRETENDDLR), --auto-login. UI: Client accounts
+  screen (Ctrl 4), Add/Edit/Link again dialog, login dialogs (waiting, dealer pick, finished,
+  cancelled, refused), Unlink, header account picker, Broker light, status bar line.
+  Tests: domain 205, engine 116 + accounts_service 14 + market_data_service 19 + xts_client 13 +
+  alert_intake 8, scenarios 10, devtool 6, fake-xts 7, desktop 6, UI 152, end-to-end 4. just check
+  green (fmt, clippy, lint, types, tests, build, deny, licences, gitleaks git and dir).
+  Screenshots at 1366 x 768 and 1920 x 1080 of the 13 preview states plus the Dashboard (app on a
+  clock moved from Mon 14 Dec 16:12 IST to Tue 15 Dec 08:45 IST; the login window filled through
+  the X server). Small fixes to match the preview (account name weight, dealer rows, plain note
+  in How the daily login works, "AlgoTrade's login window").
+IN PROGRESS: none.
+NEXT STEP: the owner's word to commit 6a; then part 6b (Interactive API screen: session, margin,
+  order book, positions, position match, session log; Dashboard signal).
+BLOCKERS / WAITING ON: owner's word to commit. For a real login: the Interactive key and secret
+  (owner's PC only), its registered return URL and static IP (K-24). Still open from ALG-5: the
+  owner's XTS recording (K-18), Q-12, the 2027 holiday circulars.
+DECISIONS MADE: none new (judgement calls in /mnt/project-files/build/ALG-6a_REPORT_2026-12-15.txt).
+NOTES: K-22 to K-27 added. WebDriver cannot reach the private login window on WebKitGTK, so the
+  e2e uses fake-xts --auto-login; a WebDriver element click reaches no pointer event on Base UI's
+  menu button in WebKitGTK (the e2e opens menus from the keyboard). The login window's catch of
+  the return address is in src-tauri/src/login_window.rs (navigation_handler).

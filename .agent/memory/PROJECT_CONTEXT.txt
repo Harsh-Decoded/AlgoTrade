@@ -32,7 +32,10 @@ connection + daily instrument list + Instruments screen, 5c live prices + the re
 Market Data screen. 5a and 5b committed on main 2026-12-15 (owner's word); 5c built
 2026-12-15 (live prices, Check now, header tickers, desktop notifications, "just xts-record"),
 committed on the owner's word; XTS notes in docs/xts/; tests/fake-xts is the pretend XTS
-("just fake-xts").
+("just fake-xts"). ALG-6 brief and two previews approved 2026-12-15 (decision 0028): the
+broker's login page opens in the app's login window and the app takes the access token from
+the return address. Built in two parts: 6a client accounts + daily broker login + header
+account picker + Broker light (built 2026-12-15), 6b Interactive API screen + Dashboard signal.
 
 STACK (decisions 0005-0008, 0019)
 Rust engine (stable 1.100.x, edition 2024) in a Tauri 2 desktop shell; UI Vite + React 19
@@ -55,10 +58,11 @@ HOW TO RUN / TEST (README.md has the tools and versions)
 just setup (UI packages, .env with random dev secrets, .dev/settings.toml); just db-up
 (dev PostgreSQL 18 in .dev/postgres, 127.0.0.1:54329); just run (desktop app, Vite on
 1420); just send-alert [--same | --wrong-secret | --side short|flat]; just fake-xts (pretend
-XTS Market Data on 127.0.0.1:18080, made-up prices); just test (needs db-up); just e2e
-(tauri-driver; also sets up Market Data against the pretend XTS); just check (all local
-checks before a commit, 0014); just xts-record (on the owner's PC: a short recording of the
-owner's XTS session in .dev/recordings/, keys and token removed).
+XTS Market Data and Interactive login on 127.0.0.1:18080, made-up prices and users); just
+test (needs db-up); just e2e (tauri-driver; also sets up Market Data and a client account
+against the pretend XTS); just check (all local checks before a commit, 0014); just
+xts-record (on the owner's PC: a short recording of the owner's XTS session in
+.dev/recordings/, keys and token removed).
 Dev files stay in .dev/ and .env (git-ignored).
 
 WORKING RULES (0013, 0014, 0025)
@@ -71,3 +75,5 @@ XTS DOCS
 Owner's folder RISHI-STE/XTS-API-Docs (Interactive v2.0, Binary Market Data v2.0).
 What the Market Data adapter relies on: docs/xts/XTS_MARKET_DATA_NOTES.txt (UNVERIFIED items
 are checked against a recording on the owner's PC in part 5c, K-18).
+What the Interactive login relies on: docs/xts/XTS_INTERACTIVE_NOTES.txt (UNVERIFIED items are
+settled by the owner's first real login, K-24).

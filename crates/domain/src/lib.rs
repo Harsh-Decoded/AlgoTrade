@@ -2,6 +2,7 @@
 //! rule of the plan can be tested on its own. The engine crate holds the adapters (HTTP, database, broker).
 //! docs/rules/trading-rules.txt links every rule of the plan to the module and the tests that carry it.
 
+pub mod accounts;
 pub mod alert;
 pub mod calendar;
 pub mod code;

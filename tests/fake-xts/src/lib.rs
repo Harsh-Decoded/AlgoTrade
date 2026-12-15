@@ -1,9 +1,11 @@
-//! A pretend XTS Market Data server (addendum G.3; brief ALG-5): the REST calls and the Socket.IO price stream the
-//! app uses, in the shapes of the XTS documents, with made-up instruments and prices only. Tests start it on a free
-//! port of 127.0.0.1 and steer it through [`FakeXts`]; `just fake-xts` runs it for development. It listens on
-//! 127.0.0.1 only and never connects anywhere.
+//! A pretend XTS server (addendum G.3): the Market Data REST calls and the Socket.IO price stream the app uses (brief
+//! ALG-5), and the Interactive login with a pretend login page, the session and the balance read (brief ALG-6), in the
+//! shapes of the XTS documents, with made-up instruments, prices and users only. It has no order call (ALG-6 rule E1).
+//! Tests start it on a free port of 127.0.0.1 and steer it through [`FakeXts`]; `just fake-xts` runs it for
+//! development. It listens on 127.0.0.1 only and never connects anywhere.
 
 mod dataset;
+mod interactive;
 mod server;
 mod stream;
 
@@ -18,6 +20,7 @@ use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
 pub use dataset::{Contract, Dataset, Exchange, Spot, Underlying, premium_paise, xts_seconds};
+pub use interactive::{DEALER, INVESTOR, InteractiveStats, PASSWORD, PretendKey, ReturnForm};
 pub use server::{Call, Failure, KEY, SECRET, Stats, TOUCHLINE_EVENT, USER_ID, touchline_json};
 
 use server::{Shared, StreamCommand, World, lock};
@@ -49,7 +52,9 @@ impl FakeXts {
         }
         let listener = TcpListener::bind(address).await?;
         let address = listener.local_addr()?;
-        let shared: Shared = Arc::new(Mutex::new(World::new(dataset)));
+        let mut world = World::new(dataset);
+        world.interactive.base = format!("http://{address}");
+        let shared: Shared = Arc::new(Mutex::new(world));
         let app = server::router(Arc::clone(&shared));
         let (shutdown, stopped) = oneshot::channel::<()>();
         let server = tokio::spawn(async move {
@@ -152,6 +157,39 @@ impl FakeXts {
     /// Stops answering heartbeats and sending prices (the stream goes silent), or starts again.
     pub fn set_muted(&self, muted: bool) {
         lock(&self.shared).muted = muted;
+    }
+
+    /// Interactive: how the login page sends the access token back (rule B8).
+    pub fn set_return_form(&self, form: ReturnForm) {
+        lock(&self.shared).interactive.return_form = form;
+    }
+
+    /// Interactive: the login page logs in by itself as this user (investor or dealer), as a person would type them, or
+    /// waits for typing again (`None`).
+    pub fn set_auto_login(&self, user: Option<&'static str>) {
+        lock(&self.shared).interactive.auto_login = user;
+    }
+
+    /// Interactive: the exchange segments a session login gives, such as `["NSEFO", "NSECM"]` (rule C7).
+    pub fn set_segments(&self, segments: &[&str]) {
+        lock(&self.shared).interactive.segments = segments.iter().map(|segment| (*segment).to_owned()).collect();
+    }
+
+    /// Interactive: ends every API session, as the broker's daily end of sessions or a login elsewhere does.
+    pub fn end_interactive_sessions(&self) {
+        lock(&self.shared).interactive.end_sessions();
+    }
+
+    /// Interactive: a person's login on the pretend login page at `page` (user ID, the password and a TOTP), without a
+    /// browser: the address the page sends the login window back to.
+    pub fn return_address(&self, page: &url::Url, user_id: &str) -> Result<url::Url, String> {
+        let pairs: std::collections::HashMap<String, String> = page.query_pairs().into_owned().collect();
+        let field = |name: &str| pairs.get(name).cloned().unwrap_or_default();
+        lock(&self.shared).interactive.return_address(&field("appKey"), &field("returnURL"), user_id)
+    }
+
+    pub fn interactive_stats(&self) -> InteractiveStats {
+        lock(&self.shared).interactive.stats.clone()
     }
 
     pub fn stats(&self) -> Stats {

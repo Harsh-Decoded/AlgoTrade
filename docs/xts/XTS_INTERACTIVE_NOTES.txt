@@ -1,0 +1,95 @@
+XTS INTERACTIVE API: WHAT THE APP RELIES ON
+Written 2026-12-15 with ALG-6 part 6a (brief .agent/briefs/ALG-6_CLIENT_ACCOUNT_BROKER_LOGIN.txt,
+decision 0028). Code: crates/engine/src/brokers/xts/interactive.rs (the calls and their answers),
+crates/engine/src/accounts/ (the login, the session checks), src-tauri/src/login_window.rs (the
+login window). Part 6b adds the order book and positions reads (Interactive API screen).
+
+SOURCES
+- The owner's copy of the XTS API documents (folder RISHI-STE/XTS-API-Docs on Smit's PC):
+  "Interactive API v2.0", sections User (OAuth login flow, HostLookup, Login, Logout) and the
+  balance call. Not in this repository.
+- SEBI's retail algo framework (in force 2026-04-01) as brokers describe it: API access needs an
+  OAuth login with two-factor authentication, sessions end before the next trading day, and the
+  key works only from the static IP registered with the broker (brief rule B1a).
+- Items marked UNVERIFIED are not settled by the documents. The owner's first real login (on his
+  PC, with his own key) settles them; nothing from that login comes into this repository.
+
+SERVER AND SECURITY
+- The account's "Interactive API server" is the broker's base address, such as
+  https://xts.examplebroker.in (https only; plain http only for 127.0.0.1, used by the pretend XTS,
+  rule E2). The address the host lookup gives must be https too, or plain http on the same local
+  server for the pretend XTS; it may carry no user, query or fragment.
+- Certificates are always checked (rustls with the computer's own certificate store, as for
+  Market Data). There is no switch to turn the check off.
+- The key and secret live only in the computer's key store (rule A4; the memory store is a
+  development setting). The day's session token is kept in the key store too, beside them (rule
+  B4), and removed when the session ends, on Log out and on Unlink. The access token from the
+  login page is used once and never kept. Key, secret, tokens, the unique key and the return
+  address with its token are never logged or shown (rule E3, log redaction list).
+- Time limits: 15 s for the host lookup, the session login and the logout; 10 s for the session
+  check. No call is retried on its own: a refused or failed login ends the login and says why.
+
+THE LOGIN (rules B1, B2, B7, B8; the document's "OAuth Login Flow")
+1. "Log in" (or "Add account") makes a host lookup:
+     POST <server>/hostlookup {"accesspassword": "2021HostLookUpAccess", "version":
+     "interactive_1.0.2"} -> result.UniqueKey, result.connectionString (the API address), such as
+     https://developers.symphonyfintech.in/1interactive in the document.
+   UNVERIFIED: the version. The request example says interactive_1.0.1, the code examples
+   interactive_1.0.2; the app sends 1.0.2.
+2. The login window opens the broker's page:
+     <connectionString>/thirdparty?appKey=<key>&returnURL=<the account's return URL>
+   The document's own example is https://developers.symphonyfintech.in/1interactive/thirdparty?...,
+   under the same path as its connectionString, so the app builds the page address from it.
+   UNVERIFIED: that every broker's page lives there; the owner's first login shows it.
+   The person types the user ID, the password (with the secure image) and the TOTP or OTP on the
+   broker's page. The app adds nothing to the page and reads nothing typed there (rule B3).
+3. The broker sends the window to the return URL with the access token. The app catches that
+   address before anything loads (Tauri's navigation check; on WebKitGTK it also catches 302,
+   303, script and meta-refresh redirects and fragment addresses, decision 0028), closes the
+   window and reads the token from:
+     - the query parameter accessToken (the document's words), or
+     - a "session" value holding JSON with accessToken (the document's screenshot), or
+     - the query after a "#!/..." fragment (the document's example return URL ends in #!/logIn).
+   UNVERIFIED which form the owner's broker sends (rule B8). Without a token the app shows the
+   broker's words (error_description, description, message or error) or the names of the parts it
+   found, never their values.
+4. A fresh host lookup (the document: "After retrieving accessToken from Oauth login flow,
+   proceed with Hostlookup"), then the session login:
+     POST <connectionString>/user/session {"appKey", "secretKey", "uniqueKey", "accessToken"}
+     -> result.token, result.userID, result.isInvestorClient, result.clientCodes,
+        result.exchangeSegmentArray
+   The token goes in the authorization header of every later call and lasts at most 24 hours.
+   The document's table marks only appKey and secretKey as mandatory while its example sends all
+   four (Q-2); the app sends all four.
+   UNVERIFIED: without isInvestorClient, one client code is read as an investor key; an investor
+   answer without clientCodes uses the user ID as the client code.
+   exchangeSegmentArray: the document's example pairs "key": "BSEFO" with "value": "MCXFO", so the
+   segment names are read from "key" (rule C7 checks NSEFO and BSEFO are there).
+5. A dealer key (isInvestorClient false) has several client codes: the person picks the one the
+   account trades for (rules A5, A6); every later read names it as clientID.
+- Only one session per key: a login anywhere else with the same key ends ours (rule A7, B6).
+- A refused session login shows the broker's words. When they mention the IP, the app suggests
+  checking that the PC's public IP is the static IP registered with the key (rule B1a);
+  otherwise that the key and secret are the Interactive ones, not the Market Data ones.
+
+THE SESSION CHECK (rule B6)
+- GET <connectionString>/user/balance (with ?clientID=<code> for a dealer key), authorization
+  header = the session token. Every minute on trading days from 08:30 to 15:45 IST, at start-up
+  and before each read. A refusal that names the session or token ends the session in the app
+  ("The broker ended the session"); no automatic retry. Part 6b shows the margin it reads (rule
+  C2: net margin available = cash + collateral - margin used).
+- The broker's limit for balance, order book and positions is one call a second each; the app
+  stays far below.
+
+LOG OUT (rules A9, B1)
+- DELETE <connectionString>/user/session with the session token. It ends the API session only, not
+  the person's login in the broker's own trading terminal. Done on "Log out" and "Unlink".
+
+THE PRETEND XTS (tests/fake-xts, "just fake-xts")
+- Host lookup, the login page, the session login, the balance and the logout, with made-up keys
+  (pretend-interactive-key, pretend-dealer-key), users PRETEND01 (investor) and PRETENDDLR
+  (dealer: PRETEND01, PRETEND02) and password pretend-password with any 6-digit TOTP. Its page is
+  plain, with no broker's name or look. It can send the token in each of the document's forms.
+- --auto-login makes its page log in by itself as PRETEND01: the end-to-end test uses it, because
+  WebDriver cannot reach the private login window on Linux (known issue K-22).
+- It has no order calls (rule E1).

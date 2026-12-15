@@ -1,12 +1,13 @@
 // Engine events into the window: receipts and decisions update the Dashboard snapshot in place, health goes to the
-// health store, a refused alert and Market Data's alerts raise a toast, Market Data's status and log lines update
-// their queries. When the engine says events were dropped (a slow window), or the database is back, everything is read
+// health store, a refused alert and the in-app alerts raise a toast, Market Data's and the client accounts' status and
+// log lines update their queries. When the engine says events were dropped (a slow window), or the database is back, everything is read
 // again.
 import type { QueryClient } from '@tanstack/react-query'
 import { listen } from '@tauri-apps/api/event'
 import { toast } from '../toast'
 import { DASHBOARD_KEY, markArrived, withDecision, withReceipt } from './dashboard'
 import { health } from './health'
+import { acceptAccounts, acceptAccountsLogRow, reloadAccounts } from './accounts'
 import { acceptLogRow, acceptStatus, INSTRUMENTS_KEY, reloadMarketData } from './marketData'
 import type { DashboardSnapshot, EngineEvent } from './types'
 
@@ -51,6 +52,12 @@ export async function startLive(qc: QueryClient): Promise<() => void> {
       case 'instruments':
         void qc.invalidateQueries({ queryKey: INSTRUMENTS_KEY })
         return
+      case 'accounts':
+        acceptAccounts(qc, e.status)
+        return
+      case 'accounts_log':
+        acceptAccountsLogRow(qc, e.row)
+        return
       case 'notice':
         toast.push({ tone: e.level === 'error' ? 'bad' : 'warn', title: e.title, body: e.text }, e.level === 'error' ? 20_000 : 12_000)
     }
@@ -58,6 +65,7 @@ export async function startLive(qc: QueryClient): Promise<() => void> {
   const stopLagged = await listen('engine-lagged', () => {
     reload()
     reloadMarketData(qc)
+    reloadAccounts(qc)
   })
   return () => {
     stopEvents()

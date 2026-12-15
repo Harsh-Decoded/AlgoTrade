@@ -2,16 +2,19 @@
 // carrying the engine's problem and trace id.
 import { invoke } from '@tauri-apps/api/core'
 import type {
+  AccountsStatus,
   AppState,
   CheckReport,
   DashboardSnapshot,
   Exchange,
   InstrumentDetails,
   InstrumentsView,
+  HistoryRow,
   LogRow,
   MarketDataStatus,
   PricesView,
   Problem,
+  SessionLogRow,
   TickersView,
 } from './types'
 
@@ -60,4 +63,24 @@ export const engine = {
   instrumentDetails: (exchange: Exchange, name: string) => call<InstrumentDetails>('instrument_details', { exchange, name }),
   pickInstrument: (exchange: Exchange, name: string) => call<MarketDataStatus>('instrument_pick', { exchange, name }),
   unpickInstrument: (exchange: Exchange, name: string) => call<MarketDataStatus>('instrument_unpick', { exchange, name }),
+  accounts: () => call<AccountsStatus>('accounts_status'),
+  accountsHistory: () => call<HistoryRow[]>('accounts_history'),
+  accountsLog: () => call<SessionLogRow[]>('accounts_log'),
+  /** "Log in" in Add account: the key and secret go to the engine once; it keeps them only if the login works. */
+  addAccount: (v: AccountForm) =>
+    call<AccountsStatus>('account_add', { provider: v.provider, name: v.name, server: v.server, key: v.key, secret: v.secret, returnUrl: v.returnUrl }),
+  logInAccount: (accountId: string) => call<AccountsStatus>('account_log_in', { accountId }),
+  linkAccountAgain: (accountId: string, v: AccountForm) =>
+    call<AccountsStatus>('account_link_again', { accountId, server: v.server, key: v.key, secret: v.secret, returnUrl: v.returnUrl }),
+  /** An empty key or secret keeps the saved one. */
+  editAccount: (accountId: string, v: AccountForm) =>
+    call<AccountsStatus>('account_edit', { accountId, name: v.name, server: v.server, key: v.key, secret: v.secret, returnUrl: v.returnUrl }),
+  cancelLogin: (loginId: string) => call<AccountsStatus>('account_cancel_login', { loginId }),
+  showLoginWindow: (loginId: string) => call<null>('account_show_login_window', { loginId }),
+  pickClient: (loginId: string, clientCode: string) => call<AccountsStatus>('account_pick_client', { loginId, clientCode }),
+  logOutAccount: (accountId: string) => call<AccountsStatus>('account_log_out', { accountId }),
+  unlinkAccount: (accountId: string) => call<AccountsStatus>('account_unlink', { accountId }),
 }
+
+/** The Add, Edit and Link again dialogs' fields. */
+export type AccountForm = { provider: string; name: string; server: string; key: string; secret: string; returnUrl: string }

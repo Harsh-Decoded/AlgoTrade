@@ -1,11 +1,12 @@
 // The header's three lights in each engine state, as drawn (decision 0023, pick 7): each light says its state in
 // words to a screen reader and on hover, so colour is never the only sign (standard 17.7). And the index tickers
-// (brief ALG-5 part 5c, approved preview): price, signed change, and how old the prices are when not fresh.
+// (brief ALG-5 part 5c, approved preview): price, signed change, and how old the prices are when not fresh. And the
+// client account picker (brief ALG-6 rule A2).
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { Health, MarketDataStatus } from '@/lib/engine/types'
-import { databaseLost, healthy } from '@/test/rows'
-import { HeaderLights, TickerStrip } from './TopBar'
+import { accountView, databaseLost, healthy } from '@/test/rows'
+import { AccountPickerView, HeaderLights, TickerStrip } from './TopBar'
 
 function lights(health: Health | null, data: MarketDataStatus['light'] | null = null) {
   const html = renderToStaticMarkup(<HeaderLights health={health} lastAlertAt={null} data={data} />)
@@ -48,3 +49,17 @@ describe('TickerStrip', () => {
   })
 })
 
+describe('the header’s account picker (rule A2)', () => {
+  it('stays disabled until an account exists', () => {
+    const html = renderToStaticMarkup(<AccountPickerView accounts={[]} picked={null} today="2026-12-15" onPick={() => undefined} />)
+    expect(html).toContain('aria-label="Client account: none yet"')
+    expect(html).toMatch(/<button[^>]*disabled=""/)
+  })
+
+  it('names the picked account', () => {
+    const a = accountView()
+    const html = renderToStaticMarkup(<AccountPickerView accounts={[a]} picked={a} today="2026-12-15" onPick={() => undefined} />)
+    expect(html).toContain('aria-label="Client account: CLIENT-04"')
+    expect(html).not.toMatch(/<button[^>]*disabled=""/)
+  })
+})

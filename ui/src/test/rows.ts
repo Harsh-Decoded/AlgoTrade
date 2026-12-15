@@ -1,5 +1,7 @@
 // Test data builders for the engine's rows (standard 13.8). Fake values only.
 import type {
+  AccountView,
+  AccountsStatus,
   CheckReport,
   DashboardSnapshot,
   DecisionSummary,
@@ -377,6 +379,41 @@ export function checkReport(over: Partial<CheckReport> = {}): CheckReport {
       { code: 'calendar', title: 'Trading calendar', state: 'warning', detail: 'Today is a trading day. The **2027 holiday file is missing**: it is needed before Fri 1 Jan 2027.' },
       { code: 'clock', title: 'PC clock', state: 'pass', detail: 'Within 1 s of the exchange.' },
     ],
+    ...over,
+  }
+}
+
+/** A client account, logged in this morning (Tue 15 Dec 08:52:14 IST); any field can be overridden. */
+export function accountView(over: Partial<AccountView> = {}): AccountView {
+  return {
+    account_id: '0b6c7d1e-2f3a-4b5c-8d9e-0f1a2b3c4d5e',
+    name: 'CLIENT-04',
+    provider: 'xts',
+    server: 'https://xts.examplebroker.in',
+    return_url: 'https://broker-login.invalid/return',
+    client_code: 'DEMO412',
+    key_kind: 'investor',
+    state: { state: 'logged_in' },
+    logged_in_at: '2026-12-15T03:22:14Z',
+    last_login_day: '2026-12-15',
+    segments: ['NSE cash', 'NSE F&O', 'BSE cash', 'BSE F&O'],
+    cannot_trade: [],
+    check_failed: null,
+    created_at: '2026-12-14T10:49:24Z',
+    unlinked_at: null,
+    ...over,
+  }
+}
+
+/** The client accounts status: one account logged in, no login under way; any field can be overridden. */
+export function accountsStatus(over: Partial<AccountsStatus> = {}): AccountsStatus {
+  return {
+    key_store: { kind: 'system', problem: null },
+    accounts: [accountView()],
+    login: null,
+    last_login: null,
+    light: { level: 'ok', text: 'Broker: CLIENT-04 logged in today at 08:52:14 IST', code: 'logged_in' },
+    revision: 1,
     ...over,
   }
 }

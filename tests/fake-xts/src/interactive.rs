@@ -1,0 +1,400 @@
+//! The pretend XTS Interactive login (brief ALG-6, addendum G.3): the host lookup, a pretend login page with made-up
+//! users, the API session, its logout and the balance read, in the shapes of the owner's Interactive API document.
+//! There is no order call of any kind (rule E1): nothing here can place, change or cancel an order.
+
+use std::collections::{HashMap, HashSet};
+
+use axum::Router;
+use axum::body::Bytes;
+use axum::extract::{RawQuery, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{Html, IntoResponse, Response};
+use axum::routing::{get, post};
+use serde_json::{Value, json};
+use url::Url;
+
+use crate::server::{Call, Shared, before, error, lock, session_error, success, token};
+
+/// The host lookup's fixed password, as the document gives it.
+const HOST_LOOKUP_PASSWORD: &str = "2021HostLookUpAccess";
+/// The pretend users' password. Made up: it opens nothing but this pretend server.
+pub const PASSWORD: &str = "pretend-password";
+
+/// A made-up Interactive API key and the user who logs in with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PretendKey {
+    pub key: &'static str,
+    pub secret: &'static str,
+    pub user_id: &'static str,
+    /// An investor key's one client, or a dealer key's clients.
+    pub clients: &'static [&'static str],
+    pub dealer: bool,
+}
+
+/// An investor key: one client, PRETEND01.
+pub const INVESTOR: PretendKey = PretendKey {
+    key: "pretend-interactive-key",
+    secret: "pretend-interactive-secret",
+    user_id: "PRETEND01",
+    clients: &["PRETEND01"],
+    dealer: false,
+};
+
+/// A dealer key with two clients.
+pub const DEALER: PretendKey = PretendKey {
+    key: "pretend-dealer-key",
+    secret: "pretend-dealer-secret",
+    user_id: "PRETENDDLR",
+    clients: &["PRETEND01", "PRETEND02"],
+    dealer: true,
+};
+
+const KEYS: [PretendKey; 2] = [INVESTOR, DEALER];
+
+/// How the login page sends the access token back (rule B8: the document names a query parameter, its screenshot a
+/// "session" value, some pages a `#!/...` fragment).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ReturnForm {
+    /// `?accessToken=...`
+    #[default]
+    Query,
+    /// `?session={"accessToken": ..., "userID": ...}`
+    Session,
+    /// `#!/logIn?accessToken=...`
+    Fragment,
+    /// The broker's own error words instead of a token.
+    BrokerError,
+    /// Back without any token.
+    NoToken,
+}
+
+/// What the pretend Interactive API has seen, for tests.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InteractiveStats {
+    pub host_lookups: u32,
+    pub login_pages: u32,
+    pub page_logins: u32,
+    pub sessions_opened: u32,
+    pub refused_sessions: u32,
+    pub logouts: u32,
+    pub balance_reads: u32,
+    /// The client each balance read named (`clientID`), `None` when it named none.
+    pub balance_clients: Vec<Option<String>>,
+}
+
+/// The pretend Interactive API's state.
+#[derive(Debug)]
+pub(crate) struct Desk {
+    /// The pretend server's own address, such as `http://127.0.0.1:18080`, for the host lookup's answer.
+    pub(crate) base: String,
+    unique_keys: HashSet<String>,
+    /// Access tokens given by the login page and not used yet, with the key they were given for.
+    access_tokens: HashMap<String, &'static str>,
+    /// The session token of each key (one session per key).
+    sessions: HashMap<&'static str, String>,
+    issued: u64,
+    pub(crate) return_form: ReturnForm,
+    pub(crate) segments: Vec<String>,
+    /// The user the login page logs in by itself, as a person would type them (end-to-end tests: the app's login
+    /// window is a private window that the test's WebDriver cannot type into).
+    pub(crate) auto_login: Option<&'static str>,
+    pub(crate) stats: InteractiveStats,
+}
+
+impl Desk {
+    pub(crate) fn new() -> Self {
+        Self {
+            base: String::new(),
+            unique_keys: HashSet::new(),
+            access_tokens: HashMap::new(),
+            sessions: HashMap::new(),
+            issued: 0,
+            return_form: ReturnForm::Query,
+            segments: ["NSECM", "NSEFO", "BSECM", "BSEFO"].map(str::to_owned).to_vec(),
+            auto_login: None,
+            stats: InteractiveStats::default(),
+        }
+    }
+
+    fn next(&mut self, what: &str) -> String {
+        self.issued += 1;
+        format!("pretend-{what}-{}", self.issued)
+    }
+
+    /// Ends every session, as the broker's daily end of sessions or a login elsewhere does.
+    pub(crate) fn end_sessions(&mut self) {
+        self.sessions.clear();
+    }
+
+    /// The key whose current session `token` is.
+    fn session_key(&self, token: Option<&str>) -> Option<PretendKey> {
+        let token = token?;
+        let key = self.sessions.iter().find(|(_, current)| current.as_str() == token).map(|(key, _)| *key)?;
+        KEYS.into_iter().find(|pretend| pretend.key == key)
+    }
+
+    /// What the login page sends the window back to after a correct login (rules B2 and B8).
+    pub(crate) fn return_address(&mut self, app_key: &str, return_url: &str, user_id: &str) -> Result<Url, String> {
+        let pretend = KEYS.into_iter().find(|pretend| pretend.key == app_key).ok_or("Unknown app key")?;
+        if !pretend.user_id.eq_ignore_ascii_case(user_id.trim()) {
+            return Err("Wrong user ID, password or TOTP".to_owned());
+        }
+        let mut url = Url::parse(return_url).map_err(|_| "The return URL is not a full address".to_owned())?;
+        self.stats.page_logins += 1;
+        let access_token = self.next("access");
+        match self.return_form {
+            ReturnForm::Query => {
+                url.query_pairs_mut().append_pair("accessToken", &access_token);
+            }
+            ReturnForm::Session => {
+                let session = json!({ "accessToken": access_token, "userID": pretend.user_id }).to_string();
+                url.query_pairs_mut().append_pair("session", &session);
+            }
+            ReturnForm::Fragment => {
+                let route = url.fragment().map_or("!/logIn", |fragment| fragment.split('?').next().unwrap_or(fragment));
+                let fragment = format!("{route}?accessToken={access_token}");
+                url.set_fragment(Some(&fragment));
+            }
+            ReturnForm::BrokerError => {
+                url.query_pairs_mut()
+                    .append_pair("error", "access_denied")
+                    .append_pair("error_description", "Login not allowed for this app");
+                return Ok(url);
+            }
+            ReturnForm::NoToken => {
+                url.query_pairs_mut().append_pair("status", "done");
+                return Ok(url);
+            }
+        }
+        self.access_tokens.insert(access_token, pretend.key);
+        Ok(url)
+    }
+}
+
+pub(crate) fn routes() -> Router<Shared> {
+    Router::new()
+        .route("/hostlookup", post(host_lookup))
+        .route("/interactive/thirdparty", get(login_page))
+        .route("/interactive/thirdparty/login", post(page_login))
+        .route("/interactive/user/session", post(open_session).delete(log_out))
+        .route("/interactive/user/balance", get(balance))
+}
+
+async fn host_lookup(State(shared): State<Shared>, body: Bytes) -> Response {
+    if let Some(failed) = before(&shared, Call::HostLookup).await {
+        return failed;
+    }
+    let request: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    if request["accesspassword"] != HOST_LOOKUP_PASSWORD {
+        return error(400, "e-hostlookup-0001", "Invalid access password");
+    }
+    let mut world = lock(&shared);
+    let desk = &mut world.interactive;
+    desk.stats.host_lookups += 1;
+    let unique_key = desk.next("unique");
+    desk.unique_keys.insert(unique_key.clone());
+    let connection = format!("{}/interactive", desk.base);
+    success(
+        "s-hostlookup-0001",
+        "Host lookup successful",
+        json!({ "UniqueKey": unique_key, "connectionString": connection, "timeStamp": "", "remarks": "" }),
+    )
+}
+
+fn query_pairs(query: Option<&str>) -> HashMap<String, String> {
+    url::form_urlencoded::parse(query.unwrap_or_default().as_bytes()).into_owned().collect()
+}
+
+async fn login_page(State(shared): State<Shared>, RawQuery(query): RawQuery) -> Response {
+    let pairs = query_pairs(query.as_deref());
+    let app_key = pairs.get("appKey").cloned().unwrap_or_default();
+    let return_url = pairs.get("returnURL").cloned().unwrap_or_default();
+    let auto_login = {
+        let mut world = lock(&shared);
+        world.interactive.stats.login_pages += 1;
+        world.interactive.auto_login
+    };
+    let problem = if KEYS.iter().any(|pretend| pretend.key == app_key) { None } else { Some("Unknown app key") };
+    let script = match (auto_login, problem) {
+        (Some(user), None) => auto_login_script(user),
+        _ => String::new(),
+    };
+    page_with(&app_key, &return_url, problem, &script)
+}
+
+/// Fills the form as a person would and sends it, half a second after the page shows.
+fn auto_login_script(user: &str) -> String {
+    format!(
+        "<script>setTimeout(function(){{document.getElementById('user').value='{user}';\
+         document.getElementById('password').value='{PASSWORD}';document.getElementById('totp').value='123456';\
+         document.querySelector('form').submit();}},500);</script>",
+        user = escape(user),
+    )
+}
+
+async fn page_login(State(shared): State<Shared>, body: Bytes) -> Response {
+    let form: HashMap<String, String> = url::form_urlencoded::parse(&body).into_owned().collect();
+    let field = |name: &str| form.get(name).map(String::as_str).unwrap_or_default();
+    let (app_key, return_url) = (field("appKey"), field("returnURL"));
+    let totp_ok = field("totp").len() == 6 && field("totp").bytes().all(|b| b.is_ascii_digit());
+    if field("password") != PASSWORD || !totp_ok {
+        return page(app_key, return_url, Some("Wrong user ID, password or TOTP"));
+    }
+    let returned = lock(&shared).interactive.return_address(app_key, return_url, field("userID"));
+    match returned {
+        Ok(url) => (StatusCode::FOUND, [(header::LOCATION, url.to_string())]).into_response(),
+        Err(problem) => page(app_key, return_url, Some(&problem)),
+    }
+}
+
+/// The pretend login page: plain, with no broker's name or look (standard 17.0).
+fn page(app_key: &str, return_url: &str, problem: Option<&str>) -> Response {
+    page_with(app_key, return_url, problem, "")
+}
+
+fn page_with(app_key: &str, return_url: &str, problem: Option<&str>, script: &str) -> Response {
+    let problem =
+        problem.map_or_else(String::new, |problem| format!("<p class=\"err\" role=\"alert\">{}</p>", escape(problem)));
+    let body = format!(
+        "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Pretend broker login</title>\
+         <style>body{{font-family:system-ui,sans-serif;margin:0;background:#f4f5f7;color:#1f2328}}\
+         main{{max-width:360px;margin:48px auto;background:#fff;border:1px solid #d0d7de;border-radius:8px;padding:24px}}\
+         h1{{font-size:18px;margin:0 0 4px}}p{{font-size:13px;color:#57606a}}label{{display:block;font-size:13px;margin:12px 0 4px}}\
+         input{{width:100%;box-sizing:border-box;padding:8px;border:1px solid #d0d7de;border-radius:6px;font-size:14px}}\
+         button{{margin-top:16px;width:100%;padding:9px;border:0;border-radius:6px;background:#1f6feb;color:#fff;font-size:14px}}\
+         .err{{color:#cf222e}}</style></head><body><main><h1>Pretend broker login</h1>\
+         <p>The pretend XTS for development and tests. Made-up users only: PRETEND01 (investor key) or PRETENDDLR (dealer \
+         key), password {PASSWORD}, any 6-digit TOTP.</p>{problem}\
+         <form method=\"post\" action=\"/interactive/thirdparty/login\">\
+         <input type=\"hidden\" name=\"appKey\" value=\"{key}\"><input type=\"hidden\" name=\"returnURL\" value=\"{back}\">\
+         <label for=\"user\">User ID</label><input id=\"user\" name=\"userID\" autocomplete=\"off\">\
+         <label for=\"password\">Password</label><input id=\"password\" name=\"password\" type=\"password\" autocomplete=\"off\">\
+         <label for=\"totp\">TOTP</label><input id=\"totp\" name=\"totp\" inputmode=\"numeric\" autocomplete=\"off\">\
+         <button type=\"submit\" id=\"login\">Log in</button></form></main>{script}</body></html>",
+        key = escape(app_key),
+        back = escape(return_url),
+    );
+    Html(body).into_response()
+}
+
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
+}
+
+async fn open_session(State(shared): State<Shared>, body: Bytes) -> Response {
+    if let Some(failed) = before(&shared, Call::InteractiveSession).await {
+        return failed;
+    }
+    let request: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    let text = |name: &str| request[name].as_str().unwrap_or_default().to_owned();
+    let mut world = lock(&shared);
+    let desk = &mut world.interactive;
+    let Some(pretend) =
+        KEYS.into_iter().find(|pretend| pretend.key == text("appKey") && pretend.secret == text("secretKey"))
+    else {
+        desk.stats.refused_sessions += 1;
+        return error(400, "e-user-0005", "Invalid appKey or secretKey");
+    };
+    if !desk.unique_keys.remove(&text("uniqueKey")) {
+        desk.stats.refused_sessions += 1;
+        return error(400, "e-user-0011", "Invalid uniqueKey");
+    }
+    if desk.access_tokens.remove(&text("accessToken")) != Some(pretend.key) {
+        desk.stats.refused_sessions += 1;
+        return error(400, "e-user-0012", "Invalid accessToken");
+    }
+    // One session per key: a new session ends the one before.
+    let session_token = desk.next("session");
+    desk.sessions.insert(pretend.key, session_token.clone());
+    desk.stats.sessions_opened += 1;
+    let segments: Vec<Value> =
+        desk.segments.iter().map(|segment| json!({ "key": segment, "value": segment })).collect();
+    success(
+        "s-user-0001",
+        "Login successful",
+        json!({
+            "token": session_token,
+            "userID": pretend.user_id,
+            "isInvestorClient": !pretend.dealer,
+            "clientCodes": pretend.clients,
+            "exchangeSegmentArray": segments,
+        }),
+    )
+}
+
+async fn log_out(State(shared): State<Shared>, headers: HeaderMap) -> Response {
+    if let Some(failed) = before(&shared, Call::InteractiveLogout).await {
+        return failed;
+    }
+    let mut world = lock(&shared);
+    let desk = &mut world.interactive;
+    let Some(pretend) = desk.session_key(token(&headers)) else {
+        return session_error();
+    };
+    desk.sessions.remove(pretend.key);
+    desk.stats.logouts += 1;
+    success("s-user-0002", "successfully logout from all API.", Value::Null)
+}
+
+async fn balance(State(shared): State<Shared>, headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
+    if let Some(failed) = before(&shared, Call::Balance).await {
+        return failed;
+    }
+    let client = query_pairs(query.as_deref()).get("clientID").cloned();
+    let mut world = lock(&shared);
+    let desk = &mut world.interactive;
+    let Some(pretend) = desk.session_key(token(&headers)) else {
+        return session_error();
+    };
+    desk.stats.balance_reads += 1;
+    desk.stats.balance_clients.push(client.clone());
+    if pretend.dealer && !client.as_deref().is_some_and(|client| pretend.clients.contains(&client)) {
+        return error(400, "e-balance-0002", "clientID is mandatory for a dealer and must be one of its clients");
+    }
+    success(
+        "s-user-0003",
+        "Balance retrieved",
+        json!({
+            "BalanceList": [{
+                "limitHeader": "ALL|ALL|ALL",
+                "limitObject": {
+                    "RMSSubLimits": {
+                        "cashAvailable": "500000.00",
+                        "collateral": "200000.00",
+                        "marginUtilized": "125000.50",
+                        "netMarginAvailable": "574999.50",
+                        "MTM": "848.25",
+                        "UnrealizedMTM": "848.25",
+                        "RealizedMTM": "0"
+                    },
+                    "AccountID": client.unwrap_or_else(|| pretend.clients[0].to_owned())
+                }
+            }]
+        }),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_login_page_sends_the_token_back_in_each_of_the_documents_forms() {
+        let mut desk = Desk::new();
+        let query = desk.return_address(INVESTOR.key, "https://broker-login.invalid/return", "PRETEND01").unwrap();
+        assert!(query.query().unwrap().starts_with("accessToken=pretend-access-"));
+        desk.return_form = ReturnForm::Session;
+        let session = desk.return_address(INVESTOR.key, "https://broker-login.invalid/return", "pretend01").unwrap();
+        assert!(session.query_pairs().any(|(name, value)| name == "session" && value.contains("\"accessToken\"")));
+        desk.return_form = ReturnForm::Fragment;
+        let fragment = desk.return_address(INVESTOR.key, "https://x.invalid/testapi#!/logIn", "PRETEND01").unwrap();
+        assert!(fragment.fragment().unwrap().starts_with("!/logIn?accessToken=pretend-access-"));
+        assert!(desk.return_address(INVESTOR.key, "https://broker-login.invalid/return", "SOMEONE").is_err());
+        assert!(desk.return_address("unknown", "https://broker-login.invalid/return", "PRETEND01").is_err());
+    }
+
+    #[test]
+    fn the_page_escapes_what_it_shows() {
+        assert_eq!(escape("\"><script>"), "&quot;&gt;&lt;script&gt;");
+    }
+}

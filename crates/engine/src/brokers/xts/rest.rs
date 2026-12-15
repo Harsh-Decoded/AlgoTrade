@@ -17,8 +17,8 @@ use super::{API_PATH, InstrumentRef, Segment};
 use crate::brokers::ServerAddress;
 use crate::platform::config::Secret;
 
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-const CALL_TIMEOUT: Duration = Duration::from_secs(15);
+pub(super) const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+pub(super) const CALL_TIMEOUT: Duration = Duration::from_secs(15);
 /// The instrument list is large (tens of megabytes), so its download may take longer.
 const MASTER_TIMEOUT: Duration = Duration::from_secs(180);
 const READ_ATTEMPTS: u32 = 3;
@@ -93,15 +93,7 @@ pub struct XtsClient {
 
 impl XtsClient {
     pub fn new(server: ServerAddress, tls: Arc<ClientConfig>) -> Result<Self, XtsError> {
-        let http = reqwest::Client::builder()
-            .tls_backend_preconfigured((*tls).clone())
-            .connect_timeout(CONNECT_TIMEOUT)
-            // Direct connections, like the price stream: a proxy is not supported yet (known issue K-16).
-            .no_proxy()
-            .https_only(server.is_encrypted())
-            .build()
-            .map_err(|e| XtsError::Unreachable(describe(&e)))?;
-        Ok(Self { http, server })
+        Ok(Self { http: http_client(&server, &tls)?, server })
     }
 
     pub fn server(&self) -> &ServerAddress {
@@ -222,27 +214,56 @@ impl XtsClient {
         if !query.is_empty() {
             url.set_query(Some(query));
         }
-        let mut request = self.http.request(method, url).timeout(timeout);
-        if let Some(token) = token {
-            request = request.header("authorization", token.expose());
-        }
-        if let Some(body) = body {
-            request = request.json(&body);
-        }
-        let started = std::time::Instant::now();
-        let response = request.send().await.map_err(|e| transport(&e, timeout))?;
-        let status = response.status();
-        let bytes = response.bytes().await.map_err(|e| transport(&e, timeout))?;
-        tracing::debug!(
-            event = "xts.call",
-            path = path_only,
-            status = status.as_u16(),
-            duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
-            bytes = bytes.len(),
-            "XTS answered"
-        );
-        envelope(status, &bytes)
+        send(&self.http, Call { method, url, token, body, timeout }).await
     }
+}
+
+/// The HTTP client for one XTS server: its certificate always checked (standard 10.8), https only unless the server is
+/// plain http on this computer (the pretend XTS), a time limit on connecting (standard 9.4).
+pub(super) fn http_client(server: &ServerAddress, tls: &Arc<ClientConfig>) -> Result<reqwest::Client, XtsError> {
+    reqwest::Client::builder()
+        .tls_backend_preconfigured((**tls).clone())
+        .connect_timeout(CONNECT_TIMEOUT)
+        // Direct connections, like the price stream: a proxy is not supported yet (known issue K-16).
+        .no_proxy()
+        .https_only(server.is_encrypted())
+        .build()
+        .map_err(|e| XtsError::Unreachable(describe(&e)))
+}
+
+/// One XTS request.
+pub(super) struct Call<'a> {
+    pub method: Method,
+    pub url: reqwest::Url,
+    pub token: Option<&'a Secret>,
+    pub body: Option<Value>,
+    pub timeout: Duration,
+}
+
+/// Sends one request and reads XTS's answer. Logs the path, never the query (it can name a client) or the body.
+pub(super) async fn send(http: &reqwest::Client, call: Call<'_>) -> Result<Value, XtsError> {
+    let Call { method, url, token, body, timeout } = call;
+    let path = url.path().to_owned();
+    let mut request = http.request(method, url).timeout(timeout);
+    if let Some(token) = token {
+        request = request.header("authorization", token.expose());
+    }
+    if let Some(body) = body {
+        request = request.json(&body);
+    }
+    let started = std::time::Instant::now();
+    let response = request.send().await.map_err(|e| transport(&e, timeout))?;
+    let status = response.status();
+    let bytes = response.bytes().await.map_err(|e| transport(&e, timeout))?;
+    tracing::debug!(
+        event = "xts.call",
+        path,
+        status = status.as_u16(),
+        duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        bytes = bytes.len(),
+        "XTS answered"
+    );
+    envelope(status, &bytes)
 }
 
 /// Reads XTS's answer: `{type, code, description, result}`, sometimes inside a one-element list.
@@ -283,7 +304,7 @@ fn is_already_subscribed(error: &XtsError) -> bool {
 
 /// A refusal of an authenticated call that says the token is no longer valid (rule K4: log in again). XTS documents
 /// no codes for it; this reads HTTP 401 and 403, `e-session` codes and token messages. UNVERIFIED.
-fn session(error: XtsError) -> XtsError {
+pub(super) fn session(error: XtsError) -> XtsError {
     match error {
         XtsError::Refused { status, code, description }
             if status == 401
@@ -297,7 +318,7 @@ fn session(error: XtsError) -> XtsError {
     }
 }
 
-fn transport(error: &reqwest::Error, timeout: Duration) -> XtsError {
+pub(super) fn transport(error: &reqwest::Error, timeout: Duration) -> XtsError {
     if error.is_timeout() {
         XtsError::Timeout { secs: timeout.as_secs() }
     } else {
@@ -306,7 +327,7 @@ fn transport(error: &reqwest::Error, timeout: Duration) -> XtsError {
 }
 
 /// The innermost cause, which names the real problem (a refused connection, an untrusted certificate).
-fn describe(error: &(dyn std::error::Error + 'static)) -> String {
+pub(super) fn describe(error: &(dyn std::error::Error + 'static)) -> String {
     let mut innermost = error;
     while let Some(source) = innermost.source() {
         innermost = source;
@@ -314,7 +335,7 @@ fn describe(error: &(dyn std::error::Error + 'static)) -> String {
     innermost.to_string()
 }
 
-fn bad(what: &str) -> XtsError {
+pub(super) fn bad(what: &str) -> XtsError {
     XtsError::BadAnswer(what.to_owned())
 }
 
@@ -337,7 +358,7 @@ fn read_day_month_year(text: &str) -> Option<Date> {
 }
 
 /// Up to a quarter of `wait` more, so retries do not land in step (standard 9.5).
-fn jitter(wait: Duration) -> Duration {
+pub(super) fn jitter(wait: Duration) -> Duration {
     let quarter = u64::try_from(wait.as_millis() / 4).unwrap_or(u64::MAX).max(1);
     Duration::from_millis(u64::try_from(Uuid::new_v4().as_u128() % u128::from(quarter)).unwrap_or(0))
 }

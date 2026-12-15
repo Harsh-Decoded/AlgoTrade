@@ -12,6 +12,7 @@ import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { workspace } from '@/workspace/controller'
 import { PAGES, routeOf } from '@/workspace/pages'
+import { AccountDialogs } from '@/pages/accounts/AccountDialogs'
 import { Workspace } from '@/workspace/Workspace'
 import { AboutDialog } from './About'
 import { AppearanceSheet } from './AppearanceSheet'
@@ -90,6 +91,7 @@ function ShellBody() {
       <SearchDialog pages={PAGES} commands={commands} />
       <ShortcutsSheet commands={commands} />
       <AppearanceSheet />
+      <AccountDialogs />
       {!statusBar && <AboutDialog />}
     </>
   )

@@ -7,6 +7,7 @@ use serde::Serialize;
 
 use domain::instruments::Exchange;
 
+pub mod interactive;
 pub mod master;
 pub mod quotes;
 pub mod rest;

@@ -4,11 +4,12 @@
 
 mod brand;
 mod commands;
+mod login_window;
 mod state;
 mod view;
 
 use engine::VersionInfo;
-use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 use crate::brand::Brand;
 use crate::state::Shared;
@@ -52,6 +53,18 @@ pub fn run() {
             commands::instrument_details,
             commands::instrument_pick,
             commands::instrument_unpick,
+            commands::accounts_status,
+            commands::accounts_history,
+            commands::accounts_log,
+            commands::account_add,
+            commands::account_log_in,
+            commands::account_link_again,
+            commands::account_edit,
+            commands::account_cancel_login,
+            commands::account_show_login_window,
+            commands::account_pick_client,
+            commands::account_log_out,
+            commands::account_unlink,
         ])
         .setup(move |app| {
             let handle = app.handle();
@@ -67,9 +80,12 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("the desktop window could not be built");
-    app.run(|handle, event| {
-        if let RunEvent::ExitRequested { api, .. } = event {
-            state::on_exit_requested(handle, &api);
+    app.run(|handle, event| match event {
+        RunEvent::ExitRequested { api, .. } => state::on_exit_requested(handle, &api),
+        // the app's window closed: a login window open beside it closes too, so the app can quit
+        RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label == "main" => {
+            login_window::close_all(handle);
         }
+        _ => {}
     });
 }

@@ -95,6 +95,15 @@ pub struct Settings {
     /// Strategies whose alerts are accepted, with their secrets. Only DEMO, from the environment, in this version.
     pub strategies: Vec<StrategySecret>,
     pub market_data: MarketDataSettings,
+    pub accounts: AccountsSettings,
+}
+
+/// Client account settings (brief ALG-6). The accounts themselves, their servers and keys are entered on the Client
+/// accounts screen, not here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AccountsSettings {
+    /// Where each account's key, secret and day's session are kept (rules A4 and B4).
+    pub key_store: KeyStoreKind,
 }
 
 /// Market Data settings (brief ALG-5). The provider, server and keys are entered on the Market Data screen, not here.
@@ -172,17 +181,21 @@ struct SettingsFile {
     alert_receiver: ReceiverFile,
     /// Optional, so settings files written before Market Data existed still load.
     #[serde(default)]
-    market_data: MarketDataFile,
+    market_data: KeyStoreFile,
+    /// Optional, so settings files written before client accounts existed still load.
+    #[serde(default)]
+    accounts: KeyStoreFile,
 }
 
+/// A section that only chooses a key store: `[market_data]` and `[accounts]`.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct MarketDataFile {
+struct KeyStoreFile {
     #[serde(default = "default_key_store")]
     key_store: String,
 }
 
-impl Default for MarketDataFile {
+impl Default for KeyStoreFile {
     fn default() -> Self {
         Self { key_store: default_key_store() }
     }
@@ -274,6 +287,10 @@ pub fn parse(text: &str, env: &dyn Fn(&str) -> Option<String>) -> Result<Setting
     if key_store.is_none() {
         problems.push("market_data.key_store must be \"system\" or \"memory\"".to_owned());
     }
+    let accounts_key_store = KeyStoreKind::parse(&file.accounts.key_store);
+    if accounts_key_store.is_none() {
+        problems.push("accounts.key_store must be \"system\" or \"memory\"".to_owned());
+    }
 
     let mut strategies = Vec::new();
     if let Some(secret) = env(DEMO_SECRET_VAR).filter(|s| !s.is_empty()) {
@@ -287,8 +304,10 @@ pub fn parse(text: &str, env: &dyn Fn(&str) -> Option<String>) -> Result<Setting
         }
     }
 
-    match (mode, log_level, password, receiver_ip, key_store) {
-        (Some(mode), Some(log_level), Some(password), Some(ip), Some(key_store)) if problems.is_empty() => {
+    match (mode, log_level, password, receiver_ip, key_store.zip(accounts_key_store)) {
+        (Some(mode), Some(log_level), Some(password), Some(ip), Some((key_store, accounts_key_store)))
+            if problems.is_empty() =>
+        {
             Ok(Settings {
                 mode,
                 log_level,
@@ -303,6 +322,7 @@ pub fn parse(text: &str, env: &dyn Fn(&str) -> Option<String>) -> Result<Setting
                 receiver: ReceiverSettings { address: SocketAddr::new(ip, file.alert_receiver.port) },
                 strategies,
                 market_data: MarketDataSettings { key_store },
+                accounts: AccountsSettings { key_store: accounts_key_store },
             })
         }
         _ => Err(problems),
@@ -363,10 +383,27 @@ mod tests {
         assert_eq!(parse(EXAMPLE, &env).unwrap().market_data.key_store, KeyStoreKind::System);
         let without = EXAMPLE.split("[market_data]").next().unwrap();
         assert_eq!(parse(without, &env).unwrap().market_data.key_store, KeyStoreKind::System, "older files still load");
-        let memory = EXAMPLE.replace("key_store = \"system\"", "key_store = \"memory\"");
+        let memory = EXAMPLE.replacen("key_store = \"system\"", "key_store = \"memory\"", 1);
         assert_eq!(parse(&memory, &env).unwrap().market_data.key_store, KeyStoreKind::Memory);
-        let file = EXAMPLE.replace("key_store = \"system\"", "key_store = \"file\"");
+        let file = EXAMPLE.replacen("key_store = \"system\"", "key_store = \"file\"", 1);
         assert!(parse(&file, &env).unwrap_err()[0].contains("market_data.key_store"));
+    }
+
+    #[test]
+    fn a4_the_accounts_key_store_defaults_to_the_system_store_and_is_chosen_apart() {
+        let env = env_with(&[(DB_PASSWORD_VAR, "pw")]);
+        assert_eq!(parse(EXAMPLE, &env).unwrap().accounts.key_store, KeyStoreKind::System);
+        let without = EXAMPLE.split("[accounts]").next().unwrap();
+        assert_eq!(parse(without, &env).unwrap().accounts.key_store, KeyStoreKind::System, "older files still load");
+        let (before, after) = EXAMPLE.split_once("[accounts]").unwrap();
+        let memory = format!("{before}[accounts]{}", after.replace("key_store = \"system\"", "key_store = \"memory\""));
+        let settings = parse(&memory, &env).unwrap();
+        assert_eq!(
+            (settings.accounts.key_store, settings.market_data.key_store),
+            (KeyStoreKind::Memory, KeyStoreKind::System)
+        );
+        let file = format!("{before}[accounts]{}", after.replace("key_store = \"system\"", "key_store = \"file\""));
+        assert!(parse(&file, &env).unwrap_err()[0].contains("accounts.key_store"));
     }
 
     #[test]

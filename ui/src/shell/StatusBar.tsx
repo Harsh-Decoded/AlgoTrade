@@ -1,9 +1,12 @@
-// Status bar: the latest event on the left; the IST date and clock and "About this copy" (i) on the right. While the
-// database is lost, the left side says since when (decision 0023, pick 7). Shown or hidden from the app menu.
+// Status bar: the latest event on the left (the newest alert, Market Data event or broker session event; one that needs
+// attention in its colour); the IST date and clock and "About this copy" (i) on the right. While the database is lost,
+// the left side says since when (decision 0023, pick 7). Shown or hidden from the app menu.
 import { useEffect, useState } from 'react'
-import { CircleXIcon, InfoIcon } from 'lucide-react'
+import { CircleXIcon, InfoIcon, TriangleAlertIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
+import { sessionLine } from '@/components/app/accountWords'
+import { useAccountsLog } from '@/lib/engine/accounts'
 import { useAppState } from '@/lib/engine/app'
 import { useDashboard } from '@/lib/engine/dashboard'
 import { useHealth } from '@/lib/engine/health'
@@ -12,6 +15,7 @@ import { logLine } from '@/components/app/marketWords'
 import { decisionRef, eventLine } from '@/lib/engine/words'
 import { fmtClock, fmtDay, toMs } from '@/lib/format'
 import { shell, useShell } from '@/lib/shellState'
+import { cn } from '@/lib/utils'
 import { ABOUT_NOTE, AboutDetails } from './About'
 
 function useNow(everyMs: number) {
@@ -23,11 +27,15 @@ function useNow(everyMs: number) {
   return now
 }
 
+/** The newest of the latest alert, Market Data event and broker session event, as a line with its time. */
+type Latest = { at: string; text: string; tone?: 'warn' | 'bad'; ref?: string }
+
 function LatestEvent() {
   const app = useAppState()
   const health = useHealth()
-  const latest = useDashboard((d) => d.receipts[0] ?? null).data
-  const latestLog = useMarketDataLog().data?.[0] ?? null
+  const receipt = useDashboard((d) => d.receipts[0] ?? null).data
+  const marketLog = useMarketDataLog().data?.[0] ?? null
+  const brokerLog = useAccountsLog().data?.[0] ?? null
   if (health?.database.state === 'down')
     return (
       <span role="status" className="flex items-center gap-1.5 text-destructive">
@@ -36,26 +44,36 @@ function LatestEvent() {
       </span>
     )
   if (app?.state !== 'running') return <span className="text-muted-foreground">Starting</span>
-  // the newer of the latest alert and the latest Market Data event (approved previews of ALG-5)
-  if (latestLog && (!latest || toMs(latestLog.at) > toMs(latest.received_at)))
+  // the newest of the three sources (approved previews of ALG-5 and ALG-6)
+  const candidates: Latest[] = []
+  if (receipt)
+    candidates.push({
+      at: receipt.received_at,
+      text: eventLine(receipt),
+      ref: receipt.outcome === 'accepted' && receipt.decision_id !== null ? decisionRef(receipt.decision_id) : undefined,
+    })
+  if (marketLog) candidates.push({ at: marketLog.at, text: logLine(marketLog) })
+  if (brokerLog) candidates.push({ at: brokerLog.at, ...sessionLine(brokerLog) })
+  const latest = candidates.reduce<Latest | null>((newest, c) => (!newest || toMs(c.at) > toMs(newest.at) ? c : newest), null)
+  if (!latest) return <span className="text-muted-foreground">No events yet</span>
+  if (latest.tone)
     return (
-      <span className="flex min-w-0 items-center gap-2">
-        <span className="text-muted-foreground">Latest</span>
+      <span role="status" className={cn('flex min-w-0 items-center gap-1.5', latest.tone === 'bad' ? 'text-destructive' : 'text-warning')}>
+        {latest.tone === 'bad' ? <CircleXIcon className="size-3.5 shrink-0" aria-hidden="true" /> : <TriangleAlertIcon className="size-3.5 shrink-0" aria-hidden="true" />}
         <span className="truncate">
-          {fmtClock(latestLog.at)} · {logLine(latestLog)}
+          {fmtClock(latest.at)} · {latest.text}
         </span>
       </span>
     )
-  if (!latest) return <span className="text-muted-foreground">No events yet</span>
   return (
     <span className="flex min-w-0 items-center gap-2">
       <span className="text-muted-foreground">Latest</span>
       <span className="truncate">
-        {fmtClock(latest.received_at)} · {eventLine(latest)}
-        {latest.outcome === 'accepted' && latest.decision_id !== null && (
+        {fmtClock(latest.at)} · {latest.text}
+        {latest.ref && (
           <>
             {' · '}
-            <span className="font-mono">{decisionRef(latest.decision_id)}</span>
+            <span className="font-mono">{latest.ref}</span>
           </>
         )}
       </span>

@@ -1,0 +1,502 @@
+//! The words client accounts show: the Broker light's text (rule D1), the alerts (rule D2), the session log details
+//! (rule C6) and the account history's details, with times in IST (addendum F.6). One place, so the screens, the logs
+//! and the alerts say the same thing.
+
+use jiff::Timestamp;
+use jiff::civil::Date;
+use serde_json::Value;
+
+use domain::accounts::{BrokerLevel, LightAccount, Reminder, Standing, broker_level};
+use domain::market_time::{MARKET_OPEN, MarketMoment, market_time_zone};
+
+use super::status::{AccountState, AccountView, CancelReason, LoginView};
+use crate::market_data::words::{AlertLevel, ist_time};
+use crate::market_data::{Light, LightLevel};
+
+/// The F&O segments v1 trades (decision 0001): an account without one of them cannot trade it (rule C7, PICK 12).
+const TRADED_SEGMENTS: [&str; 2] = ["NSEFO", "BSEFO"];
+
+/// "Mon 14 Dec".
+pub fn short_day(date: Date) -> String {
+    date.strftime("%a %-d %b").to_string()
+}
+
+/// The IST day of `at`.
+pub fn ist_date(at: Timestamp) -> Date {
+    at.to_zoned_datetime(market_time_zone()).date()
+}
+
+/// An exchange segment as the screens name it: NSEFO is "NSE F&O", NSECM "NSE cash".
+pub fn segment_name(code: &str) -> String {
+    match code {
+        "NSEFO" => "NSE F&O".to_owned(),
+        "BSEFO" => "BSE F&O".to_owned(),
+        "NSECM" => "NSE cash".to_owned(),
+        "BSECM" => "BSE cash".to_owned(),
+        "NSECD" => "NSE currency".to_owned(),
+        "BSECD" => "BSE currency".to_owned(),
+        "MCXFO" => "MCX".to_owned(),
+        other => other.to_owned(),
+    }
+}
+
+/// Rule C7: the traded F&O segments missing from a login's segments, by name. An empty list means the broker named
+/// none, so nothing is known and nothing is flagged.
+pub fn cannot_trade(segments: &[String]) -> Vec<String> {
+    if segments.is_empty() {
+        return Vec::new();
+    }
+    TRADED_SEGMENTS
+        .iter()
+        .filter(|traded| !segments.iter().any(|segment| segment == *traded))
+        .map(|traded| segment_name(traded))
+        .collect()
+}
+
+/// "client DEMO412, investor key".
+pub fn client_and_key(client_code: &str, key_kind: &str) -> String {
+    format!("client {client_code}, {key_kind} key")
+}
+
+/// The session log line of a finished login: "client DEMO412, investor key; session for today".
+pub fn login_finished(client_code: &str, key_kind: &str) -> String {
+    format!("{}; session for today", client_and_key(client_code, key_kind))
+}
+
+pub fn cancelled_detail(reason: CancelReason) -> &'static str {
+    match reason {
+        CancelReason::WindowClosed => "the login window was closed before the broker returned",
+        CancelReason::YouCancelled => "you cancelled the login",
+        CancelReason::TimedOut => "the login was not finished within 10 minutes",
+        CancelReason::WindowFailed => "the login window could not be opened",
+    }
+}
+
+/// "Mon 14 Dec’s session is no longer valid".
+pub fn expired_detail(logged_in_at: Timestamp) -> String {
+    format!("{}’s session is no longer valid", short_day(ist_date(logged_in_at)))
+}
+
+/// What a reminder says (rule B5), for the alert's title and the session log.
+pub fn reminder_title(name: &str, reminder: Reminder) -> String {
+    match reminder {
+        Reminder::BeforeOpen => format!("Log in to {name} before 09:15"),
+        Reminder::MarketOpen => format!("{name} is not logged in and the market is open"),
+    }
+}
+
+/// The reminder's session log line: "log in to CLIENT-04 before 09:15".
+pub fn reminder_log(name: &str, reminder: Reminder) -> String {
+    match reminder {
+        Reminder::BeforeOpen => format!("log in to {name} before 09:15"),
+        Reminder::MarketOpen => format!("{name} is not logged in and the market is open"),
+    }
+}
+
+/// The reminder's alert: its level, title and text (rule D2).
+pub fn reminder_alert(
+    name: &str,
+    reminder: Reminder,
+    last_login_day: Option<Date>,
+    keys_missing: bool,
+    today: Date,
+) -> (AlertLevel, String, String) {
+    let title = reminder_title(name, reminder);
+    if keys_missing {
+        let text = format!(
+            "{name}’s key and secret are not in this computer’s key store. Type them again with Edit on Client \
+             accounts, then log in."
+        );
+        let level = if reminder == Reminder::MarketOpen { AlertLevel::Error } else { AlertLevel::Warning };
+        return (level, title, text);
+    }
+    match reminder {
+        Reminder::BeforeOpen => {
+            let ended = match last_login_day {
+                Some(day) if today.yesterday().is_ok_and(|yesterday| yesterday == day) => {
+                    "The broker ended yesterday’s session.".to_owned()
+                }
+                Some(day) => format!("The broker ended {}’s session.", short_day(day)),
+                None => "The broker ends every API session before the next trading day.".to_owned(),
+            };
+            (AlertLevel::Warning, title, format!("{ended} Log in from Client accounts."))
+        }
+        Reminder::MarketOpen => (
+            AlertLevel::Error,
+            title,
+            format!("Nothing can trade on {name} until you log in on the broker’s page with your password and TOTP."),
+        ),
+    }
+}
+
+/// The alert when the broker ends a session (rules B6 and D2).
+pub fn ended_alert(name: &str, at: Timestamp, market_open: bool) -> (AlertLevel, String, String) {
+    let level = if market_open { AlertLevel::Error } else { AlertLevel::Warning };
+    (
+        level,
+        format!("The broker ended {name}’s session"),
+        format!("{} IST. Log in again to trade on {name}.", ist_time(at)),
+    )
+}
+
+/// The alert when an account lacks a traded segment (rules C7 and D2).
+pub fn cannot_trade_alert(name: &str, missing: &[String]) -> (AlertLevel, String, String) {
+    let segments = missing.join(" and ");
+    let verb = if missing.len() > 1 { "are" } else { "is" };
+    (
+        AlertLevel::Warning,
+        format!("{name} cannot trade {segments}"),
+        format!(
+            "{segments} {verb} not among the segments the broker gave {name}’s login, so strategy runs cannot trade it \
+             for {name}. Ask your broker to enable it."
+        ),
+    )
+}
+
+/// What the Broker light is made from.
+#[derive(Debug, Clone, Copy)]
+pub struct LightInput<'a> {
+    pub accounts: &'a [AccountView],
+    pub login: Option<&'a LoginView>,
+    pub moment: MarketMoment,
+    /// Why the accounts could not be read at start-up, if they could not.
+    pub load_problem: Option<&'a str>,
+}
+
+fn lit(level: LightLevel, code: &'static str, text: impl Into<String>) -> Light {
+    Light { level, text: text.into(), code }
+}
+
+/// The Broker light (rule D1, PICK 13): off with no linked account; green when every linked account has a session good
+/// for today (or any valid session on a day without trading); amber while a login is waiting or an account needs a
+/// login and the market is not open; red when an account has no valid session while the market is open. The text names
+/// each linked account and its state.
+pub fn light(input: &LightInput<'_>) -> Light {
+    if let Some(problem) = input.load_problem {
+        return lit(
+            LightLevel::Error,
+            "unreadable",
+            format!("Broker: the client accounts could not be read ({problem})"),
+        );
+    }
+    let linked: Vec<&AccountView> = input.accounts.iter().filter(|account| account.unlinked_at.is_none()).collect();
+    if linked.is_empty() {
+        let text = if input.accounts.is_empty() {
+            "Broker: no client account yet"
+        } else {
+            "Broker: no linked client account"
+        };
+        return lit(LightLevel::Off, "no_account", text);
+    }
+    let waiting_for =
+        |account: &AccountView| input.login.is_some_and(|login| login.account_id == Some(account.account_id));
+    let lights: Vec<LightAccount> = linked
+        .iter()
+        .map(|account| LightAccount { standing: standing(account, &input.moment), login_waiting: waiting_for(account) })
+        .collect();
+    let level = broker_level(&lights, &input.moment);
+    let single = linked.len() == 1;
+    let phrases: Vec<String> =
+        linked.iter().map(|account| phrase(account, waiting_for(account), single, &input.moment)).collect();
+    let text = format!("Broker: {}", phrases.join("; "));
+    let lacking = lights.iter().any(|light| light.standing == Standing::NeedsLogin);
+    let (level, code) = match level {
+        BrokerLevel::Off => (LightLevel::Off, "not_needed"),
+        BrokerLevel::Ok => (LightLevel::Ok, "logged_in"),
+        BrokerLevel::Warn if lacking => (LightLevel::Warn, "login_needed"),
+        BrokerLevel::Warn => (LightLevel::Warn, "login_waiting"),
+        BrokerLevel::Error => (LightLevel::Error, "no_session_market_open"),
+    };
+    lit(level, code, text)
+}
+
+/// How an account stands for the light (rule B5): logged in, or on a trading day without a session, or neither.
+fn standing(account: &AccountView, moment: &MarketMoment) -> Standing {
+    match account.state {
+        AccountState::LoggedIn => Standing::GoodForToday,
+        _ if moment.is_trading_day => Standing::NeedsLogin,
+        _ => Standing::NotNeeded,
+    }
+}
+
+fn phrase(account: &AccountView, waiting: bool, single: bool, moment: &MarketMoment) -> String {
+    let name = &account.name;
+    let state = match &account.state {
+        AccountState::LoggedIn => match account.logged_in_at {
+            Some(at) if ist_date(at) == moment.date && single => {
+                format!("{name} logged in today at {} IST", ist_time(at))
+            }
+            Some(at) if ist_date(at) == moment.date => format!("{name} logged in at {} IST", ist_time(at)),
+            Some(at) => format!("{name} logged in on {} at {} IST", short_day(ist_date(at)), ist_time(at)),
+            None => format!("{name} logged in"),
+        },
+        AccountState::Ended { at, .. } => format!("the broker ended {name}’s session at {} IST", ist_time(*at)),
+        AccountState::KeysUnavailable { .. } => format!("{name} has no key and secret in the key store"),
+        AccountState::NoLoginNeeded { next_trading_day } => {
+            format!("{name}: no trading today; the next login is due {} before 09:15 IST", short_day(*next_trading_day))
+        }
+        AccountState::LogInNeeded | AccountState::Unlinked => {
+            if moment.is_market_open() {
+                format!("{name} is not logged in and the market is open")
+            } else if moment.time < MARKET_OPEN && single {
+                format!("{name} needs today’s login; the market opens at 09:15 IST")
+            } else if moment.time < MARKET_OPEN {
+                format!("{name} needs today’s login (the market opens at 09:15 IST)")
+            } else {
+                format!("{name} needs today’s login")
+            }
+        }
+    };
+    if !waiting {
+        return state;
+    }
+    match account.state {
+        AccountState::LoggedIn => format!("{state}; a new login is waiting"),
+        _ => format!("{state}; its login is waiting"),
+    }
+}
+
+/// The account history's detail for one audit entry: what it was, in a few words. Never a key, secret or session
+/// value (the entries hold none).
+pub fn history_detail(event: &str, details: &Value) -> String {
+    let text = |name: &str| details.get(name).and_then(Value::as_str).unwrap_or_default().to_owned();
+    match event {
+        "client_account.added" => {
+            let provider = crate::brokers::Provider::parse(&text("provider"))
+                .map_or_else(|| text("provider"), |p| p.label().to_owned());
+            format!("{provider}, {}", text("server"))
+        }
+        "client_account.keys_saved" => "in this computer’s key store".to_owned(),
+        "client_account.keys_removed" => "from this computer’s key store".to_owned(),
+        "client_account.unlinked" => "key, secret and session removed; the account and its records stay".to_owned(),
+        "client_account.changed" => changes(details),
+        "broker.logged_in" if text("purpose") == "log_in" => {
+            format!("client {}; session for today", text("client_code"))
+        }
+        "broker.logged_in" => client_and_key(&text("client_code"), &text("key_kind")),
+        "broker.logged_out" => match text("reason").as_str() {
+            "operator" => "you logged out".to_owned(),
+            "unlink" => "the account was unlinked".to_owned(),
+            other => other.replace('_', " "),
+        },
+        _ => String::new(),
+    }
+}
+
+/// "name CLIENT-04 → CLIENT-05; return URL changed".
+fn changes(details: &Value) -> String {
+    let (Some(before), Some(after)) = (details.get("before"), details.get("after")) else {
+        return String::new();
+    };
+    let field = |value: &Value, name: &str| value.get(name).cloned().unwrap_or(Value::Null);
+    let shown = |value: Value| match value {
+        Value::String(text) => text,
+        other => other.to_string(),
+    };
+    let mut parts = Vec::new();
+    for (name, label) in [("name", "name"), ("server", "server"), ("client_code", "client"), ("key_kind", "key")] {
+        let (old, new) = (field(before, name), field(after, name));
+        if old != new {
+            parts.push(format!("{label} {} → {}", shown(old), shown(new)));
+        }
+    }
+    if field(before, "return_url") != field(after, "return_url") {
+        parts.push("return URL changed".to_owned());
+    }
+    if field(before, "linked") == Value::Bool(false) && field(after, "linked") == Value::Bool(true) {
+        parts.push("linked again".to_owned());
+    }
+    parts.join("; ")
+}
+
+#[cfg(test)]
+mod tests {
+    use jiff::civil::{date, time};
+    use serde_json::json;
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::brokers::Provider;
+    use crate::brokers::xts::interactive::KeyKind;
+    use crate::market_data::KeyStoreView;
+
+    fn moment(day: Date, hour: i8, minute: i8, is_trading_day: bool) -> MarketMoment {
+        let at = domain::market_time::ist_timestamp(day, time(hour, minute, 0, 0));
+        MarketMoment { at, date: day, time: time(hour, minute, 0, 0), is_trading_day }
+    }
+
+    fn account(name: &str, state: AccountState, logged_in_at: Option<Timestamp>) -> AccountView {
+        AccountView {
+            account_id: Uuid::new_v4(),
+            name: name.to_owned(),
+            provider: Provider::Xts,
+            server: "https://xts.example.com".to_owned(),
+            return_url: "https://broker-login.invalid/return".to_owned(),
+            client_code: "DEMO412".to_owned(),
+            key_kind: KeyKind::Investor,
+            state,
+            logged_in_at,
+            last_login_day: None,
+            segments: Vec::new(),
+            cannot_trade: Vec::new(),
+            check_failed: None,
+            created_at: Timestamp::UNIX_EPOCH,
+            unlinked_at: None,
+        }
+    }
+
+    fn at(day: Date, hour: i8, minute: i8, second: i8) -> Timestamp {
+        domain::market_time::ist_timestamp(day, time(hour, minute, second, 0))
+    }
+
+    fn light_of(accounts: &[AccountView], moment: MarketMoment) -> Light {
+        light(&LightInput { accounts, login: None, moment, load_problem: None })
+    }
+
+    #[test]
+    fn d1_the_light_is_off_without_an_account() {
+        let light = light_of(&[], moment(date(2026, 12, 15), 11, 0, true));
+        assert_eq!((light.level, light.text.as_str()), (LightLevel::Off, "Broker: no client account yet"));
+    }
+
+    #[test]
+    fn d1_the_light_says_the_previews_words_for_one_and_two_accounts() {
+        let tue = date(2026, 12, 15);
+        let logged = account("CLIENT-04", AccountState::LoggedIn, Some(at(tue, 8, 52, 14)));
+        let one = light_of(std::slice::from_ref(&logged), moment(tue, 11, 24, true));
+        assert_eq!(
+            (one.level, one.text.as_str()),
+            (LightLevel::Ok, "Broker: CLIENT-04 logged in today at 08:52:14 IST")
+        );
+
+        let needs = account("CLIENT-04", AccountState::LogInNeeded, None);
+        let before_open = light_of(std::slice::from_ref(&needs), moment(tue, 8, 45, true));
+        assert_eq!(
+            (before_open.level, before_open.text.as_str()),
+            (LightLevel::Warn, "Broker: CLIENT-04 needs today’s login; the market opens at 09:15 IST")
+        );
+        let open = light_of(std::slice::from_ref(&needs), moment(tue, 9, 15, true));
+        assert_eq!(
+            (open.level, open.text.as_str()),
+            (LightLevel::Error, "Broker: CLIENT-04 is not logged in and the market is open")
+        );
+
+        let seven = account("CLIENT-07", AccountState::LogInNeeded, None);
+        let two = light_of(&[logged, seven], moment(tue, 9, 2, true));
+        assert_eq!(
+            (two.level, two.text.as_str()),
+            (
+                LightLevel::Warn,
+                "Broker: CLIENT-04 logged in at 08:52:14 IST; CLIENT-07 needs today’s login (the market opens at 09:15 IST)"
+            )
+        );
+    }
+
+    #[test]
+    fn d1_an_ended_session_is_red_in_market_hours_and_named() {
+        let tue = date(2026, 12, 15);
+        let ended = account("CLIENT-04", AccountState::Ended { at: at(tue, 11, 2, 7), reason: "x".to_owned() }, None);
+        let light = light_of(&[ended], moment(tue, 11, 3, true));
+        assert_eq!(light.level, LightLevel::Error);
+        assert_eq!(light.text, "Broker: the broker ended CLIENT-04’s session at 11:02:07 IST");
+    }
+
+    #[test]
+    fn d1_on_a_day_without_trading_a_valid_session_is_green_and_none_is_off() {
+        let sat = date(2026, 12, 19);
+        let logged = account("CLIENT-04", AccountState::LoggedIn, Some(at(date(2026, 12, 18), 16, 0, 3)));
+        let green = light_of(&[logged], moment(sat, 10, 0, false));
+        assert_eq!(
+            (green.level, green.text.as_str()),
+            (LightLevel::Ok, "Broker: CLIENT-04 logged in on Fri 18 Dec at 16:00:03 IST")
+        );
+        let none = account("CLIENT-04", AccountState::NoLoginNeeded { next_trading_day: date(2026, 12, 21) }, None);
+        let off = light_of(&[none], moment(sat, 10, 0, false));
+        assert_eq!(off.level, LightLevel::Off);
+        assert_eq!(off.text, "Broker: CLIENT-04: no trading today; the next login is due Mon 21 Dec before 09:15 IST");
+    }
+
+    #[test]
+    fn d1_a_waiting_login_turns_the_light_amber_and_unlinked_accounts_are_left_out() {
+        let tue = date(2026, 12, 15);
+        let logged = account("CLIENT-04", AccountState::LoggedIn, Some(at(tue, 8, 52, 14)));
+        let mut unlinked = account("CLIENT-09", AccountState::Unlinked, None);
+        unlinked.unlinked_at = Some(Timestamp::UNIX_EPOCH);
+        let login = LoginView {
+            login_id: Uuid::nil(),
+            account_id: Some(logged.account_id),
+            account_name: "CLIENT-04".to_owned(),
+            purpose: super::super::status::Purpose::LogIn,
+            stage: super::super::status::LoginStage::Waiting,
+            page_host: "xts.example.com/interactive".to_owned(),
+            started_at: Timestamp::UNIX_EPOCH,
+            deadline: Timestamp::UNIX_EPOCH,
+        };
+        let accounts = [logged, unlinked];
+        let light = light(&LightInput {
+            accounts: &accounts,
+            login: Some(&login),
+            moment: moment(tue, 11, 0, true),
+            load_problem: None,
+        });
+        assert_eq!(light.level, LightLevel::Warn);
+        assert_eq!(light.text, "Broker: CLIENT-04 logged in today at 08:52:14 IST; a new login is waiting");
+        let only_unlinked = light_of(&accounts[1..], moment(tue, 11, 0, true));
+        assert_eq!(
+            (only_unlinked.level, only_unlinked.text.as_str()),
+            (LightLevel::Off, "Broker: no linked client account")
+        );
+        let _ = KeyStoreView { kind: crate::platform::keystore::KeyStoreKind::Memory, problem: None };
+    }
+
+    #[test]
+    fn c7_a_missing_fo_segment_is_named_and_an_empty_list_flags_nothing() {
+        let segments = |codes: &[&str]| codes.iter().map(|code| (*code).to_owned()).collect::<Vec<_>>();
+        assert_eq!(cannot_trade(&segments(&["NSECM", "NSEFO", "BSECM"])), vec!["BSE F&O".to_owned()]);
+        assert!(cannot_trade(&segments(&["NSEFO", "BSEFO"])).is_empty());
+        assert!(cannot_trade(&[]).is_empty());
+        let (_, title, text) = cannot_trade_alert("CLIENT-04", &["BSE F&O".to_owned()]);
+        assert_eq!(title, "CLIENT-04 cannot trade BSE F&O");
+        assert!(text.starts_with("BSE F&O is not among the segments"));
+    }
+
+    #[test]
+    fn d2_the_reminders_and_the_ended_alert_say_the_briefs_words() {
+        let tue = date(2026, 12, 15);
+        let (level, title, text) =
+            reminder_alert("CLIENT-04", Reminder::BeforeOpen, Some(date(2026, 12, 14)), false, tue);
+        assert_eq!((level, title.as_str()), (AlertLevel::Warning, "Log in to CLIENT-04 before 09:15"));
+        assert_eq!(text, "The broker ended yesterday’s session. Log in from Client accounts.");
+        let (_, _, older) =
+            reminder_alert("CLIENT-04", Reminder::BeforeOpen, Some(date(2026, 12, 11)), false, date(2026, 12, 14));
+        assert_eq!(older, "The broker ended Fri 11 Dec’s session. Log in from Client accounts.");
+        let (level, title, _) = reminder_alert("CLIENT-04", Reminder::MarketOpen, None, false, tue);
+        assert_eq!((level, title.as_str()), (AlertLevel::Error, "CLIENT-04 is not logged in and the market is open"));
+        let (level, title, text) = ended_alert("CLIENT-04", at(tue, 11, 2, 7), true);
+        assert_eq!(level, AlertLevel::Error);
+        assert_eq!(title, "The broker ended CLIENT-04’s session");
+        assert_eq!(text, "11:02:07 IST. Log in again to trade on CLIENT-04.");
+        assert_eq!(expired_detail(at(date(2026, 12, 14), 16, 20, 3)), "Mon 14 Dec’s session is no longer valid");
+    }
+
+    #[test]
+    fn the_history_says_what_each_entry_was_without_any_secret() {
+        let added = json!({"name": "CLIENT-04", "provider": "xts", "server": "https://xts.examplebroker.in"});
+        assert_eq!(history_detail("client_account.added", &added), "XTS, https://xts.examplebroker.in");
+        let first = json!({"name": "CLIENT-04", "purpose": "add", "client_code": "DEMO412", "key_kind": "investor"});
+        assert_eq!(history_detail("broker.logged_in", &first), "client DEMO412, investor key");
+        let daily = json!({"name": "CLIENT-04", "purpose": "log_in", "client_code": "DEMO412", "key_kind": "investor"});
+        assert_eq!(history_detail("broker.logged_in", &daily), "client DEMO412; session for today");
+        assert_eq!(history_detail("client_account.keys_saved", &json!({})), "in this computer’s key store");
+        let changed = json!({
+            "name": "CLIENT-05",
+            "before": {"name": "CLIENT-04", "return_url": "https://a.invalid/r", "linked": true},
+            "after": {"name": "CLIENT-05", "return_url": "https://b.invalid/r", "linked": true},
+        });
+        assert_eq!(
+            history_detail("client_account.changed", &changed),
+            "name CLIENT-04 → CLIENT-05; return URL changed"
+        );
+        assert_eq!(history_detail("broker.logged_out", &json!({"reason": "operator"})), "you logged out");
+    }
+}

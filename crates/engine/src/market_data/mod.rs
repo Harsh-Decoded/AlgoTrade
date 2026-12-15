@@ -18,7 +18,7 @@ pub mod status;
 mod stream;
 mod subscriptions;
 pub mod views;
-mod words;
+pub(crate) mod words;
 
 use std::path::PathBuf;
 use std::sync::Arc;
