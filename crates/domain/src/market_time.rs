@@ -53,20 +53,70 @@ impl MarketMoment {
     }
 }
 
+/// What the trading calendar says about one date (brief ALG-5, rules C1-C5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CalendarDay {
+    /// The market is open, 09:15 to 15:30 IST.
+    Trading,
+    /// Saturday or Sunday: always closed. A special session on a weekend, such as Muhurat trading, counts as closed
+    /// (Q-11, decision 0027).
+    Weekend,
+    /// A weekday holiday listed in the year's file.
+    Holiday,
+    /// A weekday that no year file covers: the calendar cannot say whether the market is open, so nothing new opens
+    /// on it (rule C5).
+    Unknown,
+}
+
 /// The trading calendar: Monday to Friday, except the exchange holidays it lists. Special sessions (such as Muhurat
-/// trading) are not modelled in this version; they come with the trading calendar brief (decision 0026).
+/// trading) count as closed (Q-11, decision 0027): they fall on weekends or listed holidays, so the calendar needs no
+/// list of them.
+///
+/// The app builds its calendar from the yearly holiday files ([`crate::calendar::build_calendar`]), which cover only
+/// their own years. A calendar made with [`TradingCalendar::new`] or `default()` covers every year; tests and day
+/// replays use those.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TradingCalendar {
     holidays: BTreeSet<Date>,
+    /// The years a holiday file covers; `None` covers every year.
+    known_years: Option<BTreeSet<i16>>,
 }
 
 impl TradingCalendar {
+    /// A calendar with these holidays that covers every year.
     pub fn new(holidays: impl IntoIterator<Item = Date>) -> Self {
-        Self { holidays: holidays.into_iter().collect() }
+        Self { holidays: holidays.into_iter().collect(), known_years: None }
     }
 
+    /// A calendar that covers only `years` (built from the year files).
+    pub(crate) fn for_years(holidays: impl IntoIterator<Item = Date>, years: impl IntoIterator<Item = i16>) -> Self {
+        Self { holidays: holidays.into_iter().collect(), known_years: Some(years.into_iter().collect()) }
+    }
+
+    /// Whether a holiday file covers `date`'s year.
+    pub fn covers(&self, date: Date) -> bool {
+        self.known_years.as_ref().is_none_or(|years| years.contains(&date.year()))
+    }
+
+    /// What the calendar says about `date`. Weekends are closed in every year, holidays as listed; a weekday no file
+    /// covers is unknown (rule C5).
+    pub fn day(&self, date: Date) -> CalendarDay {
+        if matches!(date.weekday(), Weekday::Saturday | Weekday::Sunday) {
+            CalendarDay::Weekend
+        } else if self.holidays.contains(&date) {
+            CalendarDay::Holiday
+        } else if self.covers(date) {
+            CalendarDay::Trading
+        } else {
+            CalendarDay::Unknown
+        }
+    }
+
+    /// Monday to Friday, except the listed holidays. A weekday no file covers counts as a trading day here, so the
+    /// timing rules (next open, the trading day before an expiry) keep working past the last file; whether anything
+    /// new may open on such a day is decided by [`TradingCalendar::day`], which calls it unknown (rule C5).
     pub fn is_trading_day(&self, date: Date) -> bool {
-        !matches!(date.weekday(), Weekday::Saturday | Weekday::Sunday) && !self.holidays.contains(&date)
+        !matches!(self.day(date), CalendarDay::Weekend | CalendarDay::Holiday)
     }
 
     /// The first trading day after `date`.
@@ -176,6 +226,36 @@ mod tests {
         assert!(!calendar.moment(ist("2026-11-26T15:14:59")).is_at_or_after(hedge_time));
         assert!(calendar.moment(ist("2026-11-26T15:15:00")).is_at_or_after(hedge_time));
         assert!(!calendar.moment(ist("2026-11-26T15:30:00")).is_at_or_after(hedge_time), "market closed");
+    }
+
+    #[test]
+    fn c5_a_calendar_from_year_files_knows_only_its_years_and_weekends_stay_closed() {
+        let calendar = TradingCalendar::for_years([date(2026, 12, 25)], [2026]);
+        assert_eq!(calendar.day(date(2026, 12, 24)), CalendarDay::Trading);
+        assert_eq!(calendar.day(date(2026, 12, 25)), CalendarDay::Holiday);
+        assert_eq!(calendar.day(date(2026, 12, 26)), CalendarDay::Weekend);
+        assert_eq!(calendar.day(date(2027, 1, 1)), CalendarDay::Unknown, "a Friday that no file covers");
+        assert_eq!(calendar.day(date(2027, 1, 2)), CalendarDay::Weekend, "weekends are closed in every year");
+        assert!(calendar.covers(date(2026, 1, 1)));
+        assert!(!calendar.covers(date(2027, 1, 1)));
+    }
+
+    #[test]
+    fn c5_unknown_weekdays_still_count_for_the_timing_rules() {
+        // The 15:29 candle of Thu 31 Dec 2026 is matched at 09:15 on Fri 1 Jan 2027; that day being unknown is what
+        // keeps anything new from opening then.
+        let calendar = TradingCalendar::for_years([], [2026]);
+        assert!(calendar.is_trading_day(date(2027, 1, 1)));
+        assert_eq!(calendar.next_open(ist("2026-12-31T15:30:00")), ist("2027-01-01T09:15:00"));
+    }
+
+    #[test]
+    fn a_calendar_made_from_a_plain_holiday_list_covers_every_year() {
+        let calendar = calendar();
+        assert!(calendar.covers(date(1999, 6, 1)));
+        assert!(calendar.covers(date(2040, 6, 1)));
+        assert_eq!(calendar.day(date(2040, 6, 1)), CalendarDay::Trading, "a Friday");
+        assert_eq!(calendar.day(date(2026, 11, 25)), CalendarDay::Holiday);
     }
 
     #[test]

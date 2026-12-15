@@ -123,3 +123,30 @@ NEXT STEP: the ALG-5 brief: Market Data, daily instrument list, trading calendar
 BLOCKERS / WAITING ON: Q-1, Q-2, Q-3, Q-5 for later steps; a Windows run (K-7).
 DECISIONS MADE: none new.
 NOTES: none.
+
+DATE: 2026-12-14   AGENT/PERSON: Claude (with Smit)   TASKS: ALG-5
+DONE: ALG-5 brief written (Market Data connection, daily instrument list, trading calendar):
+  every rule traced to the plan or an earlier decision; the one gap (special sessions, Q-11)
+  answered by Smit on screen: treat them as closed. Previews made and checked in light and
+  dark at 1366 and 1920 wide: Market Data screen (8 states), Instruments screen (6 states),
+  Dashboard header tickers, Data light and Market Data signal (4 states). Smit approved the
+  brief, the three previews and PICK 1-11 at 18:43 UTC ("Approve all"): decision 0027, brief in
+  .agent/briefs/, previews in docs/design/screens/.
+  Part 5a built and checked; committed on Smit's word 2026-12-15: domain calendar module (year
+  files, checks, warnings, the C6 "prices not moving" check), the trading calendar's year
+  coverage and day status (market_time), the 2026 file (crates/engine/calendar/2026.toml, 16
+  holidays checked against NSE/FAOP/71777 and NSE/FAOP/72262), engine instruments::calendar
+  (reads the files, logs calendar.loaded / calendar.year_missing / calendar.day_unknown at
+  start-up), docs.
+IN PROGRESS: none for 5a. Q-13 answered at 19:00 UTC ("does not matter", the day is past):
+  the 2026 file keeps 15 Jan, 16 holidays. Part 5b started.
+NEXT STEP: part 5b: XTS Market Data REST client, key store, the pretend XTS, instrument list
+  download and checks, the Instruments screen.
+BLOCKERS / WAITING ON: Q-12 (subscription limit, not blocking); the exchanges' 2027 holiday
+  circulars.
+DECISIONS MADE: 0027.
+NOTES: K-14 (09:15 wait for fresh prices) and K-15 (late-December expiry check with no file
+  for next year) added for the ALG-8 brief. The 2027 holiday list was still not published on
+  14 Dec 2026 (checked 19:05 UTC); once NSE and BSE publish it, the 2027 file goes to Smit for
+  approval (rule C1), to be in place before 1 Jan 2027. The C6 check is wired with 5c (needs live spot prices); the calendar warnings
+  reach the Instruments screen with 5b and the alerts with 5c.

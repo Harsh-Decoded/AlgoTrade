@@ -1,6 +1,8 @@
 TRADING RULES: WHERE EACH RULE LIVES AND WHICH TESTS PROVE IT
 Feature ALG-4 (trading rules core). Brief: .agent/briefs/ALG-4_TRADING_RULES_CORE.txt.
 Decision 0026. Source: "Algo Trading App Final Plan - V2 (Build preview).pdf" (page numbers below).
+Section J: feature ALG-5 (trading calendar). Brief: .agent/briefs/ALG-5_MARKET_DATA_INSTRUMENTS_
+CALENDAR.txt. Decision 0027.
 Updated: 2026-12-14
 
 How to read this file
@@ -199,7 +201,7 @@ H. MARKET TIME (addendum C.8; module market_time)
       market_time::tests::ist_is_utc_plus_five_thirty
       market_time::tests::the_market_is_open_from_09_15_up_to_15_30_on_trading_days
       market_time::tests::a_moment_knows_its_ist_date_across_utc_midnight
-  H2  Trading days from the trading calendar (holiday lists come with ALG-5).
+  H2  Trading days from the trading calendar (the yearly holiday files: section J).
       market_time::tests::weekends_and_listed_holidays_are_not_trading_days
       market_time::tests::the_next_and_previous_trading_days_skip_weekends_and_holidays
   H3  Timed actions only on trading days, in market hours.
@@ -208,6 +210,47 @@ H. MARKET TIME (addendum C.8; module market_time)
 I. MONEY
   I1  Prices and profit/loss are exact decimals (rust_decimal), never floating point [0019].
       Proven by construction: no f32 or f64 in crates/domain.
+
+J. TRADING CALENDAR (ALG-5 part 5a; addendum C.8; modules calendar and market_time; the files
+   in crates/engine/calendar/, read by crates/engine/src/instruments/calendar.rs)
+  Tests named instruments::calendar::tests::... run against the real year files
+  (cargo test -p engine --lib instruments).
+  C1  Holidays come from a yearly file built from the exchanges' circulars and approved by the
+      owner; expiry dates never come from it [0019, kickoff B22]. A wrong file is refused.
+      calendar::tests::c1_a_year_file_of_named_weekday_holidays_with_its_circulars_builds_the_...
+      calendar::tests::c1_a_file_that_is_wrong_is_refused_with_the_reason
+      instruments::calendar::tests::the_built_in_year_files_are_valid
+      instruments::calendar::tests::a_broken_file_is_refused_with_its_name_and_reason
+  C2  One calendar for NSE F&O and BSE F&O, 09:15 to 15:30 IST [plan decision 17].
+      By construction: one file per year, both exchanges' circulars named in it.
+  C3  The 2026 file: 16 weekday holidays (15 from the 12 Dec 2025 lists, Thu 15 Jan 2026 added
+      on 12 Jan 2026, kept after Q-13); 245 trading days.
+      instruments::calendar::tests::c3_the_2026_file_holds_the_16_weekday_holidays_of_the_...
+      instruments::calendar::tests::c3_every_2026_date_is_a_trading_day_only_on_a_weekday_off_...
+      instruments::calendar::tests::acceptance_christmas_2026_is_closed_and_the_day_before_the_...
+  C4  Special sessions such as Muhurat trading count as closed; a signal from one is matched at
+      09:15 on the next trading day [answer Q-11].
+      calendar::tests::c4_a_special_session_on_a_weekend_counts_as_closed_and_its_signal_waits_...
+      calendar::tests::c4_a_special_session_on_a_listed_holiday_counts_as_closed
+      instruments::calendar::tests::c4_muhurat_trading_on_sun_8_nov_2026_counts_as_closed
+  C5  A weekday no file covers is unknown: nothing new opens on it; weekends stay closed. From
+      1 December the app warns when next year's file is missing [PICK 10]. Logged at start-up
+      as calendar.year_missing and calendar.day_unknown.
+      market_time::tests::c5_a_calendar_from_year_files_knows_only_its_years_and_weekends_stay_...
+      market_time::tests::c5_unknown_weekdays_still_count_for_the_timing_rules
+      calendar::tests::c5_next_years_missing_file_is_warned_from_1_december
+      calendar::tests::c5_a_weekday_no_file_covers_is_unknown_and_warned
+      instruments::calendar::tests::acceptance_on_14_dec_2026_the_2027_file_is_missing_and_fri_...
+      How the strategy runs are kept from opening on an unknown day is wired with the strategy
+      runs (build step 5); the warnings reach the Instruments screen with part 5b and the
+      alerts with part 5c.
+  C6  A closure missing from the file is added by updating the file, approved like the first.
+      Until then: no spot update by 09:16 on a day the calendar calls open means the market
+      seems closed: nothing new, alert [PICK 10].
+      calendar::tests::c6_no_spot_update_by_09_16_on_an_open_day_means_the_market_seems_closed
+      calendar::tests::c6_the_check_does_not_apply_while_the_calendar_calls_the_market_closed
+      instruments::calendar::tests::c6_on_15_jan_2026_without_its_late_notice_unmoving_prices_...
+      The check runs on live spot prices, so it is wired with part 5c.
 
 FAILURE HANDLING ACROSS RULES (safety rules 1, 3-5; addendum C.9, C.13)
   Safety rule 1, margin short before an entry, a reverse, a roll or a hedge: nothing is sent,

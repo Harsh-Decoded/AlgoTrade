@@ -25,3 +25,12 @@ Stop new orders (kill switch): nothing new opens; a Flat signal still squares of
   opposite side only closes the old position (Q-10); the owner picks whether the 15:15
   hedge and the 13:30 roll still run.
 signal light: the run's missing-signal light, green or red (plan p.10).
+
+Terms added by the trading calendar (ALG-5, 2026-12-14):
+trading calendar: which days NSE F&O and BSE F&O trade, 09:15 to 15:30 IST: weekdays except
+  the holidays of the year's file (crates/engine/calendar/<year>.toml, owner-approved).
+year file: one year's holidays with the circulars they come from; a later closure is added
+  only once the owner approves it (rule C6).
+special session: an exchange session outside the normal days, such as Muhurat trading;
+  treated as closed (Q-11, decision 0027).
+unknown day: a weekday no year file covers; nothing new opens on it (rule C5).

@@ -25,7 +25,10 @@ client account + broker login, ALG-7 strategies + alert mapping, ALG-8 strategy 
 paper trading + remaining screens. Rules come from the plan; only what it leaves open is
 asked, one question at a time (0026). ALG-4 committed on main 2026-12-14 (pure rules in
 crates/domain, day replays in tests/scenarios, rule list in docs/rules/trading-rules.txt);
-it counts as done after the ALG-8 paper run (addendum B.2). Next: the ALG-5 brief.
+it counts as done after the ALG-8 paper run (addendum B.2). ALG-5 brief and previews approved
+2026-12-14 (decision 0027); built in three parts, each committed on the owner's word: 5a trading
+calendar (yearly holiday files in crates/engine/calendar/, owner-approved), 5b Market Data
+connection + daily instrument list + Instruments screen, 5c live prices + Market Data screen.
 
 STACK (decisions 0005-0008, 0019)
 Rust engine (stable 1.100.x, edition 2024) in a Tauri 2 desktop shell; UI Vite + React 19

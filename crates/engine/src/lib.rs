@@ -8,6 +8,7 @@ pub mod dashboard;
 pub mod engine;
 pub mod events;
 pub mod health;
+pub mod instruments;
 pub mod platform;
 pub mod problem;
 pub mod signals;

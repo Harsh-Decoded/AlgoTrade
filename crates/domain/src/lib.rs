@@ -3,6 +3,7 @@
 //! docs/rules/trading-rules.txt links every rule of the plan to the module and the tests that carry it.
 
 pub mod alert;
+pub mod calendar;
 pub mod code;
 pub mod decision;
 pub mod expiry;

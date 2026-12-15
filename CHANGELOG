@@ -28,3 +28,7 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
   - Scenario suite (tests/scenarios): whole trading days and the plan's sample expiry week
     replayed through the rules with a pretend broker.
   - Nothing in the app changes yet: alerts still end in "No action" until strategy runs exist.
+- Trading calendar (ALG-5 part 5a, decision 0027): yearly holiday files built into the app,
+  starting with 2026 (16 weekday holidays of NSE F&O and BSE F&O, from the exchanges'
+  circulars); weekdays no file covers count as unknown; special sessions count as closed;
+  from 1 December a missing file for next year is logged as a warning at start-up.

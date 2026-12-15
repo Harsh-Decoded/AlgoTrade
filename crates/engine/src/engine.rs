@@ -16,6 +16,7 @@ use crate::clock::Clock;
 use crate::dashboard::{self, DashboardSnapshot};
 use crate::events::{EngineEvent, EventBus};
 use crate::health::{DatabaseHealth, Health};
+use crate::instruments::calendar::Calendar;
 use crate::platform::config::TradingMode;
 use crate::platform::db;
 use crate::problem::Problem;
@@ -55,6 +56,7 @@ struct Inner {
     health: watch::Receiver<DatabaseHealth>,
     wake_health: Arc<Notify>,
     about: About,
+    calendar: Arc<Calendar>,
     running: Mutex<Option<Running>>,
 }
 
@@ -77,6 +79,7 @@ pub(crate) struct Parts {
     pub health: watch::Receiver<DatabaseHealth>,
     pub wake_health: Arc<Notify>,
     pub about: About,
+    pub calendar: Arc<Calendar>,
     pub running: Running,
 }
 
@@ -91,6 +94,7 @@ impl Engine {
                 health: parts.health,
                 wake_health: parts.wake_health,
                 about: parts.about,
+                calendar: parts.calendar,
                 running: Mutex::new(Some(parts.running)),
             }),
         }
@@ -111,6 +115,11 @@ impl Engine {
 
     pub fn mode(&self) -> TradingMode {
         self.inner.mode
+    }
+
+    /// The trading calendar the engine runs on (brief ALG-5, rules C1-C5).
+    pub fn calendar(&self) -> &Calendar {
+        &self.inner.calendar
     }
 
     /// Checks the database at once instead of at the next 5-second tick ("Retry now" on the banner).

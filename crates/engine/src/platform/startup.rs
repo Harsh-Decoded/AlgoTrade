@@ -1,6 +1,7 @@
 //! Start-up (brief ALG-3; decision 0023, pick 1). Runs each check in turn (log folder, settings, database, alert
 //! receiver) and returns either the running engine or a report for the start-up check screen. Nothing listens for
-//! alerts until every check has passed (standard 9.9).
+//! alerts until every check has passed (standard 9.9). The built-in trading calendar (brief ALG-5) is read with the
+//! settings; it fails only in a broken build.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -20,6 +21,7 @@ use crate::clock::{Clock, SystemClock};
 use crate::engine::{About, Engine, Parts, Running};
 use crate::events::EventBus;
 use crate::health::DatabaseHealth;
+use crate::instruments::calendar::Calendar;
 use crate::signals::decisions::DecisionWorker;
 use crate::signals::intake::IntakeContext;
 use crate::signals::receiver::{self, ReceiverState};
@@ -168,7 +170,8 @@ async fn run_checks(options: &EngineOptions, paths: &AppPaths, report: &mut Star
             None
         }
     };
-    let Some(settings) = settings.filter(|_| report.log_file.is_some()) else {
+    let calendar = settings.as_ref().and_then(|_| load_calendar(report));
+    let (Some(settings), Some(calendar)) = (settings.filter(|_| report.log_file.is_some()), calendar) else {
         let waits_for = if report.log_file.is_none() { "the log folder" } else { "the settings" };
         report.set(CheckName::Database, CheckState::Skipped, format!("Not checked yet: it waits for {waits_for}."));
         report.set(
@@ -179,16 +182,38 @@ async fn run_checks(options: &EngineOptions, paths: &AppPaths, report: &mut Star
         return Err(());
     };
     let log_file = report.log_file.clone().unwrap_or_default();
-    open(options, paths, settings, log_file, report).await
+    open(options, paths, Loaded { settings, calendar }, log_file, report).await
+}
+
+/// The built-in trading calendar. A failure means this copy of the app is damaged; it is shown on the settings line.
+fn load_calendar(report: &mut StartupReport) -> Option<Calendar> {
+    match Calendar::built_in() {
+        Ok(calendar) => Some(calendar),
+        Err(e) => {
+            report.set(
+                CheckName::Settings,
+                CheckState::Failed,
+                format!("The built-in trading calendar cannot be used ({e}). This copy is damaged: install it again."),
+            );
+            None
+        }
+    }
+}
+
+/// What start-up read before opening the database.
+struct Loaded {
+    settings: Settings,
+    calendar: Calendar,
 }
 
 async fn open(
     options: &EngineOptions,
     paths: &AppPaths,
-    settings: Settings,
+    loaded: Loaded,
     log_file: PathBuf,
     report: &mut StartupReport,
 ) -> Result<Engine, ()> {
+    let Loaded { settings, calendar } = loaded;
     let waits = "Not checked yet: it waits for the database.";
     let (pool, server) = match db::connect(&settings.database).await {
         Ok(connected) => connected,
@@ -217,6 +242,7 @@ async fn open(
 
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let started_at = clock.now();
+    calendar.log_status(calendar.trading.moment(started_at).date);
     let start_entry = AuditEntry {
         at: started_at,
         actor: Actor::System,
@@ -308,5 +334,6 @@ async fn open(
         log_file,
     };
     let running = Running { receiver, decision_task, health_task, stop_health };
-    Ok(Engine::assemble(Parts { pool, mode: settings.mode, clock, bus, health, wake_health, about, running }))
+    let calendar = Arc::new(calendar);
+    Ok(Engine::assemble(Parts { pool, mode: settings.mode, clock, bus, health, wake_health, about, calendar, running }))
 }

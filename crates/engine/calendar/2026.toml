@@ -1,0 +1,39 @@
+# Trading holidays of NSE F&O and BSE F&O for 2026 (brief ALG-5, rules C1-C3; decision 0027).
+#
+# One calendar serves both: NSE and BSE share market hours, 09:15 to 15:30 IST (plan decision 17), and their 2026
+# holiday lists are the same days. Weekends are closed and are not listed. Four 2026 holidays fall on weekends and
+# change nothing: Sun 15 Feb (Mahashivratri), Sat 21 Mar (Id-Ul-Fitr), Sat 15 Aug (Independence Day) and
+# Sun 8 Nov (Diwali Laxmi Pujan). Muhurat trading on Sun 8 Nov is a special session, which counts as closed (Q-11).
+# Expiry dates never come from this file, only from the day's instrument list.
+#
+# The app reads this file when it is built. Any change to it is approved by the owner first (rule C6) and recorded
+# in a decision.
+
+year = 2026
+approved_on = "2026-12-14"
+decision = "0027"
+sources = [
+  "NSE circular 212/2025 (NSE/FAOP/71777) of 12 Dec 2025: trading holidays for 2026, Futures & Options",
+  "BSE notice of 12 Dec 2025: trading holidays for 2026, equity and equity derivatives segments",
+  "NSE circular 04/2026 (NSE/FAOP/72262) of 12 Jan 2026: trading holiday on 15 Jan 2026, Futures & Options",
+  "BSE notice of 12 Jan 2026: trading holiday on 15 Jan 2026, equity and equity derivatives segments",
+]
+
+holidays = [
+  { date = "2026-01-15", name = "Municipal Corporation Elections in Maharashtra" },
+  { date = "2026-01-26", name = "Republic Day" },
+  { date = "2026-03-03", name = "Holi" },
+  { date = "2026-03-26", name = "Shri Ram Navami" },
+  { date = "2026-03-31", name = "Shri Mahavir Jayanti" },
+  { date = "2026-04-03", name = "Good Friday" },
+  { date = "2026-04-14", name = "Dr. Baba Saheb Ambedkar Jayanti" },
+  { date = "2026-05-01", name = "Maharashtra Day" },
+  { date = "2026-05-28", name = "Bakri Id" },
+  { date = "2026-06-26", name = "Muharram" },
+  { date = "2026-09-14", name = "Ganesh Chaturthi" },
+  { date = "2026-10-02", name = "Mahatma Gandhi Jayanti" },
+  { date = "2026-10-20", name = "Dussehra" },
+  { date = "2026-11-10", name = "Diwali-Balipratipada" },
+  { date = "2026-11-24", name = "Prakash Gurpurb Sri Guru Nanak Dev" },
+  { date = "2026-12-25", name = "Christmas" },
+]
