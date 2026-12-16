@@ -35,12 +35,18 @@ pub(super) struct PlanInput<'a> {
     pub header_spots: &'a [SpotSource],
     pub spot_price: &'a dyn Fn(&SpotSource) -> Option<Decimal>,
     pub limit: Option<u32>,
+    /// The contracts the strategy runs hold or are trading (brief ALG-8 J2): they always stream.
+    pub held: &'a BTreeSet<InstrumentRef>,
+    /// Strategy runs that are not stopped (PICK 36).
+    pub runs: u32,
 }
 
 /// What streams.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct StreamPlan {
     pub header: Vec<InstrumentRef>,
+    /// The strategy runs' held contracts (brief ALG-8 J2), streamed whatever the windows hold.
+    pub held: Vec<InstrumentRef>,
     /// In pick order.
     pub picks: Vec<PickPlan>,
     /// Every picked instrument at its busiest at once, with the header spots (PICK 3).
@@ -52,7 +58,7 @@ pub(super) struct StreamPlan {
 impl StreamPlan {
     /// Everything the plan streams.
     pub fn wanted(&self) -> BTreeSet<InstrumentRef> {
-        self.header.iter().chain(self.picks.iter().flat_map(|pick| &pick.refs)).copied().collect()
+        self.header.iter().chain(&self.held).chain(self.picks.iter().flat_map(|pick| &pick.refs)).copied().collect()
     }
 
     /// Each picked instrument's share of the subscriptions, in pick order, for checking a new pick (PICK 3).
@@ -82,7 +88,8 @@ pub(super) struct PickPlan {
 pub(super) fn plan(input: &PlanInput<'_>) -> StreamPlan {
     let mut picks: Vec<PickPlan> = input.picks.iter().map(|pick| pick_plan(input, &pick.key)).collect();
     let streams: Vec<PickedStream> = picks.iter().filter_map(|pick| pick.stream.clone()).collect();
-    let budget = SubscriptionBudget { header_spots: input.header_spots, picked: &streams, limit: input.limit };
+    let budget =
+        SubscriptionBudget { header_spots: input.header_spots, picked: &streams, limit: input.limit, runs: input.runs };
     let fitting = budget.fitting_picks();
     let mut seen = 0;
     for pick in picks.iter_mut().filter(|pick| pick.stream.is_some()) {
@@ -95,6 +102,7 @@ pub(super) fn plan(input: &PlanInput<'_>) -> StreamPlan {
     let fitting_budget = SubscriptionBudget { picked: &streams[..fitting], ..budget };
     StreamPlan {
         header: input.header_spots.iter().map(spot_ref).collect(),
+        held: input.held.iter().copied().collect(),
         picks,
         busiest: budget.busiest_total(),
         today: fitting_budget.today_total(),
@@ -318,7 +326,18 @@ mod tests {
         limit: Option<u32>,
         header: &'a [SpotSource],
     ) -> PlanInput<'a> {
-        PlanInput { list, today: date(2026, 12, 14), calendar, picks, header_spots: header, spot_price: &prices, limit }
+        static NONE_HELD: BTreeSet<InstrumentRef> = BTreeSet::new();
+        PlanInput {
+            list,
+            today: date(2026, 12, 14),
+            calendar,
+            picks,
+            header_spots: header,
+            spot_price: &prices,
+            limit,
+            held: &NONE_HELD,
+            runs: 0,
+        }
     }
 
     #[test]
@@ -384,6 +403,23 @@ mod tests {
         let failing = plan(&input(Some(&list), &picks, &closed, None, &[]));
         assert!(matches!(&failing.picks[0].readiness, Readiness::NotTradable { .. }));
         assert_eq!(failing.picks[0].refs.len(), 1, "only its spot streams until it is tradable again");
+    }
+
+    #[test]
+    fn j2_held_contracts_stream_outside_the_window_and_each_run_keeps_room_for_its_legs_and_hedge() {
+        let (list, calendar) = (day_list(), calendar());
+        let picks = [pick(nifty(), 0)];
+        let header = [nifty_spot(), sensex_spot()];
+        let without = plan(&input(Some(&list), &picks, &calendar, None, &header));
+        // Ids 1 and 2 are the 20000 call and put of 15 Dec: far below today's window (23200 to 25300).
+        let far_call = InstrumentRef { segment: Segment::NseFo, instrument_id: 1 };
+        let far_put = InstrumentRef { segment: Segment::NseFo, instrument_id: 2 };
+        assert!(!without.wanted().contains(&far_call), "outside the window, nothing streams it");
+        let held = BTreeSet::from([far_call, far_put]);
+        let with = plan(&PlanInput { held: &held, runs: 2, ..input(Some(&list), &picks, &calendar, None, &header) });
+        assert!(with.wanted().contains(&far_call) && with.wanted().contains(&far_put), "held legs always stream");
+        assert_eq!(with.picks, without.picks, "the windows stay as they were");
+        assert_eq!(with.busiest, without.busiest + 2 * 3, "two runs keep room for two legs and a hedge each");
     }
 
     #[test]

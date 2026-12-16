@@ -1,9 +1,11 @@
 // "Alerts and decisions": every request that reached the alert receiver today (IST), newest first, with what was
-// decided (decision 0023, pick 8). Accepted alerts end in No action until strategy runs exist. While the database is
-// lost the rows stay, dimmed, under "Not updating since".
+// decided (decision 0023, pick 8): an accepted alert's Result (Traded when a run sent orders on it, brief ALG-8 B8) and
+// each run's decision on it, with the decision number. While the database is lost the rows stay, dimmed, under "Not
+// updating since".
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { StatusBadge } from '@/components/app/badges'
+import { decisionLineWords } from '@/components/app/runWords'
 import { EmptyState, ErrorState } from '@/components/app/states'
 import { brand } from '@/lib/brand'
 import { hasArrived } from '@/lib/engine/dashboard'
@@ -17,8 +19,12 @@ const SIDE_COLOUR: Record<string, string> = { Long: 'text-success', Short: 'text
 
 const hostPort = (address: string) => address.split('/')[0] ?? address
 
+/** "no strategy runs" as the Decision column's sentence: "No strategy runs". */
+const sentence = (words: string) => words.charAt(0).toUpperCase() + words.slice(1)
+
 function Row({ r, height }: { r: ReceiptRow; height: number }) {
   const result = resultOf(r)
+  const lines = r.decision?.runs ?? []
   const side = sideWord(r.side)
   const rejected = r.outcome === 'rejected'
   // a rejected request's claimed fields are only what was sent: shown muted
@@ -36,16 +42,21 @@ function Row({ r, height }: { r: ReceiptRow; height: number }) {
       <TableCell className="py-0">
         <span className="flex items-center gap-1.5">
           <StatusBadge tone={result.tone}>{result.badge}</StatusBadge>
-          <span className="text-muted-foreground">{result.why}</span>
+          {r.outcome !== 'accepted' && <span className="text-muted-foreground">{result.why}</span>}
         </span>
       </TableCell>
-      <TableCell className="py-0 font-mono">
+      <TableCell className="py-0 whitespace-normal">
         {r.outcome === 'accepted' && r.decision_id !== null ? (
-          <span className="text-primary" title="Opens the whole chain in Logs and alerts (later)">
-            {decisionRef(r.decision_id)}
+          <span className="flex items-baseline gap-1.5 py-1">
+            <span className="flex flex-col">
+              {lines.length ? lines.map((line) => <span key={line.run_id}>{decisionLineWords(line)}</span>) : <span>{sentence(result.why)}</span>}
+            </span>
+            <span className="font-mono text-primary" title="Opens the whole chain in Logs and alerts (later)">
+              {decisionRef(r.decision_id)}
+            </span>
           </span>
         ) : (
-          <span className="font-sans text-muted-foreground">none</span>
+          <span className="text-muted-foreground">none</span>
         )}
       </TableCell>
       <TableCell className="py-0 pr-4 text-right font-mono">{fmtMicros(r.handled_us)}</TableCell>
@@ -59,7 +70,7 @@ export function AlertsCard({ data, error, onRetry, health, density }: { data?: D
   const description = stale ? (
     <span className="text-warning">Not updating since {fmtClock(health.database.since)}: the database is not reachable.</span>
   ) : rows.length ? (
-    'Today, newest first. There are no strategy runs yet, so every accepted alert ends in No action.'
+    'Every alert today, newest first, with each run’s decision.'
   ) : (
     `Every alert that reaches ${brand.product} shows here, with what was decided.`
   )

@@ -58,7 +58,7 @@ test:
 
 # End-to-end tests: build the app, the pretend XTS and the pretend certificate authority, start the app through
 # tauri-driver, send an alert and see its row, then set up Market Data, a client account, a strategy and the alert
-# address against the pretend servers (needs "just db-up")
+# address against the pretend servers, and run a strategy on paper (its fills in market hours; needs "just db-up")
 e2e:
     npm --prefix ui run tauri -- build --debug --no-bundle
     cargo build -q -p fake-xts -p fake-acme

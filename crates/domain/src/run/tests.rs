@@ -8,37 +8,37 @@ use super::*;
 use crate::expiry::PLAN_ROLL_TIME;
 use crate::market_time::{TradingCalendar, ist_timestamp};
 
-const LONG: Direction = Direction::Long;
-const SHORT: Direction = Direction::Short;
-const OPEN: OrderGate = OrderGate::Open;
+pub(super) const LONG: Direction = Direction::Long;
+pub(super) const SHORT: Direction = Direction::Short;
+pub(super) const OPEN: OrderGate = OrderGate::Open;
 /// The plan's sample expiry week (p.18): the current expiry is Tue 1 Dec 2026, the next Tue 8 Dec 2026.
-const EXPIRY: Date = date(2026, 12, 1);
-const NEXT_EXPIRY: Date = date(2026, 12, 8);
+pub(super) const EXPIRY: Date = date(2026, 12, 1);
+pub(super) const NEXT_EXPIRY: Date = date(2026, 12, 8);
 /// Thu 26 Nov and Fri 27 Nov 2026: normal trading days of that week.
-const TODAY: Date = date(2026, 11, 26);
-const TOMORROW: Date = date(2026, 11, 27);
+pub(super) const TODAY: Date = date(2026, 11, 26);
+pub(super) const TOMORROW: Date = date(2026, 11, 27);
 
-fn on(day: Date, hour: i8, minute: i8) -> MarketMoment {
+pub(super) fn on(day: Date, hour: i8, minute: i8) -> MarketMoment {
     TradingCalendar::default().moment(ist_timestamp(day, time(hour, minute, 0, 0)))
 }
 
-fn at(hour: i8, minute: i8) -> MarketMoment {
+pub(super) fn at(hour: i8, minute: i8) -> MarketMoment {
     on(TODAY, hour, minute)
 }
 
-fn hedge_on() -> HedgeSettings {
+pub(super) fn hedge_on() -> HedgeSettings {
     HedgeSettings::default()
 }
 
-fn hedge_off() -> HedgeSettings {
+pub(super) fn hedge_off() -> HedgeSettings {
     HedgeSettings { mode: HedgeMode::Off, ..HedgeSettings::default() }
 }
 
-fn stop_new_orders(hedge_buy: TimedAction, roll: TimedAction) -> OrderGate {
+pub(super) fn stop_new_orders(hedge_buy: TimedAction, roll: TimedAction) -> OrderGate {
     OrderGate::NewOrdersStopped { hedge_buy, roll }
 }
 
-fn side_of(direction: Direction) -> Side {
+pub(super) fn side_of(direction: Direction) -> Side {
     match direction {
         Direction::Long => Side::Long,
         Direction::Short => Side::Short,
@@ -46,19 +46,20 @@ fn side_of(direction: Direction) -> Side {
 }
 
 /// The fill the broker reports when every order of `step` filled.
-fn fill_of(step: Step, expiry: Date) -> Filled {
+pub(super) fn fill_of(step: Step, expiry: Date) -> Filled {
     match step {
         Step::OpenLegs(_) => Filled::LegsOpened { expiry },
         Step::CloseLegs(_) => Filled::LegsClosed,
         Step::CloseLoneLeg(_) => Filled::LoneLegClosed,
         Step::BuyHedge(_) => Filled::HedgeBought,
         Step::SellHedge => Filled::HedgeSold,
+        Step::CloseLeftovers => Filled::LeftoversClosed,
     }
 }
 
 /// Reports every step as filled, one after the other, until none is left. Returns the run, the steps in the order
 /// they started and the last event.
-fn fill_all(transition: Transition, moment: &MarketMoment, expiry: Date) -> (Run, Vec<Step>, RunEvent) {
+pub(super) fn fill_all(transition: Transition, moment: &MarketMoment, expiry: Date) -> (Run, Vec<Step>, RunEvent) {
     let mut transition = transition;
     let mut steps = Vec::new();
     while let Some(step) = transition.start {
@@ -69,7 +70,7 @@ fn fill_all(transition: Transition, moment: &MarketMoment, expiry: Date) -> (Run
 }
 
 /// Reports the step in progress, and every step after it, as filled.
-fn finish(run: &Run, moment: &MarketMoment, expiry: Date) -> (Run, Vec<Step>, RunEvent) {
+pub(super) fn finish(run: &Run, moment: &MarketMoment, expiry: Date) -> (Run, Vec<Step>, RunEvent) {
     let start = run.current_step();
     fill_all(
         Transition { run: run.clone(), event: RunEvent::NothingToDo(NothingReason::NothingToStop), start },
@@ -78,18 +79,18 @@ fn finish(run: &Run, moment: &MarketMoment, expiry: Date) -> (Run, Vec<Step>, Ru
     )
 }
 
-fn fill(run: &Run, filled: Filled, moment: &MarketMoment) -> Transition {
+pub(super) fn fill(run: &Run, filled: Filled, moment: &MarketMoment) -> Transition {
     run.on_step_filled(filled, moment, &hedge_on(), OPEN)
 }
 
 /// A run holding `direction` in the 1 Dec expiry, entered at 10:00 on 26 Nov, without a hedge.
-fn holding(direction: Direction) -> Run {
+pub(super) fn holding(direction: Direction) -> Run {
     let (run, _, _) = fill_all(Run::new().on_signal(side_of(direction), &at(10, 0), OPEN), &at(10, 0), EXPIRY);
     run
 }
 
 /// A run holding `direction` and the hedge it bought at 15:15 on 26 Nov.
-fn holding_with_hedge(direction: Direction) -> Run {
+pub(super) fn holding_with_hedge(direction: Direction) -> Run {
     let (run, _, _) =
         fill_all(holding(direction).on_hedge_buy_time(&at(15, 15), &hedge_on(), OPEN), &at(15, 15), EXPIRY);
     run
@@ -439,10 +440,11 @@ fn a11_while_new_orders_are_stopped_the_roll_and_the_hedge_buy_run_as_the_owner_
         RunEvent::NothingToDo(NothingReason::StoppedByOwnerChoice)
     );
     let hedges_only = stop_new_orders(TimedAction::StillRuns, TimedAction::Stopped);
-    assert_eq!(
-        run.on_roll_time(&on(EXPIRY, 13, 30), PLAN_ROLL_TIME, hedges_only).event,
-        RunEvent::NothingToDo(NothingReason::StoppedByOwnerChoice)
-    );
+    // PICK 39: with the rolls stopped, the roll time only squares off the expiring position.
+    let squared = run.on_roll_time(&on(EXPIRY, 13, 30), PLAN_ROLL_TIME, hedges_only);
+    assert_eq!(squared.event, RunEvent::Started(Operation::SquareOff(SquareOffReason::NewOrdersStopped)));
+    assert_eq!(squared.start, Some(Step::CloseLegs(LONG)));
+    assert_eq!(squared.run.next_steps(), &[] as &[Step], "nothing new opens");
     assert_eq!(run.on_hedge_buy_time(&at(15, 15), &hedge_on(), hedges_only).start, Some(Step::BuyHedge(LONG)));
 }
 

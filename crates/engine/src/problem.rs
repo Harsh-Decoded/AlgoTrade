@@ -2,6 +2,8 @@
 //! commands alike. Each carries a stable module code and the trace id, so a reported error leads to its log lines
 //! (standard 9.10, 12.3). JSON field names are snake_case in every contract of this project.
 
+use std::collections::BTreeMap;
+
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -19,6 +21,10 @@ pub struct Problem {
     /// Written as 32 hex digits, the way every log line writes it, so the two can be matched.
     #[serde(with = "uuid::serde::simple")]
     pub trace_id: Uuid,
+    /// A form's problems, field by field, in the words shown next to each field (an RFC 9457 extension member); only
+    /// on a form's answer. Boxed, so every result that can fail with a problem stays small.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fields: Option<Box<BTreeMap<String, String>>>,
 }
 
 impl Problem {
@@ -30,7 +36,15 @@ impl Problem {
             detail: detail.into(),
             code: code.into(),
             trace_id,
+            fields: None,
         }
+    }
+
+    /// The same problem with a form's field problems.
+    #[must_use]
+    pub fn with_fields(mut self, fields: BTreeMap<String, String>) -> Self {
+        self.fields = Some(Box::new(fields));
+        self
     }
 }
 

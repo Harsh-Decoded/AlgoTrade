@@ -398,3 +398,83 @@ NOTES: just e2e builds fake-acme and gets a certificate from it (no hosts entry 
   or node with fake-acme --ca-file); both were removed afterwards. The pretend authority and the
   app share one libfaketime offset file for the renewal days. Let's Encrypt backdates a
   certificate's start by an hour; the pretend authority does the same.
+
+DATE: 2026-12-15   AGENT/PERSON: Claude (with Smit)   TASKS: ALG-8 (brief and previews)
+DONE: ALG-8 started in its own thread on the owner's word (15:49 UTC). Brief drafted from the
+  plan (p.3, p.5-10, p.15-24), the screen flow answers and the XTS documents (the margin
+  calculator; best bid and ask in the touchline): .agent/briefs/ALG-8_STRATEGY_RUNS_PAPER_TRADING.txt.
+  Part 8a: strategy runs on paper (rules A to K), the screens Running strategies, New strategy run
+  and Paper trading, the Dashboard's new cards, Stop new orders and the tray. Parts 8b (records)
+  and 8c (Logs and alerts, Settings) outlined only. What the plan leaves open was asked one card
+  at a time and answered (OPEN_QUESTIONS): Q-16 (a paper order fills at the best bid or ask, like
+  a market order) and Q-17 (fresh prices missing to open a position, K-14: keep trying on every
+  price update for up to 10 seconds; at 10 seconds open nothing, keep what the run holds, alert;
+  the next message tries again; the owner turned down a one-minute wait: "Every second is
+  important in trading"). Four previews drawn with every state and dialog at 1366 x 768 and
+  1920 x 1080 (Running strategies states; its dialogs and four more states; New strategy run with
+  Paper trading; Dashboard); in the owner's project files under design/ALG-8/ with chat-ready
+  copies (chat-widgets/) and their sources (src/); README.txt there says how to rebuild them.
+  The four were posted as chat widgets with the brief and an approval card, and the owner
+  approved all on 2026-12-15 at 17:26 UTC ("Approve all (8a)"): the brief, the four previews,
+  PICK 1-40 and the tray's Linux library (LGPL, loaded at run time). Recorded: decision 0031 (with
+  the Q-16 and Q-17 answers), the brief marked APPROVED, the previews saved under
+  docs/design/screens/running-strategies (states and dialogs), new-strategy-run (with Paper
+  trading), paper-trading (a pointer) and dashboard, with a README each.
+IN PROGRESS: part 8a, from the next entry.
+NEXT STEP: build part 8a (next entry); commit only on the owner's word.
+BLOCKERS / WAITING ON: none for the build. Still open, not needed for paper: Q-1 (the broker's
+  algo ID), Q-3 (record retention). Checks only the owner's PC can do: the first paper days in
+  market hours (K-10, K-18, K-24, K-28, K-32).
+DECISIONS MADE: 0031.
+NOTES: The chat refuses a widget whose JSON-escaped input passes 65,536 bytes (a 64,757-byte
+  widget was refused); the Running strategies preview went out in two widgets, each with unused
+  styles, icons and helpers left out (design/ALG-8/README.txt in the owner's files).
+
+DATE: 2026-12-15   AGENT/PERSON: Claude   TASKS: ALG-8 part 8a
+DONE: Part 8a built (uncommitted on main, base e19d149), following the approved brief, previews and
+  PICK 1-40. Domain: run settings, the start setting (K-12), paper fills and the paper ledger's
+  money, margin on paper, decisions per run and per message, expiry with unknown weekdays (K-15),
+  the subscription room per run, run work (Q-17 not placed, margin refusals, Modify, Check
+  positions, needs attention). Engine: migration 0007 (strategy_run, run_decision, run_event,
+  order_intent, paper_order, paper fills, paper periods, match results; append-only), the runs
+  service (crates/engine/src/runs/: decisions on messages, openings priced before they start,
+  the executor with the fill check, timers at 09:15, 09:16, 13:30, 15:15, the watch, max loss,
+  the minute's match and the start-up match, cards and views), the paper adapter
+  (brokers/paper.rs), the broker's margin calculator (brokers/xts/margin.rs), the J1 guards and
+  J2 subscriptions, K-2 recovery at start-up. Desktop: commands and events for runs, the tray
+  (tauri tray-icon; dbus checks for a tray host on Linux). UI: New strategy run (Ctrl+9),
+  Running strategies (Ctrl+8) with its dialogs, Paper trading, the Dashboard's setup checklist,
+  runs card, today's P&L and schedule, Stop new orders in the header, the status bar's next
+  action, Quit. Pretend XTS: bid and ask, the margin calculator (short, refused, slow), an order
+  call counter. Tests: domain unit tests, engine unit tests, crates/engine/tests/runs_service.rs
+  (26, the G.3 faults included), crates/engine/tests/paper_days.rs (6: the plan's p.8 and p.10
+  examples, the sample expiry week, a run started before the open, a hedge sale that waited for
+  the login), vitest per screen state, the e2e paper journey. Screens compared with the previews
+  at both sizes (66 pairs; each preview README lists the differences, K-34). Docs: rules list
+  section Q, XTS Interactive notes (margin calculator), glossary, README, CHANGELOG. Known issues
+  K-2, K-5, K-12, K-13, K-14, K-15 resolved; K-10 changed; K-34 to K-37 new.
+IN PROGRESS: none. Checks (2026-12-15, before the report): every step of just check passes
+  (fmt, clippy, oxlint, tsc, cargo test 662, vitest 360, UI build, cargo deny, npm licences,
+  gitleaks git and dir); e2e 8 of 8 on the real clock (04:52 IST, before the day's list) and 8
+  of 8 with the clock moved to Wed 16 Dec 10:00 IST (the paper journey: both legs held 78 ms
+  after the Long message, four fills at the best bid and ask, each naming its decision).
+NEXT STEP: part 8b's brief and previews (records: Positions, Orders, Trades, Trade history with
+  the roll log). Part 8a was committed and pushed on the owner's word ("Commit and push",
+  2026-12-16 01:41 UTC); report /mnt/project-files/build/ALG-8a_REPORT_2026-12-15.txt in his
+  project files.
+BLOCKERS / WAITING ON: none for 8b's brief. Checks only the owner's PC can do: the first paper days
+  in market hours with the real XTS (K-10, K-35 margin calculator fields, K-18, K-24, K-28), the
+  alert address with his domain (K-32), the tray and its first-close notification on his desktop.
+DECISIONS MADE: none new (0031 at approval).
+NOTES: In this container (no Nix) the desktop build needs the Tauri system libraries plus
+  libayatana-appindicator3-dev and libdbus-1-dev; cargo-deny 0.22.0 and gitleaks 8.30.0 come as
+  release binaries (checksums checked) in /opt/tools/bin. The e2e paper journey checks fills only
+  in market hours on a trading day: run it under libfaketime 0.9.10 with the app's clock moved
+  into market hours (FAKETIME="+<seconds>", LD_PRELOAD of libfaketime.so.1). Do not set
+  FAKETIME_DONT_FAKE_MONOTONIC for the e2e: with it, libfaketime's timerfd wrapper spins
+  WebKit's JavaScriptCore run loop and the web view stops answering. cargo run hangs under
+  libfaketime, so put a cargo shim that unsets LD_PRELOAD first on PATH (the e2e makes its
+  database with cargo run -p devtool). A due timed action that waits (rule D7) shows at
+  "now" with waits set; the runs service acts on whole-second ticks of its clock, so tests move a
+  test clock one second after a change they want acted on.
+

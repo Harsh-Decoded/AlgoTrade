@@ -248,7 +248,7 @@ describe('the Received tab’s words (rules C1-C10, E4)', () => {
   it('a late message says how late; the rest say why or what was decided', () => {
     const late = receivedRow({ outcome: 'ignored', reason: 'late', decision_id: null, decision: null, received_at: '2026-12-15T05:26:20.412Z', candle_end: '2026-12-15T05:15:00Z' })
     expect(receivedWhy(late)).toBe('late: 11 min 20 s after its candle ended')
-    expect(receivedWhy(receivedRow())).toBe('no strategy runs yet')
+    expect(receivedWhy(receivedRow())).toBe('no strategy runs')
     expect(receivedWhy(receivedRow({ outcome: 'ignored', reason: 'duplicate', decision_id: 400, decision: null }))).toBe('same candle as D-400')
     expect(clockHint(late)).toBe(`${brand.product} decides when a candle ends by this PC’s clock: if messages often show as early or late, check that the clock is right.`)
     expect(clockHint(receivedRow())).toBeNull()

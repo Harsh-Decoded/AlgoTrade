@@ -152,6 +152,10 @@ pub(super) struct Service {
     pub picks: Vec<Pick>,
     pub subscribed: BTreeSet<InstrumentRef>,
     pub limit: Option<u32>,
+    /// The contracts the strategy runs hold or are trading: they always stream (brief ALG-8 J2, PICK 36).
+    pub held: BTreeSet<InstrumentRef>,
+    /// Strategy runs that are not stopped, each with room for its held contracts at the busiest (PICK 36).
+    pub runs: u32,
     pub plan: StreamPlan,
     pub last_spot_refresh: Option<Timestamp>,
     pub spot_refresh_running: bool,
@@ -203,6 +207,7 @@ impl Service {
             header_spots: Arc::new(Vec::new()),
             pick_streams: Arc::new(Vec::new()),
             pick_windows: Arc::new(Vec::new()),
+            runs: 0,
         };
         let (published, receiver) = watch::channel(initial);
         let service = Self {
@@ -237,6 +242,8 @@ impl Service {
             picks: Vec::new(),
             subscribed: BTreeSet::new(),
             limit: None,
+            held: BTreeSet::new(),
+            runs: 0,
             plan: StreamPlan::default(),
             last_spot_refresh: None,
             spot_refresh_running: false,
@@ -358,6 +365,14 @@ impl Service {
                 self.answer(reply, result);
             }
             Command::RefreshSpots => self.refresh_spots(),
+            Command::Runs { held, runs } => {
+                if held != self.held || runs != self.runs {
+                    self.held = held;
+                    self.runs = runs;
+                    self.sync(Uuid::new_v4(), false).await;
+                    self.publish();
+                }
+            }
             Command::Check { trace_id, reply } => {
                 let report = self.run_checks(trace_id).await;
                 let _ = reply.send(report);
@@ -499,6 +514,8 @@ impl Service {
             header_spots: &self.header_spots,
             spot_price: &spot_price,
             limit: self.limit,
+            held: &self.held,
+            runs: self.runs,
         });
         self.anchors = placed_at;
     }
@@ -534,6 +551,7 @@ impl Service {
             header_spots: Arc::new(self.header_spots.clone()),
             pick_streams: Arc::new(self.plan.streams()),
             pick_windows: Arc::new(self.pick_windows()),
+            runs: self.runs,
         });
         if changed {
             self.deps.bus.publish(EngineEvent::MarketData { status: Box::new(status) });

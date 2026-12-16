@@ -318,5 +318,6 @@ fn filled(step: Step, expiry: Option<Date>) -> Filled {
         Step::CloseLoneLeg(_) => Filled::LoneLegClosed,
         Step::BuyHedge(_) => Filled::HedgeBought,
         Step::SellHedge => Filled::HedgeSold,
+        Step::CloseLeftovers => Filled::LeftoversClosed,
     }
 }

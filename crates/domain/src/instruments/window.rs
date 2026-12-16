@@ -127,12 +127,32 @@ pub struct SubscriptionBudget<'a> {
     pub picked: &'a [PickedStream],
     /// The key's limit, once known (XTS reports how many are left after each subscription).
     pub limit: Option<u32>,
+    /// Strategy runs that are not stopped: each keeps room for its held contracts (brief ALG-8 J2, PICK 36).
+    pub runs: u32,
 }
+
+/// Brief ALG-8 J2 (PICK 36): held legs and hedges always stream, also when spot has moved them out of the window, so
+/// each run that is not stopped counts this many more subscriptions in the busiest case: its two legs and its hedge.
+pub const SUBSCRIPTIONS_PER_RUN: u32 = 3;
 
 impl SubscriptionBudget<'_> {
     /// Every picked instrument at its busiest at once, plus the header spots (PICK 3).
     pub fn busiest_total(&self) -> u32 {
-        total(self.header_spots, self.picked.iter(), |need| need.busiest)
+        total(self.header_spots, self.picked.iter(), |need| need.busiest).saturating_add(self.held_room())
+    }
+
+    /// The room kept for the runs' held contracts (PICK 36).
+    pub fn held_room(&self) -> u32 {
+        self.runs.saturating_mul(SUBSCRIPTIONS_PER_RUN)
+    }
+
+    /// Whether one more run fits at the busiest (brief ALG-8 J2): `Err` holds how many it needs and how many are free.
+    pub fn check_new_run(&self) -> Result<(), (u32, u32)> {
+        let Some(limit) = self.limit else {
+            return Ok(());
+        };
+        let free = limit.saturating_sub(self.busiest_total());
+        if free >= SUBSCRIPTIONS_PER_RUN { Ok(()) } else { Err((SUBSCRIPTIONS_PER_RUN, free)) }
     }
 
     /// What streams today: the header spots and every picked instrument's spot and windows.
@@ -143,7 +163,8 @@ impl SubscriptionBudget<'_> {
     /// Checks a new pick against the busiest case (PICK 3): it fits when every picked instrument, the new one
     /// included, can stream at its busiest at once. Nothing streams half a window.
     pub fn check_pick(&self, new: &PickedStream) -> PickCheck {
-        let with_new = total(self.header_spots, self.picked.iter().chain([new]), |need| need.busiest);
+        let with_new = total(self.header_spots, self.picked.iter().chain([new]), |need| need.busiest)
+            .saturating_add(self.held_room());
         let taken_by_others = with_new.saturating_sub(new.need.busiest);
         PickCheck { needs: new.need.busiest, free: self.limit.map(|limit| limit.saturating_sub(taken_by_others)) }
     }
@@ -157,7 +178,10 @@ impl SubscriptionBudget<'_> {
         };
         (0..=self.picked.len())
             .rev()
-            .find(|n| total(self.header_spots, self.picked[..*n].iter(), |need| need.busiest) <= limit)
+            .find(|n| {
+                total(self.header_spots, self.picked[..*n].iter(), |need| need.busiest).saturating_add(self.held_room())
+                    <= limit
+            })
             .unwrap_or(0)
     }
 }
@@ -321,7 +345,7 @@ mod tests {
     fn p5_with_a_limit_of_350_and_nifty_picked_sensex_is_refused_needing_269_with_177_free() {
         let picked = [nifty_stream()];
         let header = header();
-        let budget = SubscriptionBudget { header_spots: &header, picked: &picked, limit: Some(350) };
+        let budget = SubscriptionBudget { header_spots: &header, picked: &picked, limit: Some(350), runs: 0 };
         let check = budget.check_pick(&sensex_stream());
         assert_eq!(check, PickCheck { needs: 269, free: Some(177) });
         assert!(!check.fits());
@@ -332,7 +356,7 @@ mod tests {
     fn p5_with_nifty_and_sensex_picked_banknifty_needs_189_and_58_of_500_are_free() {
         let picked = [nifty_stream(), sensex_stream()];
         let header = header();
-        let budget = SubscriptionBudget { header_spots: &header, picked: &picked, limit: Some(500) };
+        let budget = SubscriptionBudget { header_spots: &header, picked: &picked, limit: Some(500), runs: 0 };
         assert_eq!(budget.busiest_total(), 442);
         assert_eq!(budget.today_total(), 308, "the header spots, NIFTY's two expiries and SENSEX's one");
         let banknifty = picked_banknifty();
@@ -349,7 +373,7 @@ mod tests {
     fn p5_a_pick_that_exactly_fills_the_limit_fits() {
         let picked = [nifty_stream()];
         let header = header();
-        let budget = SubscriptionBudget { header_spots: &header, picked: &picked, limit: Some(442) };
+        let budget = SubscriptionBudget { header_spots: &header, picked: &picked, limit: Some(442), runs: 0 };
         assert!(budget.check_pick(&sensex_stream()).fits());
         let one_short = SubscriptionBudget { limit: Some(441), ..budget };
         assert!(!one_short.check_pick(&sensex_stream()).fits());
@@ -359,7 +383,7 @@ mod tests {
     fn p5_with_the_limit_unknown_a_pick_is_allowed() {
         let picked = [nifty_stream(), sensex_stream()];
         let header = header();
-        let budget = SubscriptionBudget { header_spots: &header, picked: &picked, limit: None };
+        let budget = SubscriptionBudget { header_spots: &header, picked: &picked, limit: None, runs: 0 };
         let check = budget.check_pick(&picked_banknifty());
         assert_eq!(check.free, None);
         assert!(check.fits());
@@ -370,11 +394,28 @@ mod tests {
     fn p5_when_the_busiest_total_outgrows_the_limit_the_instruments_picked_last_stop_streaming() {
         let picked = [nifty_stream(), sensex_stream(), picked_banknifty()];
         let header = header();
-        let fits =
-            |limit| SubscriptionBudget { header_spots: &header, picked: &picked, limit: Some(limit) }.fitting_picks();
+        let fits = |limit| {
+            SubscriptionBudget { header_spots: &header, picked: &picked, limit: Some(limit), runs: 0 }.fitting_picks()
+        };
         assert_eq!(fits(631), 3, "442 plus BANKNIFTY's spot and window");
         assert_eq!(fits(630), 2, "BANKNIFTY, picked last, stops");
         assert_eq!(fits(441), 1, "SENSEX no longer fits either");
         assert_eq!(fits(173), 0, "the header spots alone take 2 of 173");
+    }
+
+    #[test]
+    fn j2_pick_36_each_run_keeps_room_for_three_and_a_run_that_does_not_fit_cannot_start() {
+        let picked = [nifty_stream(), sensex_stream()];
+        let header = header();
+        let budget = SubscriptionBudget { header_spots: &header, picked: &picked, limit: Some(448), runs: 2 };
+        assert_eq!(budget.held_room(), 6, "two legs and a hedge for each run");
+        assert_eq!(budget.busiest_total(), 442 + 6);
+        assert_eq!(budget.check_new_run(), Err((3, 0)), "a third run needs 3 and none are free");
+        assert_eq!(SubscriptionBudget { limit: Some(451), ..budget }.check_new_run(), Ok(()));
+        assert_eq!(SubscriptionBudget { limit: None, ..budget }.check_new_run(), Ok(()), "limit not known yet");
+        // The runs' room counts when a pick is checked, and an instrument picked last stops first.
+        assert!(!budget.check_pick(&picked_banknifty()).fits());
+        assert_eq!(budget.fitting_picks(), 2);
+        assert_eq!(SubscriptionBudget { limit: Some(447), ..budget }.fitting_picks(), 1);
     }
 }

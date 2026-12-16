@@ -1,11 +1,13 @@
 // Engine events into the window: receipts and decisions update the Dashboard snapshot in place (and a receipt has the
-// Strategies view and the Received tab read again), health goes to the health store, a refused alert and the in-app
+// Strategies view and the Received tab read again, a decision the Received tab), health goes to the health store, a refused alert and the in-app
 // alerts raise a toast (with the alert's button, such as "Add alert"), Market Data's, the client accounts' and the alert
 // address's status and log lines update their queries, a read at the broker that ended asks for its account's view
-// again, and a changed strategy has the Strategies view read again. When the engine says events were dropped (a slow
-// window), or the database is back, everything is read again.
+// again, a changed strategy has the Strategies view read again, and the runs' cards arrive whole (lib/engine/runs.ts).
+// When the engine says events were dropped (a slow window), or the database is back, everything is read again. The
+// tray's Stop new orders and Quit open their dialogs.
 import type { QueryClient } from '@tanstack/react-query'
 import { listen } from '@tauri-apps/api/event'
+import { runsDialog } from '../runsDialog'
 import { toast } from '../toast'
 import { DASHBOARD_KEY, markArrived, withDecision, withReceipt } from './dashboard'
 import { health } from './health'
@@ -14,6 +16,7 @@ import { acceptAccountLogRow, acceptBrokerRead, reloadBroker } from './broker'
 import { acceptAlertAddress, reloadAlertAddress } from './alertAddress'
 import { acceptLogRow, acceptStatus, INSTRUMENTS_KEY, reloadMarketData } from './marketData'
 import { receivedAfterMessage, reloadReceived } from './received'
+import { acceptRuns, reloadRuns } from './runs'
 import { reloadStrategies, strategiesAfterMessage } from './strategies'
 import type { DashboardSnapshot, EngineEvent } from './types'
 
@@ -34,6 +37,8 @@ export async function startLive(qc: QueryClient): Promise<() => void> {
         return
       }
       case 'decision': {
+        // a decision, or the same one again once its runs' orders went out or were refused (brief ALG-8 B8)
+        receivedAfterMessage(qc)
         const d = qc.getQueryData<DashboardSnapshot>(DASHBOARD_KEY)
         if (d) qc.setQueryData(DASHBOARD_KEY, withDecision(d, e.decision_id, e.decision))
         return
@@ -46,6 +51,7 @@ export async function startLive(qc: QueryClient): Promise<() => void> {
           reloadStrategies(qc)
           reloadReceived(qc)
           reloadAlertAddress(qc)
+          reloadRuns(qc)
         }
         return
       }
@@ -86,6 +92,9 @@ export async function startLive(qc: QueryClient): Promise<() => void> {
         return
       case 'alert_address':
         acceptAlertAddress(qc, e.status)
+        return
+      case 'runs':
+        acceptRuns(qc, e.runs)
     }
   })
   const stopLagged = await listen('engine-lagged', () => {
@@ -96,9 +105,17 @@ export async function startLive(qc: QueryClient): Promise<() => void> {
     reloadStrategies(qc)
     reloadReceived(qc)
     reloadAlertAddress(qc)
+    reloadRuns(qc)
+  })
+  // the tray's menu, and a window closed where the desktop shows no tray, open their dialog (brief ALG-8 K1, K2)
+  const stopTray = await listen<string>('tray-action', ({ payload }) => {
+    if (payload === 'stop_new_orders') runsDialog.stopNewOrders()
+    else if (payload === 'quit') runsDialog.quit()
+    else if (payload === 'quit_without_tray') runsDialog.quit(true)
   })
   return () => {
     stopEvents()
     stopLagged()
+    stopTray()
   }
 }

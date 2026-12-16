@@ -9,6 +9,7 @@ use domain::instruments::Exchange;
 
 pub mod book;
 pub mod interactive;
+pub mod margin;
 pub mod master;
 pub mod quotes;
 pub mod rest;

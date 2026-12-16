@@ -40,6 +40,7 @@ use crate::instruments::calendar::Calendar;
 use crate::platform::config::{Secret, TradingMode};
 use crate::platform::keystore::KeyStore;
 use crate::problem::Problem;
+use crate::runs::{self, store::Using};
 use crate::signals::strategies::{BookEntry, SecretCode, StrategyBook};
 
 /// The DEMO strategy's name (rule A13).
@@ -383,6 +384,10 @@ impl Strategies {
         if after == before {
             return Ok(());
         }
+        if after.candle != before.candle {
+            let what = format!("The candle length of {}", before.name);
+            runs::refuse_if_used(&self.deps().pool, Using::Strategy(strategy_id), &what, trace_id).await?;
+        }
         let details = json!({ "before": before.describe(), "after": after.describe() });
         let audits = [("strategy.changed", with_strategy(&after, details))];
         records::update_strategy(&self.deps().pool, &after, change, &audits)
@@ -402,6 +407,8 @@ impl Strategies {
         if before.retired_at.is_some() {
             return Ok(());
         }
+        runs::refuse_if_used(&self.deps().pool, Using::Strategy(strategy_id), &before.name.to_string(), trace_id)
+            .await?;
         let after = StrategyRow { retired_at: Some(change.at), ..before };
         let audits = [("strategy.retired", with_strategy(&after, json!({})))];
         records::update_strategy(&self.deps().pool, &after, change, &audits)

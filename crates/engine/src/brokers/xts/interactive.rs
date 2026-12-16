@@ -23,6 +23,7 @@ use serde_json::{Value, json};
 use url::Url;
 
 use super::book::{BrokerOrder, BrokerPosition, NET_POSITIONS, read_order_book, read_positions};
+use super::margin::{MARGIN_TIMEOUT, MarginAnswer, MarginLine, margin_request, read_margin};
 use super::rest::{CALL_TIMEOUT, Call, XtsError, bad, http_client, send, session};
 use crate::brokers::ServerAddress;
 use crate::platform::config::Secret;
@@ -249,6 +250,26 @@ impl InteractiveClient {
     pub async fn positions(&self, session: &ApiSession) -> Result<(Vec<BrokerPosition>, usize), XtsError> {
         let result = self.read(session, "/portfolio/positions", &[("dayOrNet", NET_POSITIONS)]).await?;
         read_positions(&result)
+    }
+
+    /// The broker's margin calculator (brief ALG-8 C6, PICK 11): what these orders need, asked within 3 seconds. It
+    /// places nothing. One try: the run that asked pauses if it gets no answer.
+    pub async fn margin_required(
+        &self,
+        session: &ApiSession,
+        user_id: &str,
+        lines: &[MarginLine],
+    ) -> Result<MarginAnswer, XtsError> {
+        let body = margin_request(session.dealer_client.as_deref(), user_id, lines);
+        let call = Call {
+            method: Method::POST,
+            url: session.api.join("/orders/margindetails"),
+            token: Some(&session.token),
+            body: Some(body),
+            timeout: MARGIN_TIMEOUT,
+        };
+        let result = send(&self.http, call).await.map_err(session_ended)?;
+        read_margin(&result)
     }
 
     /// A read with the session's token; a dealer key's read names its client (`clientID`). A refusal that names the

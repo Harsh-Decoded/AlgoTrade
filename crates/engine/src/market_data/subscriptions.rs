@@ -20,6 +20,7 @@ use crate::brokers::xts::rest::{BATCH, XtsError};
 use crate::events::EngineEvent;
 use crate::instruments::picks;
 use crate::problem::Problem;
+use crate::runs::store::Using;
 
 /// The Instruments screen's spot prices are refreshed at most this often.
 const SPOT_REFRESH_EVERY: jiff::SignedDuration = jiff::SignedDuration::from_secs(60);
@@ -66,6 +67,20 @@ impl Service {
                     GroupFailure::SessionEnded(reason) => return self.session_ended(&reason, trace_id).await,
                     GroupFailure::Refused(reason) => {
                         self.log("market_data.subscribe_failed", &format!("header spots: {reason}"), trace_id).await;
+                    }
+                }
+            }
+            // Held contracts next (brief ALG-8 J2): a run must be able to close what it holds.
+            let held = self.missing(&self.plan.held.clone(), resend);
+            if !held.is_empty() {
+                match self.subscribe_group(&held, trace_id).await {
+                    Ok(()) => {
+                        tracing::info!(event = "market_data.subscribed", trace_id = %trace_id.simple(), subscriptions = held.len(), "Subscribed the strategy runs' held contracts");
+                    }
+                    Err(GroupFailure::SessionEnded(reason)) => return self.session_ended(&reason, trace_id).await,
+                    Err(GroupFailure::Refused(reason)) => {
+                        let detail = format!("strategy runs' held contracts: {reason}");
+                        self.log("market_data.subscribe_failed", &detail, trace_id).await;
                     }
                 }
             }
@@ -243,7 +258,12 @@ impl Service {
         };
         if let Some(new_stream) = &new_stream {
             let streams = self.plan.streams();
-            let budget = SubscriptionBudget { header_spots: &self.header_spots, picked: &streams, limit: self.limit };
+            let budget = SubscriptionBudget {
+                header_spots: &self.header_spots,
+                picked: &streams,
+                limit: self.limit,
+                runs: self.runs,
+            };
             let check = budget.check_pick(new_stream);
             if let (false, Some(free), Some(limit)) = (check.fits(), check.free, self.limit) {
                 let others: Vec<&str> = self.picks.iter().map(|pick| pick.key.name.as_str()).collect();
@@ -262,9 +282,10 @@ impl Service {
         Ok(())
     }
 
-    /// Unpicks an instrument: its prices stop streaming. Unpicking one a strategy run uses will be refused once runs
-    /// exist (rule I2, step 5).
+    /// Unpicks an instrument: its prices stop streaming. Refused while a strategy run that is not stopped uses it
+    /// (rule I2; brief ALG-8 J1).
     pub async fn unpick(&mut self, key: InstrumentKey, trace_id: Uuid) -> Result<(), Problem> {
+        crate::runs::refuse_if_used(&self.deps.pool, Using::Instrument(&key), &key.to_string(), trace_id).await?;
         let ended = picks::end_pick(&self.deps.pool, &key, self.now(), self.deps.mode, trace_id)
             .await
             .map_err(|e| saving_failed(&e, trace_id))?;

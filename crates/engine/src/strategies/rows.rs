@@ -14,6 +14,7 @@ use super::records::{self, AlertRow, ScriptRow};
 use super::{Strategies, activity, view, with_strategy};
 use crate::audit::Actor;
 use crate::problem::Problem;
+use crate::runs::{self, store::Using};
 
 /// Add script copy's form (rule E3).
 #[derive(Debug, Clone, Deserialize)]
@@ -139,6 +140,8 @@ impl Strategies {
             .into_iter()
             .find(|row| row.alert_row_id == alert_row_id && row.strategy_id == strategy_id)
             .ok_or_else(|| Problem::new(404, "strategies.row_not_found", "That alert row is not in use.", trace_id))?;
+        let what = format!("The alert row {} of {}", row.name_in_messages, strategy.name);
+        runs::refuse_if_used(&self.deps().pool, Using::AlertRow(alert_row_id), &what, trace_id).await?;
         let audits = [("strategy_alert.removed", with_strategy(&strategy, row.describe()))];
         records::remove_row(&self.deps().pool, alert_row_id, change, &audits)
             .await

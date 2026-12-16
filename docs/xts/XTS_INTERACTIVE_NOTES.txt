@@ -107,8 +107,37 @@ THE ORDER BOOK AND POSITIONS (part 6b, rule C3; read-only)
   code examples daywise, and the login answer lists DAY and NET (known issue K-28).
 - Contract names come from the day's instrument list by segment and instrument id ("NIFTY 22 Dec
   2026 24300 PE"); a row the list does not hold shows the broker's segment and id.
-- No row carries the app's strategy tag yet (orders come in step 5), so every order and position
-  shows as not placed by the app and counts for no strategy (addendum C.10, rule C4).
+- No row carries the app's strategy tag: part 8a trades on paper only and sends no order to the
+  broker, so every order and position there shows as not placed by the app and counts for no
+  strategy (addendum C.10, rule C4). Tagged orders come with live trading.
+
+THE MARGIN CALCULATOR (ALG-8 part 8a, brief rule C6, PICK 11; decision 0031)
+- Source: the document's "Regular Order Margin". Code: crates/engine/src/brokers/xts/margin.rs,
+  called from crates/engine/src/brokers/xts/interactive.rs (margin_required).
+- POST <connectionString>/orders/margindetails with the session token, before an entry, a
+  reverse, a roll or a hedge buy opens anything (paper runs too: a paper run needs the account's
+  login for it). Nothing is placed by it. No answer within 3 seconds, a refusal or an answer the
+  app cannot read: the margin could not be checked, nothing is sent and the run pauses.
+- Request: {clientID (dealer key only: "Client ID Mandatory in case of Dealer"), portfolio: [one
+  line per order: exchange (segment name, NSEFO or BSEFO), exchangeInstrumentId, productType NRML
+  (carried overnight), orderType LIMIT, orderSide BUY or SELL, quantity (in lots, as the document
+  says), price (the price the paper fill would use), stopPrice 0, userID, orderSessionType
+  NORMAL]}. Both legs of a synthetic future go in one portfolio, so the broker can count the
+  bought leg against the sold one; a hedge buy is one line.
+- Answer: result.brokerageDeatils (the document's spelling) {IsValid, MarginRequired,
+  MarginAvailable, MarginShortfall, ErrorMessage}. The app reads MarginRequired (the margin the
+  step needs) and measures it against the paper ledger's available money, plus, for a reverse or
+  a roll, the margin the old legs free. IsValid false with a shortfall is the real account's
+  margin and does not stop a paper run; IsValid false without one is a refusal (an unknown
+  contract, a closed segment): the margin could not be checked.
+- UNVERIFIED until the owner's first paper day on his PC: that quantity is in lots (not units),
+  that a LIMIT line with a price counts a bought option's premium, the segment names the
+  calculator takes, IsValid as a boolean (text "true"/"false" is read too), and how long the
+  broker takes to answer (the 3-second limit, rule C6; the 500 ms target to the first paper order
+  includes it, PICK 15).
+- The pretend XTS answers it with made-up figures (twice the margin as available) and can be told
+  to answer that the real account is short, to refuse the contract, to answer late or with an
+  HTTP error (tests/fake-xts, MarginAnswer and Failure).
 
 LOG OUT (rules A9, B1)
 - DELETE <connectionString>/user/session with the session token. It ends the API session only, not

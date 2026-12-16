@@ -521,7 +521,7 @@ export function ChecksCard() {
             <li key={check}>{check}</li>
           ))}
         </ol>
-        <p className="text-muted-foreground">Accepted messages go to every run of that strategy on that instrument. Until strategy runs come (step 5), each ends in “No action: no strategy runs yet”.</p>
+        <p className="text-muted-foreground">Accepted messages go to every run of that strategy on that instrument that is not stopped; each run decides on its own. With no such run, a message ends in “No action: no strategy runs”.</p>
       </CardContent>
     </Card>
   )

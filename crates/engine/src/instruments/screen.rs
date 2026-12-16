@@ -573,6 +573,7 @@ fn pick_preview(input: &ScreenInput<'_>, instrument: &Instrument, today: Date, t
         header_spots: &input.published.header_spots,
         picked: &input.published.pick_streams,
         limit,
+        runs: input.published.runs,
     };
     let check = budget.check_pick(&new);
     PickPreview { need: Some(need.into()), free: check.free, limit, fits: check.fits() }

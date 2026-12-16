@@ -22,3 +22,24 @@ paper period (refused while anything is open), Loading, Database down. At 1366 x
 1080, dated Tue 15 Dec 2026, client account CLIENT-04 on paper. All data in it is fake (made-up
 prices, margin figures, times and decision numbers; the ledger's figures are the Running
 strategies preview's).
+
+BUILT SCREEN COMPARED WITH THIS PREVIEW
+Part 8a (2026-12-15) built every state of New strategy run and Paper trading in this preview. Compared at 1366 x 768 and 1920 x 1080 with a debug build
+of the app on a throwaway database, the in-memory key store and the pretend XTS, the app's clock
+moved to Tue 15 Dec 2026 from 11:10 IST (an expiry day), client account CLIENT-04 on paper, the
+strategies' messages sent to the app's own receiver (screenshots and 18 preview-above-built
+pairs with the ALG-8a report). The figures, times and decision numbers are the pretend XTS's and
+the screenshot run's; every message of that run carries the same "since" price (24,180.55), so
+the Signal card shows it for each run.
+States reached the real way: "Cannot start" and "No paper money yet" on an account before its
+paper money was set; "Field errors" by typing wrong values; "New paper period" refused while two
+positions were open; "Database down" by stopping the database. Loading (both screens) is checked
+by UI tests (NewRunView.test.tsx, PaperView.test.tsx). They match the preview, with these
+differences:
+- Inputs are grey-filled, as every input of the app (the shared input style, K-33); the On/Off
+  and Paper/Live controls take the column's width.
+- Text is a little larger than the preview's 13 px (K-31), so a few lines wrap.
+- "What this run will do" names both hedges ("PE about 3% below spot (Long) or CE about 3%
+  above spot (Short)") while the strategy has sent no message today, and says "no message from
+  ADC TF yet today: the run follows its first message".
+- The header's TradingView light is grey (see the Running strategies README; K-32).

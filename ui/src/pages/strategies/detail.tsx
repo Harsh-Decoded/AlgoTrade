@@ -29,7 +29,7 @@ import { Lamp } from '@/components/app/lights'
 import { WarningAlert } from '@/components/app/surfaces'
 import { candlesLabel, dayAndMinute, quietHint, rowLamp, todayDetail, type LampContext } from '@/components/app/strategyWords'
 import { sideWord } from '@/lib/engine/words'
-import type { AlertRowView, LastMessageView, StrategyView } from '@/lib/engine/types'
+import type { AlertRowView, LastMessageView, RunCard, StrategyView } from '@/lib/engine/types'
 import { fmtHm, fmtInt, fmtShortDate, fmtTime, istDay } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
@@ -48,6 +48,8 @@ export type StrategyActions = {
   copySecret: (s: StrategyView) => void
   /** plain text onto the clipboard, with a toast naming it */
   copy: (text: string, what: string) => void
+  /** Running strategies with this run picked */
+  openRun: (runId: string) => void
 }
 
 /** Whether the operator may change it: not the DEMO strategy (rule A13), not retired (rule A11). */
@@ -247,16 +249,34 @@ function RowMenu({ strategy, row, actions, onSteps }: { strategy: StrategyView; 
   )
 }
 
+/** The strategy runs an alert row's messages reach (ALG-7 PICK 16; brief ALG-8): each opens on Running strategies. */
+function RowRuns({ runs, onOpen }: { runs?: RunCard[]; onOpen: (runId: string) => void }) {
+  if (!runs) return null
+  if (runs.length === 0) return <span className="text-muted-foreground">None</span>
+  return (
+    <span className="flex flex-col items-start">
+      {runs.map((run) => (
+        <Button key={run.run_id} variant="link" size="xs" className="h-auto px-0 text-xs/relaxed" onClick={() => onOpen(run.run_id)}>
+          {run.label}
+        </Button>
+      ))}
+    </span>
+  )
+}
+
 export function AlertsCard({
   strategy,
   ctx,
   today,
+  runs,
   actions,
   onSteps,
 }: {
   strategy: StrategyView
   ctx: LampContext
   today: string
+  /** the strategy runs, to show the ones each row reaches; undefined until they have loaded */
+  runs?: RunCard[]
   actions: StrategyActions
   /** "TradingView steps" for a row: the steps card shows that instrument */
   onSteps: (row: AlertRowView) => void
@@ -326,8 +346,8 @@ export function AlertsCard({
                   <TableCell className="align-top">
                     <Lamp {...rowLamp(s, row, ctx)} />
                   </TableCell>
-                  <TableCell className="align-top text-muted-foreground" title="Strategy runs come with step 5">
-                    None yet
+                  <TableCell className="align-top whitespace-normal">
+                    <RowRuns runs={runs?.filter((run) => run.alert_row_id === row.alert_row_id && run.status !== 'stopped')} onOpen={actions.openRun} />
                   </TableCell>
                   <TableCell className="pr-4 text-right align-top">{changeable && <RowMenu strategy={s} row={row} actions={actions} onSteps={() => onSteps(row)} />}</TableCell>
                 </TableRow>

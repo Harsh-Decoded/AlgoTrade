@@ -168,7 +168,7 @@ describe('what was not followed today', () => {
   it('d4 a late row’s hint says which candle has had no message since', () => {
     const s = emaLate()
     expect(quietHint(s, s.rows[1]!)).toBe(
-      'BANKNIFTY: no accepted message since 11:05:02 IST, and the 11:05 candle ended at 11:15. TradingView’s alert log shows whether that alert fired. From step 5, the runs’ missing-signal watch acts on this.',
+      'BANKNIFTY: no accepted message since 11:05:02 IST, and the 11:05 candle ended at 11:15. TradingView’s alert log shows whether that alert fired. The missing-signal watch of each run on it acts on this.',
     )
     expect(quietHint(s, alertRowView({ last: null, light: { state: 'quiet', last_today: null } }))).toMatch(/^NIFTY: no accepted message since the market opened\. /)
     expect(quietHint(s, s.rows[0]!)).toBeNull()

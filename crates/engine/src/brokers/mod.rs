@@ -9,6 +9,7 @@ use serde::Serialize;
 use thiserror::Error;
 use url::{Host, Url};
 
+pub mod paper;
 pub mod xts;
 
 /// A broker API provider, for Market Data (brief ALG-5 rule K1) and for client accounts (brief ALG-6 rule A3). XTS is

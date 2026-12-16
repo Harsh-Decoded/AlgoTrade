@@ -10,6 +10,7 @@ import { PRESETS, alertRowView, demoView, emaBandView, instrumentOption, instrum
 import type { StrategyActions } from './detail'
 import { matchingInstruments, startingValues } from './dialogs'
 import { StrategiesScreen, pickedStrategy, type StrategiesScreenProps } from './StrategiesPage'
+import { runCard } from '@/test/runs'
 import { alertsWords, checkValues } from './StrategyFormDialog'
 
 const ENTITY: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', '#x27': "'" }
@@ -31,11 +32,12 @@ const actions: StrategyActions = {
   viewScript: nothing,
   copySecret: nothing,
   copy: nothing,
+  openRun: nothing,
 }
 
 function draw(over: Partial<StrategiesScreenProps> = {}) {
   const html = renderToStaticMarkup(
-    <StrategiesScreen view={strategiesView()} error={null} staleReason={null} today="2026-12-15" selected={null} onSelect={nothing} onAdd={nothing} onRetry={nothing} actions={actions} {...over} />,
+    <StrategiesScreen view={strategiesView()} error={null} staleReason={null} today="2026-12-15" runs={[]} selected={null} onSelect={nothing} onAdd={nothing} onRetry={nothing} actions={actions} {...over} />,
   )
   return { html, text: textOf(html) }
 }
@@ -53,6 +55,18 @@ function emaLate(): StrategyView {
 }
 
 describe('Strategies page', () => {
+  it('lists on each alert row the runs its messages reach, not the stopped ones (ALG-7 PICK 16, brief ALG-8)', () => {
+    const row = strategyView().rows[0]!
+    const following = runCard({ run_id: 'r1', label: 'NIFTY ADC TF #1', alert_row_id: row.alert_row_id })
+    const second = runCard({ run_id: 'r2', label: 'NIFTY ADC TF #2', alert_row_id: row.alert_row_id, status: 'paused' })
+    const stopped = runCard({ run_id: 'r3', label: 'NIFTY ADC TF old', alert_row_id: row.alert_row_id, status: 'stopped' })
+    const { text } = draw({ runs: [following, second, stopped] })
+    expect(text).toContain('alert time of 1 min 30 s NIFTY ADC TF #1 NIFTY ADC TF #2')
+    expect(text).not.toContain('NIFTY ADC TF old')
+    // before the runs have loaded the cell stays empty rather than saying None
+    expect(draw({ runs: undefined }).text).not.toContain('alert time of 1 min 30 s None')
+  })
+
   it('two strategies: the list with lights, the picked one with its alert row, TradingView steps, settings, copies and history', () => {
     const { html, text } = draw()
     expect(text).toContain(
@@ -64,7 +78,7 @@ describe('Strategies page', () => {
     expect(text).toContain('ADC TF Active Rules run in TradingView 1-minute candles · added Mon 14 Dec 2026 16:31 IST Edit')
     expect(text).toContain('Alerts mapped to ADC TF One TradingView alert per instrument serves every run of ADC TF on it. Times IST; counts since midnight. Add alert')
     expect(text).toContain('NIFTY NSE · index NIFTY Long 11:23 candle, at 11:24:01 129 accepted · 2 not followed')
-    expect(text).toContain('On time : Last accepted message at 11:24:01 IST, inside ADC TF’s alert time of 1 min 30 s None yet')
+    expect(text).toContain('On time : Last accepted message at 11:24:01 IST, inside ADC TF’s alert time of 1 min 30 s None')
     expect(text).toContain('Open NIFTY’s own chart ( NSE:NIFTY ) with 1-minute candles. Add the ADC TF script and type its three settings: Strategy name ADC TF Copy Instrument name NIFTY Copy Secret code')
     expect(text).toContain('paste the alert address. No alert address yet. Until it is set up, only this PC can send messages, to 127.0.0.1:8442. Set it up on TradingView alerts .')
     expect(text).toContain('"candle_time": "2026-12-15T11:23:00+05:30", "script_version": "2026-12-14.1", "secret": "(the secret code)"')
@@ -92,7 +106,7 @@ describe('Strategies page', () => {
     expect(text).toContain('BANKNIFTY NSE · index BANKNIFTY Flat 10:55 candle, at 11:05:02 10 accepted · 1 not followed : Ignored, late: the 10:35 candle at 10:56:20')
     expect(text).toContain('Late · none since 11:05:02 : No accepted message since 11:05:02 IST: longer than EMA Band’s alert time of 11 min')
     expect(text).toContain(
-      'BANKNIFTY: no accepted message since 11:05:02 IST, and the 11:05 candle ended at 11:15. TradingView’s alert log shows whether that alert fired. From step 5, the runs’ missing-signal watch acts on this.',
+      'BANKNIFTY: no accepted message since 11:05:02 IST, and the 11:05 candle ended at 11:15. TradingView’s alert log shows whether that alert fired. The missing-signal watch of each run on it acts on this.',
     )
     expect(text).toContain('the 15:25 candle ends at 15:30, after 5 minutes')
   })
@@ -149,7 +163,7 @@ describe('Strategies page', () => {
     const { html, text } = draw({ view: strategiesView({ as_of: '2026-12-15T05:50:14Z' }), staleReason: 'the database is not reachable.' })
     expect(text).toContain('Not updating since 11:20:14 IST: the database is not reachable. Try again')
     expect(text).toContain('ADC TF 1 min Not updating : As of 11:20:14 IST NIFTY · 11:24:01')
-    expect(text).toContain('Not updating : As of 11:20:14 IST: the database is not reachable None yet')
+    expect(text).toContain('Not updating : As of 11:20:14 IST: the database is not reachable None')
     expect(html).toContain('opacity-60')
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*?Add strategy/)
     expect(text).not.toMatch(/Add alert|Add script copy|New code| Edit /)
@@ -159,7 +173,7 @@ describe('Strategies page', () => {
     const { text } = draw({ selected: trendView().strategy_id })
     expect(text).toContain('TREND 15 Retired Rules run in TradingView 15-minute candles · retired Mon 14 Dec 2026 16:58 IST Use again')
     expect(text).toContain('Retired. Its messages are rejected, like an unknown strategy’s. Its alerts, script copies and records stay. Use again brings it back with the same name and secret code.')
-    expect(text).toContain('NIFTY NSE · index NIFTY No message yet None Retired : A retired strategy’s messages are rejected None yet')
+    expect(text).toContain('NIFTY NSE · index NIFTY No message yet None Retired : A retired strategy’s messages are rejected None')
     expect(text).toContain('Sides it sends Long, Flat a Short message is rejected')
     expect(text).toContain('Secret code Kept in this computer’s key store for Use again')
     expect(text).not.toContain('In TradingView Once per instrument')

@@ -4,7 +4,7 @@
 
 use jiff::civil::{Date, Time};
 
-use crate::market_time::{MarketMoment, TradingCalendar};
+use crate::market_time::{CalendarDay, MarketMoment, TradingCalendar};
 
 /// The plan's roll time on expiry day: 13:30 IST (decision 3). A run setting with this default (addendum C.12).
 pub const PLAN_ROLL_TIME: Time = Time::constant(13, 30, 0, 0);
@@ -49,12 +49,32 @@ pub fn expiry_for_new_trade(today: Date, expiries: &[Date], calendar: &TradingCa
     let nearest = *upcoming.first()?;
     let reason = if nearest == today {
         ExpiryReason::ExpiryDay
-    } else if calendar.previous_trading_day(nearest) == today {
+    } else if calendar.previous_trading_day(nearest) == today || could_be_day_before(today, nearest, calendar) {
         ExpiryReason::DayBeforeExpiry
     } else {
         return Some(ExpiryChoice { expiry: nearest, reason: ExpiryReason::Nearest });
     };
     upcoming.get(1).map(|next| ExpiryChoice { expiry: *next, reason })
+}
+
+/// K-15 (brief ALG-8 C2, PICK 10): while the days up to the nearest expiry are not all known (next year's holiday file
+/// is missing), each unknown weekday is taken as a possible holiday. Today could then be the trading day before the
+/// expiry when no day between them is known to be a trading day and at least one is unknown.
+fn could_be_day_before(today: Date, expiry: Date, calendar: &TradingCalendar) -> bool {
+    let mut any_unknown = false;
+    let mut day = today;
+    while let Ok(next) = day.tomorrow() {
+        day = next;
+        if day >= expiry {
+            break;
+        }
+        match calendar.day(day) {
+            CalendarDay::Trading => return false,
+            CalendarDay::Unknown => any_unknown = true,
+            CalendarDay::Weekend | CalendarDay::Holiday => {}
+        }
+    }
+    any_unknown
 }
 
 /// Rule C2: on expiry day, from the roll time until the close, a position still held in the expiring contract is
@@ -130,6 +150,23 @@ mod tests {
             expiry_for_new_trade(today, &unordered, &TradingCalendar::default()).unwrap().expiry,
             date(2026, 12, 1)
         );
+    }
+
+    #[test]
+    fn k15_pick_10_unknown_weekdays_before_the_nearest_expiry_count_as_possible_holidays() {
+        // The brief's example: Thu 31 Dec 2026 with no 2027 holiday file; the nearest expiry is Tue 5 Jan 2027. Fri 1
+        // Jan and Mon 4 Jan might be holidays, so 31 Dec might be the trading day before the expiry: 12 Jan is used.
+        let expiries = [date(2027, 1, 5), date(2027, 1, 12)];
+        let only_2026 = TradingCalendar::for_years([], [2026]);
+        let choice = expiry_for_new_trade(date(2026, 12, 31), &expiries, &only_2026).unwrap();
+        assert_eq!((choice.expiry, choice.reason), (date(2027, 1, 12), ExpiryReason::DayBeforeExpiry));
+        // With the 2027 file, Fri 1 Jan is a trading day, so the nearest expiry is used.
+        let both_years = TradingCalendar::for_years([], [2026, 2027]);
+        let known = expiry_for_new_trade(date(2026, 12, 31), &expiries, &both_years).unwrap();
+        assert_eq!((known.expiry, known.reason), (date(2027, 1, 5), ExpiryReason::Nearest));
+        // A known trading day before the unknown ones settles it too: Wed 30 Dec still has Thu 31 Dec ahead.
+        let earlier = expiry_for_new_trade(date(2026, 12, 30), &expiries, &only_2026).unwrap();
+        assert_eq!(earlier.reason, ExpiryReason::Nearest);
     }
 
     #[test]

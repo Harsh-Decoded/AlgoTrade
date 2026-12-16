@@ -276,10 +276,16 @@ pub fn check_message(alert: &Alert, facts: &StrategyFacts, received_at: Timestam
     if received_at < plus(end, -EARLY_ALLOWANCE) {
         return MessageVerdict::Ignore(IgnoreReason::CandleNotFinished);
     }
-    if received_at > plus(end, facts.candle.duration()) {
+    if received_at > on_time_until(alert.candle_time, facts.candle) {
         return MessageVerdict::Ignore(IgnoreReason::Late);
     }
     MessageVerdict::Proceed
+}
+
+/// C7 (Q-14): the last moment a message about this candle is on time: one candle length after the candle ends. The
+/// strategy runs use it too, for a message the app stopped before deciding (brief ALG-8 B7).
+pub fn on_time_until(candle_time: Timestamp, candle: CandleLength) -> Timestamp {
+    plus(candle_end(candle_time, candle), candle.duration())
 }
 
 /// What intake does with a message that passed every other check.
@@ -492,6 +498,8 @@ mod tests {
         let alert = message(ist(10, 0, 0));
         assert_eq!(check_message(&alert, &adc_tf(true), ist(10, 2, 0)), MessageVerdict::Proceed);
         assert_eq!(check_message(&alert, &adc_tf(true), ist(10, 2, 1)), MessageVerdict::Ignore(IgnoreReason::Late));
+        // The same limit decides a message the app stopped before deciding (brief ALG-8 B7).
+        assert_eq!(on_time_until(ist(10, 0, 0), CandleLength::One), ist(10, 2, 0));
     }
 
     #[test]

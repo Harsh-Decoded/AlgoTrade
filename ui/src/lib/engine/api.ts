@@ -22,6 +22,12 @@ import type {
   ReceivedDetail,
   ReceivedPage,
   ReceivedQuery,
+  FillsPage,
+  PositionsCheck,
+  RunDetail,
+  RunForm,
+  RunPlan,
+  RunsPublished,
   ScriptText,
   SessionLogRow,
   StrategiesView,
@@ -142,6 +148,35 @@ export const engine = {
   received: (query: ReceivedQuery) => call<ReceivedPage>('received', { query }),
   /** One message: its checks up to the one that decided, and its body without the secret code. */
   receivedDetail: (receiptId: string) => call<ReceivedDetail>('received_detail', { receiptId }),
+  /** Every run's card, the paper ledgers, the day's schedule and the Stop new orders switch (brief ALG-8 part 8a). */
+  runs: () => call<RunsPublished>('runs_snapshot'),
+  /** One run with its event log (rule I5). */
+  runDetail: (runId: string) => call<RunDetail>('run_detail', { runId }),
+  /** New strategy run's panel for the form as it stands: what the run will do and what it waits for. */
+  runPlan: (form: RunForm) => call<RunPlan>('run_plan', { form }),
+  /** Start run, after the window has asked (PICK 38): answers the new run's id. */
+  startRun: (form: RunForm) => call<string>('run_start', { form }),
+  /** Modify's Save and restart (rule F2): the run squares off, then starts again with the new settings. */
+  modifyRun: (runId: string, form: RunForm) => call<null>('run_modify', { runId, form }),
+  pauseRun: (runId: string) => call<null>('run_pause', { runId }),
+  resumeRun: (runId: string) => call<null>('run_resume', { runId }),
+  /** Stop & square off (rule F3), after the window has asked. */
+  stopRun: (runId: string) => call<null>('run_stop', { runId }),
+  /** Check positions (rule F4): what the paper ledger holds for the run. */
+  checkPositions: (runId: string) => call<PositionsCheck>('run_check_positions', { runId }),
+  takePosition: (runId: string) => call<null>('run_take_position', { runId }),
+  squareOffLeftovers: (runId: string) => call<null>('run_square_off_leftovers', { runId }),
+  /** Stop new orders (rule F5), with the choice for the hedge buys and the rolls. */
+  stopNewOrders: (hedgeBuysRun: boolean, rollsRun: boolean) => call<null>('new_orders_stop', { hedgeBuysRun, rollsRun }),
+  allowNewOrders: () => call<null>('new_orders_allow'),
+  /** Square off everything (rule F6): only while new orders are stopped. */
+  squareOffEverything: () => call<null>('square_off_everything'),
+  /** Set paper money (rule E9): whole rupees as typed. */
+  setPaperMoney: (accountId: string, money: string) => call<null>('paper_money_set', { accountId, money }),
+  /** Start a new paper period (rule E9): only while nothing is open on the account. */
+  newPaperPeriod: (accountId: string, money: string) => call<null>('paper_new_period', { accountId, money }),
+  /** The simulated fills of the account's paper period in use, newest first. */
+  paperFills: (accountId: string) => call<FillsPage>('paper_fills', { accountId }),
 }
 
 /** The Add, Edit and Link again dialogs' fields. */

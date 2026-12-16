@@ -1,7 +1,8 @@
 //! A pretend XTS server (addendum G.3): the Market Data REST calls and the Socket.IO price stream the app uses (brief
 //! ALG-5), and the Interactive login with a pretend login page, the session, and the balance, order book and positions
-//! reads (brief ALG-6), in the shapes of the XTS documents, with made-up instruments, prices, users and orders only.
-//! It has no order call (ALG-6 rule E1).
+//! reads (brief ALG-6), and the margin calculator (brief ALG-8), in the shapes of the XTS documents, with made-up
+//! instruments, prices, users and orders only. It takes no orders: every order call is refused and counted (ALG-6 rule
+//! E1, ALG-8 rule H1).
 //! Tests start it on a free port of 127.0.0.1 and steer it through [`FakeXts`]; `just fake-xts` runs it for
 //! development. It listens on 127.0.0.1 only and never connects anywhere.
 
@@ -21,7 +22,9 @@ use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
 pub use dataset::{Contract, Dataset, Exchange, Spot, Underlying, premium_paise, xts_seconds};
-pub use interactive::{Book, DEALER, INVESTOR, InteractiveStats, PASSWORD, PretendKey, ReturnForm};
+pub use interactive::{
+    Book, DEALER, INVESTOR, InteractiveStats, MarginAnswer, PASSWORD, PretendKey, ReturnForm, pretend_margin_paise,
+};
 pub use server::{Call, Failure, KEY, SECRET, Stats, TOUCHLINE_EVENT, USER_ID, touchline_json};
 
 use server::{Shared, StreamCommand, World, lock};
@@ -93,6 +96,14 @@ impl FakeXts {
         lock(&self.shared).push_ticks();
     }
 
+    /// Moves every spot a little, as the ticker does, then sends a touchline of every subscribed instrument: a market
+    /// that moves, for tests that step their own clock.
+    pub fn move_and_push_ticks(&self) {
+        let mut world = lock(&self.shared);
+        world.step_prices();
+        world.push_ticks();
+    }
+
     /// Sends `text` as it is to every stream, such as an old or repeated touchline event.
     pub fn push_raw(&self, text: &str) {
         lock(&self.shared).broadcast(text);
@@ -160,6 +171,11 @@ impl FakeXts {
         lock(&self.shared).muted = muted;
     }
 
+    /// Options' touchlines without an ask from now on (nobody sells, so a paper buy waits), or with one again.
+    pub fn set_asks(&self, asks: bool) {
+        lock(&self.shared).asks = asks;
+    }
+
     /// Interactive: how the login page sends the access token back (rule B8).
     pub fn set_return_form(&self, form: ReturnForm) {
         lock(&self.shared).interactive.return_form = form;
@@ -179,6 +195,11 @@ impl FakeXts {
     /// Interactive: what the order book and positions hold (rule C3).
     pub fn set_book(&self, book: Book) {
         lock(&self.shared).interactive.book = book;
+    }
+
+    /// Interactive: how the margin calculator answers from now on (brief ALG-8 C6).
+    pub fn set_margin_answer(&self, answer: MarginAnswer) {
+        lock(&self.shared).interactive.margin = answer;
     }
 
     /// Interactive: ends every API session, as the broker's daily end of sessions or a login elsewhere does.

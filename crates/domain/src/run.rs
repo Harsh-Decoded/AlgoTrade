@@ -42,8 +42,16 @@ pub enum PauseReason {
     OrderFailed,
     /// The margin check found too little margin, so no order was sent (safety rule 1).
     MarginShort,
+    /// The broker's margin calculator did not answer in time, refused, or gave an answer the app does not understand,
+    /// so no order was sent (brief ALG-8 C6, PICK 11).
+    MarginNotChecked,
     /// Messages stayed missing past the square-off limit (rule F3).
     SignalsMissing,
+    /// The owner checked the run's positions (brief ALG-8 F4, PICK 27): it waits for Resume or Stop & square off.
+    PositionsChecked,
+    /// The owner's Modify is squaring the run off; the engine then saves the new settings and starts it again (flow
+    /// answer 8; brief ALG-8 F2, PICK 26).
+    Modifying,
 }
 
 impl PauseReason {
@@ -52,7 +60,10 @@ impl PauseReason {
             PauseReason::ByOwner => "by_owner",
             PauseReason::OrderFailed => "order_failed",
             PauseReason::MarginShort => "margin_short",
+            PauseReason::MarginNotChecked => "margin_not_checked",
             PauseReason::SignalsMissing => "signals_missing",
+            PauseReason::PositionsChecked => "positions_checked",
+            PauseReason::Modifying => "modifying",
         }
     }
 }
@@ -99,7 +110,7 @@ pub enum Hedge {
 }
 
 impl Hedge {
-    const fn is_held(self) -> bool {
+    pub const fn is_held(self) -> bool {
         matches!(self, Hedge::Held { .. })
     }
 
@@ -124,6 +135,12 @@ pub enum Attention {
     OrdersUnclear,
     /// A fill or a failure was reported that the run did not expect.
     UnexpectedReport,
+    /// Orders were out when the app stopped, so what they did is not known (brief ALG-8 G1, PICK 30).
+    OrdersOutAtRestart,
+    /// The run's record and what the paper ledger holds for it differ (brief ALG-8 G1, G2; plan safety rules 6, 15).
+    RecordNotMatched,
+    /// A paper line still open at 15:30 on its expiry day was settled at its intrinsic value (brief ALG-8 D8, PICK 17).
+    SettledAtExpiry,
 }
 
 impl Attention {
@@ -134,6 +151,9 @@ impl Attention {
             Attention::HedgeNotConfirmed => "hedge_not_confirmed",
             Attention::OrdersUnclear => "orders_unclear",
             Attention::UnexpectedReport => "unexpected_report",
+            Attention::OrdersOutAtRestart => "orders_out_at_restart",
+            Attention::RecordNotMatched => "record_not_matched",
+            Attention::SettledAtExpiry => "settled_at_expiry",
         }
     }
 }
@@ -152,6 +172,9 @@ pub enum Step {
     BuyHedge(Direction),
     /// Sell the hedge held.
     SellHedge,
+    /// Square off whatever the paper ledger holds for the run, after the owner checked its positions (brief ALG-8 F4):
+    /// lines sold short are bought back first, then bought lines are sold.
+    CloseLeftovers,
 }
 
 impl Step {
@@ -162,13 +185,14 @@ impl Step {
             Step::CloseLoneLeg(_) => "close_lone_leg",
             Step::BuyHedge(_) => "buy_hedge",
             Step::SellHedge => "sell_hedge",
+            Step::CloseLeftovers => "close_leftovers",
         }
     }
 
     /// Whether the step only closes something. Closing steps still run when new orders are stopped or the run is
     /// paused or stopped.
     const fn only_closes(self) -> bool {
-        matches!(self, Step::CloseLegs(_) | Step::CloseLoneLeg(_) | Step::SellHedge)
+        matches!(self, Step::CloseLegs(_) | Step::CloseLoneLeg(_) | Step::SellHedge | Step::CloseLeftovers)
     }
 }
 
@@ -185,6 +209,8 @@ pub enum SquareOffReason {
     NewOrdersStopped,
     /// An entry's sell leg failed, so its bought leg is squared off (rule A7).
     LegFailed,
+    /// The owner's Modify squares the run off before its new settings are saved (flow answer 8).
+    Modify,
 }
 
 impl SquareOffReason {
@@ -197,6 +223,7 @@ impl SquareOffReason {
             SquareOffReason::ByOwner => "by_owner",
             SquareOffReason::NewOrdersStopped => "new_orders_stopped",
             SquareOffReason::LegFailed => "leg_failed",
+            SquareOffReason::Modify => "modify",
         }
     }
 }
@@ -250,11 +277,14 @@ pub enum OrderGate {
 }
 
 impl OrderGate {
-    const fn allows_hedge_buy(self) -> bool {
+    /// Whether a hedge buy may go out: always while new orders are allowed, and while stopped if the owner left it on.
+    pub const fn allows_hedge_buy(self) -> bool {
         matches!(self, OrderGate::Open | OrderGate::NewOrdersStopped { hedge_buy: TimedAction::StillRuns, .. })
     }
 
-    const fn allows_roll(self) -> bool {
+    /// Whether a roll may open its new legs: always while new orders are allowed, and while stopped if the owner left
+    /// it on.
+    pub const fn allows_roll(self) -> bool {
         matches!(self, OrderGate::Open | OrderGate::NewOrdersStopped { roll: TimedAction::StillRuns, .. })
     }
 }
@@ -262,11 +292,15 @@ impl OrderGate {
 /// What the broker confirmed for the current step: every order of it filled in full.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Filled {
-    LegsOpened { expiry: Date },
+    LegsOpened {
+        expiry: Date,
+    },
     LegsClosed,
     LoneLegClosed,
     HedgeBought,
     HedgeSold,
+    /// Every line the ledger held for the run is squared off (brief ALG-8 F4).
+    LeftoversClosed,
 }
 
 /// Why the current step did not complete.
@@ -361,6 +395,10 @@ pub enum NothingReason {
     /// The owner chose in the kill switch dialog that this timed action does not run.
     StoppedByOwnerChoice,
     NothingToStop,
+    /// Check positions is for a run that needs attention (brief ALG-8 F4).
+    NoAttentionNeeded,
+    /// A run starts again only after its Modify has squared it off.
+    NotModifying,
 }
 
 impl NothingReason {
@@ -379,6 +417,47 @@ impl NothingReason {
             NothingReason::NoOvernightHedge => "no_overnight_hedge",
             NothingReason::StoppedByOwnerChoice => "stopped_by_owner_choice",
             NothingReason::NothingToStop => "nothing_to_stop",
+            NothingReason::NoAttentionNeeded => "no_attention_needed",
+            NothingReason::NotModifying => "not_modifying",
+        }
+    }
+}
+
+/// Why the orders of an opening were not placed (Q-17, brief ALG-8 C4). Nothing was sent, so the run keeps what it
+/// holds; it is not paused, and its next message tries again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotPlacedReason {
+    /// No strike qualified within 10 seconds of checking on every price update, or the hedge had no spot price (rule
+    /// B5, Q-17).
+    PricesMissing,
+    /// The day's instrument list does not hold what the orders need: the instrument, the expiry, the contracts or a
+    /// usable lot size (addendum C.13).
+    ContractsMissing,
+}
+
+impl NotPlacedReason {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            NotPlacedReason::PricesMissing => "prices_missing",
+            NotPlacedReason::ContractsMissing => "contracts_missing",
+        }
+    }
+}
+
+/// Why the margin check before an opening refused it (safety rule 1; brief ALG-8 C6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MarginRefusal {
+    /// The margin needed is more than the margin available.
+    Short,
+    /// The calculator did not answer within 3 seconds, refused, or gave an answer the app does not understand.
+    NotChecked,
+}
+
+impl MarginRefusal {
+    pub const fn pause_reason(self) -> PauseReason {
+        match self {
+            MarginRefusal::Short => PauseReason::MarginShort,
+            MarginRefusal::NotChecked => PauseReason::MarginNotChecked,
         }
     }
 }
@@ -409,6 +488,15 @@ pub enum RunEvent {
     Stopped(StopReason),
     NeedsAttention(Attention),
     NothingToDo(NothingReason),
+    /// The orders of an opening could not be placed: nothing was sent and the run keeps what it holds (Q-17).
+    NotPlaced(NotPlacedReason),
+    /// The margin check before an opening refused it: nothing was sent, the run keeps what it holds and pauses (safety
+    /// rule 1; brief ALG-8 C6).
+    MarginRefused(MarginRefusal),
+    /// The owner took what the paper ledger holds as the run's record (brief ALG-8 F4).
+    PositionTaken,
+    /// The run starts again with its new settings after Modify squared it off (flow answer 8).
+    Restarted,
 }
 
 impl RunEvent {
@@ -430,6 +518,10 @@ impl RunEvent {
             RunEvent::Stopped(_) => "run.stopped",
             RunEvent::NeedsAttention(_) => "run.needs_attention",
             RunEvent::NothingToDo(_) => "run.nothing_to_do",
+            RunEvent::NotPlaced(_) => "run.not_placed",
+            RunEvent::MarginRefused(_) => "run.margin_refused",
+            RunEvent::PositionTaken => "run.position_taken",
+            RunEvent::Restarted => "run.restarted",
         }
     }
 
@@ -447,6 +539,8 @@ impl RunEvent {
             RunEvent::Stopped(reason) => Some(reason.as_str()),
             RunEvent::NeedsAttention(attention) => Some(attention.as_str()),
             RunEvent::NothingToDo(reason) => Some(reason.as_str()),
+            RunEvent::NotPlaced(reason) => Some(reason.as_str()),
+            RunEvent::MarginRefused(refusal) => Some(refusal.pause_reason().as_str()),
             _ => None,
         }
     }
@@ -460,6 +554,8 @@ impl RunEvent {
                 | RunEvent::Paused(PauseReason::SignalsMissing)
                 | RunEvent::Stopped(StopReason::MaxLoss)
                 | RunEvent::NeedsAttention(_)
+                | RunEvent::NotPlaced(_)
+                | RunEvent::MarginRefused(_)
                 | RunEvent::Started(Operation::SquareOff(SquareOffReason::SignalsMissing | SquareOffReason::MaxLoss))
         )
     }
@@ -499,6 +595,24 @@ pub struct Transition {
     pub run: Run,
     pub event: RunEvent,
     pub start: Option<Step>,
+}
+
+/// A run as saved (brief ALG-8 G3): every part of its state, so a restart starts from it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunSnapshot {
+    pub status: RunStatus,
+    pub legs: Legs,
+    pub hedge: Hedge,
+    pub work: Option<WorkSnapshot>,
+    pub attention: Option<Attention>,
+}
+
+/// The orders in progress as saved: what they are for, the step being carried out and the steps still to come.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkSnapshot {
+    pub operation: Operation,
+    pub current: Step,
+    pub next: Vec<Step>,
 }
 
 /// Orders in progress: the step being carried out and the steps still to come, in order.
@@ -647,6 +761,10 @@ impl Run {
                 run.hedge = Hedge::Held { protects, bought_on: moment.date };
             }
             (Step::SellHedge, Filled::HedgeSold) => run.hedge = Hedge::None,
+            (Step::CloseLeftovers, Filled::LeftoversClosed) => {
+                run.legs = Legs::None;
+                run.hedge = Hedge::None;
+            }
             _ => return self.needs_attention(Attention::UnexpectedReport),
         }
         run.advance(work, moment, hedge_settings, gate)
@@ -681,12 +799,15 @@ impl Run {
                 self.needs_attention(Attention::HedgeNotConfirmed)
             }
             (StepFailure::NotFilled(_), Step::OpenLegs(_)) => self.needs_attention(Attention::OrdersUnclear),
+            (StepFailure::NotFilled(_), Step::CloseLeftovers) => self.needs_attention(Attention::SquareOffNotConfirmed),
         }
     }
 
     /// The roll timer (rule C2): on expiry day from the roll time, a position still in the expiring contract is
     /// squared off and the same side is opened in the next expiry. It keeps working while the run is paused (A10).
-    /// The engine calls this at the roll time, at start-up and after orders finish, until the close.
+    /// The engine calls this at the roll time, at start-up and after orders finish, until the close. While the owner
+    /// has stopped the rolls with new orders (brief ALG-8 F5, PICK 39), the position is only squared off, so nothing is
+    /// left to expire; the next message after Allow new orders opens the side again.
     pub fn on_roll_time(&self, moment: &MarketMoment, roll_at: Time, gate: OrderGate) -> Transition {
         if let Some(reason) = self.reason_to_skip_timed_action() {
             return self.unchanged(RunEvent::NothingToDo(reason));
@@ -701,7 +822,9 @@ impl Run {
             return self.unchanged(RunEvent::NothingToDo(NothingReason::OrdersPending));
         }
         if !gate.allows_roll() {
-            return self.unchanged(RunEvent::NothingToDo(NothingReason::StoppedByOwnerChoice));
+            let steps = close_everything(Some(direction), self.hedge.was_bought_on(moment.date));
+            let operation = Operation::SquareOff(SquareOffReason::NewOrdersStopped);
+            return self.start(operation, steps, RunEvent::NothingToDo(NothingReason::NothingHeld));
         }
         let steps = vec![Step::CloseLegs(direction), Step::OpenLegs(direction)];
         self.start(Operation::Roll(direction), steps, RunEvent::NothingToDo(NothingReason::NothingHeld))
@@ -818,6 +941,137 @@ impl Run {
         Transition { run, event: RunEvent::Resumed, start: None }
     }
 
+    /// Q-17 (brief ALG-8 C4, D3, PICK 40): the orders of an opening (an entry, a reverse, a roll or a hedge buy) could
+    /// not be placed. The engine works out the strike, the contracts and the margin before it starts the operation, so
+    /// nothing was sent: the run keeps what it holds and alerts. It is not paused; its next message tries again.
+    pub fn on_opening_not_placed(&self, reason: NotPlacedReason) -> Transition {
+        self.unchanged(RunEvent::NotPlaced(reason))
+    }
+
+    /// Safety rule 1 (brief ALG-8 C6, PICK 11): the margin check before an opening found too little margin, or could
+    /// not be done. The engine checks before it starts the operation, so nothing was sent: the run keeps what it holds,
+    /// pauses and alerts. A stopped run stays stopped.
+    pub fn on_margin_refused(&self, refusal: MarginRefusal) -> Transition {
+        if self.work.is_some() {
+            return self.unchanged(RunEvent::NothingToDo(NothingReason::OrdersPending));
+        }
+        let mut run = self.clone();
+        if !matches!(run.status, RunStatus::Stopped(_)) {
+            run.status = RunStatus::Paused(refusal.pause_reason());
+        }
+        Transition { run, event: RunEvent::MarginRefused(refusal), start: None }
+    }
+
+    /// The engine cannot tell what the run holds (brief ALG-8 G1, G2 and D8): orders were out when the app stopped,
+    /// the record and the paper ledger differ, or a line was settled at expiry. The run opens nothing and acts on
+    /// nothing until the owner checks its positions (addendum C.13); work in progress is no longer followed.
+    pub fn on_cannot_tell(&self, attention: Attention) -> Transition {
+        self.needs_attention(attention)
+    }
+
+    /// Check positions (brief ALG-8 F4, PICK 27): the owner takes what the paper ledger holds for the run as its
+    /// record, either a whole position (both legs with the same strike, expiry and quantity, with or without a hedge)
+    /// or nothing; the engine checks which. The run then waits, paused, for Resume or Stop & square off, and its timers
+    /// work again. Only for a run that needs attention; a stopped run can only take nothing.
+    pub fn take_position(&self, legs: Legs, hedge: Hedge) -> Transition {
+        if self.attention.is_none() {
+            return self.unchanged(RunEvent::NothingToDo(NothingReason::NoAttentionNeeded));
+        }
+        let is_stopped = matches!(self.status, RunStatus::Stopped(_));
+        if is_stopped && (legs != Legs::None || hedge.is_held()) {
+            return self.unchanged(RunEvent::NothingToDo(NothingReason::RunStopped));
+        }
+        let mut run = self.clone();
+        run.legs = legs;
+        run.hedge = hedge;
+        run.work = None;
+        run.attention = None;
+        if !is_stopped {
+            run.status = RunStatus::Paused(PauseReason::PositionsChecked);
+        }
+        Transition { run, event: RunEvent::PositionTaken, start: None }
+    }
+
+    /// Check positions (brief ALG-8 F4, PICK 27): squares off whatever the paper ledger holds for the run. The run is
+    /// then flat and waits, paused, for Resume or Stop & square off (a stopped run stays stopped). Only for a run that
+    /// needs attention.
+    pub fn square_off_leftovers(&self) -> Transition {
+        if self.attention.is_none() {
+            return self.unchanged(RunEvent::NothingToDo(NothingReason::NoAttentionNeeded));
+        }
+        let mut run = self.clone();
+        run.work = None;
+        run.attention = None;
+        if !matches!(run.status, RunStatus::Stopped(_)) {
+            run.status = RunStatus::Paused(PauseReason::PositionsChecked);
+        }
+        let operation = Operation::SquareOff(SquareOffReason::ByOwner);
+        run.start(operation, vec![Step::CloseLeftovers], RunEvent::NothingToDo(NothingReason::NothingHeld))
+    }
+
+    /// Modify (flow answer 8; brief ALG-8 F2, PICK 26): no new orders for the run, and its legs and hedge are squared
+    /// off (orders in progress finish first). Once it holds nothing and no orders are out, the engine saves the new
+    /// settings and calls [`Run::restart`]. Refused while the run needs attention (its positions are checked first)
+    /// or is stopped.
+    pub fn modify(&self) -> Transition {
+        if matches!(self.status, RunStatus::Stopped(_)) {
+            return self.unchanged(RunEvent::NothingToDo(NothingReason::RunStopped));
+        }
+        if self.attention.is_some() {
+            return self.unchanged(RunEvent::NothingToDo(NothingReason::NeedsAttention));
+        }
+        let mut run = self.clone();
+        run.status = RunStatus::Paused(PauseReason::Modifying);
+        run.square_off_everything(SquareOffReason::Modify, RunEvent::Paused(PauseReason::Modifying))
+    }
+
+    /// Whether Modify has finished squaring the run off, so its new settings can be saved.
+    pub fn is_ready_to_restart(&self) -> bool {
+        self.status == RunStatus::Paused(PauseReason::Modifying)
+            && self.work.is_none()
+            && self.attention.is_none()
+            && self.legs == Legs::None
+            && !self.hedge.is_held()
+    }
+
+    /// The run starts again after Modify squared it off (flow answer 8): it follows messages and matches the next one,
+    /// as a new run does (the engine applies the start setting again, brief ALG-8 A6).
+    pub fn restart(&self) -> Transition {
+        if !self.is_ready_to_restart() {
+            return self.unchanged(RunEvent::NothingToDo(NothingReason::NotModifying));
+        }
+        let mut run = self.clone();
+        run.status = RunStatus::Following;
+        Transition { run, event: RunEvent::Restarted, start: None }
+    }
+
+    /// What the run holds and does, to save with every change (brief ALG-8 G3) and read back at start-up.
+    pub fn snapshot(&self) -> RunSnapshot {
+        RunSnapshot {
+            status: self.status,
+            legs: self.legs,
+            hedge: self.hedge,
+            work: self.work.as_ref().map(|work| WorkSnapshot {
+                operation: work.operation,
+                current: work.current,
+                next: work.next.clone(),
+            }),
+            attention: self.attention,
+        }
+    }
+
+    /// The run as saved. A run saved with orders out is read back as it was; the engine then decides what that means
+    /// (at start-up: it needs attention, brief ALG-8 G1).
+    pub fn restore(snapshot: RunSnapshot) -> Self {
+        Self {
+            status: snapshot.status,
+            legs: snapshot.legs,
+            hedge: snapshot.hedge,
+            work: snapshot.work.map(|work| Work { operation: work.operation, current: work.current, next: work.next }),
+            attention: snapshot.attention,
+        }
+    }
+
     /// New orders were just stopped (brief A11). Steps not yet started that would open something are dropped: new legs
     /// of a reverse, or of a roll when the owner stopped rolls, and a hedge buy when the owner stopped hedge buys. The
     /// step in progress finishes, because recalling half-sent orders could leave a lone leg.
@@ -876,16 +1130,22 @@ impl Run {
         if run.attention.is_some() {
             return Transition { run, event: RunEvent::Stopped(reason), start: None };
         }
+        run.square_off_everything(square_off, RunEvent::Stopped(reason))
+    }
+
+    /// Squares off everything the run holds, legs first, then the hedge. The step in progress finishes first; then
+    /// everything held after it is squared off.
+    fn square_off_everything(mut self, square_off: SquareOffReason, event: RunEvent) -> Transition {
         let operation = Operation::SquareOff(square_off);
-        if let Some(work) = run.work.as_mut() {
-            // The step in progress finishes; then everything held after it is squared off.
-            let (legs_after, hedge_after) = holdings_after(work.current, run.legs.direction(), run.hedge.is_held());
+        if let Some(work) = self.work.as_mut() {
+            let (legs_after, hedge_after) = holdings_after(work.current, self.legs.direction(), self.hedge.is_held());
             work.operation = operation;
             work.next = close_everything(legs_after, hedge_after);
-            return Transition { run, event: RunEvent::Stopped(reason), start: None };
+            return Transition { run: self, event, start: None };
         }
-        let steps = close_everything(run.legs.direction(), run.hedge.is_held());
-        run.start(operation, steps, RunEvent::Stopped(reason))
+        // With nothing to square off, the status change alone is the transition.
+        let steps = close_everything(self.legs.direction(), self.hedge.is_held());
+        self.start(operation, steps, event)
     }
 
     /// After a step filled: the next step, or a hedge buy that has fallen due, or the end of the operation.
@@ -922,6 +1182,7 @@ impl Run {
             Step::CloseLoneLeg(_) => true,
             Step::BuyHedge(direction) => !self.hedge.is_held() && self.legs.direction() == Some(direction),
             Step::SellHedge => self.hedge.is_held(),
+            Step::CloseLeftovers => true,
         }
     }
 
@@ -996,8 +1257,12 @@ fn holdings_after(step: Step, legs: Option<Direction>, hedge_held: bool) -> (Opt
         Step::CloseLegs(_) | Step::CloseLoneLeg(_) => (None, hedge_held),
         Step::BuyHedge(_) => (legs, true),
         Step::SellHedge => (legs, false),
+        Step::CloseLeftovers => (None, false),
     }
 }
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod tests_alg8;

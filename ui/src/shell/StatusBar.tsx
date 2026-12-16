@@ -1,15 +1,16 @@
 // Status bar: the latest event on the left (the newest alert, Market Data event, broker session event, read at the
 // broker, that is a margin read or a failed refresh, or alert address event, such as a certificate got; one that needs
 // attention in its colour, such as a rejected alert or a refused certificate in red); the IST date and clock and "About
-// this copy" (i) on the right. While the database is lost,
+// this copy" (i) on the right, after the strategy runs' next timed action (brief ALG-8). While the database is lost,
 // the left side says since when (decision 0023, pick 7). Shown or hidden from the app menu.
-import { useEffect, useState } from 'react'
 import { CircleXIcon, InfoIcon, TriangleAlertIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
 import { sessionLine } from '@/components/app/accountWords'
 import { withRenewalFailing } from '@/components/app/alertWords'
 import { brokerReadLine } from '@/components/app/brokerWords'
+import { nextActionWords } from '@/components/app/runWords'
+import { useNow } from '@/hooks/use-now'
 import { useAccountsLog } from '@/lib/engine/accounts'
 import { useAlertAddressStatus } from '@/lib/engine/alertAddress'
 import { useLatestBrokerRead } from '@/lib/engine/broker'
@@ -17,21 +18,13 @@ import { useAppState } from '@/lib/engine/app'
 import { useDashboard } from '@/lib/engine/dashboard'
 import { useHealth } from '@/lib/engine/health'
 import { useMarketDataLog } from '@/lib/engine/marketData'
+import { useRuns } from '@/lib/engine/runs'
 import { logLine } from '@/components/app/marketWords'
 import { decisionRef, eventLine } from '@/lib/engine/words'
-import { fmtClock, fmtDay, toMs } from '@/lib/format'
+import { fmtClock, fmtDay, istDay, toMs } from '@/lib/format'
 import { shell, useShell } from '@/lib/shellState'
 import { cn } from '@/lib/utils'
 import { ABOUT_NOTE, AboutDetails } from './About'
-
-function useNow(everyMs: number) {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), everyMs)
-    return () => clearInterval(id)
-  }, [everyMs])
-  return now
-}
 
 /** The newest of the latest alert, Market Data event, broker session event, read at the broker and alert address event. */
 type Latest = { at: string; text: string; tone?: 'warn' | 'bad'; ref?: string }
@@ -98,6 +91,19 @@ function LatestEvent() {
   )
 }
 
+/** The soonest timed action of any run (brief ALG-8 screens: "Next 13:30 roll NIFTY ADC TF #1"). */
+function NextAction({ today }: { today: string }) {
+  const next = useRuns((p) => p.schedule[0] ?? null).data ?? null
+  if (!next) return null
+  return (
+    <>
+      <span className="text-muted-foreground">Next</span>
+      <span className={cn(next.waits && 'text-warning')}>{nextActionWords(next, today)}</span>
+      <span className="mx-1 h-4 w-px bg-sidebar-border" aria-hidden="true" />
+    </>
+  )
+}
+
 export function StatusBar() {
   const now = useNow(1000)
   const { overlay } = useShell()
@@ -109,6 +115,7 @@ export function StatusBar() {
     >
       <LatestEvent />
       <div className="ml-auto flex items-center gap-2">
+        <NextAction today={istDay(now) ?? ''} />
         <span>{fmtDay(now)}</span>
         <span className="font-mono">{fmtClock(now)}</span>
         <Popover open={overlay === 'about'} onOpenChange={(o) => (o ? shell.open('about') : shell.close())}>

@@ -3,10 +3,13 @@
 Desktop app that follows TradingView strategy signals and trades synthetic futures on
 NSE/BSE F&O through the XTS broker API, with paper trading first.
 
-Status: walking skeleton (ALG-3). The app starts, checks its settings, log folder, database
-and alert receiver, receives TradingView-style alerts on 127.0.0.1, stores each one with its
-decision and audit trail, and shows them live on the Dashboard. There are no strategy runs,
-broker connections or orders yet, so every accepted alert ends in "No action".
+Status: features are built bottom to top (decision 0026): the walking skeleton (ALG-3), the
+trading rules (ALG-4), Market Data with the daily instrument list and trading calendar (ALG-5),
+client accounts with the daily broker login (ALG-6), strategies with their alert rows and the
+alert address on your domain (ALG-7), and strategy runs on paper (ALG-8 part 8a): each run
+follows one strategy's TradingView alerts on one instrument for one client account, and its
+orders fill in that account's paper ledger at live prices. Nothing in the app sends, changes or
+cancels an order at the broker: live trading comes with its own brief.
 
 Project rules and memory: `.agent/README.txt`. Decisions: `docs/decisions/`.
 
@@ -21,6 +24,7 @@ Project rules and memory: `.agent/README.txt`. Decisions: `docs/decisions/`.
 | Tauri system libraries | see [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) | the window: WebKitGTK 4.1 on Linux, WebView2 on Windows |
 | cargo-deny, gitleaks | 0.22, 8.30 | `just check` |
 | tauri-driver, WebKitWebDriver | 2.2 (`cargo install tauri-driver --locked`), see [WebDriver](https://v2.tauri.app/develop/tests/webdriver/) | `just e2e` only |
+| libayatana-appindicator3, libdbus-1 | the system's (Debian and Ubuntu: `libayatana-appindicator3-dev`, `libdbus-1-dev`) | Linux only: the tray icon (LGPL library, loaded at run time) and the check that the desktop shows tray icons |
 
 On Windows, set `PG_BIN` to the PostgreSQL 18 `bin` folder if it is not on PATH. The
 end-to-end test on Windows needs Microsoft Edge Driver of the same version as Edge.
@@ -48,6 +52,14 @@ set `key_store = "memory"` under `[market_data]`, `[accounts]`, `[strategies]` a
 `[alert_address]` in `.dev/settings.toml` (the keys, codes, certificate keys and the day's
 session are then forgotten when the app stops).
 
+Strategy runs trade on paper: set the client account's paper money under Testing > Paper
+trading, then start a run under Trading > New strategy run (Ctrl+9) and follow it on Running
+strategies (Ctrl+8). A paper run needs Market Data and the account's login for today (the
+broker's margin calculator is asked before anything opens); in market hours (09:15 to 15:30
+IST on a trading day) `just send-alert --strategy "ADC TF" --secret` makes it trade on the
+pretend XTS's prices, which also answers the margin calculator with made-up figures. Closing the
+window keeps the app running in the tray; Quit there asks first while a run is not stopped.
+
 The alert receiver on this PC listens on 127.0.0.1:8442 (`just send-alert` sends there).
 TradingView itself sends to the alert address on your own domain, set up under Connections >
 TradingView alerts (Ctrl+7): the app gets its HTTPS certificate from Let's Encrypt. To try it
@@ -72,8 +84,10 @@ folder named in `brand/brand.json` (Linux `~/.local/share/<folder>`, Windows
                     # sees live prices on the Market Data screen and the header, runs Check now,
                     # adds a client account that logs in through the login window and
                     # shows its margin, order book and positions on Interactive API, adds a
-                    # strategy with an alert and sees messages counted on its row, and sets
-                    # up the alert address with a certificate from the pretend authority
+                    # strategy with an alert and sees messages counted on its row, sets
+                    # up the alert address with a certificate from the pretend authority, and
+                    # starts a paper run that holds both legs after a Long message (in market
+                    # hours on a trading day), then stops new orders and squares off everything
     just check      # everything before a commit: format, lint, types, tests, build,
                     # licence and advisory checks, secret scan
 
@@ -87,14 +101,15 @@ There is no hosted CI (decision 0014): run `just check` before every commit.
                      certificate), strategies and their alert rows, decisions, audit, Market
                      Data, daily instrument list, trading calendar (calendar/<year>.toml),
                      client accounts, the daily broker login and the broker's margin, order
-                     book and positions (read-only)
-    src-tauri        desktop shell: window, start-up checks, the broker's login window, commands
-                     for the UI
+                     book and positions (read-only), strategy runs on paper (runs/: the runs
+                     service, timers, cards; brokers/paper.rs: the paper ledger's fills)
+    src-tauri        desktop shell: window, tray, start-up checks, the broker's login window,
+                     commands for the UI
     ui               Vite + React + shadcn (Base UI) screens, ported from PrimeRMS ui-new
     scripts/devtool  the Rust tool behind the just commands
     tests/scenarios  whole trading days replayed through the rules (scenario suite)
-    tests/fake-xts   pretend XTS (Market Data, Interactive login and book; no order calls) for
-                     development and tests
+    tests/fake-xts   pretend XTS (Market Data, Interactive login and book, the margin calculator;
+                     no order calls) for development and tests
     tests/fake-acme  pretend certificate authority (ACME with the TLS-ALPN-01 check) for
                      development and tests
     brand            product name and logo: the only place the visible brand lives

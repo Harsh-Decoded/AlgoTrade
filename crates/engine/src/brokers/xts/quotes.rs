@@ -24,6 +24,10 @@ pub struct Touchline {
     pub updated_at: Option<Timestamp>,
     /// The previous close, for the change shown next to a price.
     pub close: Option<Decimal>,
+    /// The best bid (`BidInfo`), when the message has a price on that side (brief ALG-8 C7: a paper sell fills here).
+    pub bid: Option<Decimal>,
+    /// The best ask (`AskInfo`), when the message has a price on that side (a paper buy fills here).
+    pub ask: Option<Decimal>,
 }
 
 /// XTS times are whole seconds since 1980-01-01 00:00:00 IST (worked out from the documents' examples: RELIANCE's
@@ -63,7 +67,15 @@ pub fn read_touchline(message: &Value) -> Result<Touchline, String> {
         last_traded_at: number(touchline, "LastTradedTime").and_then(xts_time),
         updated_at: updated_at.and_then(xts_time),
         close: decimal(touchline, "Close").filter(|close| !close.is_zero()),
+        bid: best_price(touchline, "BidInfo"),
+        ask: best_price(touchline, "AskInfo"),
     })
+}
+
+/// The price of the touchline's `BidInfo` or `AskInfo` (Market Data document, message 1501 and the 1502 example). A
+/// price of zero is the documents' way of saying nobody bids or asks, so it counts as none.
+fn best_price(touchline: &Value, side: &str) -> Option<Decimal> {
+    touchline.get(side).and_then(|info| decimal(info, "Price")).filter(|price| *price > Decimal::ZERO)
 }
 
 /// The quotes of an answer's `listQuotes`: a list of texts or objects, or a single object.
@@ -124,6 +136,27 @@ mod tests {
         assert_eq!(touchline.close, Some(dec!(1696.8)));
         assert_eq!(touchline.last_traded_at, xts_time(1453476469));
         assert_eq!(touchline.updated_at, xts_time(1453476469));
+    }
+
+    #[test]
+    fn alg8_c7_reads_the_best_bid_and_ask_and_takes_a_zero_price_as_none() {
+        // The documents' subscription answer (flat shape, as text) and quote answer (nested): BidInfo and AskInfo.
+        let flat = Value::String(
+            r#"{"MessageCode":1501,"ExchangeSegment":1,"ExchangeInstrumentID":"22","LastTradedPrice":1723,"LastUpdateTime":1453476469,"AskInfo":{"Size":1,"Price":1723.5,"TotalOrders":1},"BidInfo":{"Size":271,"Price":1723,"TotalOrders":3}}"#
+                .to_owned(),
+        );
+        let touchline = read_touchline(&flat).unwrap();
+        assert_eq!((touchline.bid, touchline.ask), (Some(dec!(1723)), Some(dec!(1723.5))));
+        let nested = json!({
+            "MessageCode": 1502, "ExchangeSegment": 1, "ExchangeInstrumentID": 2885, "ExchangeTimeStamp": 1205682353,
+            "Touchline": { "BidInfo": { "Size": 0, "Price": 0 }, "AskInfo": { "Size": 14916, "Price": 900.05 },
+                           "LastTradedPrice": 900.05, "LastUpdateTime": 1205682353 }
+        });
+        let touchline = read_touchline(&nested).unwrap();
+        assert_eq!((touchline.bid, touchline.ask), (None, Some(dec!(900.05))), "nobody bids: price 0");
+        let without = json!({ "ExchangeSegment": 2, "ExchangeInstrumentID": 48225, "LastTradedPrice": 136.45 });
+        let touchline = read_touchline(&without).unwrap();
+        assert_eq!((touchline.bid, touchline.ask), (None, None));
     }
 
     #[test]

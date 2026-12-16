@@ -28,3 +28,50 @@ Loading, Database down. At 1366 x 768 and 1920 x 1080, dated Tue 15 Dec 2026, a 
 (next expiry Tue 22 Dec), client account CLIENT-04 on paper. All data in them is fake (runs NIFTY
 ADC TF #1, NIFTY EMA Band #1, BANKNIFTY EMA Band #1, SENSEX ADC TF #1; made-up prices, times and
 decision numbers; every P&L figure is worked out from the prices shown, in whole lots).
+
+BUILT SCREEN COMPARED WITH THIS PREVIEW
+Part 8a (2026-12-15) built every state and dialog of both preview files. Compared at 1366 x 768 and 1920 x 1080 with a debug build
+of the app on a throwaway database, the in-memory key store and the pretend XTS, the app's clock
+moved to Tue 15 Dec 2026 from 11:10 IST (an expiry day), client account CLIENT-04 on paper, the
+strategies' messages sent to the app's own receiver (screenshots and 42 preview-above-built
+pairs with the ALG-8a report). The figures, times and decision numbers are the pretend XTS's and
+the screenshot run's; every message of that run carries the same "since" price (24,180.55), so
+the Signal card shows it for each run.
+States reached the real way: "Waiting for prices" and "No prices at 10 s" by the pretend XTS
+sending only spot prices for a minute, so no option had traded in the last 60 seconds; "Paused:
+margin short" by a run of 1,000 lots; "Signals late" by a strategy going quiet past its alert
+time; "P&L unknown" by Market Data muted; "Waiting for login" by ending the broker session;
+"Stopped" by Stop & square off; "Database down" by stopping the database. Not shot, and checked
+by UI tests instead: Needs attention with Check positions (RunningView.test.tsx, runWords.test.ts;
+the flow end to end in runs_service.rs g1_f4_...), Loading, and the tray menu (a desktop tray is
+not available in the container; src-tauri tray.rs k1_k2_... and the e2e journey's Stop new
+orders). They match the preview, with these differences:
+- Text is a little larger than the preview's 13 px, as on every built screen (K-31), so a few
+  lines wrap.
+- Banners say the same facts in more general words: they do not name the candle, the
+  calculator's lots and contract ("Margin ₹... needed, ₹... available, ₹... missing. The margin
+  a trade needs is more than the paper ledger has available, so no order was sent. Add paper
+  money or lower the lots with Modify, then Resume: the next message is matched."). "No prices
+  at 10 s" says "Not done at 11:15:10: no fresh prices within 10 seconds" (preview: "Reverse
+  not done: no fresh prices by 09:15:10"), and the light beside the name says "Holds Short ·
+  change not made: no fresh prices" (preview: "Holds Long · reverse not done"). The waiting for
+  fills banner does not name the order it waits for.
+- The Scheduled card lists the timed actions of the run's settings (09:15 kept message, 09:16
+  hedge sale, 13:30 roll, 15:15 hedge buy); it does not list the fill check ("09:15:14.260 Fill
+  check of the CE sale") or "Next message: the reverse is tried again". A due action that waits
+  (rule D7) shows "Waiting" in place of its time.
+- The event log shows an operation's own lines ("Entering Long" with the margin check, "Holds
+  Long" with each leg's lots, orders and price); it has no separate message line and no "Strike
+  ... chosen" line for a message that started an operation. The strike's table is kept with the
+  order intent (addendum D.4) for the records screens of part 8b.
+- A run holding nothing says "Holds nothing." without when it was last squared off.
+- The header's TradingView light is grey ("This PC only") because the screenshot run's messages
+  come from this PC: the alert address needs the owner's domain (K-32).
+Fixed after the comparison: a stopped run's name is followed by when it stopped and why
+("Stopped Thu 10 Dec 14:22:06 · max loss reached"); "Max loss used" keeps its label on one line
+and its figures in the preview's font. Fixed before the last screenshot run: the light words in
+the preview's form ("Paused · margin short", "Paused by you", "Holds Long · signals late",
+"Entering Long · waiting for fills"), the banner's pause time, Holds with the entry spot, the
+hedge's expiry in the schedule, the roll named after the expiry it rolls to and shown from the
+day the legs are entered, max loss used as "₹0 of ₹5,00,000", an empty schedule saying "Nothing
+scheduled: it holds nothing", and Quit naming the runs that hold positions.

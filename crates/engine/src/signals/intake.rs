@@ -16,13 +16,13 @@ use tokio::sync::{mpsc, watch};
 use uuid::Uuid;
 
 use super::body::{self, Claimed, MAX_BODY_BYTES, ReadBody};
-use super::decisions::DecisionJob;
 use super::store::{self, Attribution, Checked, Message};
 use super::strategies::{BookEntry, SecretCode, StrategyBook};
 use crate::events::{EngineEvent, EventBus, NoticeLink};
 use crate::market_data::words::ist_time;
 use crate::platform::config::TradingMode;
 use crate::problem::Problem;
+use crate::runs::MessageFacts;
 
 /// One request as it arrived.
 #[derive(Debug, Clone)]
@@ -56,7 +56,8 @@ pub struct IntakeContext {
     pub strategies: watch::Receiver<Arc<StrategyBook>>,
     pub mode: TradingMode,
     pub bus: EventBus,
-    pub decisions: mpsc::Sender<DecisionJob>,
+    /// The decision worker's queue (decision 0012: reply first, decide after).
+    pub decisions: mpsc::Sender<MessageFacts>,
     pub notices: Arc<Mutex<NoticeGates>>,
 }
 
@@ -188,9 +189,20 @@ pub async fn receive(ctx: &IntakeContext, arrival: &Arrival, request: Body) -> R
                 "Alert accepted"
             );
             ctx.bus.publish(EngineEvent::Receipt { row });
-            let job = DecisionJob { alert_id, decision_id, trace_id: arrival.trace_id, received: arrival.started };
-            if let Err(e) = ctx.decisions.try_send(job) {
-                // The alert is stored; it waits without a decision. Restart recovery comes with the runs brief.
+            let message = MessageFacts {
+                alert_id,
+                decision_id,
+                trace_id: arrival.trace_id,
+                alert_row_id,
+                side: alert.side,
+                side_since: alert.side_since,
+                side_since_price: alert.side_since_price,
+                candle_time: alert.candle_time,
+                received_at: arrival.received_at,
+                received: arrival.started,
+            };
+            if let Err(e) = ctx.decisions.try_send(message) {
+                // The alert is stored; it waits without a decision until the next start-up (brief ALG-8 B7).
                 tracing::error!(event = "decision.not_queued", decision_id, error = %e, "The decision worker cannot take the alert");
             }
             version_notice(ctx, arrival, entry, &alert);

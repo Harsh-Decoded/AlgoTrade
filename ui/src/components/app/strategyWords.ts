@@ -180,7 +180,7 @@ export function todayDetail(row: AlertRowView): string {
 /** A quiet row's hint under the alerts (rule D4): when the last message came and which candle has had none since. */
 export function quietHint(s: StrategyView, row: AlertRowView): string | null {
   if (row.light.state !== 'quiet') return null
-  const after = 'TradingView’s alert log shows whether that alert fired. From step 5, the runs’ missing-signal watch acts on this.'
+  const after = 'TradingView’s alert log shows whether that alert fired. The missing-signal watch of each run on it acts on this.'
   const since = row.light.last_today
   if (!since || !row.last) return `${row.instrument}: no accepted message since the market opened. ${after}`
   const next = toMs(row.last.candle_time) + s.candle_minutes * MINUTE_MS

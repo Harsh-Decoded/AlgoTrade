@@ -11,13 +11,14 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::body::{Claimed, ReadBody};
-use super::decisions::DecisionJob;
 use super::intake::{Arrival, ignored_event};
 use super::strategies::BookEntry;
 use crate::audit::{self, Actor, AuditEntry};
 use crate::clock::start_of_market_day;
+use crate::dashboard::run_decision_lines;
 use crate::events::{DecisionSummary, Outcome, ReceiptRow};
 use crate::platform::config::TradingMode;
+use crate::runs::MessageFacts;
 
 /// The strategy and alert row a request claimed (rule C1), so the Strategies screen counts it on its row. Both are
 /// empty when the claimed name is no strategy's.
@@ -318,7 +319,7 @@ fn audit_entry(
 /// so a repeated job changes nothing (standard 4.17).
 pub(super) async fn record_decision(
     pool: &PgPool,
-    job: &DecisionJob,
+    job: &MessageFacts,
     decision: Decision,
     decided_at: Timestamp,
     latency_us: i64,
@@ -355,11 +356,13 @@ pub(super) async fn record_decision(
         details: json!({ "action": decision.action(), "reason": decision.reason(), "latency_us": latency_us }),
     };
     audit::record(&mut tx, &entry).await?;
+    let runs = run_decision_lines(&mut *tx, &[job.decision_id]).await?.remove(&job.decision_id).unwrap_or_default();
     tx.commit().await?;
     Ok(Some(DecisionSummary {
         action: decision.action().to_owned(),
         reason: decision.reason().to_owned(),
         decided_at,
         latency_us,
+        runs,
     }))
 }

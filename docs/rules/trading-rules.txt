@@ -10,6 +10,8 @@ Sections M and N: feature ALG-6 parts 6a (client accounts and the daily broker l
 Sections O and P: feature ALG-7 parts 7a (strategies and the alert mapping) and 7b (the alert
 address on the owner's domain and the Received list). Brief:
 .agent/briefs/ALG-7_STRATEGIES_ALERT_MAPPING.txt. Decisions 0029 and 0030.
+Section Q: feature ALG-8 part 8a (strategy runs on paper). Brief:
+.agent/briefs/ALG-8_STRATEGY_RUNS_PAPER_TRADING.txt. Decision 0031.
 Updated: 2026-12-15
 
 How to read this file
@@ -898,6 +900,307 @@ P. THE ALERT ADDRESS ON YOUR DOMAIN AND THE RECEIVED LIST (ALG-7 part 7b; addend
       service: reads_a_busy_day_a_page_at_a_time
       UI: TradingView alerts: Received (five tests); the Received tab's words (rules C1-C10, E4)
 
+Q. STRATEGY RUNS ON PAPER (ALG-8 part 8a; addendum B.1: the side-matching rule, the run state
+   machine, order building and placement, strike and expiry choice, the roll, the hedge, risk
+   controls, the position match and restart recovery, paper and live; rules A-K of the brief;
+   decision 0031)
+  Where the tests are: domain decision::, expiry::, instruments::window::, paper::,
+  run_settings:: and start:: unit tests and crates/domain/src/run/tests_alg8.rs (run::tests::);
+  engine runs::fills::, ::ledger::, ::owner::, ::plan::, ::record::, ::settings::, ::timers::,
+  ::view::, ::words::, brokers::paper::, brokers::xts::margin::, brokers::xts::quotes:: and
+  market_data::plan:: unit tests; service: crates/engine/tests/runs_service.rs (the runs service
+  on paper against the pretend XTS); paper day: crates/engine/tests/paper_days.rs (the plan's
+  worked examples and its sample expiry week through the whole engine on paper, addendum G.2, G.4,
+  G.5); desktop tray::tests; UI: runWords.test.ts, dashboardWords.test.ts, runFields.test.ts,
+  setupWords.test.ts, RunningView.test.tsx, NewRunView.test.tsx, PaperView.test.tsx,
+  DashboardView.test.tsx; end-to-end: ui/e2e/app.e2e.mjs ("Strategy runs on paper: paper money
+  set, a DEMO run on NIFTY holds both legs after a Long message, then Stop new orders and Square
+  off everything"), run in market hours on a shifted clock.
+  Not provable here: the owner's first paper days on his PC with the real XTS (the margin
+  calculator's real answers, K-24; brief TEST PLAN), and paper trading through two expiries
+  before any live run (addendum B.2, G.6).
+  A1  A run is one strategy on one instrument for one client account, with its own quantity; each
+      run trades only its own lots [plan p.3, p.11, p.16, p.23; decision 1].
+      service: a1_b1_one_message_reaches_two_runs_of_the_strategy_and_each_trades_its_own_lots_...
+  A2  Settings in the plan's order with its defaults (10 lots, start On, the strategy's watch
+      times, hedge On at 3% bought 15:15 sold 09:16, roll 13:30) [plan p.23; addendum C.12].
+      engine runs::settings::tests::a2_the_plans_settings_pass
+      UI: NewRunView ("ready: the settings in the plan's order with its defaults ...")
+  A3  Mode: Paper only; Live shows on the form and cannot be picked [decided: live later].
+      UI: NewRunView ("ready ..."); service: c7_... (the run's mode is paper)
+  A4  Quantity 1 to 1,000 whole lots; units = lots x today's lot size, split per C1 [PICK 1].
+      domain run_settings::tests::pick_1_quantity_is_1_to_1000_whole_lots
+      engine runs::settings::tests::a4_to_a10_each_wrong_field_is_answered_next_to_it
+      engine runs::plan::tests::a4_c1_the_quantity_says_units_and_child_orders
+      UI: runFields ("whole lots from 1 to 1,000, typed with or without grouping")
+  A5  Max loss: empty (no limit) or whole rupees above zero [PICK 2].
+      domain run_settings::tests::pick_2_max_loss_is_empty_or_whole_rupees_above_zero
+      engine runs::settings::tests::a5_an_empty_max_loss_is_no_limit_and_a8_the_hedge_is_bought_...
+  A6  The start setting: On enters the current side at once; Off waits for a side that begins
+      after the start [plan p.23, decision 6; K-12; PICK 3].
+      domain start::tests::a6_with_the_start_setting_on_the_first_side_is_entered_at_once
+      domain start::tests::a6_pick_3_with_the_start_setting_off_a_side_that_began_before_the_...
+      domain start::tests::pick_3_a_side_counts_as_begun_when_its_side_since_candle_ends
+  A7  Missing-signal times start from the strategy's and can be changed per run [plan p.10, p.23].
+      engine runs::plan::tests::a7_the_next_message_is_due_a_second_after_the_candle_under_way_ends
+      UI: runFields ("the missing-signal alert comes after more than one candle ...")
+  A8  Hedge On or Off, 0.5% to 10% with one decimal, bought after it is sold, inside the session
+      [plan p.17, p.23, decision 4; PICK 4].
+      domain run_settings::tests::pick_4_hedge_distance_is_half_to_ten_percent_with_one_decimal
+      domain run_settings::tests::pick_4_timed_actions_are_whole_minutes_from_09_16_to_15_29_and_...
+  A9  Strategy and instrument: an active strategy with an alert row for a picked instrument
+      [plan p.23; PICK 5]. UI: NewRunView ("offers the active strategies with an alert row ...")
+  A10 Label: 1 to 40 plain characters, unique whatever the letter case; suggested with the first
+      free number [PICK 6].
+      domain run_settings::tests::pick_6_a_label_is_1_to_40_plain_characters_and_its_letter_case_...
+      domain run_settings::tests::pick_6_the_suggested_label_takes_the_first_free_number
+  A11 A paper run needs Market Data with today's list and the account's broker login for today; it
+      may start without them and then waits, sending nothing, and says what for [flow answer 3;
+      ALG-6 D3; PICK 7].
+      service: a11_a_run_without_todays_broker_login_sends_nothing_and_follows_again_once_logged_in
+      service: a11_a_broker_session_ended_in_market_hours_opens_nothing_and_the_run_waits_for_the_...
+      UI: runWords ("waiting for the broker login offers the login")
+  A12 A new run follows and holds nothing; its watch counts from the start. Started while the
+      market is closed it takes the last trading day's newest message as its first and matches it
+      at 09:15. Nothing is deleted; Start a copy opens the form filled from a stopped run [PICK 8].
+      paper day: a12_d1_a_run_started_before_the_open_takes_the_last_days_newest_message_and_...
+      paper day: plan_p8_the_app_starts_at_09_58_... (nothing held before the first message)
+      UI: RunningView ("a stopped run sits under its own heading ..."), NewRunView ("Start a copy
+      takes every setting of the stopped run but its label")
+  A13 Audit: run started (every setting), modified (before and after), paused, resumed, stopped,
+      squared off by you, positions checked; paper money set; new paper period [addendum D.3].
+      service: f1_... (run.paused, run.resumed), f2_... (run.modified with before and after)
+  B1  One message reaches every run of its strategy on its instrument; each decides on its own
+      under the message's decision number [plan p.7; addendum C.6, D.1].
+      domain decision::tests::b1_each_answer_of_a_run_to_a_message_is_a_run_decision
+      service: a1_b1_..., c7_... (alert, run decision and order intent share the decision number)
+  B2  Match the side: the same side does nothing; a different side opens, reverses or squares off
+      [plan p.8; rules A2]. paper day: plan_p8_... (39 + 34 + 14 repeated sides change nothing)
+      service: d3_an_opposite_message_squares_the_long_legs_off_then_opens_the_short_legs
+  B3  Held only once both legs are filled; messages while orders are out are ignored [plan p.9,
+      p.21 rule 13]. service: c7_... (nothing under way once both legs filled)
+      UI: runWords, RunningView ("never shows a position as held while its orders are out")
+  B4  A paused run's messages are logged "not followed: paused" [rules A10].
+      service: f1_a_paused_run_logs_its_messages_without_following_them_and_resume_matches_the_...
+  B5  A message while the market is closed is kept and matched at the next 09:15 [plan p.17].
+      paper day: sample_expiry_week_... (each 15:30 message kept, matched at 09:15 by the timer)
+      paper day: a12_d1_...
+  B6  While new orders are stopped: Flat still squares off; an opposite side only closes [Q-10].
+      service: b6_f5_f6_with_new_orders_stopped_an_opposite_message_only_closes_and_square_off_...
+  B7  A message left undecided because the app stopped is decided at the next start-up if still
+      newest and on time; a decision to trade that sent nothing is recorded "not placed" [K-2;
+      PICK 9]. domain decision::tests::b7_a_message_its_runs_decided_before_a_stop_is_summed_up_...
+      service: b7_a_decision_to_trade_that_sent_nothing_before_the_app_stopped_is_recorded_as_...
+      service (alert_intake.rs): shutdown_decides_what_is_queued_and_stops_without_waiting_out_...
+  B8  Each message's result on TradingView alerts > Received: Traded when any run sent orders,
+      with each run's decision under it [plan p.22].
+      domain decision::tests::b1_b8_the_alert_trades_when_any_run_starts_an_operation_on_it
+      domain decision::tests::b8_without_a_trade_the_alert_gives_the_runs_reason_or_says_they_...
+      service: c7_... (Traded, live and on reading again), c6_paper_money_too_small_...
+  C1  Orders in the plan's order: the Buy leg first and whole before the Sell leg; squaring off
+      buys back first; a leg above the freeze quantity goes in whole-lot children (77 lots of 65:
+      27, 27 and 23) [plan p.15, p.19-20 rules 2, 5, 7].
+      service: c1_a_quantity_above_the_freeze_quantity_goes_in_child_orders_the_whole_buy_leg_first
+      service: c7_..., d3_...; paper day: plan_p10_a_restart_at_11_05_... (27 + 27 + 23 lots)
+      engine runs::fills::tests::c1_a_legs_child_orders_make_one_line_with_each_orders_lots_and_...
+  C2  Expiry: the nearest, except on expiry day and the day before, when the next one; the hedge
+      uses a new trade's expiry. Unknown weekdays before the nearest expiry count as possible
+      holidays [plan p.16-18, decision 2; K-15; PICK 10].
+      domain expiry::tests::k15_pick_10_unknown_weekdays_before_the_nearest_expiry_count_as_...
+      paper day: sample_expiry_week_... (new legs and hedges use the next expiry from Monday)
+  C3  Strike: the smallest call and put price difference within 4% of ATM, both traded in the last
+      60 seconds; the whole table is stored with the order intent [plan p.15, decision 7; Q-8;
+      addendum D.4]. service: c7_..., d3_... (the intent's strike and table)
+  C4  No strike qualifies: the run tries on every price update for up to 10 seconds; then nothing
+      is opened or squared off, it keeps what it holds, alerts, and the next message tries again;
+      a roll that finds no strike tries again at the next message [Q-17; PICK 40].
+      run::tests::q17_an_opening_not_placed_for_want_of_prices_keeps_what_the_run_holds_alerts_and_...
+      service: c4_no_strike_qualifies_within_10_seconds_so_nothing_opens_an_alert_goes_and_the_...
+      UI: runWords ("waiting for fresh prices counts down the 10 seconds", "a change not made for
+      want of prices stays red until the next message")
+  C5  A reverse or a roll chooses the new strike and checks the margin before it squares off the
+      old legs, so it never stops halfway [plan p.15, p.19 rule 1].
+      run::tests::c5_a_reverse_refused_for_margin_after_15_15_keeps_todays_hedge_with_the_old_legs
+      service: d3_... (the margin the old legs free counts)
+  C6  Margin check before an entry, a reverse, a roll and a hedge buy: the broker's calculator for
+      what the step opens, against the paper ledger's available money (plus what the old legs
+      free). Short: nothing sent, the run pauses (Margin short) and says how much is missing; no
+      answer in 3 seconds, a refusal or an answer not understood: nothing sent, the run pauses
+      [plan p.19 rule 1, decision 5; PICK 11].
+      run::tests::c6_a_margin_refusal_before_an_opening_keeps_everything_pauses_and_alerts
+      run::tests::c6_a_stopped_run_stays_stopped_after_a_margin_refusal_and_orders_in_progress_...
+      domain paper::tests::c6_the_paper_margin_check_names_what_is_missing
+      engine brokers::xts::margin::tests::c6_the_request_puts_both_legs_in_one_portfolio_in_lots
+      engine brokers::xts::margin::tests::c6_reads_the_documents_answer (and two more c6_ tests)
+      service: c6_a_margin_check_the_calculator_refuses_places_nothing_and_pauses_the_run
+      service: c6_paper_money_too_small_places_nothing_pauses_the_run_and_says_how_much_is_missing
+      service: c6_a_margin_calculator_slower_than_3_seconds_places_nothing_and_pauses_the_run
+      service: c6_a_real_account_short_of_margin_does_not_stop_a_paper_run
+  C7  Paper fills: at once and in full at the best ask (buy) or best bid (sell) of a quote from the
+      last 60 seconds; otherwise at the first quote update with a price on that side; no charges
+      [Q-16; plan p.6, p.22; PICK 12].
+      domain paper::tests::q16_a_paper_buy_fills_at_the_best_ask_and_a_sell_at_the_best_bid
+      domain paper::tests::pick_12_no_fill_without_a_price_on_that_side_or_from_a_quote_older_...
+      engine brokers::xts::quotes::tests::alg8_c7_reads_the_best_bid_and_ask_and_takes_a_zero_...
+      service: c7_a_long_message_buys_the_call_at_the_ask_then_sells_the_put_at_the_bid_and_stop_...
+  C8  Fill check 10 seconds after sending: not filled, cancelled and sent once more; not filled
+      again, the leg has failed and the rules act (rules A7) [plan p.9, rules 4 and 5; PICK 13].
+      service: c8_a_buy_with_no_ask_is_sent_once_more_after_10_seconds_then_the_leg_fails_and_...
+  C9  Every paper order carries its run's number as its tag, its decision number, leg, child number,
+      price and latency, written before it is sent [addendum D.1, D.7; PICK 14].
+      service: a1_b1_... (each run's own number), c7_..., c1_...
+  C10 Every order and decision stores its latency from the message [standard 18.2; PICK 15]. The
+      500 ms target is measured on the owner's PC (not provable here).
+      service: c7_... (the decision's latency is stored)
+  D1  09:15: a run whose kept message differs from what it holds acts at 09:15:00, waiting for
+      fresh prices as in C4 [plan p.17; Q-17].
+      paper day: a12_d1_... (the entry priced and sent at 09:15:00)
+  D2  09:16: last night's hedge is sold, also while paused [plan p.17].
+      paper day: sample_expiry_week_... (09:16 hedge sale each morning)
+  D3  13:30 on expiry day: a position still in the expiring contract rolls to the next expiry,
+      same side and lots, strike chosen again [plan p.17-18].
+      paper day: sample_expiry_week_... (the roll's close and open at 13:30, the Scheduled card's
+      roll row from the day the legs are entered)
+  D4  15:15: a run holding a position buys its hedge, a PE about 3% below spot for a Long, a CE
+      about 3% above for a Short, same quantity; a reverse swaps it, Flat sells it [plan p.17].
+      service: d4_at_15_15_a_run_holding_long_buys_its_hedge_and_stop_sells_it_with_the_legs
+      paper day: sample_expiry_week_... (each night's hedge, on the next expiry from Monday)
+  D5  The missing-signal watch every second in market hours: late, red and an alert, position
+      kept; still missing, legs and hedge squared off and the run pauses; after a restart or a
+      resume it counts from then [plan p.10, p.21 rule 14, decision 19; PICK 16].
+      service: d5_signals_late_turn_the_light_red_then_the_legs_are_squared_off_and_the_run_pauses
+      paper day: plan_p10_signals_stop_at_13_02_red_at_13_03_30_green_at_13_05_and_nothing_is_...
+      paper day: plan_p10_a_restart_at_11_05_... (the watch counts from the start-up)
+  D6  Max loss every second on the latest prices: reached, everything is squared off, hedge
+      included, and the run stops [plan p.20 rule 8; PICK 16].
+      service: d6_max_loss_reached_squares_everything_off_and_stops_the_run
+  D7  A timed action due while the run waits (login, prices, orders out) runs as soon as it can,
+      until the close [rules H3].
+      paper day: d7_the_09_16_hedge_sale_due_before_the_days_login_runs_as_soon_as_the_owner_...
+      UI: dashboardWords ("an action that waits says so instead of a time")
+  D8  A paper line still open at 15:30 in a contract expiring that day is settled at its intrinsic
+      value and booked; the run then needs attention [reading; PICK 17].
+      domain paper::tests::d8_pick_17_intrinsic_value_at_expiry_never_goes_below_zero
+      run::tests::g1_g2_d8_a_run_that_cannot_tell_what_it_holds_needs_attention_and_drops_work_...
+  D9  Every timed action shows its exact time on the Scheduled card, the Dashboard and the status
+      bar [addendum F.6]. UI: runWords ("writes the missing-signal settings and the next timed
+      action"), dashboardWords ("today's schedule ..."), RunningView
+  E1  P&L before charges: a bought line (LTP - average) x units, a sold line the other way; a
+      closed line books its P&L [plan p.24; Q-9].
+      domain paper::tests::e1_a_bought_line_books_sell_minus_average_and_a_sold_line_average_...
+      domain paper::tests::a_fill_larger_than_the_open_units_opens_the_rest_the_other_way
+      engine brokers::paper::tests::e1_lines_are_worked_out_from_the_fills_per_run_and_contract
+      engine runs::ledger::tests::e1_e7_booked_profit_counts_per_run_and_per_period
+  E2  The open trade: everything booked since its entry plus its open P&L; a roll is not a new
+      trade [plan p.24, p.18; PICK 18].
+      paper day: sample_expiry_week_... (after the roll the trade keeps Friday's entry; its P&L
+      is the P&L since start)
+  E3  Points since entry: spot now minus spot at the entry's fill (a Short the other way), kept
+      through rolls [plan p.24; PICK 19].
+      domain paper::tests::e3_points_since_entry_count_the_way_the_position_gains
+      paper day: sample_expiry_week_... (the entry spot kept through the roll)
+  E4  Today's P&L: P&L since start now, minus at the last close [plan p.21; PICK 20].
+      domain paper::tests::e4_todays_profit_loss_is_the_change_since_the_last_close
+      UI: dashboardWords ("counts the runs not stopped and the runs stopped today ...")
+  E5  Max loss used: the loss since start against the limit, in rupees and as a bar [plan p.24].
+      UI: runWords ("max loss used ..."), RunningView
+  E6  P&L unknown while a held contract has no price or Market Data is down; nothing new opens
+      [PICK 21]. engine runs::ledger::tests::e6_open_profit_is_unknown_while_a_line_has_no_price
+      service: e6_market_data_down_makes_the_pnl_unknown_opens_nothing_and_the_next_message_...
+      UI: runWords ("adds amounts exactly, and an unknown one makes the sum unknown")
+  E7  The paper ledger, one per client account: paper money, booked, open, balance, blocked,
+      available [plan p.22; PICK 22].
+      domain paper::tests::e7_balance_is_money_booked_and_open_and_available_takes_off_the_...
+      UI: PaperView ("the ledger: paper money, booked and open P&L, balance, margin blocked ...")
+  E8  Margin blocked: the calculator's figure when each position opened, released when it closes
+      [PICK 23]. service: c7_... (blocked while held, zero after the stop)
+  E9  Paper money before the first paper run; a new paper period only while nothing is open
+      [PICK 24]. engine runs::owner::tests::e9_paper_money_is_whole_rupees_above_zero
+      service: e9_a_run_cannot_start_before_the_account_has_paper_money
+      UI: PaperView ("no paper money yet ..."), runFields ("paper money (rule E9)")
+  F1  Pause signals asks first; a paused run keeps its roll, hedge and max loss; Resume matches the
+      next message [plan p.24; PICK 25].
+      service: f1_a_paused_run_logs_its_messages_without_following_them_and_resume_matches_the_...
+  F2  Modify stops first: legs and hedge squared off, the new settings saved, the run follows again
+      [flow answer 8; PICK 26].
+      run::tests::f2_modify_squares_off_legs_and_hedge_then_the_run_restarts_following (and three
+      more f2_ tests); service: f2_modify_squares_off_first_saves_the_new_settings_and_the_run_...
+      UI: runFields ("Modify's list of changes ...")
+  F3  Stop & square off, set apart and confirmed: legs and hedge squared off, the run stops
+      [plan p.24; addendum F.4]. service: c7_..., d4_... (the hedge sold with the legs)
+  F4  Needs attention: why, an alert at once, timers off; Check positions takes a whole position
+      or nothing as the record [K-13; PICK 27].
+      run::tests::f4_check_positions_takes_a_whole_position_as_the_record_and_the_run_waits_paused_...
+      run::tests::f4_ (three more); engine runs::view::tests::f4_ (three tests)
+      service: g1_f4_orders_out_when_the_app_stopped_need_attention_and_check_positions_lets_the_...
+      UI: RunningView ("needs attention: red, with Check positions ...")
+  F5  Stop new orders in the header: nothing new opens; Flat and stops still square off; the
+      roll and the hedge buy as the owner chose [flow D2, answer 7; Q-10; PICK 28].
+      service: b6_f5_f6_...; UI: DashboardView, RunningView ("new orders stopped ...");
+      end-to-end: "Strategy runs on paper ..."
+  F6  Square off everything, from New orders stopped, confirmed, naming each run [PICK 29].
+      service: b6_f5_f6_...; end-to-end: "Strategy runs on paper ..."
+  F7  Every confirmation shows PAPER for each run [addendum F.1, F.4].
+      UI: runWords ("the confirmations (addendum F.4)")
+  G1  At start-up, before any message is acted on, each run's record is matched with the paper
+      ledger; orders out when the app stopped need attention [plan p.9, p.21 rule 15; PICK 30].
+      run::tests::g1_g2_d8_...; engine runs::record::tests::g1_a_record_that_cannot_be_read_says_why
+      engine runs::timers::tests::g1_contracts_missing_beside_held_legs_never_match
+      service: g1_a_restart_matches_the_record_with_the_paper_ledger_and_keeps_the_run_long
+      service: g1_f4_...; paper day: plan_p10_a_restart_at_11_05_...
+  G2  Every minute in market hours each run's record is matched with the paper ledger and the
+      result stored, matched or not [plan p.20 rule 6; addendum D.5; PICK 31].
+      engine runs::timers::tests::g2_a_long_with_its_hedge_matches_a_bought_call_a_sold_put_and_...
+      engine runs::timers::tests::g2_a_hedge_the_record_does_not_hold_is_a_mismatch_with_detail
+      paper day: plan_p10_a_restart_at_11_05_... (every match stored, the start-up's last)
+  G3  Each run's record (state, legs, hedge, the operation under way) is saved and reads back the
+      same [rules A3]. run::tests::g3_a_saved_run_reads_back_the_same_in_every_state
+      engine runs::record::tests::g3_a_record_with_work_in_progress_reads_back_as_it_was_saved
+      service: database_down_refuses_messages_and_sends_no_order_until_it_is_back
+  H1  The run's mode picks its order adapter; the rules know no paper or live; no order call
+      reaches the broker; the session serves the margin calculator only [addendum C.11, B.2].
+      service: c7_... (margin asked, order calls 0), c6_a_margin_check_...
+  H2  PAPER on every run, confirmation, screen, log line and audit entry [addendum F.1; standard
+      14.6]. UI: RunningView, NewRunView, PaperView; service: c7_... (mode paper)
+  I1  Each run: signal card, state in words, legs and hedge, P&L, max loss, schedule, event log
+      [addendum F.2]. UI: RunningView ("a run holding Long: its head, signal, money, schedule ...")
+  I2  Never held while pending: "Entering Long (waiting for fills)" [addendum F.7].
+      service: c8_... (the light while waiting); UI: runWords, RunningView
+  I3  The run's light, always with words: green following, amber paused by you, red after a
+      failure, late or needing attention [PICK 32].
+      service: c6_paper_money_too_small_..., d5_..., f1_..., c8_... (the light's words)
+      UI: runWords ("lights the watch ...")
+  I4  Indian digit grouping, the rupee sign, prices with 2 decimals, lots and units together, IST
+      [addendum F.5, F.6]. engine runs::words::tests::lots_are_worded_with_indian_grouping_and_...
+      UI: runWords ("amounts (addendum F.5)", "shows lots and units together", "times")
+  I5  The event log folds repeated same-side messages into one line [plan p.24; PICK 33].
+      engine runs::view::tests::i5_repeated_same_side_messages_fold_into_one_line
+  I6  Alerts in the app and on the desktop name the run, instrument and PAPER, once per reason
+      per run in 10 minutes [decided 0011; PICK 34].
+      service: i6_each_reason_alerts_once_per_run_in_10_minutes
+      paper day: plan_p10_signals_stop_... (the alert's title and words)
+  I7  Dashboard: the setup checklist until six steps are done, the strategy runs card, today's P&L
+      and schedule, the alerts naming each run's decision [flow A3, A4, B4.1; PICK 35].
+      UI: DashboardView ("Dashboard: strategy runs ..."), dashboardWords, setupWords
+  J1  Unpicking an instrument, retiring a strategy, changing its candle length, removing its
+      alert row or unlinking a client account is refused while a run that is not stopped uses it;
+      the refusal names the runs [promised by ALG-5 I2, ALG-6 A9, ALG-7 A7, A11 and D3].
+      service: j1_what_a_run_uses_cannot_be_unpicked_retired_changed_removed_or_unlinked_until_...
+  J2  Held legs and hedges always stream, also outside the strike window; each run keeps room for
+      three contracts; a run that does not fit the subscription limit cannot start [ALG-5 P4,
+      P5; PICK 36].
+      domain instruments::window::tests::j2_pick_36_each_run_keeps_room_for_three_and_a_run_that_...
+      engine market_data::plan::tests::j2_held_contracts_stream_outside_the_window_and_each_run_...
+  K1  Closing the window keeps AlgoTrade running in the tray (alerts, timers, the watch and the
+      minute match carry on); tray menu Open AlgoTrade, Stop new orders, Quit; only Quit asks,
+      naming the runs that hold positions [flow answer 5].
+      desktop tray::tests::k1_k2_tray_actions_are_named_as_the_window_listens_for_them
+      UI: runWords ("Quit (brief ALG-8 K1)")
+  K2  The first close to the tray shows a desktop notification that AlgoTrade keeps running; on
+      a desktop without a tray, closing the window asks whether to quit [PICK 37].
+      desktop tray::tests::k1_k2_...; the notification and the tray itself: the owner's desktop
+      (not provable in the container, which has no tray host).
+
 FAILURE HANDLING ACROSS RULES (safety rules 1, 3-5; addendum C.9, C.13)
   Safety rule 1, margin short before an entry, a reverse, a roll or a hedge: nothing is sent,
   the run pauses and alerts. A margin report for a plain square-off is unexpected: needs
@@ -911,22 +1214,22 @@ FAILURE HANDLING ACROSS RULES (safety rules 1, 3-5; addendum C.9, C.13)
   The way out of "needs attention" comes with the position match (reconciliation brief).
 
 SAFETY RULES 1-15 (plan p.19-20)
-  1 Margin check ............. see FAILURE HANDLING (the check itself: order placement brief)
-  2 Buy leg first ............ D1-D3, D5
+  1 Margin check ............. see FAILURE HANDLING; the check on paper: Q C5, C6
+  2 Buy leg first ............ D1-D3, D5; on paper Q C1
   3 Margin rejection mid-trade A7
-  4 Fill check every 10-15 s . order placement brief (not ALG-4)
-  5 Both legs together ....... A7 (the retries: order placement brief)
-  6 Position match ........... reconciliation brief (not ALG-4)
-  7 Order splitting .......... D4
-  8 Maximum loss ............. G1-G3
+  4 Fill check every 10-15 s . on paper Q C8 (at the real broker: the live trading brief)
+  5 Both legs together ....... A7; the retries on paper Q C8
+  6 Position match ........... on paper Q G2 (with the broker's positions: the live trading brief)
+  7 Order splitting .......... D4; on paper Q C1
+  8 Maximum loss ............. G1-G3; on paper Q D6
   9 Finished candles only .... a TradingView alert setting; nothing in the app
   10 Genuine alerts only ..... alert intake (ALG-3): crates/domain/src/alert.rs, secret.rs;
                               O (C1-C10) and P (F3, F5, F9)
   11 One position per strategy A8
   12 Daily instrument list ... K (L1-L10), ALG-5 part 5b
   13 Held only when filled ... A3, A4
-  14 Missing-signal watch .... F1-F5
-  15 Restart check ........... reconciliation brief (not ALG-4)
+  14 Missing-signal watch .... F1-F5; on paper Q D5
+  15 Restart check ........... on paper Q G1 (with the broker's positions: the live trading brief)
 
 THE PLAN'S WORKED EXAMPLES (addendum G.2)
   "App starts after the signal: enters Long at the 10:00 close" (p.8)
@@ -944,10 +1247,14 @@ THE PLAN'S WORKED EXAMPLES (addendum G.2)
       scenario: sample_expiry_week_hedges_every_night_and_rolls_at_13_30_on_expiry_day
   "Hedge 3% below 24,250 is about 23,500" (p.17)
       hedge::tests::plan_example_3_percent_below_24250_is_about_23500
-  "Restart at 11:05 keeps Long, no trade" (p.9): needs the broker's positions, so it is tested
-      with the reconciliation brief.
+  "Restart at 11:05 keeps Long, no trade" (p.9-10): on paper, with the paper ledger as the
+      broker's positions (section Q, G1 and G2).
+      paper day: plan_p10_a_restart_at_11_05_finds_both_legs_keeps_long_and_the_next_message_...
+      With the real broker's positions: the live trading brief.
 
 NOT YET COVERED (each comes with its own brief)
-  Paper-trading run of these rules (addendum B.2): build step 5 (strategy runs, paper trading).
-  The setting "If the strategy is already Long or Short at start: Off" (p.23): build step 5.
-  Order type, timing between legs, retries, fill check, margin check: order placement brief.
+  The paper-trading run of these rules on the owner's PC (addendum B.2): his first paper days
+  with part 8a; the rules above already run on paper in tests (section Q).
+  Order type, timing between legs, retries, fill check and margin check at the real broker, and
+  the position match against the broker's positions: the live trading brief (on paper: section
+  Q, C1 to C8, G1 and G2). The start setting Off is built (Q A6).

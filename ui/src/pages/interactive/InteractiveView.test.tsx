@@ -93,9 +93,9 @@ describe('Interactive API page', () => {
     expect(text).not.toMatch(/Place order|Modify|Cancel order|Square off|Buy now|Sell now/)
   })
 
-  it('c5 c6 the position match waits for strategy runs; the session log lists the account’s lines', () => {
+  it('c5 c6 the position match says paper runs are matched with the paper ledger; the session log lists the account’s lines', () => {
     const { text } = draw()
-    expect(text).toContain('Position match No strategy runs on this account yet From step 5, every minute')
+    expect(text).toContain('Position match Paper runs are matched with the paper ledger Every minute in market hours')
     expect(text).toContain('Session log Logins, reminders and session problems for CLIENT-04, newest first (times IST).')
     expect(text).toContain('08:52:14 Logged in client DEMO412, investor key; session for today 08:51:40 Login window opened')
     expect(text).toContain('08:45:00 Reminder log in to CLIENT-04 before 09:15 08:30:00 Session check Mon 14 Dec’s session is no longer valid')
@@ -105,7 +105,7 @@ describe('Interactive API page', () => {
     const { text } = draw({
       view: brokerView({ orders: { read_at: '2026-12-15T03:50:10Z', rows: [] }, positions: { read_at: '2026-12-15T03:50:10Z', rows: [], total_mtm: '0' } }),
     })
-    expect(text).toContain('No orders today Orders placed for DEMO412 show here, from AlgoTrade (step 5) or from any other app or terminal.')
+    expect(text).toContain('No orders today Orders placed for DEMO412 show here, from any app or terminal; AlgoTrade’s paper runs place none.')
     expect(text).toContain('No positions DEMO412 holds nothing at the broker.')
   })
 

@@ -6,6 +6,8 @@
 // Each test file is its own crate and uses part of these helpers, so the rest is unused there.
 #![allow(dead_code)]
 
+pub mod paper;
+
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -40,6 +42,11 @@ pub fn monday() -> Date {
 /// A moment of Monday, IST.
 pub fn monday_at(hour: i8, minute: i8, second: i8) -> Timestamp {
     ist_timestamp(monday(), time(hour, minute, second, 0))
+}
+
+/// A moment of `day`, IST.
+pub fn ist(day: Date, hour: i8, minute: i8, second: i8) -> Timestamp {
+    ist_timestamp(day, time(hour, minute, second, 0))
 }
 
 /// A candle of Monday as messages write it, by its start ("11:23" is 2026-12-14T11:23:00+05:30).

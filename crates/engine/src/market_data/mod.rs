@@ -91,6 +91,8 @@ pub struct Published {
     pub pick_streams: Arc<Vec<PickedStream>>,
     /// Each picked instrument's spot and where its window was placed, oldest pick first (for the price views).
     pub pick_windows: Arc<Vec<PickWindow>>,
+    /// Strategy runs that are not stopped, as the runs last said (brief ALG-8 J2: room for their held contracts).
+    pub runs: u32,
 }
 
 /// The handle the engine keeps. Cheap to clone; every clone talks to the same service.
@@ -106,16 +108,50 @@ pub struct MarketData {
 /// What the screens ask the service to do.
 #[derive(Debug)]
 pub(crate) enum Command {
-    SetUp { request: SetUp, trace_id: Uuid, reply: Reply },
-    Connect { trace_id: Uuid, reply: Reply },
-    Disconnect { trace_id: Uuid, reply: Reply },
-    Reconnect { trace_id: Uuid, reply: Reply },
-    RetryNow { trace_id: Uuid, reply: Reply },
-    Pick { key: InstrumentKey, trace_id: Uuid, reply: Reply },
-    Unpick { key: InstrumentKey, trace_id: Uuid, reply: Reply },
+    SetUp {
+        request: SetUp,
+        trace_id: Uuid,
+        reply: Reply,
+    },
+    Connect {
+        trace_id: Uuid,
+        reply: Reply,
+    },
+    Disconnect {
+        trace_id: Uuid,
+        reply: Reply,
+    },
+    Reconnect {
+        trace_id: Uuid,
+        reply: Reply,
+    },
+    RetryNow {
+        trace_id: Uuid,
+        reply: Reply,
+    },
+    Pick {
+        key: InstrumentKey,
+        trace_id: Uuid,
+        reply: Reply,
+    },
+    Unpick {
+        key: InstrumentKey,
+        trace_id: Uuid,
+        reply: Reply,
+    },
     RefreshSpots,
-    Check { trace_id: Uuid, reply: oneshot::Sender<CheckReport> },
-    Stop { reply: oneshot::Sender<()> },
+    /// The strategy runs' held contracts and how many runs are not stopped (brief ALG-8 J2, PICK 36).
+    Runs {
+        held: std::collections::BTreeSet<crate::brokers::xts::InstrumentRef>,
+        runs: u32,
+    },
+    Check {
+        trace_id: Uuid,
+        reply: oneshot::Sender<CheckReport>,
+    },
+    Stop {
+        reply: oneshot::Sender<()>,
+    },
 }
 
 pub(crate) type Reply = oneshot::Sender<Result<(), Problem>>;
@@ -143,6 +179,12 @@ impl MarketData {
 
     pub fn prices(&self) -> &PriceBook {
         &self.prices
+    }
+
+    /// The price book itself, for the paper fills of the strategy runs (brief ALG-8 C7), which wait on its updates in
+    /// their own tasks.
+    pub fn shared_prices(&self) -> Arc<PriceBook> {
+        Arc::clone(&self.prices)
     }
 
     /// The Market Data screen's price cards now: spots, each picked instrument's option window, the stream's figures
@@ -227,6 +269,13 @@ impl MarketData {
     pub fn refresh_spots(&self) {
         // A full queue means the service is busy; the screen asks again on its next refresh.
         let _ = self.commands.try_send(Command::RefreshSpots);
+    }
+
+    /// The strategy runs' held contracts, which always stream, and how many runs are not stopped (brief ALG-8 J2,
+    /// PICK 36). Sent by the runs whenever either changes.
+    pub async fn hold(&self, held: std::collections::BTreeSet<crate::brokers::xts::InstrumentRef>, runs: u32) {
+        // The service may be stopping; the runs send the set again with their next change.
+        let _ = self.commands.send(Command::Runs { held, runs }).await;
     }
 
     /// Stops the stream and logs out (standard 9.8). Calling it again does nothing.

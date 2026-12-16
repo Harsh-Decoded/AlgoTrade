@@ -19,7 +19,32 @@ export type Health = {
 
 export type Outcome = 'accepted' | 'ignored' | 'rejected'
 
-export type DecisionSummary = { action: string; reason: string; decided_at: string; latency_us: number }
+export type DecisionSummary = {
+  action: string
+  reason: string
+  decided_at: string
+  latency_us: number
+  /** each strategy run's own decision on the message, in the order they decided (brief ALG-8 B1) */
+  runs: RunDecisionLine[]
+}
+
+/**
+ * One run's decision on a message: what it held, the operation it started or `no_action`, and why; and what became of
+ * the operation (brief ALG-8 B8): `placed` when orders went out, otherwise `not_placed`, `margin_short` or
+ * `margin_not_checked`; null for no action and while the orders are being prepared.
+ */
+export type RunDecisionLine = {
+  run_id: string
+  label: string
+  held: string
+  action: string
+  reason: string
+  outcome: 'placed' | 'not_placed' | 'margin_short' | 'margin_not_checked' | null
+  /** margin_short: the money missing, "845433.25" */
+  missing: string | null
+  /** not_placed, margin_not_checked: why, such as "no strike qualified within 10 seconds" */
+  detail: string | null
+}
 
 /** One request to the alert receiver (decision 0023, pick 8). Claimed fields are as sent, cut to 64 characters. */
 export type ReceiptRow = {
@@ -67,6 +92,7 @@ export type EngineEvent =
   | { kind: 'notice'; level: 'warning' | 'error'; title: string; text: string; at: string; link: NoticeLink | null }
   | { kind: 'strategies' }
   | { kind: 'alert_address'; status: AlertAddressStatus }
+  | { kind: 'runs'; runs: RunsPublished }
   | BrokerReadEvent
 
 /** An in-app alert's button: its words and the app page it opens ("/strategies?strategy=…&add_alert=NIFTY"). */
@@ -337,7 +363,16 @@ export type InstrumentDetails = {
 }
 
 /** A failed command, RFC 9457 shape (standard 12.3). */
-export type Problem = { type: string; title: string; status: number; detail: string; code: string; trace_id: string }
+export type Problem = {
+  type: string
+  title: string
+  status: number
+  detail: string
+  code: string
+  trace_id: string
+  /** a form's problems, field by field, in the words shown next to each field; only on a form's answer */
+  fields?: Record<string, string>
+}
 
 export type CheckName = 'settings' | 'log_folder' | 'database' | 'alert_receiver'
 export type CheckState = 'passed' | 'failed' | 'skipped'
@@ -526,7 +561,7 @@ export type OrderRow = {
   status: string
   /** why the broker cancelled or rejected it */
   reason: string
-  /** placed by a strategy run (by its tag; rule C4): always false until step 5 places orders */
+  /** placed by a strategy run (by its tag; rule C4): always false until live trading places orders */
   from_app: boolean
 }
 
@@ -879,4 +914,274 @@ export type ReceivedDetail = ReceivedRow & {
   message: MessageFacts | null
   /** the checks in order (rules C1-C9), up to the one that decided */
   checks: CheckLine[]
+}
+
+// ---- Strategy runs on paper (brief ALG-8 part 8a). Amounts and prices are decimal strings ("214714.50"); `null` is
+// "unknown" (rule E6), never zero. Times are RFC 3339 instants; days are "2026-12-22".
+
+/** Every run's card, the paper ledgers, the day's schedule and the Stop new orders switch, as last published. */
+export type RunsPublished = {
+  /** `null` before the runs service has started */
+  at: string | null
+  /** runs that are not stopped first, by number; then stopped ones, most recently stopped first */
+  runs: RunCard[]
+  switch: SwitchView
+  ledgers: LedgerCard[]
+  /** every run's timed actions still to come, soonest first (the status bar shows the first) */
+  schedule: ScheduledAction[]
+  market_open: boolean
+}
+
+export type RunStatus = 'following' | 'paused' | 'stopped'
+export type LightToneWord = 'ok' | 'warn' | 'error' | 'off'
+
+/** One run (rule I1). */
+export type RunCard = {
+  run_id: string
+  /** the run's tag on its orders (rule C9) */
+  run_number: number
+  label: string
+  mode: TradingMode
+  strategy_id: string
+  strategy_name: string
+  candle_minutes: number
+  alert_row_id: string
+  exchange: Exchange
+  instrument: string
+  account_id: string
+  account_name: string
+  lots: number
+  lot_size: number | null
+  units: number | null
+  settings: RunSettingsView
+  started_at: string
+  stopped_at: string | null
+  status: RunStatus
+  /** the pause or stop reason, such as `margin_short`, `by_owner`, `max_loss` */
+  status_reason: string | null
+  status_words: string
+  /** the rules' state, such as `entering_long`, `needs_attention` (rule A1) */
+  state: string
+  /** "Entering Long (waiting for fills)" (rule I2; addendum F.7) */
+  state_words: string
+  operation: string | null
+  attention: { code: string; words: string } | null
+  /** what the run waits for before it can send an order (rule A11) */
+  waiting: { code: string; words: string } | null
+  /** an opening being prepared: the strike from live prices and the margin, for up to 10 s (Q-17) */
+  preparing: { since: string; until: string; words: string; decision_id: number } | null
+  /** a change not made for want of fresh prices; red until the next message (rule I3) */
+  not_placed_at: string | null
+  roll_waits_for_message: boolean
+  hedge_buy_waits_for_message: boolean
+  /** Modify's settings are saved once the run has squared off (rule F2) */
+  modify_pending: boolean
+  light: { tone: LightToneWord; words: string; short: string }
+  signal: SignalView
+  money: MoneyView
+  positions: PositionLine[]
+  positions_open: DecimalText | null
+  margin_blocked: DecimalText
+  decision_id: number | null
+  schedule: ScheduledAction[]
+}
+
+export type StartSetting = 'enter_at_once' | 'wait_for_new_side'
+
+export type RunSettingsView = {
+  max_loss: DecimalText | null
+  start_setting: StartSetting
+  alert_after_secs: number
+  square_off_after_secs: number
+  hedge_on: boolean
+  hedge_distance: DecimalText
+  /** "15:15" */
+  hedge_buy_at: string
+  hedge_sell_at: string
+  roll_at: string
+}
+
+/** The signal card (addendum F.2). */
+export type SignalView = {
+  side: string | null
+  side_since: string | null
+  side_since_price: DecimalText | null
+  candle_time: string | null
+  received_at: string | null
+  decision_id: number | null
+  /** the last message came while the market was closed and is matched at 09:15 (rule B5) */
+  kept: boolean
+  watch: 'on_time' | 'late' | 'market_closed' | 'off'
+  late_since: string | null
+  /** when the light turns red without a message */
+  late_at: string | null
+  /** when the run squares off without a message */
+  square_off_at: string | null
+}
+
+/** The money card (rules E1 to E6), before charges. */
+export type MoneyView = {
+  since_start: DecimalText | null
+  booked: DecimalText
+  open: DecimalText | null
+  trade: DecimalText | null
+  has_trade: boolean
+  trade_direction: string | null
+  trade_entered_at: string | null
+  /** spot when the trade's legs were filled (rule E3) */
+  trade_entry_spot: DecimalText | null
+  points_since_entry: DecimalText | null
+  today: DecimalText | null
+  max_loss: DecimalText | null
+  max_loss_used: DecimalText | null
+  max_loss_percent: number | null
+  /** a held contract has had no price, or Market Data is down (rule E6) */
+  unknown: boolean
+}
+
+export type PositionLine = {
+  kind: 'call_leg' | 'put_leg' | 'hedge' | 'other'
+  /** "NIFTY 15 Dec 24250 CE" */
+  contract: string
+  instrument_id: number
+  expiry: Day
+  strike: DecimalText
+  option: 'CE' | 'PE'
+  side: 'bought' | 'sold'
+  lots: number | null
+  units: number
+  /** `null` while its orders wait for their fill */
+  average_price: DecimalText | null
+  last_price: DecimalText | null
+  pnl: DecimalText | null
+  /** an order of the opening under way that has not filled yet (addendum F.7) */
+  waiting: boolean
+}
+
+/** A timed action still to come (rule D9). */
+export type ScheduledAction = {
+  at: string
+  run_id: string
+  label: string
+  kind: 'kept_message' | 'hedge_sale' | 'roll' | 'hedge_buy' | string
+  what: string
+  /** due already, waiting for the run to be able to send or for its next message */
+  waits: boolean
+}
+
+/** The Stop new orders switch (rule F5). */
+export type SwitchView = { new_orders: 'allowed' | 'stopped'; hedge_buys_run: boolean; rolls_run: boolean; since: string | null }
+
+/** One client account's paper ledger (rules E7 to E9). */
+export type LedgerCard = {
+  account_id: string
+  account_name: string
+  mode: TradingMode
+  /** `null` until paper money is set */
+  period: { number: number; money: DecimalText; started_at: string } | null
+  booked: DecimalText
+  open: DecimalText | null
+  balance: DecimalText | null
+  blocked: DecimalText
+  available: DecimalText | null
+  /** runs on the account that are not stopped */
+  runs: number
+  open_lines: number
+  /** a new period can start only while nothing is open (E9) */
+  can_start_new_period: boolean
+}
+
+/** One run with its event log, newest first (rule I5). */
+export type RunDetail = { card: RunCard; events: EventView[] }
+
+export type EventView = {
+  at: string
+  /** a folded line's oldest event */
+  first_at: string | null
+  decision_id: number | null
+  first_decision_id: number | null
+  /** `message`, `timer`, `owner`, `start_up` or `match` */
+  trigger: string | null
+  event: string
+  reason: string | null
+  tone: 'ok' | 'note' | 'warn' | 'error'
+  words: string
+  detail: string | null
+  /** how many events the line stands for */
+  count: number
+}
+
+/** The settings a form sends; numbers as typed so a wrong one is answered next to its field. */
+export type RunForm = {
+  label: string
+  strategy_id: string
+  exchange: string
+  instrument: string
+  account_id: string
+  lots: string
+  /** empty for no limit */
+  max_loss: string
+  start_setting: StartSetting
+  alert_after_secs: number
+  square_off_after_secs: number
+  hedge_on: boolean
+  hedge_distance: string
+  hedge_buy_at: string
+  hedge_sell_at: string
+  roll_at: string
+}
+
+/** The panel beside the New strategy run form. */
+export type RunPlan = {
+  suggested_label: string | null
+  lot_size: number | null
+  strategy: { name: string; candle_minutes: number; alert_after_secs: number; square_off_after_secs: number } | null
+  will_do: PlanLine[]
+  waits_title: string
+  waits: WaitLine[]
+  /** why it cannot start; empty when it can */
+  cannot_start: string[]
+  worked_out_at: string
+}
+
+export type PlanLine = { key: 'quantity' | 'expiry' | 'at_start' | 'margin' | 'timed' | 'prices'; label: string; words: string; tone: 'ok' | 'note' | 'warn' | 'error' }
+export type WaitLine = { key: 'market_data' | 'login' | 'paper_money'; done: boolean; words: string }
+
+/** What Check positions shows (rule F4). */
+export type PositionsCheck = {
+  run_id: string
+  label: string
+  mode: TradingMode
+  strategy_name: string
+  instrument: string
+  account_name: string
+  lots: number
+  attention: { code: string; words: string } | null
+  record: string
+  lines: PositionLine[]
+  ledger_holds: 'nothing' | 'whole_position' | 'other'
+  take_words: string | null
+  cannot_take: string | null
+  can_take: boolean
+  can_square_off: boolean
+  is_stopped: boolean
+}
+
+/** Paper trading's simulated fills of the account's paper period in use, newest first. */
+export type FillsPage = { account_id: string; period: number | null; rows: FillRow[]; more: boolean }
+
+export type FillRow = {
+  at: string
+  run_id: string
+  run_label: string
+  contract: string
+  side: 'bought' | 'sold'
+  units: number
+  lots: number | null
+  /** each order's lots when the line stands for more than one order */
+  order_lots: number[]
+  price: DecimalText
+  /** `ask`, `bid` or `expiry` */
+  from: string
+  decision_id: number
 }

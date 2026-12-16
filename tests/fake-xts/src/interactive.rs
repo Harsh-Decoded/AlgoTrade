@@ -1,14 +1,15 @@
 //! The pretend XTS Interactive login (brief ALG-6, addendum G.3): the host lookup, a pretend login page with made-up
-//! users, the API session, its logout, and the balance, order book and positions reads, in the shapes of the owner's
-//! Interactive API document. There is no order call of any kind (rule E1): nothing here can place, change or cancel an
-//! order, and the order book only ever shows the made-up orders below.
+//! users, the API session, its logout, the balance, order book and positions reads, and the margin calculator (brief
+//! ALG-8 C6), in the shapes of the owner's Interactive API document. Nothing here can place, change or cancel an order
+//! (ALG-6 rule E1, ALG-8 rule H1): every order call is refused and counted, so a paper trading test can check that none
+//! came, and the order book only ever shows the made-up orders below.
 
 use std::collections::{HashMap, HashSet};
 
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{RawQuery, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, Method, StatusCode, Uri, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use jiff::civil::{Date, Time};
@@ -99,6 +100,23 @@ pub struct InteractiveStats {
     pub position_reads: u32,
     /// The client each order book and positions read named, `None` when it named none.
     pub book_clients: Vec<Option<String>>,
+    /// Margin calculator questions answered (brief ALG-8 C6).
+    pub margin_checks: u32,
+    /// Calls that would place, change or cancel an order. The pretend XTS refuses them all; a test of paper trading
+    /// checks that none came (brief ALG-8 H1).
+    pub order_calls: u32,
+}
+
+/// How the pretend margin calculator answers (brief ALG-8 C6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MarginAnswer {
+    /// The made-up margin of [`pretend_margin_paise`], valid.
+    #[default]
+    Normal,
+    /// The made-up margin, not valid because the real account is short of it (a paper run ignores this).
+    AccountShort,
+    /// Not valid for another reason: the margin cannot be checked.
+    Refused,
 }
 
 /// The pretend Interactive API's state.
@@ -118,6 +136,7 @@ pub(crate) struct Desk {
     /// window is a private window that the test's WebDriver cannot type into).
     pub(crate) auto_login: Option<&'static str>,
     pub(crate) book: Book,
+    pub(crate) margin: MarginAnswer,
     pub(crate) stats: InteractiveStats,
 }
 
@@ -133,6 +152,7 @@ impl Desk {
             segments: ["NSECM", "NSEFO", "BSECM", "BSEFO"].map(str::to_owned).to_vec(),
             auto_login: None,
             book: Book::Sample,
+            margin: MarginAnswer::Normal,
             stats: InteractiveStats::default(),
         }
     }
@@ -199,8 +219,10 @@ pub(crate) fn routes() -> Router<Shared> {
         .route("/interactive/thirdparty/login", post(page_login))
         .route("/interactive/user/session", post(open_session).delete(log_out))
         .route("/interactive/user/balance", get(balance))
-        .route("/interactive/orders", get(order_book))
+        .route("/interactive/orders", get(order_book).post(order_call).put(order_call).delete(order_call))
+        .route("/interactive/orders/margindetails", post(margin_details))
         .route("/interactive/portfolio/positions", get(positions))
+        .fallback(unknown_call)
 }
 
 async fn host_lookup(State(shared): State<Shared>, body: Bytes) -> Response {
@@ -400,6 +422,78 @@ async fn balance(State(shared): State<Shared>, headers: HeaderMap, RawQuery(quer
             }]
         }),
     )
+}
+
+/// Any call that would place, change or cancel an order: counted and refused (brief ALG-8 H1).
+/// Placing, changing or cancelling an order: no such call exists here (rule E1), as XTS would answer a method it does
+/// not have; counted, so a paper trading test can check that none came (brief ALG-8 H1).
+async fn order_call(State(shared): State<Shared>) -> StatusCode {
+    lock(&shared).interactive.stats.order_calls += 1;
+    StatusCode::METHOD_NOT_ALLOWED
+}
+
+/// Every other address is unknown. A call that would change orders or positions (bracket and cover orders, cancel
+/// all, position conversion) is counted with the order calls.
+async fn unknown_call(State(shared): State<Shared>, method: Method, uri: Uri) -> StatusCode {
+    let path = uri.path();
+    let changes_orders = path.starts_with("/interactive/orders") || path.starts_with("/interactive/portfolio");
+    if changes_orders && method != Method::GET {
+        lock(&shared).interactive.stats.order_calls += 1;
+    }
+    StatusCode::NOT_FOUND
+}
+
+/// The margin calculator (XTS Interactive "Regular Order Margin"): `{portfolio: [...]}` in, `{brokerageDeatils:
+/// {IsValid, MarginRequired, MarginAvailable, MarginShortfall, ErrorMessage}}` out, with made-up figures.
+async fn margin_details(State(shared): State<Shared>, headers: HeaderMap, body: Bytes) -> Response {
+    if let Some(failed) = before(&shared, Call::Margin).await {
+        return failed;
+    }
+    let request: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    let mut world = lock(&shared);
+    let contracts = world.dataset.contracts();
+    let desk = &mut world.interactive;
+    if desk.session_key(token(&headers)).is_none() {
+        return session_error();
+    }
+    desk.stats.margin_checks += 1;
+    let Some(portfolio) = request["portfolio"].as_array().filter(|lines| !lines.is_empty()) else {
+        return error(400, "e-margin-0001", "portfolio is mandatory");
+    };
+    let mut required_paise = 0_i64;
+    for line in portfolio {
+        let id = line["exchangeInstrumentId"].as_u64().unwrap_or_default();
+        let segment = line["exchange"].as_u64().and_then(|segment| u16::try_from(segment).ok()).unwrap_or_default();
+        let Some(contract) = contracts.iter().find(|contract| contract.id == id && contract.segment == segment) else {
+            return error(400, "e-margin-0002", "Instrument not found");
+        };
+        let lots = line["quantity"].as_i64().unwrap_or_default();
+        let price_paise = (line["price"].as_f64().unwrap_or_default() * 100.0).round() as i64;
+        required_paise += pretend_margin_paise(contract, line["orderSide"].as_str() == Some("SELL"), lots, price_paise);
+    }
+    let required = required_paise as f64 / 100.0;
+    let (valid, available, shortfall, words) = match desk.margin {
+        MarginAnswer::Normal => (true, required * 2.0, 0.0, ""),
+        MarginAnswer::AccountShort => (false, required / 2.0, required / 2.0, "Insufficient margin"),
+        MarginAnswer::Refused => (false, 0.0, 0.0, "Order not allowed in this contract"),
+    };
+    success(
+        "s-orders-0005",
+        "Margin details",
+        json!({ "brokerageDeatils": {
+            "IsValid": valid,
+            "MarginRequired": required,
+            "MarginAvailable": available,
+            "MarginShortfall": shortfall,
+            "ErrorMessage": words,
+        }}),
+    )
+}
+
+/// Made-up margin: a sold option blocks 12% of strike x units, a bought one its premium (price x units).
+pub fn pretend_margin_paise(contract: &Contract, sold: bool, lots: i64, price_paise: i64) -> i64 {
+    let units = lots * i64::from(contract.lot_size);
+    if sold { contract.strike * 100 * units * 12 / 100 } else { price_paise * units }
 }
 
 /// Which pretend book read is answered.

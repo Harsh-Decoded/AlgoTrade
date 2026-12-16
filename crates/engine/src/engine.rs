@@ -28,6 +28,8 @@ use crate::market_data::{MarketData, Published};
 use crate::platform::config::TradingMode;
 use crate::platform::db;
 use crate::problem::Problem;
+use crate::runs::Runs;
+use crate::signals::decisions::DecisionTask;
 use crate::signals::received::{self, ReceivedDetail, ReceivedPage, ReceivedQuery};
 use crate::signals::receiver::ReceiverHandle;
 use crate::strategies::Strategies;
@@ -73,6 +75,7 @@ struct Inner {
     accounts: Accounts,
     strategies: Strategies,
     alert_address: AlertAddress,
+    runs: Runs,
     running: Mutex<Option<Running>>,
 }
 
@@ -80,11 +83,12 @@ struct Inner {
 #[derive(Debug)]
 pub(crate) struct Running {
     pub receiver: ReceiverHandle,
-    pub decision_task: JoinHandle<()>,
+    pub decisions: DecisionTask,
     pub health_task: JoinHandle<()>,
     pub stop_health: watch::Sender<bool>,
     pub market_data_task: JoinHandle<()>,
     pub accounts_task: JoinHandle<()>,
+    pub runs_task: JoinHandle<()>,
 }
 
 /// Everything a started engine is made of; built by start-up.
@@ -102,6 +106,7 @@ pub(crate) struct Parts {
     pub accounts: Accounts,
     pub strategies: Strategies,
     pub alert_address: AlertAddress,
+    pub runs: Runs,
     pub running: Running,
 }
 
@@ -121,6 +126,7 @@ impl Engine {
                 accounts: parts.accounts,
                 strategies: parts.strategies,
                 alert_address: parts.alert_address,
+                runs: parts.runs,
                 running: Mutex::new(Some(parts.running)),
             }),
         }
@@ -166,6 +172,11 @@ impl Engine {
     /// The alert address on the owner's domain, its certificate and the allowed senders (brief ALG-7 part 7b).
     pub fn alert_address(&self) -> &AlertAddress {
         &self.inner.alert_address
+    }
+
+    /// The strategy runs on paper, the paper ledgers and the Stop new orders switch (brief ALG-8 part 8a).
+    pub fn runs(&self) -> &Runs {
+        &self.inner.runs
     }
 
     /// The time on the engine's clock.
@@ -284,8 +295,8 @@ impl Engine {
         )
     }
 
-    /// Stops in order: no new alerts, queued decisions finished, `app.stop` audited, connections closed (standard
-    /// 9.8). Calling it again does nothing.
+    /// Stops in order: no new alerts, queued decisions finished, the strategy runs saved, `app.stop` audited,
+    /// connections closed (standard 9.8). Calling it again does nothing.
     pub async fn shutdown(&self) {
         let Some(running) = self.inner.running.lock().await.take() else {
             return;
@@ -293,6 +304,16 @@ impl Engine {
         running.receiver.stop().await;
         // The internet listener holds the decision queue too (brief ALG-7 part 7b).
         self.inner.alert_address.stop().await;
+        // Nothing more can be accepted, so the decision queue closes and the worker ends once it is empty. The runs
+        // decide the queued messages, so they stop after it; they read prices and sessions, so before those.
+        if !running.decisions.drain(DRAIN_TIMEOUT).await {
+            tracing::warn!(event = "decision.drain_timeout", "Decisions still queued after 5 s were left undecided");
+        }
+        self.inner.runs.stop().await;
+        let mut runs_task = running.runs_task;
+        if tokio::time::timeout(DRAIN_TIMEOUT, &mut runs_task).await.is_err() {
+            runs_task.abort();
+        }
         self.inner.market_data.stop().await;
         let mut market_data_task = running.market_data_task;
         if tokio::time::timeout(DRAIN_TIMEOUT, &mut market_data_task).await.is_err() {
@@ -302,10 +323,6 @@ impl Engine {
         let mut accounts_task = running.accounts_task;
         if tokio::time::timeout(DRAIN_TIMEOUT, &mut accounts_task).await.is_err() {
             accounts_task.abort();
-        }
-        // The receiver held the last sender of the decision queue, so the worker ends once the queue is empty.
-        if tokio::time::timeout(DRAIN_TIMEOUT, running.decision_task).await.is_err() {
-            tracing::warn!(event = "decision.drain_timeout", "Decisions still queued after 5 s were left undecided");
         }
         let trace_id = Uuid::new_v4();
         let entry = AuditEntry {

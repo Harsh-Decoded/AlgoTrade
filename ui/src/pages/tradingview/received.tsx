@@ -1,6 +1,7 @@
 // The TradingView alerts screen's Received tab (brief ALG-7 part 7b, approved preview docs/design/screens/tradingview-
-// alerts): today's messages, newest first, each with its result and why (rules C1-C10), a page at a time; chips by
-// result and a search by strategy, instrument or decision; and one message in full in a side sheet: who sent it, how fast
+// alerts): today's messages, newest first, each with its result and why (rules C1-C10; Traded when a run sent orders on
+// it, and each run's decision, brief ALG-8 B8), a page at a time; chips by result and a search by strategy, instrument or
+// decision; and one message in full in a side sheet: who sent it, how fast
 // it was answered, each check, its decision and the body with the secret code removed. Messages from senders that are not
 // allowed never reach the list (rule F5); the Setup tab counts them. While the database is not reachable the rows stay,
 // dimmed, as of when it went.
@@ -16,6 +17,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { bodyText, clockHint, receivedWhy, senderWord, sideFacts, versionBadge } from '@/components/app/alertWords'
 import { StatusBadge } from '@/components/app/badges'
 import { KeyValues } from '@/components/app/data'
+import { decisionLineWords } from '@/components/app/runWords'
 import { EmptyState, ErrorState, LoadingRows } from '@/components/app/states'
 import { InfoNote } from '@/components/app/text'
 import type { ReceivedDetail, ReceivedPage, ReceivedRow, ResultFilter } from '@/lib/engine/types'
@@ -26,7 +28,7 @@ import { cn } from '@/lib/utils'
 
 const SIDE_COLOUR: Record<string, string> = { Long: 'text-success', Short: 'text-destructive', Flat: 'text-muted-foreground' }
 
-/** The chips in the preview's order; Traded comes with strategy runs (step 5). */
+/** The chips in the preview's order. Traded: a run sent orders on it (brief ALG-8 B8). */
 const CHIPS: { filter: ResultFilter; label: string }[] = [
   { filter: 'all', label: 'All' },
   { filter: 'traded', label: 'Traded' },
@@ -38,22 +40,19 @@ const CHIPS: { filter: ResultFilter; label: string }[] = [
 /** "Opens the whole chain" waits for the Logs and alerts screen; the id is shown as everywhere else. */
 const DECISION_TITLE = 'Opens the whole chain in Logs and alerts (later)'
 
-function Chip({ label, count, pressed, disabled, title, onClick }: { label: string; count?: number; pressed: boolean; disabled?: boolean; title?: string; onClick: () => void }) {
+function Chip({ label, count, pressed, onClick }: { label: string; count?: number; pressed: boolean; onClick: () => void }) {
   return (
     <button
       type="button"
       aria-pressed={pressed}
-      disabled={disabled}
-      title={title}
       onClick={onClick}
       className={cn(
-        'inline-flex h-6.5 items-center gap-1.5 rounded-full border px-2.5 whitespace-nowrap text-muted-foreground outline-none hover:text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50 disabled:hover:text-muted-foreground',
+        'inline-flex h-6.5 items-center gap-1.5 rounded-full border px-2.5 whitespace-nowrap text-muted-foreground outline-none hover:text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50',
         pressed && 'border-primary/50 bg-primary/12 font-medium text-foreground',
       )}
     >
       {label}
       {count !== undefined && <span className="font-mono">{fmtInt(count)}</span>}
-      {title && <span className="sr-only">: {title}</span>}
     </button>
   )
 }
@@ -62,6 +61,19 @@ function SideText({ row }: { row: ReceivedRow }) {
   const side = sideWord(row.side)
   if (!side) return <span className="text-muted-foreground">none</span>
   return <span className={cn('font-medium', row.outcome === 'rejected' ? 'text-muted-foreground' : SIDE_COLOUR[side])}>{side}</span>
+}
+
+/** Why: each run's decision on a message its runs got, one to a line (brief ALG-8 B8); otherwise the reason. */
+function WhyLines({ row }: { row: ReceivedRow }) {
+  const lines = row.outcome === 'accepted' ? (row.decision?.runs ?? []) : []
+  if (lines.length === 0) return <>{receivedWhy(row)}</>
+  return (
+    <span className="flex flex-col py-1">
+      {lines.map((line) => (
+        <span key={line.run_id}>{decisionLineWords(line)}</span>
+      ))}
+    </span>
+  )
 }
 
 function Row({ row, height, selected, onDetails }: { row: ReceivedRow; height: number; selected: boolean; onDetails: () => void }) {
@@ -83,7 +95,9 @@ function Row({ row, height, selected, onDetails }: { row: ReceivedRow; height: n
       <TableCell className="py-0">
         <StatusBadge tone={result.tone}>{result.badge}</StatusBadge>
       </TableCell>
-      <TableCell className="py-0 whitespace-normal text-muted-foreground">{receivedWhy(row)}</TableCell>
+      <TableCell className="py-0 whitespace-normal text-muted-foreground">
+        <WhyLines row={row} />
+      </TableCell>
       <TableCell className="py-0 font-mono">
         {row.outcome === 'accepted' && row.decision_id !== null && (
           <span className="text-primary" title={DECISION_TITLE}>
@@ -174,8 +188,6 @@ export function ReceivedCard({ pages, error, onRetry, moreError, filter, onFilte
             label={chip.label}
             count={first?.counts[chip.filter]}
             pressed={filter === chip.filter}
-            disabled={chip.filter === 'traded'}
-            title={chip.filter === 'traded' ? 'Comes with strategy runs (step 5)' : undefined}
             onClick={() => onFilter(chip.filter)}
           />
         ))}
@@ -307,7 +319,18 @@ function DetailFacts({ row, detail, today }: { row: ReceivedRow; detail: Receive
                 <span className="font-mono text-primary" title={DECISION_TITLE}>
                   {decisionRef(row.decision_id)}
                 </span>
-                <span>{`${result.badge}: ${result.why}`}</span>
+                {row.decision?.runs.length ? (
+                  <span className="flex flex-col">
+                    <span>{result.badge}</span>
+                    {row.decision.runs.map((line) => (
+                      <span key={line.run_id} className="text-muted-foreground">
+                        {decisionLineWords(line)}
+                      </span>
+                    ))}
+                  </span>
+                ) : (
+                  <span>{`${result.badge}: ${result.why}`}</span>
+                )}
               </>
             ) : (
               <span>{`${result.badge}: ${receivedWhy(row)}`}</span>

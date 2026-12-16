@@ -22,10 +22,12 @@ import { copyText } from '@/lib/clipboard'
 import { useAlertAddressStatus } from '@/lib/engine/alertAddress'
 import { engine } from '@/lib/engine/api'
 import { useHealth } from '@/lib/engine/health'
+import { useRuns } from '@/lib/engine/runs'
 import { reloadStrategies, useStrategies } from '@/lib/engine/strategies'
-import type { AlertRowView, StrategiesView, StrategyView } from '@/lib/engine/types'
+import type { AlertRowView, RunCard, StrategiesView, StrategyView } from '@/lib/engine/types'
 import { fmtClock } from '@/lib/format'
 import { toast } from '@/lib/toast'
+import { workspace } from '@/workspace/controller'
 import { HistoryCard, ScriptsCard, SettingsCard, TradingViewCard, type StepAddress } from './cards'
 import { AlertsCard, DetailHead, StateBanner, isChangeable, type StrategyActions } from './detail'
 import { AddAlertDialog, AddScriptDialog, ConfirmDialog, ViewScriptDialog, useScriptCopy } from './dialogs'
@@ -48,6 +50,7 @@ function Detail({
   ctx,
   address,
   today,
+  runs,
   actions,
 }: {
   view: StrategiesView
@@ -55,6 +58,7 @@ function Detail({
   ctx: LampContext
   address: StepAddress | null
   today: string
+  runs?: RunCard[]
   actions: StrategyActions
 }) {
   const [stepsRowId, setStepsRowId] = useState<string | null>(null)
@@ -71,7 +75,7 @@ function Detail({
     <div className="flex min-w-0 flex-col gap-4">
       <DetailHead strategy={strategy} stale={ctx.stale} actions={actions} />
       <StateBanner strategy={strategy} />
-      <AlertsCard strategy={strategy} ctx={ctx} today={today} actions={actions} onSteps={showSteps} />
+      <AlertsCard strategy={strategy} ctx={ctx} today={today} runs={runs} actions={actions} onSteps={showSteps} />
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-4">
           {plain ? (
@@ -154,6 +158,8 @@ export type StrategiesScreenProps = {
   staleReason: string | null
   /** the IST day, "2026-12-15" */
   today: string
+  /** the strategy runs, for the runs each alert row reaches; undefined until they have loaded */
+  runs?: RunCard[]
   selected: string | null
   onSelect: (strategyId: string) => void
   onAdd: () => void
@@ -162,7 +168,7 @@ export type StrategiesScreenProps = {
 }
 
 /** The page without its data sources, so every state can be drawn from plain values (tests). */
-export function StrategiesScreen({ view, address = null, error, staleReason, today, selected, onSelect, onAdd, onRetry, actions }: StrategiesScreenProps) {
+export function StrategiesScreen({ view, address = null, error, staleReason, today, runs, selected, onSelect, onAdd, onRetry, actions }: StrategiesScreenProps) {
   const strategy = pickedStrategy(view, selected)
   const stale = !!view && staleReason !== null
   const ctx: LampContext = { stale, asOf: view?.as_of ?? '', nextOpen: view?.next_open ?? '' }
@@ -202,7 +208,7 @@ export function StrategiesScreen({ view, address = null, error, staleReason, tod
         <div className="grid items-start gap-4 lg:grid-cols-[256px_minmax(0,1fr)]">
           <StrategyList strategies={view.strategies} selected={strategy.strategy_id} ctx={ctx} onSelect={onSelect} />
           <div className={stale ? 'opacity-60' : undefined}>
-            <Detail key={strategy.strategy_id} view={view} strategy={strategy} ctx={ctx} address={address} today={today} actions={actions} />
+            <Detail key={strategy.strategy_id} view={view} strategy={strategy} ctx={ctx} address={address} today={today} runs={runs} actions={actions} />
           </div>
         </div>
       )}
@@ -246,6 +252,7 @@ export function StrategiesPage() {
   const address = useAlertAddressStatus((s): StepAddress | null => (s.address ? { url: s.address, working: s.state.state === 'working' } : null)).data ?? null
   const health = useHealth()
   const today = useToday()
+  const runs = useRuns((p) => p.runs).data
   const navigate = useNavigate()
   const search = useLocation({ select: (l) => l.search as Record<string, unknown> })
   const [selected, setSelected] = useState<string | null>(null)
@@ -298,6 +305,7 @@ export function StrategiesPage() {
         .catch((error: unknown) => failed(`Could not copy ${s.name}’s secret code`, error))
     },
     copy: (text, what) => (copyText(text) ? toast.push({ tone: 'info', title: `${what} copied`, body: text }) : failed(`Could not copy the ${what.toLowerCase()}`, 'The clipboard did not take it.')),
+    openRun: (runId) => workspace.openLink(`/running?run=${runId}`),
   }
 
   const dbDown = health?.database.state === 'down'
@@ -313,6 +321,7 @@ export function StrategiesPage() {
         error={q.error}
         staleReason={staleReason}
         today={today}
+        runs={runs}
         selected={selected}
         onSelect={setSelected}
         onAdd={() => setDialog({ kind: 'add' })}

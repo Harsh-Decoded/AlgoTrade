@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { accepted, receipt } from '@/test/rows'
+import { accepted, noAction, receipt, runLine, traded } from '@/test/rows'
 import { decisionRef, eventLine, reasonWords, resultOf, sideWord } from './words'
 
 describe('sideWord', () => {
@@ -52,8 +52,31 @@ describe('resultOf and eventLine', () => {
     expect(resultOf(pending)).toEqual({ badge: 'Accepted', tone: 'neutral', why: 'decision pending' })
     expect(eventLine(pending)).toBe('alert DEMO NIFTY Long, deciding')
     const decided = accepted()
-    expect(resultOf(decided)).toEqual({ badge: 'No action', tone: 'neutral', why: 'no strategy runs yet' })
+    expect(resultOf(decided)).toEqual({ badge: 'No action', tone: 'neutral', why: 'no strategy runs' })
     expect(eventLine(decided)).toBe('alert DEMO NIFTY Long, no action')
+  })
+  it('is Traded only when a run sent orders on it, otherwise its reason (brief ALG-8 B8)', () => {
+    expect(resultOf(accepted({ decision: traded() }))).toEqual({ badge: 'Traded', tone: 'success', why: 'orders sent' })
+    expect(eventLine(accepted({ decision: traded() }))).toBe('alert DEMO NIFTY Long, traded')
+    const entering = runLine({ held: 'flat', action: 'enter_long', reason: 'side_differs' })
+    expect(resultOf(accepted({ decision: traded([entering]) }))).toEqual({ badge: 'Preparing', tone: 'neutral', why: 'checking prices and margin' })
+    const short = { ...entering, outcome: 'margin_short' as const, missing: '845433.25' }
+    expect(resultOf(accepted({ decision: traded([short]) }))).toEqual({ badge: 'Margin short', tone: 'destructive', why: 'nothing sent, the run paused' })
+    const notPlaced = { ...entering, outcome: 'not_placed' as const, detail: 'no strike qualified within 10 seconds' }
+    expect(resultOf(accepted({ decision: traded([notPlaced]) })).badge).toBe('Not placed')
+    // one run sent orders and another was refused: the message traded
+    expect(resultOf(accepted({ decision: traded([short, { ...entering, run_id: 'r2', outcome: 'placed' }]) })).badge).toBe('Traded')
+    // a run still preparing while another was refused: not decided yet
+    expect(resultOf(accepted({ decision: traded([short, { ...entering, run_id: 'r2' }]) })).badge).toBe('Preparing')
+  })
+  it('says why nothing was done: no runs, the reason every run gave, or each run’s own', () => {
+    const why = (reason: string) => resultOf(accepted({ decision: noAction({ reason }) })).why
+    expect(why('same_side')).toBe('already held')
+    expect(why('run_paused')).toBe('run paused')
+    expect(why('market_closed')).toBe('kept for the 09:15 open')
+    expect(why('waiting_for_broker_login')).toBe('waits for the broker login')
+    expect(why('runs_differ')).toBe('each run says why')
+    expect(why('not_decided_in_time')).toBe('not decided in time')
   })
   it('shows ignored as a warning and rejected as destructive, with the reason', () => {
     const duplicate = receipt({ outcome: 'ignored', reason: 'duplicate', decision_id: 7 })

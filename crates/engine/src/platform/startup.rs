@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 use serde_json::json;
-use tokio::sync::{Notify, watch};
+use tokio::sync::{Notify, oneshot, watch};
 use tracing::Instrument;
 use uuid::Uuid;
 
@@ -28,10 +28,14 @@ use crate::events::EventBus;
 use crate::health::DatabaseHealth;
 use crate::instruments::calendar::Calendar;
 use crate::market_data::{MarketData, MarketDataDeps};
+use crate::runs::{Runs, RunsDeps};
 use crate::signals::decisions::DecisionWorker;
 use crate::signals::intake::{IntakeContext, NoticeGates};
 use crate::signals::receiver::{self, ReceiverState};
 use crate::strategies::{Strategies, StrategiesDeps};
+
+/// How long a failed start-up waits for the services it started to stop.
+const STOP_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Version details shown in "About this copy" and written on every log line.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -307,8 +311,11 @@ async fn open(
         stop: stop_receiver,
     }
     .spawn();
-    let (decisions, decision_task) =
-        DecisionWorker { pool: pool.clone(), bus: bus.clone(), clock: clock.clone(), mode: settings.mode }.spawn();
+    // The worker decides nothing until the strategy runs have started (brief ALG-8 G1); they start last.
+    let (runs_link, runs_started) = oneshot::channel();
+    let (decision_queue, decisions) =
+        DecisionWorker { pool: pool.clone(), bus: bus.clone(), clock: clock.clone(), mode: settings.mode }
+            .spawn(runs_started);
     let strategies = Strategies::start(StrategiesDeps {
         pool: pool.clone(),
         clock: clock.clone(),
@@ -336,7 +343,7 @@ async fn open(
         strategies: strategies.book(),
         mode: settings.mode,
         bus: bus.clone(),
-        decisions,
+        decisions: decision_queue,
         notices: Arc::new(Mutex::new(NoticeGates::default())),
     });
     let state =
@@ -424,7 +431,36 @@ async fn open(
         mode: settings.mode,
         list_dir: paths.list_dir.clone(),
     });
-    let running = Running { receiver, decision_task, health_task, stop_health, market_data_task, accounts_task };
+    let started = Runs::start(RunsDeps {
+        pool: pool.clone(),
+        clock: clock.clone(),
+        calendar: Arc::clone(&calendar),
+        bus: bus.clone(),
+        mode: settings.mode,
+        market_data: market_data.clone(),
+        accounts: accounts.clone(),
+    })
+    .await;
+    let (runs, runs_task) = match started {
+        Ok(started) => started,
+        Err(e) => {
+            receiver.stop().await;
+            alert_address.stop().await;
+            market_data.stop().await;
+            accounts.stop().await;
+            let stopped = async { tokio::join!(market_data_task, accounts_task) };
+            let _ = tokio::time::timeout(STOP_WAIT, stopped).await;
+            let _ = stop_health.send(true);
+            pool.close().await;
+            let detail = format!("Connected, but the strategy runs cannot be read: {}.", db::describe(&e));
+            report.set(CheckName::Database, CheckState::Failed, detail);
+            return Err(());
+        }
+    };
+    if runs_link.send(runs.clone()).is_err() {
+        tracing::error!(event = "decision.worker_gone", "The decision worker stopped before the strategy runs started");
+    }
+    let running = Running { receiver, decisions, health_task, stop_health, market_data_task, accounts_task, runs_task };
     Ok(Engine::assemble(Parts {
         pool,
         mode: settings.mode,
@@ -438,6 +474,7 @@ async fn open(
         accounts,
         strategies,
         alert_address,
+        runs,
         running,
     }))
 }

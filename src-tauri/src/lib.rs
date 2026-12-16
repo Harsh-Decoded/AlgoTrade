@@ -1,11 +1,13 @@
 //! The desktop window (Tauri 2): starts the engine, shows the UI, forwards engine events (alerts also as desktop
-//! notifications, decision 0011) and stops in order on quit. The window title and the user data folder come from the
-//! brand file (decision 0022).
+//! notifications, decision 0011), keeps running in the tray when the window is closed (brief ALG-8 K1) and stops in
+//! order on quit. The window title and the user data folder come from the brand file (decision 0022).
 
 mod brand;
 mod commands;
 mod login_window;
+mod runs;
 mod state;
+mod tray;
 mod view;
 
 use engine::VersionInfo;
@@ -93,6 +95,23 @@ pub fn run() {
             commands::alert_address_check_again,
             commands::received,
             commands::received_detail,
+            runs::runs_snapshot,
+            runs::run_detail,
+            runs::run_plan,
+            runs::run_start,
+            runs::run_modify,
+            runs::run_pause,
+            runs::run_resume,
+            runs::run_stop,
+            runs::run_check_positions,
+            runs::run_take_position,
+            runs::run_square_off_leftovers,
+            runs::new_orders_stop,
+            runs::new_orders_allow,
+            runs::square_off_everything,
+            runs::paper_money_set,
+            runs::paper_new_period,
+            runs::paper_fills,
         ])
         .setup(move |app| {
             let handle = app.handle();
@@ -103,6 +122,7 @@ pub fn run() {
                 .inner_size(WINDOW_SIZE.0, WINDOW_SIZE.1)
                 .min_inner_size(MIN_WINDOW_SIZE.0, MIN_WINDOW_SIZE.1)
                 .build()?;
+            app.manage(tray::build(handle, &brand.product));
             state::start(handle);
             Ok(())
         })
@@ -110,6 +130,10 @@ pub fn run() {
         .expect("the desktop window could not be built");
     app.run(|handle, event| match event {
         RunEvent::ExitRequested { api, .. } => state::on_exit_requested(handle, &api),
+        // closing the window keeps the app running in the tray (brief ALG-8 K1, K2)
+        RunEvent::WindowEvent { label, event: WindowEvent::CloseRequested { api, .. }, .. } if label == "main" => {
+            tray::on_close_requested(handle, &api);
+        }
         // the app's window closed: a login window open beside it closes too, so the app can quit
         RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label == "main" => {
             login_window::close_all(handle);

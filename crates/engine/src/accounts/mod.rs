@@ -35,6 +35,7 @@ pub use status::{
     LoginView, Purpose,
 };
 
+use crate::brokers::xts::interactive::{ApiSession, InteractiveClient};
 use crate::clock::Clock;
 use crate::events::EventBus;
 use crate::instruments::calendar::Calendar;
@@ -170,6 +171,19 @@ pub struct Published {
     pub status: AccountsStatus,
     /// Each account's reads at the broker (rules C2 and C3), by account id.
     pub reads: HashMap<Uuid, view::ReadsSnapshot>,
+    /// The accounts logged in today, with what the broker's margin calculator needs (brief ALG-8 C6), by account id.
+    pub sessions: HashMap<Uuid, BrokerAccess>,
+}
+
+/// An account's session today, for the strategy runs: they ask the broker's margin calculator on it (brief ALG-8 C6,
+/// PICK 11) and nothing else. Orders are never sent from it in this version (brief ALG-8 H1).
+#[derive(Debug, Clone)]
+pub struct BrokerAccess {
+    pub account_name: String,
+    pub client: InteractiveClient,
+    pub api: ApiSession,
+    pub user_id: String,
+    pub logged_in_at: Timestamp,
 }
 
 /// The handle the engine keeps. Cheap to clone; every clone talks to the same service.

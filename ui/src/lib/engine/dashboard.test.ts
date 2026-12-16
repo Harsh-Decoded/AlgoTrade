@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { accepted, noAction, receipt, snapshot } from '@/test/rows'
+import { accepted, noAction, receipt, runLine, snapshot, traded } from '@/test/rows'
 import { withDecision, withReceipt } from './dashboard'
 
 describe('withReceipt', () => {
@@ -39,5 +39,13 @@ describe('withDecision', () => {
   it('changes nothing for a decision whose receipt is not shown', () => {
     const d = snapshot([accepted({ decision_id: 1 })])
     expect(withDecision(d, 2, noAction())).toBe(d)
+  })
+  it('keeps a run’s outcome when the first sending of the decision arrives after the one with the outcome (brief ALG-8 B8)', () => {
+    const preparing = traded([runLine({ held: 'flat', action: 'enter_long', reason: 'side_differs' })])
+    const sent = traded()
+    const once = withDecision(snapshot([accepted({ decision: null, decision_id: 9 })]), 9, sent)
+    expect(once.receipts[0]!.decision!.runs[0]!.outcome).toBe('placed')
+    const late = withDecision(once, 9, preparing)
+    expect(late.receipts[0]!.decision!.runs[0]!.outcome).toBe('placed')
   })
 })

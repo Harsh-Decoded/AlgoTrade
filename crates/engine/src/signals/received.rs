@@ -14,7 +14,7 @@ use domain::alert_address::is_tradingview_sender;
 use domain::strategy::{CandleLength, ScriptVersion, candle_end, version_needs_copy};
 
 use crate::clock::start_of_market_day;
-use crate::dashboard::receipt_from_row;
+use crate::dashboard::{add_run_decisions, receipt_from_row};
 use crate::events::{Outcome, ReceiptRow};
 use crate::market_data::words::{ist_hour_minute, ist_time};
 
@@ -29,7 +29,8 @@ const MAX_SEARCH_CHARS: usize = 64;
 pub enum ResultFilter {
     #[default]
     All,
-    /// Decided with a trade (strategy runs, step 5): none yet.
+    /// A run sent orders on it (brief ALG-8 B8); a message whose operations were all refused (margin short, prices
+    /// missing) counts under No action.
     Traded,
     NoAction,
     Ignored,
@@ -172,8 +173,12 @@ pub async fn page(pool: &PgPool, now: Timestamp, query: &ReceivedQuery) -> Resul
            AND ($2 = 'all' \
                 OR ($2 = 'ignored' AND r.outcome = 'ignored') \
                 OR ($2 = 'rejected' AND r.outcome = 'rejected') \
-                OR ($2 = 'no_action' AND d.action::text = 'no_action') \
-                OR ($2 = 'traded' AND d.action IS NOT NULL AND d.action::text <> 'no_action')) \
+                OR ($2 = 'no_action' AND d.action IS NOT NULL AND NOT (d.action::text = 'trade' \
+                     AND EXISTS (SELECT 1 FROM order_intent o \
+                                 WHERE o.decision_id = d.decision_id AND o.outcome = 'placed'))) \
+                OR ($2 = 'traded' AND (d.action::text = 'trade' \
+                     AND EXISTS (SELECT 1 FROM order_intent o \
+                                 WHERE o.decision_id = d.decision_id AND o.outcome = 'placed')))) \
            AND ($3 = '' OR r.strategy ILIKE $4 OR r.instrument ILIKE $4 OR r.decision_id = $5) \
            AND ($6::timestamptz IS NULL OR (r.received_at, r.receipt_id) < ($6, $7)) \
          ORDER BY r.received_at DESC, r.receipt_id DESC \
@@ -190,18 +195,23 @@ pub async fn page(pool: &PgPool, now: Timestamp, query: &ReceivedQuery) -> Resul
     .fetch_all(pool)
     .await?;
     let more = i64::try_from(rows.len()).is_ok_and(|count| count > PAGE_ROWS);
-    let rows = rows
+    let mut rows: Vec<ReceivedRow> = rows
         .iter()
         .take(usize::try_from(PAGE_ROWS).unwrap_or(usize::MAX))
         .map(received_row)
         .collect::<Result<_, _>>()?;
+    add_run_decisions(pool, rows.iter_mut().map(|row| &mut row.receipt)).await?;
 
     let totals = sqlx::query(
         "SELECT count(*) AS total, \
                 count(*) FILTER (WHERE r.outcome = 'ignored') AS ignored, \
                 count(*) FILTER (WHERE r.outcome = 'rejected') AS rejected, \
-                count(*) FILTER (WHERE d.action::text = 'no_action') AS no_action, \
-                count(*) FILTER (WHERE d.action IS NOT NULL AND d.action::text <> 'no_action') AS traded, \
+                count(*) FILTER (WHERE d.action IS NOT NULL AND NOT (d.action::text = 'trade' \
+                     AND EXISTS (SELECT 1 FROM order_intent o \
+                                 WHERE o.decision_id = d.decision_id AND o.outcome = 'placed'))) AS no_action, \
+                count(*) FILTER (WHERE (d.action::text = 'trade' \
+                     AND EXISTS (SELECT 1 FROM order_intent o \
+                                 WHERE o.decision_id = d.decision_id AND o.outcome = 'placed'))) AS traded, \
                 min(r.received_at) AS first_at \
          FROM alert_receipt r \
          LEFT JOIN decision d ON r.outcome = 'accepted' AND d.decision_id = r.decision_id \
@@ -246,7 +256,8 @@ pub async fn detail(pool: &PgPool, receipt_id: Uuid) -> Result<Option<ReceivedDe
     let Some(found) = found else {
         return Ok(None);
     };
-    let row = received_row(&found)?;
+    let mut row = received_row(&found)?;
+    add_run_decisions(pool, [&mut row.receipt]).await?;
     let strategy_id: Option<Uuid> = found.try_get("strategy_id")?;
     let alert_id: Option<Uuid> = found.try_get("alert_id")?;
     let newest_before = match (strategy_id, row.receipt.instrument.as_deref()) {

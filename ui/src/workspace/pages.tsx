@@ -24,6 +24,9 @@ const BUILT: Record<string, LazyExoticComponent<ComponentType>> = {
   '/interactive': lazy(() => import('@/pages/interactive/InteractivePage').then((m) => ({ default: m.InteractivePage }))),
   '/strategies': lazy(() => import('@/pages/strategies/StrategiesPage').then((m) => ({ default: m.StrategiesPage }))),
   '/tradingview': lazy(() => import('@/pages/tradingview/TradingViewPage').then((m) => ({ default: m.TradingViewPage }))),
+  '/running': lazy(() => import('@/pages/running/RunningPage').then((m) => ({ default: m.RunningPage }))),
+  '/new-run': lazy(() => import('@/pages/new-run/NewRunPage').then((m) => ({ default: m.NewRunPage }))),
+  '/paper': lazy(() => import('@/pages/paper/PaperPage').then((m) => ({ default: m.PaperPage }))),
 }
 
 export const PAGES: PageDef[] = NAV.map((it) => ({
@@ -43,7 +46,7 @@ export const routeOf = (path: string): PageDef | undefined => (BY_PATH.get(path)
 export const isBuilt = (p: PageDef) => !!p.component
 
 /** Ctrl 1 … Ctrl 9 (and Alt 1 … 9), in this order; a page gets its number when it is built. */
-export const NUMBERED: readonly string[] = ['/', '/market-data', '/instruments', '/accounts', '/interactive', '/strategies', '/tradingview']
+export const NUMBERED: readonly string[] = ['/', '/market-data', '/instruments', '/accounts', '/interactive', '/strategies', '/tradingview', '/running', '/new-run']
 
 export type PageGroup = (typeof NAV_GROUPS)[number] & { pages: PageDef[] }
 

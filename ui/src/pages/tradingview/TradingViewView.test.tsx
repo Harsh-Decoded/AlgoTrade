@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { brand } from '@/lib/brand'
 import type { AlertAddressView, ReceivedPage } from '@/lib/engine/types'
-import { addressStatus, addressView, certificateBrief, notSetView, readyView, receivedDetail, receivedPage, receivedRow, strategiesView } from '@/test/rows'
+import { addressStatus, addressView, certificateBrief, notSetView, readyView, receivedDetail, receivedPage, receivedRow, runLine, strategiesView, traded } from '@/test/rows'
 import { DetailBody, type ReceivedCardProps } from './received'
 import { senderListProblem } from './SendersDialog'
 import type { SetupActions } from './setup'
@@ -221,16 +221,37 @@ describe('TradingView alerts: Received', () => {
   it('today’s messages, newest first, with the result, why and the decision; chips with the day’s counts', () => {
     const { html, text } = draw({ tab: 'received' })
     expect(text).toContain('Received Every message from TradingView, newest first, with its result. Today since 09:16; older days stay in the records.')
-    expect(text).toContain('All 163 Traded 0 : Comes with strategy runs (step 5) No action 152 Ignored 3 Rejected 8')
+    expect(text).toContain('All 163 Traded 0 No action 152 Ignored 3 Rejected 8')
     expect(html).toMatch(/<button[^>]*aria-pressed="true"[^>]*>All/)
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*title="Comes with strategy runs \(step 5\)"/)
+    expect(html).not.toContain('disabled=""')
     expect(text).toContain('Received (IST) From Strategy Instrument Side Candle Result Why Decision Details')
-    expect(text).toContain('11:24:01.087 52.89.214.238 ADC TF NIFTY Long 11:23 No action no strategy runs yet D-404')
+    expect(text).toContain('11:24:01.087 52.89.214.238 ADC TF NIFTY Long 11:23 No action no strategy runs D-404')
     expect(text).toContain('11:20:01.950 52.89.214.238 ADC TF NIFTY Long 11:19 Ignored same candle as D-400')
     expect(text).toContain('11:15:00.877 52.32.178.7 TREND 15 NIFTY Flat 11:23 Rejected retired strategy')
     expect(text).toContain('10:56:20.412 34.212.75.30 EMA Band BANKNIFTY Flat 10:35 Ignored late: 11 min 20 s after its candle ended')
     expect(text).toContain('Messages from senders that are not allowed do not show here; Allowed senders on the Setup tab counts them.')
     expect(text).not.toContain('Show more')
+  })
+
+  it('a message its runs traded on: Traded, with each run’s decision under it; a refused one names why (brief ALG-8 B8)', () => {
+    const tradedRow = receivedRow({
+      decision: traded([
+        runLine({ held: 'flat', action: 'enter_long', reason: 'side_differs', outcome: 'placed' }),
+        runLine({ run_id: 'r2', label: 'NIFTY ADC TF #2', held: 'long', action: 'no_action', reason: 'same_side' }),
+      ]),
+    })
+    const shortRow = receivedRow({
+      received_at: '2026-12-15T05:15:01.877Z',
+      decision_id: 390,
+      decision: traded([runLine({ held: 'flat', action: 'enter_long', reason: 'side_differs', outcome: 'margin_short', missing: '845433.25' })]),
+    })
+    const pages = [receivedPage([tradedRow, shortRow], { counts: { all: 2, traded: 1, no_action: 1, ignored: 0, rejected: 0 }, first_at: '2026-12-15T03:46:01Z' })]
+    const { text } = draw({ tab: 'received', received: receivedProps({ pages }) })
+    expect(text).toContain('All 2 Traded 1 No action 1 Ignored 0 Rejected 0')
+    expect(text).toContain('11:24:01.087 52.89.214.238 ADC TF NIFTY Long 11:23 Traded NIFTY ADC TF #1: enter Long NIFTY ADC TF #2: holds Long, nothing to do D-404')
+    expect(text).toContain('10:45:01.877 52.89.214.238 ADC TF NIFTY Long 11:23 Margin short NIFTY ADC TF #1: enter Long; paused, short by ₹8,45,433.25 D-390')
+    const detail = textOf(renderToStaticMarkup(<DetailBody row={tradedRow} detail={receivedDetail()} error={null} onRetry={nothing} today="2026-12-15" />))
+    expect(detail).toContain('Decision D-404 Traded NIFTY ADC TF #1: enter Long NIFTY ADC TF #2: holds Long, nothing to do')
   })
 
   it('more pages, the picked row, and a failed Show more', () => {
@@ -260,7 +281,7 @@ describe('TradingView alerts: Received', () => {
     const html = renderToStaticMarkup(<DetailBody row={receivedRow()} detail={receivedDetail()} error={null} onRetry={nothing} today="2026-12-15" />)
     const text = textOf(html)
     expect(text).toContain('From 52.89.214.238 TradingView Answered in 3 ms, HTTP 200 Side Long was Short; Long since 09:42 at 24,180.55 Candle 11:23 ended 11:24:00')
-    expect(text).toContain('Script version 2026-12-14.1 the newest copy Decision D-404 No action: no strategy runs yet')
+    expect(text).toContain('Script version 2026-12-14.1 the newest copy Decision D-404 No action: no strategy runs')
     expect(text).toContain('Checks passed From an allowed sender (TradingView) Every field present and valid')
     expect(text).toContain('Message as received, secret code removed { "candle_time": "2026-12-15T11:23:00+05:30", "instrument": "NIFTY",')
     expect(text).toContain('"secret": "[redacted]", "side": "Long"')

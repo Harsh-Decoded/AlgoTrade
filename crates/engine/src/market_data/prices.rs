@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use jiff::{SignedDuration, Timestamp};
+use tokio::sync::watch;
 
 use crate::brokers::xts::InstrumentRef;
 use crate::brokers::xts::quotes::Touchline;
@@ -19,9 +20,18 @@ const CLOCK_SECONDS: i64 = 10;
 
 /// The price book. Shared between the stream's task (writer) and the screens (readers); the lock is held only to
 /// copy one entry in or out.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct PriceBook {
     inner: Mutex<Book>,
+    /// Counts the updates taken, so a strategy run waiting for a price (brief ALG-8 C4 and C7) wakes at each one
+    /// instead of polling.
+    taken: watch::Sender<u64>,
+}
+
+impl Default for PriceBook {
+    fn default() -> Self {
+        Self { inner: Mutex::default(), taken: watch::Sender::new(0) }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -73,7 +83,9 @@ impl PriceBook {
 
     /// Takes an update unless the book already holds a newer or equal one for the instrument. True when taken.
     pub fn update(&self, touchline: Touchline) -> bool {
-        self.lock().take(touchline)
+        let taken = self.lock().take(touchline);
+        self.note(taken);
+        taken
     }
 
     /// An update from the price stream that arrived at `received_at`: counted for the feed figures, then taken like
@@ -82,7 +94,21 @@ impl PriceBook {
         let mut book = self.lock();
         let lead = touchline.updated_at.map(|at| at.duration_since(received_at));
         book.feed.count(received_at, lead);
-        book.take(touchline)
+        let taken = book.take(touchline);
+        drop(book);
+        self.note(taken);
+        taken
+    }
+
+    /// Changes each time an update is taken: a waiter calls `changed()` on it and then reads the prices it needs.
+    pub fn changes(&self) -> watch::Receiver<u64> {
+        self.taken.subscribe()
+    }
+
+    fn note(&self, taken: bool) {
+        if taken {
+            self.taken.send_modify(|count| *count = count.wrapping_add(1));
+        }
     }
 
     pub fn get(&self, instrument: &InstrumentRef) -> Option<Touchline> {
@@ -188,6 +214,8 @@ mod tests {
             last_traded_at: None,
             updated_at: at.map(|at| at.parse().unwrap()),
             close: None,
+            bid: None,
+            ask: None,
         }
     }
 

@@ -47,8 +47,24 @@ export function withReceipt(d: DashboardSnapshot, row: ReceiptRow): DashboardSna
   return { ...d, receipts, counts: { ...d.counts, [row.outcome]: d.counts[row.outcome] + 1 } }
 }
 
-/** The snapshot with a decision on the accepted receipt that carries its decision id. */
+/**
+ * The snapshot with a decision on the accepted receipt that carries its decision id. A run's line keeps the outcome it
+ * already has: the engine sends a decision again once its orders went out or were refused (brief ALG-8 B8), and the
+ * first sending can arrive after it.
+ */
 export function withDecision(d: DashboardSnapshot, decisionId: number, decision: DecisionSummary): DashboardSnapshot {
   if (!d.receipts.some((r) => r.outcome === 'accepted' && r.decision_id === decisionId)) return d
-  return { ...d, receipts: d.receipts.map((r) => (r.outcome === 'accepted' && r.decision_id === decisionId ? { ...r, decision } : r)) }
+  return {
+    ...d,
+    receipts: d.receipts.map((r) => (r.outcome === 'accepted' && r.decision_id === decisionId ? { ...r, decision: keepingOutcomes(r.decision, decision) } : r)),
+  }
+}
+
+function keepingOutcomes(was: DecisionSummary | null, next: DecisionSummary): DecisionSummary {
+  if (!was) return next
+  const runs = next.runs.map((line) => {
+    const known = line.outcome === null ? was.runs.find((old) => old.run_id === line.run_id && old.outcome !== null) : undefined
+    return known ? { ...line, outcome: known.outcome, missing: known.missing, detail: known.detail } : line
+  })
+  return { ...next, runs }
 }

@@ -108,8 +108,46 @@ order book (broker order book): today's orders at the broker for the account's c
 net position: bought minus sold for one contract and product, as the broker reports it;
   positive is long, negative short.
 Not from AlgoTrade: an order or position without the app's strategy tag; never counted as a
-  strategy's position (addendum C.10). Until step 5 places orders, every row is one.
-position match: the minute's comparison of the broker's positions with what each strategy run
-  should hold (plan rule 6); comes with strategy runs (step 5).
+  strategy's position (addendum C.10). Paper orders never reach the broker, so until live
+  trading every row at the broker is one.
+position match: the minute's comparison of what each strategy run should hold with what it
+  holds (plan rule 6); on paper against the paper ledger (ALG-8 part 8a), with the broker's
+  positions when live trading comes.
 session log: the account's lines of logins, reminders, session checks that failed, ended
   sessions, logouts, failed refreshes and the day's last margin, with IST times.
+
+Terms added by strategy runs on paper (ALG-8 part 8a, 2026-12-15):
+run number: the number each strategy run gets when it starts (1, 2, ...); every one of its paper
+  orders carries it as the run's tag (rule C9).
+paper ledger: one per client account: the paper money and every paper run's simulated fills,
+  booked and open P&L, margin blocked and available, before charges. Nothing in it goes to the
+  broker.
+paper money: the virtual money the owner sets for an account's paper ledger before its first
+  paper run (whole rupees).
+paper period: the span from setting paper money until "Start a new paper period", which is
+  allowed only while nothing is open on the ledger; old periods are kept.
+simulated fill (paper fill): a paper order filled at once and in full at the contract's best ask
+  (a buy) or best bid (a sell) of a quote from the last 60 seconds (Q-16).
+margin calculator: the broker's "Regular Order Margin" call: the margin an opening needs, asked
+  on the account's session before anything opens; nothing is placed by it.
+margin blocked: the calculator's figure when each paper position opened, held until it closes.
+available (paper): paper money plus booked and open P&L, minus the margin blocked.
+Margin short: the margin an opening needs is more than is available: nothing is sent, the run
+  pauses and the alert says how much is missing.
+change not made (no fresh prices): no strike qualified within 10 seconds, so nothing was opened
+  or squared off; the run keeps what it holds and the next message tries again (Q-17).
+open trade: the position since its entry, rolls included: everything booked since the entry plus
+  the open P&L of its legs and hedge; points since entry are counted from the spot at the entry.
+today's P&L: each run's P&L since start now, minus at the last close (15:30 or the next start-up).
+kept message: a message received while the market is closed, matched at the next 09:15.
+fill check: 10 seconds after an order is sent; not filled, it is cancelled and sent once more,
+  and a second miss fails the leg.
+child order: one of the whole-lot orders a leg above the freeze quantity is split into (77 lots
+  of 65: 27, 27 and 23).
+needs attention: the run cannot tell what it holds (orders out when the app stopped, an
+  unexpected fill, a leg left at expiry); it trades nothing and its timers stay off until Check
+  positions takes a whole position or nothing as its record.
+Square off everything: from New orders stopped: every run's legs and hedges squared off and the
+  runs stopped, after a confirmation naming each run.
+tray: closing the window keeps AlgoTrade running in the system tray (Open AlgoTrade, Stop new
+  orders, Quit); only Quit asks first.

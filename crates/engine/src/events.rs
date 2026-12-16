@@ -11,6 +11,7 @@ use crate::accounts::{AccountsStatus, ReadKind, SessionLogRow};
 use crate::alert_address::view::AlertAddressStatus;
 use crate::health::Health;
 use crate::market_data::{LogRow, MarketDataStatus};
+use crate::runs::Published as RunsPublished;
 
 /// How a receipt ended (decision 0023, pick 8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -63,6 +64,32 @@ pub struct DecisionSummary {
     pub reason: String,
     pub decided_at: Timestamp,
     pub latency_us: i64,
+    /// Each strategy run's own decision on the message, in the order they decided (brief ALG-8 B1), so the screens
+    /// name the runs.
+    pub runs: Vec<RunDecisionLine>,
+}
+
+/// One strategy run's decision on a message: the run's state before it, the operation it started or `no_action`,
+/// and why (the stored `run_decision` row).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RunDecisionLine {
+    pub run_id: Uuid,
+    pub label: String,
+    /// Such as `long` or `flat`.
+    pub held: String,
+    /// Such as `enter_long` or `no_action`.
+    pub action: String,
+    /// Such as `side_differs` or `same_side`.
+    pub reason: String,
+    /// What became of the operation it started, from its order intents (brief ALG-8 B8: Traded when any run sent
+    /// orders): `placed` when orders went out, otherwise `not_placed`, `margin_short` or `margin_not_checked`; `None`
+    /// for no action and while the orders are being prepared.
+    pub outcome: Option<String>,
+    /// For `margin_short`: the money missing (the margin needed, less the money available and the margin the old
+    /// legs free).
+    pub missing: Option<Decimal>,
+    /// For `not_placed` and `margin_not_checked`: why, such as "no strike qualified within 10 seconds".
+    pub detail: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -120,6 +147,9 @@ pub enum EngineEvent {
     /// The alert address, its certificate or the TradingView light changed (brief ALG-7 part 7b): the TradingView
     /// alerts screen reads its Setup tab again.
     AlertAddress { status: Box<AlertAddressStatus> },
+    /// The strategy runs, their paper ledgers, the schedule or the Stop new orders switch changed (brief ALG-8): the
+    /// whole published state, as `runs_snapshot` gives it.
+    Runs { runs: Box<RunsPublished> },
 }
 
 /// The button of an in-app alert: its words and the app page it opens, such as "/strategies?strategy=...".

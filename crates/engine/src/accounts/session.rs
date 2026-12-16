@@ -20,6 +20,7 @@ use crate::brokers::xts::interactive::{ApiAddress, ApiSession, InteractiveClient
 use crate::brokers::xts::rest::XtsError;
 use crate::platform::config::Secret;
 use crate::problem::Problem;
+use crate::runs::store::Using;
 
 /// How long a logout may take before the app goes on without it.
 pub(super) const LOGOUT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -309,6 +310,7 @@ impl Service {
         if !self.accounts[index].is_linked() {
             return Ok(());
         }
+        crate::runs::refuse_if_used(&self.deps.pool, Using::Account(account_id), &name, trace_id).await?;
         if self.login.as_ref().is_some_and(|login| login.saved_account_id() == Some(account_id)) {
             return Err(Problem::new(
                 409,

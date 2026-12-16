@@ -48,7 +48,15 @@ domain: an HTTPS listener for TradingView's four senders only, its Let's Encrypt
 and the light and Dashboard signal (built 2026-12-15; committed on the owner's word). The local
 receiver stays on 127.0.0.1:8442 for "just send-alert" and the tests. The alert address still has
 to be tried on the owner's PC with his domain (K-32). Nothing in the app can place, change or
-cancel an order yet (rule E1).
+cancel an order at the broker (rule E1; ALG-8 H1: paper orders fill in the paper ledger). ALG-8 brief and four previews approved 2026-12-15 (decision 0031:
+a paper order fills at the best bid or ask; a run keeps trying for fresh prices for up to 10
+seconds, then opens nothing, alerts, and the next message tries again). Part 8a built
+2026-12-15 (committed on the owner's word): strategy runs on paper (paper orders fill in a paper
+ledger per client account; the broker session is used only for the margin calculator; the runs
+service is crates/engine/src/runs/, rules list section Q), Running strategies (Ctrl+8), New
+strategy run (Ctrl+9), Paper trading, the Dashboard's cards, Stop new orders and the tray. 8b
+(records) and 8c (Logs and alerts, Settings) come back with their previews first; live trading
+has its own brief later.
 
 STACK (decisions 0005-0008, 0019)
 Rust engine (stable 1.100.x, edition 2024) in a Tauri 2 desktop shell; UI Vite + React 19
@@ -72,8 +80,8 @@ just setup (UI packages, .env with random dev secrets, .dev/settings.toml); just
 (dev PostgreSQL 18 in .dev/postgres, 127.0.0.1:54329); just run (desktop app, Vite on
 1420); just send-alert [--same | --wrong-secret | --side short|flat | --late | --strategy NAME --secret]
 (all options in docs/alerts/ALERT_MESSAGE.txt); just fake-xts (pretend
-XTS Market Data, Interactive login, order book and positions on 127.0.0.1:18080, made-up prices
-and users; --empty-book for none); just fake-acme (pretend certificate authority on
+XTS Market Data, Interactive login, order book, positions and the margin calculator on
+127.0.0.1:18080, made-up prices and users; --empty-book for none); just fake-acme (pretend certificate authority on
 127.0.0.1:14000 for the alert address; acme_directory in .dev/settings.toml); just
 test (needs db-up); just e2e (tauri-driver; also sets up Market Data, a client account, a
 strategy and the alert address against the pretend XTS and certificate authority); just check (all local checks before a commit, 0014); just

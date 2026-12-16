@@ -443,3 +443,19 @@ async fn the_started_engine_runs_on_the_built_in_trading_calendar() {
     assert_eq!(calendar.holiday(christmas).map(|holiday| holiday.name.as_str()), Some("Christmas"));
     app.stop().await;
 }
+
+#[tokio::test]
+async fn shutdown_decides_what_is_queued_and_stops_without_waiting_out_the_drain_time() {
+    let app = TestApp::start().await;
+    let mut events = app.engine.subscribe();
+    let (status, reply) = app.post(&message("DEMO", "NIFTY", "Long", "11:23", &env("APP_DEMO_SECRET"))).await;
+    assert_eq!(status, 200, "{reply}");
+    wait_for_decision(&mut events, reply["decision_id"].as_i64().unwrap()).await;
+
+    // Standard 9.8: once both receivers have stopped, the decision queue closes and the worker ends when it is empty,
+    // even though the alert address keeps its own copy of the receiver's state (brief ALG-7 part 7b).
+    let started = std::time::Instant::now();
+    app.engine.shutdown().await;
+    assert!(started.elapsed() < std::time::Duration::from_secs(3), "shutdown took {:?}", started.elapsed());
+    app.stop().await;
+}

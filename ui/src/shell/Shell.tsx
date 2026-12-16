@@ -4,6 +4,7 @@
 import { useEffect, type CSSProperties } from 'react'
 import { useLocation, useNavigate } from '@tanstack/react-router'
 import { SidebarProvider } from '@/components/ui/sidebar'
+import { RunsDialogs } from '@/components/app/runsDialogs'
 import { PagePanel } from '@/components/app/surfaces'
 import { useLatest } from '@/hooks/use-latest'
 import { useHealth } from '@/lib/engine/health'
@@ -92,6 +93,7 @@ function ShellBody() {
       <ShortcutsSheet commands={commands} />
       <AppearanceSheet />
       <AccountDialogs />
+      <RunsDialogs />
       {!statusBar && <AboutDialog />}
     </>
   )

@@ -12,7 +12,10 @@
 // signal says This PC only (brief ALG-7 part 7a). On TradingView alerts, the alert address is saved with its port, the
 // certificate is got from the pretend certificate authority (tests/fake-acme, made-up certificates only), the header
 // light and the Dashboard signal follow it, and the Received tab lists the earlier messages with their details, the
-// secret code removed (part 7b).
+// secret code removed (part 7b). On Paper trading, CLIENT-04 gets its paper money; a DEMO run on NIFTY is started from
+// New strategy run; in market hours on a trading day a Long message makes it hold both legs on paper (outside them the
+// test says so and checks the run without fills); then Stop new orders and Square off everything stop it (ALG-8 part
+// 8a).
 //
 // Run them with "just e2e", which builds the app, the pretend XTS and the pretend certificate authority first. Needs "just db-up", tauri-driver ("cargo
 // install tauri-driver --locked") and, on Linux, WebKitWebDriver on PATH (package webkit2gtk-driver or the WebKitGTK
@@ -89,12 +92,16 @@ function lastClosedMinuteIst() {
   return `${ist.toISOString().slice(0, 16)}:00+05:30`
 }
 
+/** The newest candle each strategy and instrument was sent for: a second message for the same candle is a duplicate. */
+const sentCandles = new Map()
+
 /**
  * Posts a strategy's message for the candle that just ended to the app's receiver, in the format of brief ALG-7 rule B2
  * (made-up side values), and returns the status and the reply.
  */
 async function sendMessage({ strategy = 'DEMO', instrument = 'NIFTY', side = 'Long', secret = process.env.APP_DEMO_SECRET } = {}) {
   const candle = lastClosedMinuteIst()
+  sentCandles.set(`${strategy}:${instrument}`, candle)
   const response = await fetch(`http://127.0.0.1:${receiverPort}/hooks/tradingview`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -415,7 +422,7 @@ test('Interactive API: CLIENT-04’s margin, the broker’s order book and posit
   })
   assert.match(text, /Interactive API/)
   assert.match(text, /Read-only: orders come only from strategy runs/)
-  assert.match(text, /No strategy runs on this account yet/)
+  assert.match(text, /Position match\s+Paper runs are matched with the paper ledger/)
   assert.doesNotMatch(text, new RegExp(`${FAKE_INTERACTIVE_KEY}|${FAKE_INTERACTIVE_SECRET}|pretend-access|pretend-session`), 'no key, secret or token is shown')
 
   // the pretend broker's sample book: three orders and two positions, none placed by the app
@@ -565,7 +572,9 @@ test('TradingView alerts: the alert address saved, its certificate from the pret
   assert.deepEqual(senders.map((row) => row.split(/\s+/)[0]), ['52.89.214.238', '34.212.75.30', '54.218.53.128', '52.32.178.7'])
 
   // the header light and the Dashboard signal follow the address (brief H1)
-  const tradingView = await waitFor('the TradingView light', async () => (await browser.script(lightLabels)).find((label) => label.startsWith(`TradingView: alerts arrive at ${ALERT_DOMAIN}`)))
+  // in market hours the ADC TF NIFTY row of the Strategies test has had no accepted message, so the light says so first
+  const arriving = new RegExp(`^TradingView: (alerts arrive at ${ALERT_DOMAIN.replaceAll('.', '\\.')}|ADC TF NIFTY has sent no message since the open)`)
+  const tradingView = await waitFor('the TradingView light', async () => (await browser.script(lightLabels)).find((label) => arriving.test(label)))
   t.diagnostic(tradingView)
 
   // the Received tab: the earlier tests' messages from this PC, newest first, each with its result
@@ -590,7 +599,130 @@ test('TradingView alerts: the alert address saved, its certificate from the pret
   await openPage(1)
   const signal = await waitFor('the Alert receiver signal', async () => {
     const health = await browser.script("return document.querySelector('[role=group][aria-label=Health]')?.innerText ?? ''")
-    return /Alert receiver\s+Ready/.test(health) ? health : null
+    return /Alert receiver\s+(Ready|Late · ADC TF NIFTY)/.test(health) ? health : null
   })
   t.diagnostic(signal.replace(/\s+/g, ' '))
+})
+
+/**
+ * Opens a page from the page list by its label (Paper trading has no Ctrl number). The rail shows only the groups, so
+ * there the group's button opens its pages first, from the keyboard (as Log out's menu above).
+ */
+async function openPageNamed(label, group) {
+  await waitFor('the app shell', () => browser.script("return !!document.querySelector('[data-region=topbar]')"))
+  const press = "const b = [...document.querySelectorAll('[data-sidebar=menu-button]')].find((e) => e.innerText.trim() === arguments[0] && e.getAttribute('aria-disabled') !== 'true'); b?.click(); return !!b"
+  if (await browser.script(press, [label])) return
+  await browser.type(`[data-region=sidebar] [aria-label="${group}"]`, ENTER)
+  await waitFor(`${label} among the ${group} pages`, () => browser.script(press, [label]))
+}
+/** Picks the option whose text starts with `text` in the list `css` finds, as a person would; false when there is none. */
+const pickOption = (css, text) =>
+  browser.script(
+    "const s = document.querySelector(arguments[0]); const o = s && [...s.options].find((e) => e.text.trim().startsWith(arguments[1])); if (!o) return false; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true",
+    [css, text],
+  )
+/** Whether the app's clock (this process's too) is in market hours on a weekday, with a few minutes to spare: 09:15 to 15:25 IST. */
+function inMarketHours() {
+  const ist = new Date(Date.now() + 330 * 60_000)
+  const minutes = ist.getUTCHours() * 60 + ist.getUTCMinutes()
+  return ist.getUTCDay() >= 1 && ist.getUTCDay() <= 5 && minutes >= 9 * 60 + 15 && minutes <= 15 * 60 + 25
+}
+
+test('Strategy runs on paper: paper money set, a DEMO run on NIFTY holds both legs after a Long message, then Stop new orders and Square off everything', async (t) => {
+  // Paper trading: CLIENT-04 has no paper money yet, and Set paper money asks for it (rule E9)
+  await openPageNamed('Paper trading', 'Testing')
+  await waitFor('no paper money yet', async () => (await browser.script(pageText)).includes('No paper money yet for CLIENT-04'))
+  assert.ok(await pressButton('Set paper money'), 'the empty ledger offers Set paper money')
+  await waitFor('the paper money question', async () => (await browser.script(dialogText)).includes('Set paper money for CLIENT-04'))
+  await browser.type('#paper-money', '50,00,000')
+  assert.ok(await pressDialogButton('Set paper money'), 'the question has Set paper money')
+  const ledger = await waitFor('the paper ledger', async () => {
+    const text = await browser.script(pageText)
+    return /Paper money\s+₹50,00,000\.00/.test(text) ? text : null
+  })
+  assert.match(ledger, /Available\s+₹50,00,000\.00/)
+  assert.match(ledger, /No fills yet/)
+
+  // New strategy run: DEMO on NIFTY for CLIENT-04, 1 lot, on paper (rules A1-A11, PICK 38)
+  await openPage(9)
+  await waitFor('the New strategy run form', async () => (await browser.script(pageText)).includes('In the plan’s order, with its defaults'))
+  if (!(await waitFor('the instrument choices', () => browser.script("return document.getElementById('run-instrument')?.options.length ?? 0")).then(() => pickOption('#run-instrument', 'NIFTY')))) {
+    t.diagnostic('NIFTY is not picked (no instrument list today): a run is started on a trading day after 08:30 IST')
+    return
+  }
+  assert.ok(await waitFor('DEMO for NIFTY', () => pickOption('#run-strategy', 'DEMO')), 'DEMO has an alert row for NIFTY')
+  assert.ok(await setField('#run-lots', '1'), 'the form has Quantity')
+  await waitFor('Start run… enabled', () => pressButton('Start run…'))
+  const question = await waitFor('the Start question', async () => {
+    const text = await browser.script(dialogText)
+    return /^Start .+\?/.test(text) ? text : null
+  })
+  const label = /^Start (.+)\?/.exec(question)[1]
+  assert.match(question, /DEMO/)
+  assert.ok(await pressDialogButton('Start run'), 'the question has Start run')
+  // Running strategies opens with the new run picked: following, holding nothing yet
+  await waitFor(`${label} on Running strategies`, async () => {
+    const text = await browser.script(pageText)
+    return text.includes(label) && text.includes('Stop & square off') && /Position\s+Both legs and the hedge, from the paper ledger\s+Holds nothing/.test(text)
+  })
+  t.diagnostic(`started ${label}`)
+
+  const traded = inMarketHours()
+  if (!traded) {
+    t.diagnostic('outside market hours: the Long message and the fills are checked when the test runs from 09:15 to 15:25 IST on a trading day')
+  } else {
+    // A Long message for DEMO NIFTY: the run buys the call at the ask, then sells the put at the bid (rules B, C). The
+    // first test's message may be for the same candle, which would be a duplicate, so it waits for the next one.
+    const earlier = sentCandles.get('DEMO:NIFTY') ?? ''
+    await waitFor('a candle newer than the first test’s', () => lastClosedMinuteIst() > earlier, 70_000)
+    const sentAt = Date.now()
+    const { status, reply } = await sendMessage()
+    assert.deepEqual([status, reply.result], [200, 'accepted'], JSON.stringify(reply))
+    let last = ''
+    const held = await waitFor('Long with both legs filled', async () => {
+      last = await browser.script(pageText)
+      return /Call leg\s+NIFTY [^\n]*CE\s+Bought/.test(last) && /Put leg\s+NIFTY [^\n]*PE\s+Sold/.test(last) ? last : null
+    }).catch((error) => {
+      t.diagnostic(`the page said: ${last}`)
+      throw error
+    })
+    t.diagnostic(`both legs held ${Date.now() - sentAt} ms after the message (D-${reply.decision_id})`)
+    assert.match(held, /Holds\s+Long in /)
+  }
+
+  // Stop new orders from the header (rule F5): it asks first, then shows solid red
+  assert.ok(await pressButton('Stop new orders'), 'the header has Stop new orders')
+  await waitFor('the Stop new orders question', async () => (await browser.script(dialogText)).includes('Stop new orders on every run?'))
+  assert.ok(await pressDialogButton('Stop new orders'), 'the question has Stop new orders')
+  await waitFor('New orders stopped in the header', async () => (await browser.script(headerText)).includes('New orders stopped'))
+
+  // Square off everything from the Dashboard's banner (rule F6): every run stops once squared off
+  await openPage(1)
+  await waitFor('the banner’s Square off everything…', () => pressButton('Square off everything…'))
+  await waitFor('the Square off everything question', async () => (await browser.script(dialogText)).includes('Square off everything and stop every run?'))
+  assert.ok(await pressDialogButton('Square off everything'), 'the question has Square off everything')
+  await openPage(8)
+  // beside its name, when it stopped and why (approved preview): "Stopped 10:01:12 · by you"
+  let page = ''
+  const stopped = await waitFor(`${label} stopped, holding nothing`, async () => {
+    page = await browser.script(pageText)
+    return /Stopped \d\d:\d\d:\d\d · by you/.test(page) && /Holds nothing\. Its records stay here/.test(page) ? page : null
+  }).catch((error) => {
+    t.diagnostic(`the page said: ${page}`)
+    throw error
+  })
+  assert.match(stopped, /Start a copy/)
+
+  // Paper trading: the four fills (the call bought, the put sold, then both squared off), each with its decision
+  await openPageNamed('Paper trading', 'Testing')
+  if (!traded) {
+    await waitFor('no fills', async () => (await browser.script(pageText)).includes('No fills yet'))
+    return
+  }
+  const fills = await waitFor('the four simulated fills', async () => {
+    const rows = await rowsOf('Simulated fills')
+    return rows.length === 4 ? rows : null
+  })
+  t.diagnostic(fills.map((row) => row.replace(/\s+/g, ' ')).join(' | '))
+  assert.ok(fills.every((row) => /D-\d+/.test(row)), 'every fill names its decision')
 })

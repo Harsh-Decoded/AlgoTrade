@@ -426,6 +426,8 @@ mod tests {
             last_traded_at: None,
             updated_at: Some(ist_timestamp(date(2026, 12, 14), updated.parse::<Time>().unwrap())),
             close: Some(dec!(24137.25)),
+            bid: None,
+            ask: None,
         }
     }
 

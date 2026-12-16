@@ -3,11 +3,10 @@
 import { InfoIcon, KeyboardIcon, type LucideIcon, PaletteIcon, PanelLeftIcon, PowerIcon, SunMoonIcon } from 'lucide-react'
 import { useSidebar } from '@/components/ui/sidebar'
 import { brand } from '@/lib/brand'
-import { engine } from '@/lib/engine/api'
 import { useDensity } from '@/lib/prefs'
+import { runsDialog } from '@/lib/runsDialog'
 import { DENSITY_OF, shell } from '@/lib/shellState'
 import { theme, useTheme } from '@/lib/theme'
-import { toast } from '@/lib/toast'
 import { workspace } from '@/workspace/controller'
 import { NUMBERED, pageOf, routeOf } from '@/workspace/pages'
 
@@ -49,9 +48,12 @@ export function cycleRegion(dir: 1 | -1) {
   }
 }
 
-/** Quit: the engine stops in order (no new alerts, queued decisions finished, audited), then the app closes. */
+/**
+ * Quit: asks first while a strategy run is not stopped, naming the runs that hold positions (brief ALG-8 K1); then the
+ * engine stops in order (no new alerts, queued decisions finished, audited) and the app closes.
+ */
 export function quitApp() {
-  engine.quit().catch((e: unknown) => toast.push({ tone: 'bad', title: `${brand.product} could not quit`, body: e instanceof Error ? e.message : String(e) }))
+  runsDialog.quit()
 }
 
 export function useCommands(): Command[] {

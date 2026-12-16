@@ -143,7 +143,8 @@ impl Service {
             light: words::light(&words::LightInput { accounts: &[], login: None, moment, load_problem: None }),
             revision: 0,
         };
-        let (published, receiver) = watch::channel(Published { status, reads: HashMap::new() });
+        let (published, receiver) =
+            watch::channel(Published { status, reads: HashMap::new(), sessions: HashMap::new() });
         let next_check_at = next_session_check(now, &deps.calendar.trading);
         let next_reminder_at = next_reminder(now, &deps.calendar.trading).0;
         let service = Self {
@@ -426,10 +427,38 @@ impl Service {
             status.revision = self.revision;
         }
         let reads = self.accounts.iter().map(|account| (account.id(), snapshot(&account.reads))).collect();
-        self.published.send_replace(Published { status: status.clone(), reads });
+        let sessions = self.broker_access();
+        self.published.send_replace(Published { status: status.clone(), reads, sessions });
         if changed {
             self.deps.bus.publish(EngineEvent::Accounts { status: Box::new(status) });
         }
+    }
+
+    /// The sessions that count today, each with its account's Interactive client (brief ALG-8 C6).
+    fn broker_access(&mut self) -> HashMap<Uuid, super::BrokerAccess> {
+        let moment = self.moment();
+        let mut sessions = HashMap::new();
+        for index in 0..self.accounts.len() {
+            let Some(session) = self.accounts[index].counting_session(&moment).cloned() else {
+                continue;
+            };
+            // Without the system's certificates there is no client; the runs then wait for the login (rule A11).
+            let Ok(client) = self.client_for(index) else {
+                continue;
+            };
+            let account = &self.accounts[index];
+            sessions.insert(
+                account.id(),
+                super::BrokerAccess {
+                    account_name: account.name().to_owned(),
+                    client,
+                    api: session.api,
+                    user_id: session.user_id,
+                    logged_in_at: session.logged_in_at,
+                },
+            );
+        }
+        sessions
     }
 
     pub fn status(&self) -> AccountsStatus {

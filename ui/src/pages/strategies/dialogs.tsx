@@ -188,7 +188,7 @@ export function AddAlertDialog({ strategy, initialSearch, options, optionsError,
               </Command>
             )}
             {options && !noList && (
-              <FieldDescription>An instrument not picked can have an alert; its option prices are read only once it is picked, which runs will need (step 5).</FieldDescription>
+              <FieldDescription>An instrument not picked can have an alert; its option prices are read only once it is picked, which a run on it needs.</FieldDescription>
             )}
           </Field>
           <Field>

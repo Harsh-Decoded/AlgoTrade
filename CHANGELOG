@@ -151,6 +151,31 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
   - A pretend certificate authority for development and tests (`just fake-acme`, `--ca-file`
     for curl); `just e2e` gets a certificate from it. Settings `[alert_address]` (key_store,
     acme_directory). Docs: rules section P.
+- Strategy runs on paper (ALG-8 part 8a, decision 0031): a run follows one strategy's
+  TradingView alerts on one instrument for one client account, and its orders fill in that
+  account's paper ledger at live prices; nothing is sent to the broker. Docs: rules section Q.
+  - New strategy run (Ctrl+9): the plan's settings with their defaults, what the run will do
+    and what it waits for, worked out from today's list and prices; Start run asks first.
+    Start a copy fills the form from a stopped run.
+  - Running strategies (Ctrl+8): each run's signal, money (P&L since start, open trade, booked,
+    points since entry, max loss used), schedule, position from the paper ledger and event log,
+    with Pause signals, Resume, Modify (squares off first), Stop & square off and Check
+    positions; banners for every state the preview shows.
+  - Paper trading (Testing): the account's paper ledger (paper money, booked and open P&L,
+    balance, margin blocked, available), its paper runs, the simulated fills, Set paper money
+    and Start a new paper period.
+  - The rules of the plan on paper: Buy leg first and freeze-quantity child orders, expiry and
+    strike choice, the broker's margin calculator before an entry, a reverse, a roll or a hedge
+    buy, fills at the best bid or ask (Q-16), up to 10 seconds of trying for fresh prices
+    (Q-17), the fill check, the 09:15 kept message, the 09:16 hedge sale, the 13:30 roll, the
+    15:15 hedge buy, the missing-signal watch, max loss, the minute's position match against
+    the paper ledger and the match at start-up.
+  - Stop new orders in the header, with Allow new orders and Square off everything; the
+    Dashboard's setup checklist, strategy runs card, today's P&L and today's schedule.
+  - The tray: closing the window keeps the app running; Quit asks first while a run is not
+    stopped. Linux needs libayatana-appindicator3 for the icon.
+  - The pretend XTS answers the broker's margin calculator (made-up figures, or short,
+    refused, late or failing on request).
 ### Changed
 - The alert receiver on this PC moved to 127.0.0.1:8442 (settings `[alert_receiver]`), so the
   alert address can use port 8443.
@@ -165,6 +190,18 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
   --version, --candle-minutes, --early and --late. The DEMO strategy is a stored strategy of
   development builds (read-only); installed copies never have it.
 - The status bar names the strategy and instrument of a rejected alert, in red.
+- Accepted alerts reach every strategy run of their strategy on their instrument: each run's
+  decision shows under the message on the Dashboard and on TradingView alerts > Received, and
+  the result is Traded when a run sent orders (ALG-8 B8). "No action: no strategy runs yet"
+  stays for a message no run follows.
+- While a run that is not stopped uses them, an instrument cannot be unpicked, a strategy
+  retired, its candle length changed or its alert row removed, and a client account cannot be
+  unlinked: the refusal names the runs (ALG-8 J1).
+- Contracts a run holds keep streaming even when spot has moved them out of the strike window,
+  and each run keeps room for three subscriptions (ALG-8 J2).
+- On stopping, the alert intake decides the messages already queued and stops without waiting
+  out its drain time; a decision to trade that sent nothing before the stop is recorded as not
+  placed (ALG-8 B7).
 - Toasts put their buttons under the words, with an amber or red edge for warnings and
   failures (as the approved Strategies preview).
 ### Fixed

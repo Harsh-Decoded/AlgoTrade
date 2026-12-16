@@ -908,5 +908,7 @@ async fn e1_the_pretend_broker_has_no_order_calls() {
         let answer = client.request(method.clone(), format!("{base}{path}")).send().await.unwrap();
         assert!([404, 405].contains(&answer.status().as_u16()), "{method} {path} must not exist: {}", answer.status());
     }
+    // Each try is counted, so a paper trading test can check that none came (brief ALG-8 H1).
+    assert_eq!(h.fake.interactive_stats().order_calls, 7);
     h.stop().await;
 }

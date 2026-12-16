@@ -31,6 +31,7 @@ import type {
   ReceivedDetail,
   ReceivedPage,
   ReceivedRow,
+  RunDecisionLine,
   ScriptCopyView,
   SpotRow,
   StrategiesView,
@@ -61,11 +62,34 @@ export function receipt(over: Partial<ReceiptRow> = {}): ReceiptRow {
   }
 }
 
+/** One run's decision on a message; defaults to NIFTY ADC TF #1 holding Long with nothing to do. */
+export const runLine = (over: Partial<RunDecisionLine> = {}): RunDecisionLine => ({
+  run_id: '0190a5c2-0000-7000-8000-000000000001',
+  label: 'NIFTY ADC TF #1',
+  held: 'long',
+  action: 'no_action',
+  reason: 'same_side',
+  outcome: null,
+  missing: null,
+  detail: null,
+  ...over,
+})
+
+/** A message some run traded on: entered Long, its orders sent. */
+export const traded = (lines: RunDecisionLine[] = [runLine({ held: 'flat', action: 'enter_long', reason: 'side_differs', outcome: 'placed' })]): DecisionSummary => ({
+  action: 'trade',
+  reason: 'side_differs',
+  decided_at: '2026-12-14T05:54:05.115Z',
+  latency_us: 3100,
+  runs: lines,
+})
+
 export const noAction = (over: Partial<DecisionSummary> = {}): DecisionSummary => ({
   action: 'no_action',
   reason: 'no_strategy_runs',
   decided_at: '2026-12-14T05:54:05.115Z',
   latency_us: 3100,
+  runs: [],
   ...over,
 })
 

@@ -49,6 +49,8 @@ pub enum Call {
     Orders,
     /// Interactive: the positions read.
     Positions,
+    /// Interactive: the margin calculator (brief ALG-8 C6).
+    Margin,
 }
 
 /// How the next answer to a call goes wrong.
@@ -103,6 +105,8 @@ pub(crate) struct World {
     pub(crate) streams: BTreeMap<u64, mpsc::UnboundedSender<StreamCommand>>,
     streams_opened: u64,
     pub(crate) muted: bool,
+    /// Whether options' touchlines carry an ask; without one nobody sells (a paper buy cannot fill, brief ALG-8 C8).
+    pub(crate) asks: bool,
     /// The heartbeat sent in the opening packet: ping interval and ping timeout, in milliseconds.
     pub(crate) heartbeat: (u64, u64),
     pub(crate) access_ends: String,
@@ -138,6 +142,7 @@ impl World {
             streams: BTreeMap::new(),
             streams_opened: 0,
             muted: false,
+            asks: true,
             heartbeat: (25_000, 60_000),
             access_ends: "29-09-2027".to_owned(),
             stats: Stats::default(),
@@ -219,7 +224,13 @@ impl World {
             (premium_paise(contract, self.spot_now[contract.underlying], day), premium_paise(contract, opening, day))
         };
         self.sequence += 1;
-        Some(touchline_json(key, price, close, xts_seconds((self.time)()), self.sequence))
+        let mut touchline = touchline_json(key, price, close, xts_seconds((self.time)()), self.sequence);
+        if !self.asks && self.contracts.contains_key(&key) {
+            // As XTS shows an empty side: size and price 0.
+            touchline["Touchline"]["AskInfo"] =
+                json!({ "Size": 0, "Price": 0, "TotalOrders": 0, "BuyBackMarketMaker": 0 });
+        }
+        Some(touchline)
     }
 
     /// The stream event text for one touchline.

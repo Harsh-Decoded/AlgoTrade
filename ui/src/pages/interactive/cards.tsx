@@ -64,7 +64,7 @@ function Signed({ value }: { value: string | null }) {
 /** The muted "none" of an empty price cell. */
 const none = <span className="text-muted-foreground">none</span>
 
-/** Placed by: never one of the app's strategy runs until step 5 places orders (rule C4). */
+/** Placed by: never one of the app's strategy runs until live trading places orders; paper orders stay in the paper ledger (rule C4). */
 function PlacedBy({ fromApp }: { fromApp: boolean }) {
   if (fromApp) return <StatusBadge tone="accent">{brand.product}</StatusBadge>
   return (
@@ -216,15 +216,16 @@ export function MarginCard({ account, view, today }: { account: AccountView; vie
   )
 }
 
-/** Rule C5: the minute's position match needs strategy runs (step 5). */
+/** Rule C5 (brief ALG-8): paper runs are matched with the paper ledger; live runs, later, with these positions. */
 export function MatchCard() {
   return (
     <Card className="gap-3">
       <CardHeader>
         <CardTitle className="text-sm">Position match</CardTitle>
       </CardHeader>
-      <SmallEmpty icon={<GitCompareArrowsIcon />} title="No strategy runs on this account yet">
-        From step 5, every minute: the broker’s positions against what each run should hold (safety rule 6). A mismatch raises an alert.
+      <SmallEmpty icon={<GitCompareArrowsIcon />} title="Paper runs are matched with the paper ledger">
+        Every minute in market hours each paper run’s record is matched with the paper ledger (safety rule 6), not with these positions: paper orders never reach the broker.
+        Live runs, later, are matched here.
       </SmallEmpty>
     </Card>
   )
@@ -329,7 +330,7 @@ export function OrdersCard({ account, view, viewError, onRetry }: { account: Acc
         {loggedIn && !view && <ErrorState error={viewError} what="Could not read the account at the broker" onRetry={onRetry} className="mx-4 w-auto" />}
         {loggedIn && orders && orders.rows.length === 0 && (
           <SmallEmpty icon={<ListIcon />} title="No orders today">
-            Orders placed for {client} show here, from {brand.product} (step 5) or from any other app or terminal.
+            Orders placed for {client} show here, from any app or terminal; {brand.product}’s paper runs place none.
           </SmallEmpty>
         )}
         {loggedIn && orders && orders.rows.length > 0 && <OrderRows rows={orders.rows} named={view?.contracts_named ?? false} />}
