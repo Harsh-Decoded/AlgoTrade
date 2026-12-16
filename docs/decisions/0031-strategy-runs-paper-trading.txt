@@ -1,0 +1,117 @@
+DECISION 0031: Strategy runs with paper trading (ALG-8 part 8a): the paper fill price, ten seconds for fresh prices, forty small picks
+DATE: 2026-12-15
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+Owner answers (2026-12-15; the plan is silent on each, rule of decision 0026):
+  1. Q-16 (decision card, 16:01 UTC, "Bid or ask, like a market order"): a paper order fills at
+     the best bid or ask of the contract's live quote, as a market order would: a paper buy at
+     the best ask, a paper sell at the best bid.
+     Option not chosen: the last traded price (LTP).
+  2. Q-17 (in words, 17:05 UTC: "Keep trying for 10s , alert at 10s next retries at next
+     message"; asked first with a one-minute wait, which the owner turned down at 16:09 UTC:
+     "Every second is important in trading"): when no strike has fresh call and put prices for a
+     step that opens a position (K-14: at 09:15:00 nothing has traded yet that day), the run
+     checks again on every price update for up to 10 seconds and sends the orders the moment a
+     strike qualifies. At 10 seconds it stops trying: nothing is opened and nothing is squared
+     off, the run keeps what it holds and is not paused, an alert is sent, and the run's next
+     message tries again. A roll that finds no strike keeps the old legs and is tried again at
+     the run's next message (PICK 40).
+     Options not chosen: keep trying after the 10-second alert until prices allow (a message with
+     another side replacing the wait); stop at 10 seconds and pause the run.
+
+Approved with the brief (2026-12-15 17:26 UTC, "Approve all (8a)"):
+  PICK 1  Quantity 1 to 1,000 whole lots; the run keeps lots.
+  PICK 2  Max loss: empty, or a whole number of rupees above zero.
+  PICK 3  Start setting Off: a side counts as begun when its side_since candle ends; applies at
+          each start, not to Resume.
+  PICK 4  Hedge distance 0.5% to 10%; hedge and roll times whole minutes from 09:16 to 15:29, the
+          hedge buy after the sale.
+  PICK 5  Only an active strategy with an alert row for the instrument, and a picked instrument.
+  PICK 6  Label: 1 to 40 characters, unique among all runs; suggested "<instrument> <strategy> #n".
+  PICK 7  No start without paper money; otherwise the run waits and says for what.
+  PICK 8  A new run starts Following, holding nothing; started while closed, it takes the newest
+          message at 09:15; runs are never deleted; Start a copy.
+  PICK 9  A message left undecided by a stop is decided at start-up only if still newest and on
+          time.
+  PICK 10 K-15: unknown weekdays count as possible holidays for the day-before-expiry rule.
+  PICK 11 The margin calculator on the account's session, 3-second limit; "could not be checked"
+          pauses.
+  PICK 12 Paper fills at once, in full, at a best bid or ask changed in the last 60 seconds; else
+          the order stays open and fills at the first quote with a price on its side.
+  PICK 13 Fill check after 10 seconds; one cancel and resend; then the leg has failed.
+  PICK 14 Each paper order carries the run's tag, decision number, leg and child number, and is
+          written before it is sent.
+  PICK 15 Target: the first paper order within 500 ms of the message; latency stored on every
+          order.
+  PICK 16 The watch and max loss checked every second; after a restart the watch counts from the
+          start-up.
+  PICK 17 A paper line open at 15:30 on its expiry day is settled at intrinsic value; the run
+          needs attention.
+  PICK 18 The open trade includes its rolls and its hedges.
+  PICK 19 Points since entry from spot at the entry's fills, kept through rolls.
+  PICK 20 Today's P&L against a 15:30 snapshot (or the next start-up's).
+  PICK 21 P&L unknown: a held contract without any price since it opened, or Market Data down.
+  PICK 22 One paper ledger per client account, with its six figures.
+  PICK 23 Margin blocked: the calculator's figure at opening, fixed while held.
+  PICK 24 Paper money set before the first run; a new paper period only with nothing open.
+  PICK 25 Pause asks first; Resume does not.
+  PICK 26 Modify cannot change the account, strategy or instrument; the run keeps its number and
+          P&L since start.
+  PICK 27 Check positions: a whole position can become the record, anything else can only be
+          squared off; the run is then Paused.
+  PICK 28 Stop new orders: both boxes ticked at first; also in the tray; kept across restarts;
+          Allow new orders asks first.
+  PICK 29 Square off everything only from "New orders stopped".
+  PICK 30 At start-up, orders out when the app stopped means Needs attention.
+  PICK 31 The minute match in market hours, a stored result every minute.
+  PICK 32 The run light's colours.
+  PICK 33 Repeated same-side messages folded into one line in the event log.
+  PICK 34 Run alerts name run, instrument and PAPER; once per reason per run in 10 minutes.
+  PICK 35 The Dashboard checklist's six steps and the new cards.
+  PICK 36 Held contracts always stream; 3 more subscriptions per run in the busiest-case check.
+  PICK 37 A notice on the first close to the tray; without a tray, closing asks to quit.
+  PICK 38 Start run asks first, with a summary: PAPER, account, quantity, max loss, hedge and
+          roll, and what the run does at its first message.
+  PICK 39 While rolls are stopped (Stop new orders), the roll time squares off a position in a
+          contract that expires that day and opens nothing (the fail-safe: no position is left to
+          expire). The next message after Allow new orders opens the side again.
+  PICK 40 A roll that finds no strike in 10 seconds keeps the old legs, alerts, and is tried
+          again at the run's next message; a message with another side reverses into the next
+          expiry instead (Q-17's answer).
+  Also approved with the brief: on Linux the tray uses the desktop's AppIndicator library
+  (libayatana-appindicator, LGPL), loaded by Tauri at run time, not shipped with the app and
+  used unchanged (standard 7.1 asks before LGPL). No other new dependency.
+  Built as part 8a (strategy runs on paper; the screens Running strategies, New strategy run and
+  Paper trading; the Dashboard's new cards; Stop new orders; the tray), committed only on the
+  owner's word. Parts 8b (Positions, Orders, Trades, Trade history) and 8c (Logs and alerts,
+  Settings) are outlined in the brief; each comes back with its previews for approval before it
+  is built. Live trading keeps its own brief (it needs the broker's algo ID, Q-1).
+
+Also recorded: the brief's list "settled from the plan and earlier decisions" (paper mode is
+every step the same with virtual fills, a virtual balance and simulated fills; the run settings
+and their defaults; what a running strategy shows; match the side; held only when filled; the
+restart reads positions first; strike, expiry, roll, hedge, order sequence, splitting and
+quantity as ALG-4; safety rules 1 to 15; max loss before charges; Stop new orders closes but
+never opens; paper runs need Market Data and the broker login; Stop new orders lets the owner
+pick the hedge buys and rolls; Modify stops first; the tray on close; a Dashboard checklist
+instead of a wizard; live trading later) restates the plan and earlier decisions; nothing in it
+is new.
+
+WHY / SOURCE:
+Owner rule 2026-12-14 16:10 UTC: "Rules to be confirmed from AlgoTrade doc only if that not
+satisfied then ask on screen one by one". Plan p.3, p.5-10, p.15-24 (paper mode p.6 and p.22,
+run settings p.23, running strategies p.24, safety rules p.19-21). The XTS Interactive document
+(the margin calculator, POST /orders/margindetails) and Market Data document (best bid and ask in
+the touchline). The screen flow answers of 2026-12-14. Brief
+.agent/briefs/ALG-8_STRATEGY_RUNS_PAPER_TRADING.txt with its previews
+(docs/design/screens/running-strategies, new-strategy-run, paper-trading, dashboard; shown in the
+chat as four widgets), approved 2026-12-15 17:26 UTC ("Approve all (8a)"). Questions Q-16, Q-17.
+
+REVISIT WHEN:
+The first paper days show the margin calculator answering in other fields or units than the
+document (UNVERIFIED until then), or the price stream without best bid and ask (K-18); 10 seconds
+proves too short at 09:15 on most days (the alerts count it); the owner wants a label or timer
+change to apply without Modify's square-off; live trading is briefed (the order adapter, the
+broker's positions match and its corrections).

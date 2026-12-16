@@ -30,3 +30,4 @@ NUMBER | DATE | TITLE | STATUS
 0028 | 2026-12-15 | client account and broker login: daily login in an app window, picks | accepted
 0029 | 2026-12-15 | strategies and alert mapping: late limit, script version, certificate, picks | accepted
 0030 | 2026-12-15 | TradingView alerts straight to this PC on the owner's domain (replaces 0012's tunnel) | accepted
+0031 | 2026-12-15 | strategy runs with paper trading (8a): paper fill price, 10 seconds for fresh prices, picks | accepted

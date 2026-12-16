@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Running strategies dialogs and more states: approved preview v1 (2026-12-15)</title>
+<!-- The chat widget took these light-theme colours from its host page; they are set here so the file opens on its own. -->
+<style>:root{--text-primary:#1f1f1f;--text-secondary:#5f6368;--text-muted:#80868b;--text-accent:#1967d2;--text-success:#188038;--text-warning:#b06000;--text-danger:#d93025;--border:#dadce0;--surface-1:#ffffff;--surface-0:#f8f9fa}body{margin:16px;background:#fff}</style>
+</head>
+<body>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.3.0/latin-400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.3.0/latin-500.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.3.0/latin-600.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/roboto-mono@5.3.0/latin-400.css">
+<style>
+#a8d{font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:var(--text-primary);font-size:13px;line-height:1.45}
+#a8d *{box-sizing:border-box}
+#a8d svg.ic{width:16px;height:16px;flex:none;display:inline-block;vertical-align:middle}
+#a8d svg.ic *{fill:none!important;stroke:currentColor!important}
+#a8d svg.s12{width:12px;height:12px}#a8d svg.s14{width:14px;height:14px}
+#a8d .ctl{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:0 0 8px}
+#a8d .ctl.try{margin:8px 0 0}
+#a8d .grp{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+#a8d .l{color:var(--text-secondary);font-size:12px;margin-right:2px}
+#a8d button.chip{font:inherit;font-size:12px;line-height:1.3;padding:3px 9px;border-radius:999px;border:1px solid var(--border);background:transparent;color:var(--text-secondary);cursor:pointer;margin:0}
+#a8d button.chip:hover{color:var(--text-primary)}
+#a8d button.chip[aria-pressed=true]{background:color-mix(in srgb,var(--text-accent) 14%,transparent);border-color:color-mix(in srgb,var(--text-accent) 55%,transparent);color:var(--text-primary)}
+#a8d .stage{position:relative;overflow:hidden;border-radius:10px;border:1px solid var(--border)}
+#a8d .stage.real{overflow:auto}
+#a8d .note{margin:8px 0 0;color:var(--text-secondary);font-size:12px}
+/* the app window: theme roles mapped onto this chat's colours */
+#a8d .cv{--fg:var(--text-primary);--mf:var(--text-secondary);--ff:var(--text-muted);--pr:var(--text-accent);--ok:var(--text-success);--wa:var(--text-warning);--er:var(--text-danger);--bd:var(--border);
+ --card:var(--surface-1);--page:color-mix(in srgb,var(--text-primary) 4%,var(--surface-1));--ground:color-mix(in srgb,var(--text-primary) 10%,var(--surface-1));
+ --mut:color-mix(in srgb,var(--text-primary) 7%,var(--surface-1));--edge:color-mix(in srgb,var(--text-primary) 45%,transparent);--pfg:var(--surface-1);
+ --hov:color-mix(in srgb,var(--text-primary) 8%,transparent);--scrim:color-mix(in srgb,var(--text-primary) 22%,transparent);--lookL:var(--surface-1);--lookD:var(--text-primary);
+ --ring:color-mix(in srgb,var(--text-primary) 11%,transparent);--shadow:color-mix(in srgb,var(--text-primary) 16%,transparent);
+ position:relative;transform-origin:0 0;overflow:hidden;font-size:12px;line-height:1.5;color:var(--fg);background:var(--ground);display:flex}
+#a8d .cv[data-mode=dark]{--card:color-mix(in srgb,var(--text-primary) 8%,var(--surface-1));--page:color-mix(in srgb,var(--text-primary) 4%,var(--surface-1));--ground:var(--surface-1);
+ --mut:color-mix(in srgb,var(--text-primary) 12%,var(--surface-1));--scrim:color-mix(in srgb,var(--surface-1) 62%,transparent);--lookL:var(--text-primary);--lookD:var(--surface-1);--shadow:color-mix(in srgb,var(--surface-1) 70%,transparent)}
+#a8d .cv .mono{font-family:'Roboto Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums slashed-zero}
+#a8d .cv .mf{color:var(--mf)}#a8d .cv .ff{color:var(--ff)}
+#a8d .cv .sp{flex:1}
+#a8d .cv .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+#a8d .cv .app{display:flex;width:100%;height:100%;position:relative}
+#a8d .cv .mark{width:32px;height:32px;border-radius:9px;background:var(--pr);color:var(--pfg);display:flex;align-items:center;justify-content:center;flex:none}
+#a8d .cv .mark svg.ic{width:20px;height:20px}
+#a8d .cv .ib{width:32px;height:32px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;color:var(--fg);cursor:pointer;flex:none;position:relative}
+#a8d .cv .ib:hover,#a8d .cv .ib.act{background:var(--hov)}
+#a8d .cv .ib.sm{width:28px;height:28px}
+#a8d .cv .ib.xs{width:20px;height:20px;border-radius:4px}#a8d .cv .ib.xs svg.ic{width:12px;height:12px}
+/* sidebar: rail and full list */
+#a8d .cv .rail{width:66px;flex:none;display:flex;flex-direction:column;align-items:center;padding:8px 0;position:relative;z-index:5}
+#a8d .cv .groups{margin:auto 0;display:flex;flex-direction:column;gap:14px;width:100%}
+#a8d .cv .gb{display:flex;flex-direction:column;align-items:center;gap:4px;padding:4px 0;cursor:pointer;position:relative}
+#a8d .cv .pill{width:48px;height:28px;border-radius:999px;display:flex;align-items:center;justify-content:center;color:var(--fg)}
+#a8d .cv .pill svg.ic{width:20px;height:20px}
+#a8d .cv .gb:hover .pill,#a8d .cv .gb.open .pill{background:var(--hov)}
+#a8d .cv .gb.on .pill{background:var(--pr);color:var(--pfg)}
+#a8d .cv .gl{font-size:10.2px;line-height:1.2;color:var(--fg)}
+#a8d .cv .gb.on .gl{color:var(--pr);font-weight:500}
+#a8d .cv .full{width:256px;flex:none;display:flex;flex-direction:column;padding:8px;gap:8px}
+#a8d .cv .brand{display:flex;align-items:center;gap:8px;padding:4px}
+#a8d .cv .bn{display:grid;line-height:1.25}#a8d .cv .bn b{font-size:14px;font-weight:500}#a8d .cv .bn small{font-size:12px;color:var(--mf)}
+#a8d .cv .glist{flex:1;overflow:hidden;display:flex;flex-direction:column;gap:1px}
+#a8d .cv .gh{display:flex;align-items:center;height:28px;padding:0 8px;color:var(--mf);margin-top:6px}
+#a8d .cv .gh svg.ic{margin-left:auto;width:14px;height:14px}
+#a8d .cv .mi{height:30px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:6px;white-space:nowrap;position:relative;cursor:default}
+#a8d .cv .mi.pg{height:28px}
+#a8d .cv .mi:hover,#a8d .cv .mi.hl{background:var(--hov)}
+#a8d .cv .mi.on,#a8d .cv .mi.on:hover{background:var(--pr);color:var(--pfg)}
+#a8d .cv .mi.dis{opacity:.5}
+#a8d .cv .mi.er{color:var(--er)}
+#a8d .cv .mi .k{margin-left:auto;color:var(--mf);font-size:11px}
+#a8d .cv .mh{padding:6px 8px 3px;font-size:11px;color:var(--mf)}
+#a8d .cv .sep{height:1px;background:var(--bd);margin:4px -4px}
+#a8d .cv .foot{padding:4px}#a8d .cv .foot.f{padding:0}
+/* top bar */
+#a8d .cv .col{flex:1;min-width:0;display:flex;flex-direction:column}
+#a8d .cv .tb{height:40px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px;position:relative;z-index:6}
+#a8d .cv .tick{display:flex;gap:6px;align-items:baseline;white-space:nowrap}
+#a8d .cv .tick .tl{color:var(--mf)}#a8d .cv .tick .tv{color:var(--ff);margin-right:14px}
+#a8d .cv .acct{height:28px;width:180px;display:flex;align-items:center;gap:6px;padding:0 8px;border:1px solid var(--bd);border-radius:6px;color:var(--mf);opacity:.75}
+#a8d .cv .acct .chev{margin-left:auto}
+#a8d .cv .lights{display:flex;gap:2px}
+#a8d .cv .lt{height:28px;display:inline-flex;align-items:center;gap:5px;padding:0 7px;border-radius:6px;cursor:default}
+#a8d .cv .lt:hover{background:var(--hov)}
+#a8d .cv .lt svg.ic{width:14px;height:14px}
+#a8d .cv .lt.ok svg.ic{color:var(--ok)}#a8d .cv .lt.off svg.ic{color:var(--ff)}#a8d .cv .lt.warn svg.ic{color:var(--wa)}#a8d .cv .lt.bad svg.ic{color:var(--er)}
+#a8d .cv .paper{height:26px;display:inline-flex;align-items:center;padding:0 12px;border:1.5px dashed var(--edge);border-radius:6px;background:var(--mut);font-weight:600;letter-spacing:.08em;font-size:12px;color:var(--fg)}
+#a8d .cv .paper.sm{height:22px;padding:0 8px;font-size:11px}
+/* page panel */
+#a8d .cv .panel{flex:1;min-height:0;margin-right:8px;border-radius:14px;background:var(--page);overflow:hidden;display:flex;flex-direction:column}
+#a8d .cv .scroll{flex:1;min-height:0;overflow:hidden}
+#a8d .cv .dash{max-width:1280px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:16px}
+#a8d .cv .badge{height:18px;display:inline-flex;align-items:center;padding:0 8px;border-radius:999px;font-size:10px;font-weight:500;white-space:nowrap;line-height:1}
+#a8d .cv .badge.ok{background:color-mix(in srgb,var(--ok) 13%,transparent);color:var(--ok)}
+#a8d .cv .badge.wa{background:color-mix(in srgb,var(--wa) 13%,transparent);color:var(--wa)}
+#a8d .cv .badge.er{background:color-mix(in srgb,var(--er) 11%,transparent);color:var(--er)}
+#a8d .cv .badge.nt{background:color-mix(in srgb,var(--fg) 8%,transparent);color:var(--fg)}
+#a8d .cv .card{background:var(--card);border-radius:10px;box-shadow:0 0 0 1px var(--ring);padding:16px 0 4px;display:flex;flex-direction:column;gap:12px}
+#a8d .cv .ch{padding:0 16px;display:grid;grid-template-columns:1fr auto;gap:3px 16px}
+#a8d .cv .ct{font-size:14px;font-weight:500}
+#a8d .cv .cd{color:var(--mf);grid-column:1}
+#a8d .cv .ca{grid-row:1/3;grid-column:2;display:flex;gap:14px;align-items:center;color:var(--mf)}
+#a8d .cv .ca .mono{color:var(--fg)}
+#a8d .cv .wa-t{color:var(--wa)}#a8d .cv .er-t{color:var(--er);display:inline-flex;align-items:center;gap:5px}
+#a8d .cv table.t{width:100%;border-collapse:collapse;font-size:12px}
+#a8d .cv .t th{font-weight:500;color:var(--mf);text-align:left;height:30px;padding:0 10px;border-bottom:1px solid var(--bd);white-space:nowrap;background:transparent}
+#a8d .cv .t td{height:31px;padding:0 10px;border-bottom:1px solid var(--bd);white-space:nowrap;background:transparent}
+#a8d .cv .t th:first-child,#a8d .cv .t td:first-child{padding-left:16px}
+#a8d .cv .t th:last-child,#a8d .cv .t td:last-child{padding-right:16px}
+#a8d .cv .t tr:last-child td{border-bottom:none}
+#a8d .cv .t .r{text-align:right}
+#a8d .cv .t.stale tbody{opacity:.62}
+/* status bar */
+#a8d .cv .sb{height:28px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px;white-space:nowrap;position:relative;z-index:6}
+/* banner, buttons */
+#a8d .cv .ban{margin:0 8px 8px 0;border-radius:10px;border:1px solid color-mix(in srgb,var(--er) 35%,transparent);background:var(--card);color:var(--er);padding:10px 12px;display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:start}
+#a8d .cv .ban .bt{font-weight:500}#a8d .cv .ban .bd{color:color-mix(in srgb,var(--er) 80%,var(--fg))}
+#a8d .cv .btn{height:28px;display:inline-flex;align-items:center;gap:5px;padding:0 10px;border-radius:6px;border:1px solid var(--bd);background:var(--card);color:var(--fg);font-weight:500;cursor:default;white-space:nowrap}
+#a8d .cv .btn.sm{height:24px;padding:0 8px}
+#a8d .cv .btn.pri{background:var(--pr);color:var(--pfg);border-color:transparent}
+#a8d .cv .btn.gh{border-color:transparent;background:transparent}
+/* overlays */
+#a8d .cv .scrim{position:absolute;inset:0;background:var(--scrim);z-index:20}
+#a8d .cv .pop{position:absolute;z-index:30;background:var(--card);color:var(--fg);border-radius:10px;box-shadow:0 0 0 1px var(--ring),0 10px 28px var(--shadow);padding:4px;text-align:left}
+#a8d .cv .dlg{position:absolute;z-index:30;left:50%;top:96px;transform:translateX(-50%);width:560px;background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--ring),0 16px 40px var(--shadow);overflow:hidden}
+#a8d .cv .si{height:44px;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid var(--bd);font-size:13px}
+#a8d .cv .sl{padding:4px}
+#a8d .cv .sf{padding:8px 14px;border-top:1px solid var(--bd);font-size:11px}
+#a8d .cv .sh-h{padding:16px;display:flex;flex-direction:column;gap:2px;position:relative}
+#a8d .cv .sh-t{font-size:14px;font-weight:500}
+#a8d .cv .sh-b{padding:0 16px 16px;display:flex;flex-direction:column;gap:14px;overflow:hidden}
+
+#a8d .cv .pgs{flex:1;min-height:0;overflow:auto}
+#a8d .cv .pg{max-width:1280px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:16px}
+#a8d .cv .phd{display:flex;align-items:flex-start;gap:16px}
+#a8d .cv .phd h1{font-size:18px;font-weight:600;margin:0 0 2px;line-height:1.3}
+#a8d .cv .acts{margin-left:auto;display:flex;gap:6px;align-items:center;flex:none}
+#a8d .cv .g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:stretch}
+#a8d .cv .g2{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px;align-items:start}
+#a8d .cv .g2e{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+#a8d .cv .kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:7px 14px;padding:0 16px 12px;margin:0}
+#a8d .cv .kv dt{color:var(--mf);margin:0}
+#a8d .cv .kv dd{margin:0;min-width:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#a8d .cv .meter{display:block;position:relative;height:6px;border-radius:3px;background:var(--mut);overflow:hidden;width:120px}
+#a8d .cv .meter i,#a8d .cv .meter b{position:absolute;left:0;top:0;bottom:0}
+#a8d .cv .meter i{background:var(--pr)}
+#a8d .cv .meter b{background:color-mix(in srgb,var(--pr) 35%,transparent)}
+#a8d .cv .meter.wa i{background:var(--wa)}
+#a8d .cv .meter.wa b{background:color-mix(in srgb,var(--wa) 40%,transparent)}
+#a8d .cv .pban{border-radius:10px;border:1px solid color-mix(in srgb,var(--er) 35%,transparent);background:var(--card);color:var(--er);padding:10px 12px;display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:start}
+#a8d .cv .pban .bt{font-weight:500}
+#a8d .cv .pban .bd{color:color-mix(in srgb,var(--er) 75%,var(--fg))}
+#a8d .cv .pban.wa{border-color:color-mix(in srgb,var(--wa) 45%,transparent);color:var(--wa)}
+#a8d .cv .pban.wa .bd{color:color-mix(in srgb,var(--wa) 70%,var(--fg))}
+#a8d .cv .pban svg.ic{margin-top:1px}
+#a8d .cv .msg{display:grid;grid-template-columns:auto 1fr;gap:8px;padding:10px 12px;border-radius:8px;background:color-mix(in srgb,var(--er) 8%,transparent);color:color-mix(in srgb,var(--er) 80%,var(--fg))}
+#a8d .cv .msg>svg.ic{color:var(--er);margin-top:1px}
+#a8d .cv .msg.wa{background:color-mix(in srgb,var(--wa) 10%,transparent);color:color-mix(in srgb,var(--wa) 70%,var(--fg))}
+#a8d .cv .msg.wa>svg.ic{color:var(--wa)}
+#a8d .cv .msg.in{background:var(--mut);color:var(--fg)}
+#a8d .cv .msg.in>svg.ic{color:var(--mf)}
+#a8d .cv .msg b{font-weight:500}
+#a8d .cv .mx{margin:0 16px}
+#a8d .cv .form{display:flex;flex-direction:column;gap:14px;padding:0 16px 16px}
+#a8d .cv .fld label{display:block;font-weight:500;margin-bottom:5px}
+#a8d .cv .inp{height:30px;border:1px solid var(--bd);border-radius:6px;display:flex;align-items:center;padding:0 9px;gap:6px;background:var(--card);max-width:440px}
+#a8d .cv .inp .phx{color:var(--ff)}
+#a8d .cv .inp.err{border-color:var(--er)}
+#a8d .cv .inp svg.ic{color:var(--mf)}
+#a8d .cv .inp .end{margin-left:auto}
+#a8d .cv .help{color:var(--mf);font-size:11px;margin-top:4px}
+#a8d .cv .frow{display:flex;gap:8px;align-items:center}
+#a8d .cv .steps{margin:0;padding:0 16px 14px 34px;color:var(--mf);display:flex;flex-direction:column;gap:4px}
+#a8d .cv .seg{display:inline-flex;border:1px solid var(--bd);border-radius:7px;padding:2px;gap:2px;background:var(--card)}
+#a8d .cv .seg span{height:22px;padding:0 10px;border-radius:5px;display:inline-flex;align-items:center;gap:5px;color:var(--mf);white-space:nowrap}
+#a8d .cv .seg span.on{background:var(--mut);color:var(--fg);font-weight:500}
+#a8d .cv .tabs{display:flex;gap:2px;border-bottom:1px solid var(--bd);padding:0 16px}
+#a8d .cv .tab{height:32px;display:inline-flex;align-items:center;gap:6px;padding:0 10px;color:var(--mf);border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+#a8d .cv .tab.on{color:var(--fg);border-bottom-color:var(--pr);font-weight:500}
+#a8d .cv .tbar{display:flex;gap:8px;align-items:center;padding:0 16px;flex-wrap:wrap}
+#a8d .cv .info{padding:0 16px;color:var(--mf);display:flex;gap:6px 16px;flex-wrap:wrap}
+#a8d .cv .info b{color:var(--fg);font-weight:500}
+#a8d .cv .t tr.hl td{background:color-mix(in srgb,var(--ok) 10%,transparent)}
+#a8d .cv .t tr.dim td{color:var(--ff)}
+#a8d .cv .t tr.sel td{background:color-mix(in srgb,var(--pr) 9%,transparent)}
+#a8d .cv .t td.st{font-weight:600}
+#a8d .cv .t th.c,#a8d .cv .t td.c{text-align:center}
+#a8d .cv .t.dense td{height:29px}
+#a8d .cv .pos{color:var(--ok)}#a8d .cv .neg{color:var(--er)}
+#a8d .cv .lnk{color:var(--pr)}
+#a8d .cv .cf{padding:2px 16px 10px;color:var(--mf);display:flex;gap:10px;align-items:center}
+#a8d .cv .pin{color:var(--pr)}
+#a8d .cv .tick .tv{color:var(--fg);margin-right:0}
+#a8d .cv .tick .tc{margin-right:14px}
+#a8d .cv .tick .tv.no{color:var(--ff);margin-right:14px}
+#a8d .cv .tick .ago{color:var(--ff);margin-right:14px}
+#a8d .cv .empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:40px 16px 44px;text-align:center}
+#a8d .cv .em{width:40px;height:40px;border-radius:10px;background:color-mix(in srgb,var(--fg) 7%,transparent);display:flex;align-items:center;justify-content:center}
+#a8d .cv .et{font-size:14px;font-weight:500}#a8d .cv .ed{color:var(--mf);max-width:470px}
+#a8d .cv .modal{position:absolute;z-index:30;left:50%;top:150px;transform:translateX(-50%);width:470px;background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--ring),0 16px 40px var(--shadow);padding:20px;display:flex;flex-direction:column;gap:12px}
+#a8d .cv .modal h2{font-size:15px;font-weight:600;margin:0}
+#a8d .cv .modal .mfoot{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}
+#a8d .cv .btn.dan{background:var(--er);color:var(--pfg);border-color:transparent}
+#a8d .cv .det .dh{display:flex;align-items:center;gap:8px;padding:0 16px;flex-wrap:wrap}
+#a8d .cv .det .dn{font-size:18px;font-weight:600;margin-right:2px}
+#a8d .cv .det .dsub{padding:0 16px;color:var(--mf);margin-top:-6px}
+#a8d .cv .sub{font-size:12px;font-weight:500;padding:0 16px;margin-bottom:-4px}
+#a8d .cv .hlist{display:flex;flex-direction:column;padding:0 16px 12px;gap:4px}
+#a8d .cv .hlist div{display:grid;grid-template-columns:96px 1fr;gap:10px}
+#a8d .cv .t.dense th,#a8d .cv .t.dense td{padding-left:8px;padding-right:8px}
+#a8d .cv .t.dense th:first-child,#a8d .cv .t.dense td:first-child{padding-left:16px}
+#a8d .cv .t.dense th:last-child,#a8d .cv .t.dense td:last-child{padding-right:16px}
+
+
+#a8d .cv .acct.on{opacity:1;color:var(--fg)}
+#a8d .cv .big-n{display:flex;flex-direction:column;gap:2px;padding:0 16px}
+#a8d .cv .big{font-size:22px;font-weight:600;letter-spacing:-.01em}
+#a8d .cv .note-in{padding:0 16px 12px;color:var(--mf);font-size:11px}
+#a8d .cv .empty.sm{padding:14px 16px 20px;gap:6px}
+#a8d .cv .empty.sm .em{width:32px;height:32px}
+#a8d .cv .side.buy{color:var(--ok);font-weight:500}#a8d .cv .side.sell{color:var(--er);font-weight:500}
+#a8d .cv .t tr.tot td{font-weight:500}
+#a8d .cv .dash{max-width:1280px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:16px}
+#a8d .cv .sig{display:flex;flex-wrap:wrap;gap:6px}
+#a8d .cv .sbtn{height:24px;display:inline-flex;align-items:center;gap:6px;padding:0 3px 0 8px;border:1px solid var(--bd);border-radius:6px;background:var(--card);cursor:default}
+#a8d .cv .toast{position:absolute;right:16px;bottom:40px;z-index:50;background:var(--card);border-radius:10px;box-shadow:0 0 0 1px var(--ring),0 10px 28px var(--shadow);padding:10px 12px;display:flex;gap:10px;width:400px;border-left:4px solid var(--er)}
+#a8d .cv .toast>svg.ic{color:var(--er);margin-top:2px}
+#a8d .cv .toast.wa{border-left-color:var(--wa)}#a8d .cv .toast.wa>svg.ic{color:var(--wa)}
+#a8d .cv .modal.wide{width:560px}
+#a8d .cv .modal .fld{display:flex;flex-direction:column}
+#a8d .cv .modal .inp{max-width:none}
+#a8d .cv .acpop{position:absolute;top:36px;z-index:40;width:260px}
+#a8d .cv .acpop .mi .k{margin-left:auto}
+#a8d .cv .lw{position:absolute;z-index:45;left:50%;top:70px;transform:translateX(-50%);width:620px;height:560px;background:var(--card);border-radius:10px;box-shadow:0 0 0 1px var(--ring),0 24px 60px var(--shadow);display:flex;flex-direction:column;overflow:hidden}
+#a8d .cv .lw-t{height:34px;flex:none;display:flex;align-items:center;gap:8px;padding:0 6px 0 12px;border-bottom:1px solid var(--bd);background:var(--mut)}
+#a8d .cv .lw-t .ttl{font-weight:500;white-space:nowrap;flex:none}
+#a8d .cv .lw-b{flex:1;display:flex;align-items:center;justify-content:center;padding:24px}
+#a8d .cv .lw-ph{width:100%;height:100%;border:1.5px dashed var(--edge);border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;color:var(--mf);padding:24px}
+#a8d .cv .lw-ph b{color:var(--fg);font-size:14px;font-weight:500}
+#a8d .cv .wait{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;padding:8px 0}
+#a8d .cv .spin{width:28px;height:28px;border-radius:50%;border:3px solid color-mix(in srgb,var(--pr) 22%,transparent);border-top-color:var(--pr)}
+#a8d .cv .radio-row{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--bd);border-radius:8px}
+#a8d .cv .radio-row.on{border-color:var(--pr);background:color-mix(in srgb,var(--pr) 6%,transparent)}
+#a8d .cv .rdot{width:14px;height:14px;border-radius:50%;border:1.5px solid var(--edge);flex:none}
+#a8d .cv .radio-row.on .rdot{border:4px solid var(--pr)}
+#a8d .cv .acrow td{height:44px}
+#a8d .cv .acname{font-weight:500}
+#a8d .cv .mform{display:flex;flex-direction:column;gap:12px}
+#a8d .cv .fgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+#a8d .cv .cellflex{display:inline-flex;align-items:center;gap:6px}
+#a8d .cv .rowacts{display:inline-flex;align-items:center;gap:4px;justify-content:flex-end;position:relative}
+#a8d .cv .rowmenu{right:0;top:30px;width:190px}
+#a8d .cv .lw-u{color:var(--mf);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;font-size:11px}
+#a8d .cv .modal h2.okh{display:flex;align-items:center;gap:8px}#a8d .cv .modal h2.okh svg.ic{color:var(--ok)}
+#a8d .cv .rlist{display:flex;flex-direction:column;gap:6px}
+#a8d .cv .acpop{left:0}
+#a8d .cv .acpop .mi{gap:8px}
+/* ALG-8 screens: shared parts */
+#a8d .cv .split{display:grid;grid-template-columns:268px minmax(0,1fr);gap:16px;align-items:start}
+#a8d .cv .slist{padding:14px 0 8px;gap:8px}
+#a8d .cv .slist .ch{padding:0 14px}
+#a8d .cv .sls{display:flex;flex-direction:column;gap:2px}
+#a8d .cv .sli{display:flex;flex-direction:column;gap:3px;padding:8px 10px;margin:0 6px;border-radius:8px;cursor:default}
+#a8d .cv .sli:hover{background:var(--hov)}
+#a8d .cv .sli.on{background:color-mix(in srgb,var(--pr) 10%,transparent);box-shadow:inset 3px 0 0 var(--pr)}
+#a8d .cv .sli.ret{opacity:.62}
+#a8d .cv .sli-t{display:flex;align-items:center;gap:8px}
+#a8d .cv .sli-t b{font-weight:500;font-size:13px}
+#a8d .cv .sli-t .mono{margin-left:auto;font-size:11px}
+#a8d .cv .sli-s{display:flex;align-items:center;gap:4px 8px;font-size:11px;color:var(--mf);flex-wrap:wrap}
+#a8d .cv .slist .mh{padding:8px 16px 2px}
+#a8d .cv .lamp{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+#a8d .cv .lamp svg.ic{width:13px;height:13px}
+#a8d .cv .lamp.ok{color:var(--ok)}
+#a8d .cv .lamp.wa{color:var(--wa)}
+#a8d .cv .lamp.off{color:var(--mf)}
+#a8d .cv .lamp.er{color:var(--er)}
+#a8d .cv .dcol{display:flex;flex-direction:column;gap:16px;min-width:0}
+#a8d .cv .dhead{display:flex;align-items:flex-start;gap:12px}
+#a8d .cv .dhead .dn{font-size:20px;font-weight:600;line-height:1.25}
+#a8d .cv .dhead .dt{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#a8d .cv .dhead .dsub{color:var(--mf);margin-top:2px}
+#a8d .cv .apart{margin-left:12px;padding-left:12px;border-left:1px solid var(--bd);display:flex}
+#a8d .cv .btn.out{border-color:color-mix(in srgb,var(--er) 55%,transparent);color:var(--er)}
+#a8d .cv .side{font-weight:500}
+#a8d .cv .side.long{color:var(--ok)}
+#a8d .cv .side.short{color:var(--er)}
+#a8d .cv .bigside{font-size:24px;font-weight:600;line-height:1.15}
+#a8d .cv .ks{height:28px;display:inline-flex;align-items:center;gap:6px;padding:0 10px;border-radius:6px;border:1.5px solid color-mix(in srgb,var(--er) 60%,transparent);color:var(--er);font-weight:500;white-space:nowrap;position:relative}
+#a8d .cv .ks.on{background:var(--er);color:var(--pfg);border-color:transparent}
+#a8d .cv .tbsep{width:1px;height:20px;background:var(--bd);margin:0 4px}
+#a8d .cv .t td.r,#a8d .cv .t th.r{text-align:right}
+#a8d .cv .t tr.tot td{font-weight:500}
+#a8d .cv .t tr.pend td{color:var(--mf)}
+#a8d .cv .elog{display:flex;flex-direction:column;padding:0 16px 8px}
+#a8d .cv .ev{display:grid;grid-template-columns:132px 16px minmax(0,1fr) auto;gap:8px;align-items:start;padding:6px 0;border-top:1px solid var(--bd)}
+#a8d .cv .ev:first-child{border-top:0}
+#a8d .cv .ev svg.ic{width:14px;height:14px;margin-top:1px}
+#a8d .cv .ev .d{color:var(--mf);font-size:11px;margin-top:1px}
+#a8d .cv .ev .n{color:var(--mf);font-size:11px}
+#a8d .cv .ev.ok svg.ic{color:var(--ok)}
+#a8d .cv .ev.wa svg.ic{color:var(--wa)}
+#a8d .cv .ev.er svg.ic{color:var(--er)}
+#a8d .cv .ev.nt svg.ic{color:var(--mf)}
+#a8d .cv .sch{display:flex;flex-direction:column;padding:0 16px 10px}
+#a8d .cv .sch div{display:grid;grid-template-columns:104px minmax(0,1fr);gap:10px;padding:5px 0;border-top:1px solid var(--bd)}
+#a8d .cv .sch div:first-child{border-top:0}
+#a8d .cv .sch .done{color:var(--mf)}
+#a8d .cv .mrow{display:flex;justify-content:space-between;gap:10px;padding:4px 16px}
+#a8d .cv .mrow span:first-child{color:var(--mf)}
+#a8d .cv .mbar{padding:6px 16px 12px;display:flex;flex-direction:column;gap:5px}
+#a8d .cv .mbar .meter{width:100%}
+#a8d .cv .meter.er i{background:var(--er)}
+#a8d .cv .sigtop{padding:0 16px;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+#a8d .cv .skel{display:block;height:10px;border-radius:5px;background:var(--mut)}
+#a8d .cv .cbxs{display:flex;gap:6px;flex-wrap:wrap}
+#a8d .cv .cbx{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 10px 0 7px;border:1px solid var(--bd);border-radius:6px}
+#a8d .cv .cbx i{width:14px;height:14px;flex:none;border-radius:3px;border:1.5px solid var(--edge);display:inline-flex;align-items:center;justify-content:center;font-style:normal}
+#a8d .cv .cbx.on{border-color:color-mix(in srgb,var(--pr) 60%,transparent);background:color-mix(in srgb,var(--pr) 6%,transparent)}
+#a8d .cv .cbx.on i{background:var(--pr);border-color:var(--pr);color:var(--pfg)}
+#a8d .cv .cbx.on i svg.ic{width:11px;height:11px}
+#a8d .cv .inp.dis{opacity:.6}
+#a8d .cv .modal.xwide{width:660px}
+#a8d .cv .rl{display:flex;flex-direction:column;border:1px solid var(--bd);border-radius:8px;max-height:190px;overflow:hidden}
+#a8d .cv .rl div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:7px 10px;border-top:1px solid var(--bd)}
+#a8d .cv .rl div:first-child{border-top:0}
+#a8d .cv .rl .mf{font-size:11px}
+#a8d .cv .r3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+#a8d .cv .r4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+#a8d .cv .tray{position:absolute;right:10px;bottom:36px;z-index:40;width:220px}
+#a8d .cv .tray .ttl{padding:6px 8px 4px;color:var(--mf);font-size:11px}
+#a8d .cv .kmenu{right:8px;top:38px;width:290px;white-space:normal}
+#a8d .cv .modal .kv{padding:0}
+#a8d .cv .chk{display:flex;flex-direction:column;padding:0 16px 12px;gap:2px}
+#a8d .cv .chk div{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:8px;align-items:center;min-height:34px;border-top:1px solid var(--bd)}
+#a8d .cv .chk div:first-child{border-top:0}
+#a8d .cv .chk svg.ic{width:16px;height:16px}
+#a8d .cv .chk .ok svg.ic{color:var(--ok)}
+#a8d .cv .chk .td svg.ic{color:var(--mf)}
+#a8d .cv .tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;padding:0 16px 8px}
+#a8d .cv .tiles>div{display:flex;flex-direction:column;gap:2px;padding:2px 12px 6px 0}
+#a8d .cv .tiles .big{font-size:20px}
+#a8d .cv .ledger{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0 12px;padding:0 16px 10px}
+#a8d .cv .ledger>div{display:flex;flex-direction:column;gap:2px}
+#a8d .cv .ledger .big{font-size:18px}
+#a8d .cv .side2{display:flex;flex-direction:column;gap:16px}
+#a8d .cv .fsec{font-size:12px;font-weight:600;color:var(--mf);text-transform:uppercase;letter-spacing:.04em;padding-top:4px}
+#a8d .cv .fcard{padding:16px 16px 16px;gap:14px}
+#a8d .cv .inp.err+.help{color:var(--er)}
+#a8d .cv .note-l{color:var(--mf);font-size:11px;padding:0 16px 10px}
+#a8d .cv .btn.dis{opacity:.5}
+
+</style><div id="a8d">
+  <div class="ctl"></div>
+  <div class="stage"><div class="cv" aria-label="AlgoTrade window preview"></div></div>
+  <p class="note"></p>
+  <p class="note tail">Running strategies: dialogs, Stop new orders, the tray and four more states of the screen. ALG-8 preview v1 for approval (2026-12-15). Made-up sample data; every confirmation names the run, instrument, account, what it holds and PAPER.</p>
+</div>
+<script>
+(() => {
+  const root = document.getElementById('a8d');
+  const IC = {"activity":"<path d='M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2'/>","arrow-left-right":"<path d='M8 3 4 7l4 4'/><path d='M4 7h16'/><path d='m16 21 4-4-4-4'/><path d='M20 17H4'/>","bell":"<path d='M10.268 21a2 2 0 0 0 3.464 0'/><path d='M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326'/>","cable":"<path d='M17 19a1 1 0 0 1-1-1v-2a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2a1 1 0 0 1-1 1z'/><path d='M17 21v-2'/><path d='M19 14V6.5a1 1 0 0 0-7 0v11a1 1 0 0 1-7 0V10'/><path d='M21 21v-2'/><path d='M3 5V3'/><path d='M4 10a2 2 0 0 1-2-2V6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2a2 2 0 0 1-2 2z'/><path d='M7 5V3'/>","chart-candlestick":"<path d='M9 5v4'/><rect width='4' height='6' x='7' y='9' rx='1'/><path d='M9 15v2'/><path d='M17 3v2'/><rect width='4' height='8' x='15' y='5' rx='1'/><path d='M17 13v3'/><path d='M3 3v16a2 2 0 0 0 2 2h16'/>","chart-line":"<path d='M3 3v16a2 2 0 0 0 2 2h16'/><path d='m19 9-5 5-4-4-3 3'/>","check":"<path d='M20 6 9 17l-5-5'/>","chevron-down":"<path d='m6 9 6 6 6-6'/>","chevron-right":"<path d='m9 18 6-6-6-6'/>","circle-check":"<circle cx='12' cy='12' r='10'/><path d='m16 9-5.5 5.5L8 12'/>","circle-dashed":"<path d='M10.1 2.182a10 10 0 0 1 3.8 0'/><path d='M13.9 21.818a10 10 0 0 1-3.8 0'/><path d='M17.609 3.721a10 10 0 0 1 2.69 2.7'/><path d='M2.182 13.9a10 10 0 0 1 0-3.8'/><path d='M20.279 17.609a10 10 0 0 1-2.7 2.69'/><path d='M21.818 10.1a10 10 0 0 1 0 3.8'/><path d='M3.721 6.391a10 10 0 0 1 2.7-2.69'/><path d='M6.391 20.279a10 10 0 0 1-2.69-2.7'/>","circle-plus":"<circle cx='12' cy='12' r='10'/><path d='M8 12h8'/><path d='M12 8v8'/>","circle-x":"<circle cx='12' cy='12' r='10'/><path d='m15 9-6 6'/><path d='m9 9 6 6'/>","clipboard-list":"<rect width='8' height='4' x='8' y='2' rx='1' ry='1'/><path d='M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2'/><path d='M12 11h4'/><path d='M12 16h4'/><path d='M8 11h.01'/><path d='M8 16h.01'/>","ellipsis-vertical":"<circle cx='12' cy='12' r='1'/><circle cx='12' cy='5' r='1'/><circle cx='12' cy='19' r='1'/>","flask-conical":"<path d='M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2'/><path d='M6.453 15h11.094'/><path d='M8.5 2h7'/>","info":"<circle cx='12' cy='12' r='10'/><path d='M12 16v-4'/><path d='M12 8h.01'/>","layers":"<path d='M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z'/><path d='M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12'/><path d='M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17'/>","layout-dashboard":"<rect width='7' height='9' x='3' y='3' rx='1'/><rect width='7' height='5' x='14' y='3' rx='1'/><rect width='7' height='9' x='14' y='12' rx='1'/><rect width='7' height='5' x='3' y='16' rx='1'/>","list":"<path d='M3 5h.01'/><path d='M3 12h.01'/><path d='M3 19h.01'/><path d='M8 5h13'/><path d='M8 12h13'/><path d='M8 19h13'/>","notebook-pen":"<path d='M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4'/><path d='M2 6h4'/><path d='M2 10h4'/><path d='M2 14h4'/><path d='M2 18h4'/><path d='M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z'/>","panel-left-open":"<rect width='18' height='18' x='3' y='3' rx='2'/><path d='M9 3v18'/><path d='m14 9 3 3-3 3'/>","plug-zap":"<path d='M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z'/><path d='m2 22 3-3'/><path d='M7.5 13.5 10 11'/><path d='M10.5 16.5 13 14'/><path d='m18 3-4 4h6l-4 4'/>","rotate-cw":"<path d='M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8'/><path d='M21 3v5h-5'/>","scroll-text":"<path d='M15 12h-5'/><path d='M15 8h-5'/><path d='M19 17V5a2 2 0 0 0-2-2H4'/><path d='M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3'/>","search":"<path d='m21 21-4.34-4.34'/><circle cx='11' cy='11' r='8'/>","settings":"<path d='M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915'/><circle cx='12' cy='12' r='3'/>","settings-2":"<path d='M14 17H5'/><path d='M19 7h-9'/><circle cx='17' cy='17' r='3'/><circle cx='7' cy='7' r='3'/>","users":"<path d='M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'/><path d='M16 3.128a4 4 0 0 1 0 7.744'/><path d='M22 21v-2a4 4 0 0 0-3-3.87'/><circle cx='9' cy='7' r='4'/>","webhook":"<path d='M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 0 1 2 17c.01-.7.2-1.4.57-2'/><path d='m6 17 3.13-5.78c.53-.97.1-2.18-.5-3.1a4 4 0 1 1 6.89-4.06'/><path d='m12 6 3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 0 8'/>","workflow":"<rect width='8' height='8' x='3' y='3' rx='2'/><path d='M7 11v4a2 2 0 0 0 2 2h4'/><rect width='8' height='8' x='13' y='13' rx='2'/>","x":"<path d='M18 6 6 18'/><path d='m6 6 12 12'/>","key-round":"<path d='M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z'/><circle cx='16.5' cy='7.5' r='.5' fill='currentColor'/>","server":"<rect width='20' height='8' x='2' y='2' rx='2' ry='2'/><rect width='20' height='8' x='2' y='14' rx='2' ry='2'/><line x1='6' x2='6.01' y1='6' y2='6'/><line x1='6' x2='6.01' y1='18' y2='18'/>","unplug":"<path d='m19 5 3-3'/><path d='m2 22 3-3'/><path d='M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z'/><path d='M7.5 13.5 10 11'/><path d='M10.5 16.5 13 14'/><path d='m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z'/>","refresh-cw":"<path d='M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8'/><path d='M21 3v5h-5'/><path d='M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16'/><path d='M8 16H3v5'/>","wifi-off":"<path d='M12 20h.01'/><path d='M8.5 16.429a5 5 0 0 1 7 0'/><path d='M5 12.859a10 10 0 0 1 5.17-2.69'/><path d='M19 12.859a10 10 0 0 0-2.007-1.523'/><path d='M2 8.82a15 15 0 0 1 4.177-2.643'/><path d='M22 8.82a15 15 0 0 0-11.288-3.764'/><path d='m2 2 20 20'/>","pin":"<path d='M12 17v5'/><path d='M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z'/>","pin-off":"<path d='M12 17v5'/><path d='M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89'/><path d='m2 2 20 20'/><path d='M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11'/>","calendar-days":"<path d='M8 2v3'/><path d='M16 2v3'/><rect x='3' y='3' width='18' height='18' rx='2'/><path d='M3 9h18'/><path d='M8 13h.01'/><path d='M12 13h.01'/><path d='M16 13h.01'/><path d='M8 17h.01'/><path d='M12 17h.01'/><path d='M16 17h.01'/>","clock":"<circle cx='12' cy='12' r='10'/><path d='M12 6v6l4 2'/>","lock":"<rect width='18' height='11' x='3' y='11' rx='2' ry='2'/><path d='M7 11V7a5 5 0 0 1 10 0v4'/>","shield-check":"<path d='M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z'/><path d='m9 12 2 2 4-4'/>","download":"<path d='M12 15V3'/><path d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/><path d='m7 10 5 5 5-5'/>","eye-off":"<path d='M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49'/><path d='M14.084 14.158a3 3 0 0 1-4.242-4.242'/><path d='M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143'/><path d='m2 2 20 20'/>","list-checks":"<path d='M13 5h8'/><path d='M13 12h8'/><path d='M13 19h8'/><path d='m3 17 2 2 4-4'/><path d='m3 7 2 2 4-4'/>","octagon-x":"<path d='m15 9-6 6'/><path d='M2.586 16.726A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2h6.624a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586z'/><path d='m9 9 6 6'/>","copy":"<rect width='14' height='14' x='8' y='8' rx='2' ry='2'/><path d='M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2'/>","folder-open":"<path d='m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2'/>","history":"<path d='M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8'/><path d='M3 3v5h5'/><path d='M12 7v5l4 2'/>","triangle-alert":"<path d='m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3'/><path d='M12 9v4'/><path d='M12 17h.01'/>","wallet":"<path d='M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1'/><path d='M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4'/>","log-in":"<path d='m10 17 5-5-5-5'/><path d='M15 12H3'/><path d='M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4'/>","log-out":"<path d='m16 17 5-5-5-5'/><path d='M21 12H9'/><path d='M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4'/>","git-compare-arrows":"<circle cx='5' cy='6' r='3'/><path d='M12 6h5a2 2 0 0 1 2 2v7'/><path d='m15 9-3-3 3-3'/><circle cx='19' cy='18' r='3'/><path d='M12 18H7a2 2 0 0 1-2-2V9'/><path d='m9 15 3 3-3 3'/>","arrow-right":"<path d='M5 12h14'/><path d='m12 5 7 7-7 7'/>","user-plus":"<path d='M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'/><circle cx='9' cy='7' r='4'/><line x1='19' x2='19' y1='8' y2='14'/><line x1='22' x2='16' y1='11' y2='11'/>","pencil":"<path d='M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z'/><path d='m15 5 4 4'/>","unlink":"<path d='m18.84 12.25 1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71'/><path d='m5.17 11.75-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71'/><line x1='8' x2='8' y1='2' y2='5'/><line x1='2' x2='5' y1='8' y2='8'/><line x1='16' x2='16' y1='19' y2='22'/><line x1='19' x2='22' y1='16' y2='16'/>","external-link":"<path d='M15 3h6v6'/><path d='M10 14 21 3'/><path d='M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6'/>","globe":"<circle cx='12' cy='12' r='10'/><path d='M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20'/><path d='M2 12h20'/>","app-window":"<rect x='2' y='4' width='20' height='16' rx='2'/><path d='M10 4v4'/><path d='M2 8h20'/><path d='M6 4v4'/>","user-round-check":"<path d='M2 21a8 8 0 0 1 13.292-6'/><circle cx='10' cy='8' r='5'/><path d='m16 19 2 2 4-4'/>","circle-alert":"<circle cx='12' cy='12' r='10'/><line x1='12' x2='12' y1='8' y2='12'/><line x1='12' x2='12.01' y1='16' y2='16'/>","minus":"<path d='M5 12h14'/>","square":"<rect width='18' height='18' x='3' y='3' rx='2'/>","trash-2":"<path d='M10 11v6'/><path d='M14 11v6'/><path d='M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6'/><path d='M3 6h18'/><path d='M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'/>","file-code":"<path d='M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z'/><path d='M14 2v5a1 1 0 0 0 1 1h5'/><path d='M10 12.5 8 15l2 2.5'/><path d='m14 12.5 2 2.5-2 2.5'/>","eye":"<path d='M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0'/><circle cx='12' cy='12' r='3'/>","upload":"<path d='M12 3v12'/><path d='m17 8-5-5-5 5'/><path d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/>","archive":"<rect width='20' height='5' x='2' y='3' rx='1'/><path d='M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8'/><path d='M10 12h4'/>","rotate-ccw":"<path d='M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8'/><path d='M3 3v5h5'/>","braces":"<path d='M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1'/><path d='M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1'/>","square-check":"<rect width='18' height='18' x='3' y='3' rx='2'/><path d='m16 9-5.5 5.5L8 12'/>","file-text":"<path d='M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z'/><path d='M14 2v5a1 1 0 0 0 1 1h5'/><path d='M10 9H8'/><path d='M16 13H8'/><path d='M16 17H8'/>","router":"<rect width='20' height='8' x='2' y='14' rx='2'/><path d='M6.01 18H6'/><path d='M10.01 18H10'/><path d='M15 10v4'/><path d='M17.84 7.17a4 4 0 0 0-5.66 0'/><path d='M20.66 4.34a8 8 0 0 0-11.31 0'/>","network":"<rect x='16' y='16' width='6' height='6' rx='1'/><rect x='2' y='16' width='6' height='6' rx='1'/><rect x='9' y='2' width='6' height='6' rx='1'/><path d='M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3'/><path d='M12 12V8'/>","shield":"<path d='M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z'/>","funnel":"<path d='M10 20a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14z'/>","layers-2":"<path d='M13 13.74a2 2 0 0 1-2 0L2.5 8.87a1 1 0 0 1 0-1.74L11 2.26a2 2 0 0 1 2 0l8.5 4.87a1 1 0 0 1 0 1.74z'/><path d='m20 14.285 1.5.845a1 1 0 0 1 0 1.74L13 21.74a2 2 0 0 1-2 0l-8.5-4.87a1 1 0 0 1 0-1.74l1.5-.845'/>","radio":"<path d='M16.247 7.761a6 6 0 0 1 0 8.478'/><path d='M19.075 4.933a10 10 0 0 1 0 14.134'/><path d='M4.925 19.067a10 10 0 0 1 0-14.134'/><path d='M7.753 16.239a6 6 0 0 1 0-8.478'/><circle cx='12' cy='12' r='2'/>","plus":"<path d='M5 12h14'/><path d='M12 5v14'/>","square-dashed":"<path d='M5 3a2 2 0 0 0-2 2'/><path d='M19 3a2 2 0 0 1 2 2'/><path d='M21 19a2 2 0 0 1-2 2'/><path d='M5 21a2 2 0 0 1-2-2'/><path d='M9 3h1'/><path d='M9 21h1'/><path d='M14 3h1'/><path d='M14 21h1'/><path d='M3 9v1'/><path d='M21 9v1'/><path d='M3 14v1'/><path d='M21 14v1'/>","circle":"<circle cx='12' cy='12' r='10'/>","pause":"<rect x='14' y='3' width='5' height='18' rx='1'/><rect x='5' y='3' width='5' height='18' rx='1'/>","play":"<path d='M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z'/>","timer":"<line x1='10' x2='14' y1='2' y2='2'/><line x1='12' x2='15' y1='14' y2='11'/><circle cx='12' cy='14' r='8'/>","trending-up":"<path d='M16 7h6v6'/><path d='m22 7-8.5 8.5-5-5L2 17'/>","trending-down":"<path d='M16 17h6v-6'/><path d='m22 17-8.5-8.5-5 5L2 7'/>","hourglass":"<path d='M5 22h14'/><path d='M5 2h14'/><path d='M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22'/><path d='M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2'/>","calendar-clock":"<path d='M16 2v3'/><path d='M17 15.5v1.7l1 .625'/><path d='M21 8.936V5a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2h3.935'/><path d='M3 9h9.873'/><path d='M8 2v3'/><circle cx='17' cy='17' r='5'/>","circle-pause":"<circle cx='12' cy='12' r='10'/><line x1='10' x2='10' y1='15' y2='9'/><line x1='14' x2='14' y1='15' y2='9'/>","circle-play":"<path d='M9 9.003a1 1 0 0 1 1.517-.859l4.997 2.997a1 1 0 0 1 0 1.718l-4.997 2.997A1 1 0 0 1 9 14.996z'/><circle cx='12' cy='12' r='10'/>","copy-plus":"<line x1='15' x2='15' y1='12' y2='18'/><line x1='12' x2='18' y1='15' y2='15'/><rect width='14' height='14' x='8' y='8' rx='2' ry='2'/><path d='M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2'/>","gauge":"<path d='m12 14 4-4'/><path d='M3.34 19a10 10 0 1 1 17.32 0'/>","minimize-2":"<path d='m14 10 7-7'/><path d='M20 10h-6V4'/><path d='m3 21 7-7'/><path d='M4 14h6v6'/>","bell-ring":"<path d='M10.268 21a2 2 0 0 0 3.464 0'/><path d='M22 8c0-2.3-.8-4.3-2-6'/><path d='M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326'/><path d='M4 2C2.8 3.7 2 5.7 2 8'/>","power":"<path d='M12 2v10'/><path d='M18.4 6.6a9 9 0 1 1-12.77.04'/>","database":"<ellipse cx='12' cy='5' rx='9' ry='3'/><path d='M3 5V19A9 3 0 0 0 21 19V5'/><path d='M3 12A9 3 0 0 0 21 12'/>","banknote":"<rect width='20' height='12' x='2' y='6' rx='2'/><circle cx='12' cy='12' r='2'/><path d='M6 12h.01M18 12h.01'/>"};
+  const ic = (n, c = '') => IC[n] ? `<svg class="ic ${c}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>` : '';
+  const badge = (tone, text) => `<span class="badge ${tone}">${text}</span>`;
+  const btn = (label, icon = '', cls = '') => `<span class="btn ${cls}">${icon ? ic(icon, 's14') : ''}${label}</span>`;
+  const kv = (rows) => `<dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+  const card = (title, desc, body, aside = '', cls = '') => `<section class="card ${cls}"><div class="ch"><div class="ct">${title}</div>${desc ? `<div class="cd">${desc}</div>` : ''}${aside ? `<div class="ca">${aside}</div>` : ''}</div>${body}</section>`;
+  const sideW = (s) => `<span class="side ${s.toLowerCase()}">${s}</span>`;
+  const lamp = (tone, words, title = '') => `<span class="lamp ${tone}" title="${title}">${ic(tone === 'ok' ? 'circle-check' : tone === 'wa' ? 'triangle-alert' : tone === 'er' ? 'circle-x' : 'circle-dashed')}${words}</span>`;
+  const inp = (val, ph, icon, o = {}) => `<div class="inp${o.err ? ' err' : ''}${o.dis ? ' dis' : ''}">${icon ? ic(icon, 's14') : ''}${val ? `<span class="${o.mono ? 'mono' : ''}">${val}</span>` : `<span class="phx">${ph}</span>`}${o.end || ''}</div>`;
+  const sel = (val, o = {}) => inp(val, '', o.icon || '', { ...o, end: `<span class="end">${ic('chevron-down', 's14')}</span>` });
+  const cbx = (label, on) => `<span class="cbx${on ? ' on' : ''}"><i>${on ? ic('check') : ''}</i><span>${label}</span></span>`;
+  // Money as the app shows it: Indian grouping, rupee sign, a real minus sign, green or red.
+  const pl = (s) => s === '0.00' ? '<span class="mono">₹0.00</span>' : `<span class="mono ${s[0] === '-' ? 'neg' : 'pos'}">${s[0] === '-' ? '−' : '+'}₹${s.slice(1)}</span>`;
+  const rs = (s) => `<span class="mono">₹${s}</span>`;
+  const m = (s) => `<span class="mono">${s}</span>`;
+  const PAPER = '<span class="paper sm" title="Paper: orders are simulated in the paper ledger; none goes to the broker">PAPER</span>';
+  const modal = (title, body, foot, o = {}) => `<div class="scrim"></div><div class="modal ${o.cls || ''}" style="${o.top ? `top:${o.top}px` : ''}" role="dialog" aria-label="${title}"><h2>${title}</h2>${body}<div class="mfoot">${foot}</div></div>`;
+  const toast = (tone, title, body, action = '') => `<div class="toast ${tone}" role="status">${ic(tone === 'wa' ? 'triangle-alert' : 'circle-x')}<div><div style="font-weight:500">${title}</div><div class="mf">${body}</div>${action ? `<div style="margin-top:8px">${action}</div>` : ''}</div><span class="ib xs" title="Close">${ic('x')}</span></div>`;
+
+  const GROUPS = [
+    { id: 'trading', label: 'Trading', icon: 'chart-candlestick' },
+    { id: 'records', label: 'Records', icon: 'history' },
+    { id: 'connections', label: 'Connections', icon: 'cable' },
+    { id: 'testing', label: 'Testing', icon: 'flask-conical' },
+    { id: 'settings', label: 'Settings', icon: 'settings-2' },
+  ];
+  // Header and status bar values shared by the ALG-8 previews (Tue 15 Dec 2026 is a NIFTY expiry day).
+  const TICKS = {
+    live: { rows: [['NIFTY 50', '24,312.40', '+0.42%', 'pos'], ['SENSEX', '80,055.20', '+0.43%', 'pos']] },
+    pre: { rows: [['NIFTY 50', '24,211.30', 'Close', ''], ['SENSEX', '79,710.85', 'Close', '']], title: 'Market closed: closing prices' },
+    stale: { rows: [['NIFTY 50', '24,311.60', '', ''], ['SENSEX', '80,049.95', '', '']], note: 'no update since 11:23:12', title: 'Market Data is down: last prices' },
+  };
+  const DATA = {
+    live: ['ok', 'circle-check', 'Data', 'Market Data: connected, prices fresh, today’s list in use'],
+    pre: ['ok', 'circle-check', 'Data', 'Market Data: connected, market opens at 09:15, today’s list in use'],
+    down: ['bad', 'circle-x', 'Data', 'Market Data: disconnected since 11:23:12 IST, reconnecting'],
+    none: ['off', 'circle-dashed', 'Data', 'Market Data: not set up'],
+  };
+  const BROKER = {
+    ok: ['ok', 'circle-check', 'Broker: CLIENT-04 logged in today at 08:52:14 IST'],
+    need: ['warn', 'triangle-alert', 'Broker: CLIENT-04 needs today’s login (market opens at 09:15)'],
+    none: ['off', 'circle-dashed', 'Broker: no client account yet'],
+  };
+  const TV = {
+    ok: ['ok', 'circle-check', 'TradingView: alerts arrive at alerts.yourdomain.example; last message 11:24:01 IST'],
+    late: ['warn', 'triangle-alert', 'TradingView: ADC TF NIFTY has sent no message since 13:02:01 IST'],
+    pre: ['ok', 'circle-check', 'TradingView: alerts arrive at alerts.yourdomain.example; last message Mon 15:30:02 IST'],
+    down: ['bad', 'circle-x', 'TradingView: refusing alerts, the database is not reachable'],
+    none: ['off', 'circle-dashed', 'TradingView: the receiver listens on this PC only'],
+  };
+  const S = { view: '', size: '1366', zoom: 'fit', mode: 'light' };
+  const chips = (key, items) => items.map(([v, l]) => `<button class="chip" data-${key}="${v}">${l}</button>`).join('');
+  const light = (cls, icon, label, title) => `<span class="lt ${cls}" title="${title}">${ic(icon)}<span>${label}</span></span>`;
+  function rail(group) {
+    return `<aside class="rail" aria-label="Pages"><div class="mark" title="AlgoTrade">${ic('chart-candlestick')}</div><nav class="groups">${GROUPS.map((g) => `<div class="gb${g.id === group ? ' on' : ''}" title="${g.label}"><span class="pill">${ic(g.icon)}</span><span class="gl">${g.label}</span></div>`).join('')}</nav><div class="foot"><span class="ib sm" title="Show page names">${ic('panel-left-open')}</span></div></aside>`;
+  }
+  function tickers(kind) {
+    return `<div class="tick" title="${kind.title || 'Spot prices from Market Data'}">${kind.rows.map(([n, v, c, tone]) => `<span class="tl">${n}</span><span class="tv mono">${v}</span>${c ? `<span class="tc mono ${tone}">${c}</span>` : '<span class="tc"></span>'}`).join('')}${kind.note ? `<span class="ago">${kind.note}</span>` : ''}</div>`;
+  }
+  function stopButton(state) {
+    if (state === 'stopped' || state === 'menu') {
+      const menu = state === 'menu' ? `<div class="pop kmenu" role="menu"><div class="mh" style="padding:6px 8px 2px">Stopped at 11:26:40 IST · hedge buys and rolls stopped too</div><div class="mi">${ic('play', 's14')}Allow new orders…</div><div class="mi">${ic('settings-2', 's14')}Change what still runs…</div><div class="sep"></div><div class="mi er">${ic('octagon-x', 's14')}Square off everything…</div></div>` : '';
+      return `<span class="ks on" title="New orders are stopped on every run; closing still happens">${ic('octagon-x', 's14')}New orders stopped${ic('chevron-down', 's14')}${menu}</span>`;
+    }
+    return `<span class="ks" title="Stop new orders on every run (kill switch)">${ic('octagon-x', 's14')}Stop new orders</span>`;
+  }
+  function topbar(c) {
+    return `<header class="tb">${tickers(c.tickers)}<span class="sp"></span>
+      <span class="ib" title="Search pages and actions (Ctrl K)">${ic('search')}</span>
+      <span class="acct on" title="Client account: filters every screen; the Dashboard shows all accounts">${ic('users', 's14')}<span>${c.account || 'CLIENT-04'}</span>${ic('chevron-down', 's14 chev')}</span>
+      <span class="lights">${light(...c.data)}${light(c.broker[0], c.broker[1], 'Broker', c.broker[2])}${light(c.tv[0], c.tv[1], 'TradingView', c.tv[2])}</span>
+      <span class="paper" title="Paper trading: orders are simulated and none goes to the broker">PAPER</span>
+      <span class="ib" title="Menu">${ic('ellipsis-vertical')}</span><span class="tbsep"></span>${stopButton(c.orders)}</header>`;
+  }
+  function statusbar(c) {
+    const next = c.next ? `<span class="mf">Next</span><span>${c.next}</span><span class="tbsep"></span>` : '';
+    return `<footer class="sb">${c.latest}<span class="sp"></span>${next}<span>${c.date}</span><span class="mono">${c.clock} IST</span><span class="ib xs" title="About this copy">${ic('info')}</span></footer>`;
+  }
+  function render() {
+    const c = pageCtx(S.view);
+    const cv = root.querySelector('.cv');
+    cv.dataset.mode = S.mode;
+    cv.innerHTML = `<div class="app">${rail(c.group)}<div class="col">${topbar(c)}<main class="panel" aria-label="${c.active}"><div class="pgs">${c.page}</div></main>${statusbar(c)}</div>${c.over || ''}</div>`;
+    root.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === S.view)));
+    root.querySelectorAll('[data-size]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.size === S.size)));
+    root.querySelectorAll('[data-zoom]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.zoom === S.zoom)));
+    root.querySelector('.note').innerHTML = c.note || '';
+    fit();
+  }
+  function fit() {
+    const W = S.size === '1920' ? 1920 : 1366, H = S.size === '1920' ? 1080 : 768;
+    const stage = root.querySelector('.stage'), cv = root.querySelector('.cv');
+    cv.style.width = W + 'px';
+    cv.style.height = H + 'px';
+    if (S.zoom === 'fit') {
+      const s = Math.min(1, (stage.clientWidth || W) / W);
+      cv.style.transform = `scale(${s})`;
+      stage.style.height = Math.ceil(H * s) + 'px';
+      stage.classList.remove('real');
+    } else {
+      cv.style.transform = 'none';
+      stage.style.height = 'auto';
+      stage.classList.add('real');
+    }
+  }
+  function detectMode() {
+    const p = document.createElement('span');
+    p.style.color = 'var(--text-primary)';
+    root.appendChild(p);
+    const col = getComputedStyle(p).color;
+    p.remove();
+    const n = (col.match(/-?[0-9.]+/g) || []).map(Number);
+    let lum = 0;
+    if (/^rgb/.test(col)) lum = (0.2126 * n[0] + 0.7152 * n[1] + 0.0722 * n[2]) / 255;
+    else if (/^color[(]/.test(col)) lum = 0.2126 * n[0] + 0.7152 * n[1] + 0.0722 * n[2];
+    else if (n.length) lum = n[0] > 1 ? n[0] / 100 : n[0];
+    S.mode = lum > 0.5 ? 'dark' : 'light';
+  }
+  function start() {
+    S.view = CHIPS[0][2][0][0];
+    root.querySelector('.ctl').innerHTML = CHIPS.map(([key, label, items]) => `<div class="grp"><span class="l">${label}</span>${chips(key, items)}</div>`).join('') +
+      `<div class="grp"><span class="l">Window</span>${chips('size', [['1366', '1366 × 768'], ['1920', '1920 × 1080']])}</div>` +
+      `<div class="grp"><span class="l">Zoom</span>${chips('zoom', [['fit', 'Fit'], ['100', '100%']])}</div>`;
+    root.addEventListener('click', (e) => {
+      const b = e.target.closest('button.chip');
+      if (!b) return;
+      if (b.dataset.view) S.view = b.dataset.view;
+      if (b.dataset.size) S.size = b.dataset.size;
+      if (b.dataset.zoom) S.zoom = b.dataset.zoom;
+      render();
+    });
+    if (window.ResizeObserver) new ResizeObserver(() => fit()).observe(root.querySelector('.stage'));
+    detectMode();
+    render();
+    if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { detectMode(); render(); });
+  }
+
+  // ---------- Running strategies. Sample story: Tue 15 Dec 2026, a NIFTY expiry day (next expiry Tue 22 Dec).
+  // Every P&L figure is worked out from the prices shown, in whole ticks (NIFTY lot 65, BANKNIFTY 30, SENSEX 20).
+  const R = {
+    adc: { label: 'NIFTY ADC TF #1', strat: 'ADC TF', inst: 'NIFTY', lots: '77', units: '5,005', started: 'Mon 7 Dec, 09:58 IST', watch: '1 min 30 s, then square off after 5 min' },
+    ema: { label: 'NIFTY EMA Band #1', strat: 'EMA Band', inst: 'NIFTY', lots: '46', units: '2,990', started: 'Tue 8 Dec, 10:12 IST', watch: '11 min, then square off after 30 min' },
+    bank: { label: 'BANKNIFTY EMA Band #1', strat: 'EMA Band', inst: 'BANKNIFTY', lots: '50', units: '1,500', started: 'Mon 14 Dec, 11:02 IST', watch: '11 min, then square off after 30 min' },
+    sensex: { label: 'SENSEX ADC TF #1', strat: 'ADC TF', inst: 'SENSEX', lots: '25', units: '500', started: 'Wed 9 Dec, 09:31 IST', watch: '1 min 30 s, then square off after 5 min' },
+  };
+  // The list's second line for each run, per moment.
+  const L = {
+    adc: `${lamp('ok', 'Long')}<span>${pl('+2,14,714.50')}</span>`,
+    ema: `${lamp('ok', 'Short')}<span>${pl('-67,873.00')}</span>`,
+    bank: `${lamp('er', 'Paused · margin short')}<span>${pl('-8,475.00')}</span>`,
+    sensex: `<span>Stopped Thu 10 Dec · max loss</span>`,
+    bankFlat: `${lamp('ok', 'Flat')}<span>${pl('-8,475.00')}</span>`,
+  };
+  function listItem(key, sel, row2) {
+    const r = R[key];
+    return `<div class="sli${key === sel ? ' on' : ''}${key === 'sensex' ? ' ret' : ''}"><div class="sli-t"><b>${r.label}</b><span class="mono">${r.lots} lots</span></div><div class="sli-s">${row2}</div></div>`;
+  }
+  function LIST(sel, o = {}) {
+    const k = ['adc', 'ema', 'bank'].map((x) => listItem(x, sel, o[x] || L[x])).join('');
+    return `<section class="card slist"><div class="ch"><div class="ct">Strategy runs</div><div class="ca">${PAPER}</div></div><div class="sls">${k}<div class="mh">Stopped</div>${listItem('sensex', sel, L.sensex)}</div></section>`;
+  }
+  const header = () => `<div class="phd"><div><h1>Running strategies</h1><div class="mf">Each run follows one strategy’s TradingView alerts on one instrument for one client account. Times IST.</div></div><div class="acts">${btn('New strategy run', 'circle-plus', 'pri')}</div></div>`;
+  const page = (list, right) => `<div class="pg">${header()}<div class="split">${list}${right}</div></div>`;
+  function detailHead(key, status, o = {}) {
+    const r = R[key];
+    const acts = o.stopped ? btn('Start a copy', 'copy-plus') : `${o.paused ? btn('Resume', 'play') : btn('Pause signals', 'pause')}${btn('Modify', 'pencil')}<span class="apart">${btn('Stop &amp; square off', 'octagon-x', 'out')}</span>`;
+    return `<div class="dhead"><div><div class="dt"><span class="dn">${r.label}</span>${PAPER}${status}</div><div class="dsub">${r.strat} on ${r.inst} · CLIENT-04 · ${r.lots} lots (${r.units} units) · started ${r.started}</div></div><div class="acts">${o.dim ? '' : acts}</div></div>`;
+  }
+  const ban = (tone, icon, title, body, act = '') => `<div class="pban ${tone}">${ic(icon)}<div><div class="bt">${title}</div><div class="bd">${body}</div></div><div class="acts">${act}</div></div>`;
+  function signalCard(o) {
+    return card('Signal', '', `<div class="sigtop"><span class="bigside">${sideW(o.side)}</span><span class="mf">${o.since}</span></div>${kv(o.rows)}`, lamp(...o.lamp));
+  }
+  function moneyCard(o) {
+    const bar = o.max ? `<div class="mbar"><div style="display:flex;justify-content:space-between"><span class="mf">Max loss used</span><span>${o.max}</span></div><span class="meter${o.tone ? ' ' + o.tone : ''}"><i style="width:${o.pct || 0}%"></i></span></div>` : `<div class="mbar"><span class="mf">Max loss: none set</span></div>`;
+    return card('Money', 'Before charges', `<div class="big-n"><span class="mf">P&amp;L since start</span><span class="big">${o.total}</span></div>${o.rows.map(([k, v]) => `<div class="mrow"><span>${k}</span><span>${v}</span></div>`).join('')}${bar}`);
+  }
+  const scheduleCard = (rows, desc = 'Times from this run’s settings') => card('Scheduled', desc, `<div class="sch">${rows.map(([t, w, done]) => `<div class="${done ? 'done' : ''}"><span class="mono">${t}</span><span>${w}</span></div>`).join('')}</div>`);
+  function positionsCard(rows, total, o = {}) {
+    const tr = (r) => `<tr class="${r.wait ? 'pend' : ''}"><td>${r.leg}</td><td class="mono">${r.c}</td><td>${r.side ? `<span class="side ${r.side === 'Bought' ? 'buy' : 'sell'}">${r.side}</span>` : ''}</td><td class="r mono">${r.lots || ''}</td><td class="r mono">${r.units || ''}</td><td class="r mono">${r.avg || ''}</td><td class="r mono">${r.ltp || ''}</td><td class="r">${r.pl || ''}</td></tr>`;
+    const body = rows.length ? `<table class="t${o.dim ? ' stale' : ''}"><thead><tr><th>Leg</th><th>Contract</th><th>Side</th><th class="r">Lots</th><th class="r">Units</th><th class="r">Avg price</th><th class="r">LTP</th><th class="r">P&amp;L</th></tr></thead><tbody>${rows.map(tr).join('')}${total ? `<tr class="tot"><td colspan="7">Open P&amp;L</td><td class="r">${total}</td></tr>` : ''}</tbody></table>` : `<div class="note-l">${o.empty || 'Holds nothing.'}</div>`;
+    return card('Position', o.desc || 'Both legs and the hedge, from the paper ledger', body);
+  }
+  function logCard(rows) {
+    const ev = ([t, tone, icon, what, det, d]) => `<div class="ev ${tone}"><span class="mono">${t}</span>${ic(icon)}<div><div>${what}</div>${det ? `<div class="d">${det}</div>` : ''}</div><span class="n mono">${d || ''}</span></div>`;
+    return card('Event log', 'Messages, orders, fills, rolls, hedges and alerts, newest first. The decision number links each chain.', `<div class="elog">${rows.map(ev).join('')}</div>`, btn('Repeated messages folded', 'list-checks', 'sm gh'));
+  }
+  const detail = (o) => `<div class="dcol">${detailHead(o.key, o.status, o.h)}${o.ban || ''}<div class="g3">${signalCard(o.sig)}${moneyCard(o.money)}${scheduleCard(o.sched, o.sd)}</div>${positionsCard(o.pos, o.tot, o.po)}${o.log ? logCard(o.log) : ''}</div>`;
+  const LATEST = `${ic('radio', 's14')}<span>11:24:01 ADC TF · NIFTY · Long: nothing to do</span>`;
+  const NOW = (t) => `${ic('radio', 's14')}<span>${t}</span>`;
+  const ctx = (o) => ({ group: 'trading', active: 'Running strategies', clock: '11:24:31', date: 'Tue 15 Dec 2026', data: DATA.live, broker: BROKER.ok, tv: TV.ok, tickers: TICKS.live, orders: 'open', latest: LATEST, next: '13:30 roll NIFTY ADC TF #1 to 22 Dec', ...o });
+  const tk = (n, nc, s, sc) => ({ rows: [['NIFTY 50', n, nc, 'pos'], ['SENSEX', s, sc, 'pos']] });
+  // Rows shared by several moments.
+  const ADC_SIGNAL = (lampV, last = '11:24:01 · 11:23 candle · Long', holds = 'Long in 15 Dec 24250 since Fri 11 Dec 10:31:02, spot 24,238.20') => ({ side: 'Long', since: 'since Fri 11 Dec, 10:30 candle, NIFTY at 24,236.40', lamp: lampV, rows: [['Last message', last], ['Holds', holds], ['Missing-signal', R.adc.watch], ['Start setting', 'On: enters the current side at once']] });
+  const ADC_MONEY = { total: pl('+2,14,714.50'), rows: [['Open trade', pl('+2,56,005.75')], ['Booked since start', pl('-71,321.25')], ['Points since entry', '<span class="mono pos">+74.20</span>']], max: '₹0 of ₹5,00,000', pct: 0 };
+  const ADC_SCHED = [['Done 09:16', 'Last night’s hedge sold (PE 23500 22 Dec)', true], ['Today 13:30', 'Roll to 22 Dec: square off 15 Dec 24250, open Long in 22 Dec on a strike chosen again, 77 lots'], ['Today 15:15', 'Buy hedge: PE about 3% below spot, 22 Dec, 77 lots'], ['Wed 09:16', 'Sell the hedge']];
+  const LEG = (leg, c, side, lots, units, avg, ltp, p) => ({ leg, c, side, lots, units, avg, ltp, pl: p ? pl(p) : '' });
+  const ADC_POS = [LEG('Call leg', 'NIFTY 15 Dec 24250 CE', 'Bought', '77', '5,005', '131.10', '71.45', '-2,98,548.25'), LEG('Put leg', 'NIFTY 15 Dec 24250 PE', 'Sold', '77', '5,005', '125.85', '9.05', '+5,84,584.00'), { leg: 'Hedge', c: '<span class="mf">None now · next bought at 15:15</span>' }];
+  const ADC_OPEN = [
+    ['09:16:00.204', 'ok', 'shield', 'Hedge sold', 'PE 23500 22 Dec · 77 lots at 17.55 (best bid) · booked −₹18,768.75', 'D-5098 · timer'],
+    ['09:15:00.006', 'nt', 'clock', 'Market open', 'the kept message (Mon 15:29 candle) says Long, holds Long: nothing to do', 'D-5091'],
+    ['Mon 15:15:00.318', 'ok', 'shield', 'Hedge bought', 'PE 23500 22 Dec (3% below spot 24,206.75 is 23,480.55) · 77 lots at 21.30 (best ask)', 'D-4987 · timer'],
+  ];
+  const ADC_LOG = [
+    ['11:24:01', 'nt', 'radio', 'Long, 129 messages from 09:16 to 11:24', 'holds Long: nothing to do', 'D-5100 … D-5252'],
+    ...ADC_OPEN,
+    ['Fri 10:31:02.374', 'ok', 'circle-check', 'Held Long', 'both legs filled, 0.5 s after the message', 'D-3120'],
+    ['Fri 10:31:02.371', 'ok', 'arrow-right', 'Sell PE 24250 15 Dec', '77 lots in 3 orders (27, 27, 23) at 125.85 (best bid)', 'D-3120'],
+    ['Fri 10:31:02.318', 'ok', 'arrow-right', 'Buy CE 24250 15 Dec', '77 lots in 3 orders (27, 27, 23) at 131.10 (best ask)', 'D-3120'],
+  ];
+  const EMA_SIG = (lampV, last, holds) => ({ side: 'Short', since: 'since Mon 14 Dec, 15:25 candle, NIFTY at 24,211.30', lamp: lampV, rows: [['Last message', last], ['Holds', holds], ['Missing-signal', R.ema.watch], ['Start setting', 'On: enters the current side at once']] });
+  const EMA_REV = [
+    ['09:15:04.260', 'wa', 'arrow-right', 'Sell CE 24300 22 Dec', '46 lots in 2 orders (27, 19): no bid yet, the orders stay open', 'D-5092'],
+    ['09:15:04.214', 'ok', 'arrow-right', 'Buy PE 24300 22 Dec', '46 lots in 2 orders (27, 19) at 194.50 (best ask)', 'D-5092'],
+    ['09:15:04.152', 'ok', 'arrow-left-right', 'Squared off Long', '15 Dec 24150: PE bought back at 3.10, CE sold at 129.65 · booked +₹3,28,900.00', 'D-5092'],
+    ['09:15:04.088', 'nt', 'wallet', 'Margin checked', '₹52,03,520.00 needed · ₹62,14,955.20 available + ₹51,98,920.00 the Long frees', 'D-5092'],
+    ['09:15:03.771', 'nt', 'list-checks', 'Strike 24300 chosen', '22 Dec (expiry day: the next expiry) · CE 196.10, PE 194.45, difference 1.65', 'D-5092'],
+    ['09:15:00.006', 'wa', 'hourglass', 'Market open: waiting for fresh prices', 'the kept message (Mon 15:25 candle) says Short, holds Long: reverse', 'D-5092'],
+  ];
+
+  // TAIL: Running strategies: dialogs, Stop new orders, the tray and four more states of the screen. ALG-8 preview v1 for approval (2026-12-15). Made-up sample data; every confirmation names the run, instrument, account, what it holds and PAPER.
+  const CHIPS = [['view', 'Dialog', [['pause', 'Pause signals'], ['modify', 'Modify'], ['modsave', 'Modify: save'], ['stop', 'Stop &amp; square off'], ['check', 'Check positions'], ['stopnew', 'Stop new orders'], ['menu', 'New orders stopped'], ['allow', 'Allow new orders'], ['squareall', 'Square off everything'], ['tray', 'Tray'], ['quit', 'Quit']]], ['view', 'More states', [['stopped', 'Stopped'], ['empty', 'No runs yet'], ['loading', 'Loading'], ['dbdown', 'Database down']]]];
+  const BG = () => page(LIST('adc'), detail({ key: 'adc', status: lamp('ok', 'Following · holds Long'), sig: ADC_SIGNAL(['ok', 'On time']), money: ADC_MONEY, sched: ADC_SCHED, pos: ADC_POS, tot: pl('+2,86,035.75'), log: ADC_LOG }));
+  const fld = (l, c, h = '') => `<div class="fld"><label>${l}</label>${c}${h ? `<div class="help">${h}</div>` : ''}</div>`;
+  const seg = (a, b, on = 0, dis = '') => `<span class="seg"><span class="${on === 0 ? 'on' : ''}">${a}</span><span class="${on === 1 ? 'on' : ''}" style="${dis ? 'opacity:.5' : ''}" title="${dis}">${b}</span></span>`;
+  const lock = (v) => inp(v, '', 'lock', { dis: 1 });
+  const RUNS = (rows) => `<div class="rl">${rows.map(([a, b, c]) => `<div><span><b style="font-weight:500">${a}</b> ${PAPER}</span><span class="mono">${b}</span><span class="mf">${c}</span></div>`).join('')}</div>`;
+  const HOLD_ADC = 'Long: NIFTY 15 Dec 24250 CE bought and PE sold, 77 lots (5,005 units) each; no hedge now';
+  const ALL = [['NIFTY ADC TF #1', 'Long · 77 lots', 'NIFTY · CLIENT-04 · 15 Dec 24250'], ['NIFTY EMA Band #1', 'Short · 46 lots', 'NIFTY · CLIENT-04 · 22 Dec 24300'], ['BANKNIFTY EMA Band #1', 'Nothing', 'BANKNIFTY · CLIENT-04 · paused, margin short']];
+  const V = {
+    pause: () => ctx({ over: modal('Pause NIFTY ADC TF #1?', `<div>${PAPER} ADC TF on NIFTY · CLIENT-04 · holds Long in 15 Dec 24250, 77 lots</div><div class="mf">While it is paused, ADC TF’s messages are logged and not followed, and the missing-signal watch is off. The hedge (15:15 buy, 09:16 sale), the 13:30 roll and max loss keep working, and the Long is kept.</div><div class="mf">Resume asks nothing: the next message is matched and the run trades if it differs from what it holds.</div>`, `${btn('Cancel')}${btn('Pause signals', 'pause', 'pri')}`), note: 'Pause asks first (F1); Resume does not.' }),
+    modify: () => ctx({ over: modal('Modify NIFTY ADC TF #1', `<div class="r3">${fld('Label', inp('NIFTY ADC TF #1'))}${fld('Client account', lock('CLIENT-04'))}${fld('Mode', seg('Paper', 'Live', 0, 'Live trading comes with its own brief'), 'Live comes with its own brief')}</div><div class="r3">${fld('Strategy', lock('ADC TF'))}${fld('Instrument', lock('NIFTY'))}${fld('Quantity', inp('60', '', '', { mono: 1, end: '<span class="mf">lots = 3,900 units</span>' }), 'Was 77 lots (5,005 units)')}</div><div class="r3">${fld('Max loss', inp('4,00,000', '', '', { mono: 1, end: '<span class="mf">₹</span>' }), 'Empty: no limit. Was ₹5,00,000')}${fld('If ADC TF is already Long or Short at start', seg('On: enter at once', 'Off'))}${fld('Roll time on expiry day', inp('13:30', '', 'clock', { mono: 1 }))}</div><div class="r4">${fld('Missing-signal alert after', inp('1 min 30 s', '', '', { mono: 1 }))}${fld('Square off if still missing after', inp('5 min', '', '', { mono: 1 }))}${fld('Overnight hedge', seg('On', 'Off'))}${fld('Distance from spot', inp('3.0', '', '', { mono: 1, end: '<span class="mf">%</span>' }))}</div><div class="r4">${fld('Hedge bought at', inp('15:15', '', 'clock', { mono: 1 }))}${fld('Hedge sold at', inp('09:16', '', 'clock', { mono: 1 }))}<span></span><span></span></div><div class="msg wa">${ic('triangle-alert')}<div>Saving stops the run first: its legs and hedge are squared off, the settings saved, and it starts again. Client account, strategy and instrument cannot change: start a new run for those.</div></div>`, `${btn('Cancel')}${btn('Save and restart…', '', 'pri')}`, { cls: 'xwide', top: 40 }), note: 'Modify (F2): the plan’s settings in its order (p.23); the locked fields need a new run.' }),
+    modsave: () => ctx({ over: modal('Save and restart NIFTY ADC TF #1?', `<div>${PAPER} ADC TF on NIFTY · CLIENT-04</div>${kv([['Quantity', '77 lots (5,005 units) → <b style="font-weight:500">60 lots (3,900 units)</b>'], ['Max loss', '₹5,00,000 → <b style="font-weight:500">₹4,00,000</b>']])}<ol class="steps" style="padding-bottom:0"><li>No new orders for this run from now.</li><li>The Long is squared off: the 15 Dec 24250 PE bought back, then the CE sold, 77 lots each.</li><li>The new settings are saved (audit entry, before and after).</li><li>The run starts again: ADC TF says Long, so it enters Long at once with 60 lots in 22 Dec (expiry day: the next expiry), on a strike chosen again.</li></ol><div class="mf">It keeps its number, its records and its P&amp;L since start, so max loss keeps counting.</div>`, `${btn('Back')}${btn('Save and restart', '', 'dan')}`, { cls: 'wide' }), note: 'Saving asks first and says every step (F2).' }),
+    stop: () => ctx({ over: modal('Stop NIFTY ADC TF #1 and square off?', `${kv([['Run', `NIFTY ADC TF #1 ${PAPER}`], ['Instrument', 'NIFTY · ADC TF'], ['Client account', 'CLIENT-04'], ['Holds', HOLD_ADC]])}<div class="mf">The orders go out at once, in the plan’s order: the PE is bought back first, then the CE sold. Orders already out finish first. The run ends Stopped and is not followed again; its records stay.</div>`, `${btn('Cancel')}${btn('Stop and square off', 'octagon-x', 'dan')}`, { cls: 'wide' }), note: 'Stop &amp; square off (F3), set apart from the routine buttons.' }),
+    check: () => ctx({ clock: '13:31:40', page: page(LIST('adc', { adc: lamp('er', 'Needs attention') }), `<div class="dcol">${detailHead('adc', lamp('er', 'Needs attention: the roll was cut off'))}</div>`), next: '15:15 buy hedges',
+      over: modal('Check positions: NIFTY ADC TF #1', `<div>${PAPER} ADC TF on NIFTY · CLIENT-04 · 77 lots</div>${kv([['The run’s record', 'Rolling to 22 Dec: 15 Dec 24250 squared off and 22 Dec 24350 CE bought at 13:30:00; the PE not sold when AlgoTrade stopped']])}<div class="sub" style="padding:0">The paper ledger holds for this run</div><table class="t"><thead><tr><th>Contract</th><th>Side</th><th class="r">Lots</th><th class="r">Avg price</th><th class="r">LTP</th><th class="r">P&amp;L</th></tr></thead><tbody><tr><td class="mono">NIFTY 22 Dec 24350 CE</td><td><span class="side buy">Bought</span></td><td class="r mono">77</td><td class="r mono">186.80</td><td class="r mono">182.70</td><td class="r">${pl('-20,520.50')}</td></tr></tbody></table><div class="rlist"><div class="radio-row on"><span class="rdot"></span><div>Square off what it holds<div class="mf">The CE is sold. The run is then Paused, holding nothing.</div></div></div><div class="radio-row" style="opacity:.55"><span class="rdot"></span><div>Take it as the run’s position<div class="mf">Only a whole position: both legs with the same strike, expiry and quantity.</div></div></div></div>`, `${btn('Cancel')}${btn('Square off and pause', '', 'dan')}`, { cls: 'wide', top: 70 }), note: 'Check positions (F4, K-13): a whole position can be taken as the run’s record; anything else can only be squared off. Either way the run is then Paused and you Resume or stop it.' }),
+    stopnew: () => ctx({ over: modal('Stop new orders on every run?', `<div class="mf">Nothing new opens on any run until you allow new orders, also after a restart. Closing still happens: Flat, the close of an opposite side, max loss, missing signals, the 09:16 hedge sales and Stop &amp; square off.</div>${RUNS(ALL)}<div class="cbxs">${cbx('Stop the hedge buys (15:15)', 1)}${cbx('Stop the rolls (13:30)', 1)}</div><div class="mf">Untick one to let it go on while new orders are stopped.</div><div class="msg wa">${ic('triangle-alert')}<div>NIFTY ADC TF #1 holds 15 Dec contracts, which expire today. While rolls are stopped they are squared off at 13:30 and nothing new opens.</div></div>`, `${btn('Cancel')}${btn('Stop new orders', 'octagon-x', 'dan')}`, { cls: 'wide', top: 60 }), note: 'Stop new orders (F5), at the far right of the header on every screen and in the tray.' }),
+    menu: () => ctx({ clock: '11:28:55', orders: 'menu', page: `<div class="pg">${ban('', 'octagon-x', 'New orders stopped since 11:26:40', 'Nothing new opens on any run. Hedge buys and rolls are stopped too. Closing still happens.')}</div>${BG().replace('<div class="pg">', '<div class="pg" style="padding-top:0">')}`, note: 'While it is on: red in the header, with Allow new orders and Square off everything (F5, F6).' }),
+    allow: () => ctx({ clock: '11:28:55', orders: 'stopped', over: modal('Allow new orders again?', `<div class="mf">New orders were stopped at 11:26:40 IST. Every run that is not paused or stopped can open positions again from its next message or timer:</div>${RUNS(ALL.slice(0, 2))}<div class="mf">BANKNIFTY EMA Band #1 stays paused until you resume it.</div>`, `${btn('Cancel')}${btn('Allow new orders', 'play', 'pri')}`), note: 'Allowing asks first too (F5). Both ways go to the audit log.' }),
+    squareall: () => ctx({ clock: '11:29:10', orders: 'stopped', over: modal('Square off everything and stop every run?', `<div class="mf">Every leg and hedge below is squared off at once, buy orders first, and every run stops. Its records stay.</div>${RUNS(ALL.slice(0, 2))}<div class="mf">BANKNIFTY EMA Band #1 holds nothing and stops too.</div>`, `${btn('Cancel')}${btn('Square off everything', 'octagon-x', 'dan')}`, { cls: 'wide' }), note: 'Square off everything (F6): only from New orders stopped, with its own confirmation.' }),
+    tray: () => ctx({ over: `<div class="pop tray"><div class="ttl">AlgoTrade · PAPER · 2 runs hold positions</div><div class="mi">${ic('app-window', 's14')}Open AlgoTrade</div><div class="mi">${ic('octagon-x', 's14')}Stop new orders</div><div class="sep"></div><div class="mi">${ic('power', 's14')}Quit…</div></div>`, note: 'Closing the window keeps AlgoTrade running in the tray (K1): alerts, timers, the watch and the minute match carry on. The first close says so once in a desktop notification.' }),
+    quit: () => ctx({ over: modal('Quit AlgoTrade?', `<div class="mf">2 runs hold positions. Once AlgoTrade quits nothing is watched: no message is followed and no hedge, roll, max loss or missing-signal square-off happens until it starts again.</div>${RUNS(ALL.slice(0, 2))}`, `${btn('Cancel')}${btn('Quit', 'power', 'dan')}`), note: 'Only Quit asks first, naming the runs that hold positions.' }),
+    stopped: () => ctx({ page: page(LIST('sensex'), detail({ key: 'sensex', status: lamp('off', 'Stopped Thu 10 Dec 14:22:06 · max loss reached'), h: { stopped: 1 },
+      sig: { side: 'Short', since: 'the last message’s side', lamp: ['off', 'Stopped', 'Messages are not followed'], rows: [['Last message', 'Thu 10 Dec 14:22:01 · 14:21 candle · Short'], ['Held', 'Nothing since Thu 10 Dec 14:22:06'], ['Missing-signal', R.sensex.watch]] },
+      money: { total: pl('-1,01,325.00'), rows: [['Open trade', '<span class="mf">none</span>'], ['Booked since start', pl('-1,01,325.00')]], max: '₹1,01,325.00 of ₹1,00,000 (101%)', pct: 100, tone: 'er' },
+      sched: [['—', 'Nothing: the run is stopped']], pos: [], po: { empty: 'Holds nothing. Its records stay here; Start a copy opens New strategy run filled from it.' },
+      log: [['Thu 14:22:06.121', 'nt', 'octagon-x', 'Run stopped: max loss', 'loss since start ₹1,01,325.00 after the square-off (limit ₹1,00,000)', 'D-2861'], ['Thu 14:22:06.118', 'ok', 'arrow-left-right', 'Squared off Short', 'SENSEX 17 Dec 79800 · 25 lots (500 units), both legs filled', 'D-2861'], ['Thu 14:22:06.003', 'er', 'gauge', 'Max loss reached', 'loss since start ₹1,00,025.00 on the latest prices (limit ₹1,00,000) · alert sent', 'D-2861 · max loss']] })),
+      note: 'A stopped run is never deleted (Q-3): it moves under Stopped with all its records.' }),
+    empty: () => ctx({ page: `<div class="pg">${header()}${card('Strategy runs', '', `<div class="empty"><span class="em">${ic('chart-candlestick')}</span><div class="et">No strategy runs yet</div><div class="ed">A run follows one strategy’s alerts on one instrument for one client account, on paper. What the first one needs:</div></div><div class="chk" style="max-width:560px;margin:0 auto;width:100%">${[['ok', 'circle-check', 'Market Data connected, today’s list in use', ''], ['ok', 'circle-check', 'ADC TF has an alert row for NIFTY', ''], ['ok', 'circle-check', 'CLIENT-04 logged in today', ''], ['td', 'circle-dashed', 'Paper money for CLIENT-04', btn('Set paper money', 'wallet', 'sm')]].map(([c, i, t, a]) => `<div class="${c}">${ic(i)}<span>${t}</span><span>${a}</span></div>`).join('')}</div><div class="empty sm">${btn('New strategy run', 'circle-plus', 'pri')}</div>`, PAPER)}</div>`, next: '', latest: NOW('11:24:01 ADC TF · NIFTY · Long: no strategy runs'), note: 'No runs yet: the screen says what the first run needs and links to it.' }),
+    loading: () => ctx({ page: page(`<section class="card slist"><div class="ch"><div class="ct">Strategy runs</div></div><div class="sls">${[1, 2, 3].map(() => '<div class="sli"><span class="skel" style="width:70%"></span><span class="skel" style="width:45%"></span></div>').join('')}</div></section>`, `<div class="dcol"><span class="skel" style="width:40%;height:20px"></span><div class="g3">${[1, 2, 3].map(() => card('<span class="skel" style="width:90px"></span>', '', '<div class="form"><span class="skel"></span><span class="skel" style="width:60%"></span><span class="skel" style="width:75%"></span></div>')).join('')}</div></div>`), note: 'Loading: grey bars, never zeros.' }),
+    dbdown: () => ctx({ tv: TV.down, page: `<div class="pg">${ban('', 'database', 'The database is not reachable: not updating since 11:24:02', 'No order is sent while it is down: every order is written before it goes out. TradingView alerts are refused until it is back. AlgoTrade tries again every 5 seconds.')}${page(LIST('adc'), `<div class="dcol" style="opacity:.62">${detailHead('adc', lamp('ok', 'Following · holds Long'), { dim: 1 })}<div class="g3">${signalCard(ADC_SIGNAL(['ok', 'On time']))}${moneyCard(ADC_MONEY)}${scheduleCard(ADC_SCHED)}</div></div>`).replace('<div class="pg">', '<div>')}</div>`, note: 'Database down: the last figures stay, dimmed, with the time they stopped updating.' }),
+  };
+  const pageCtx = (v) => ({ page: BG(), ...V[v]() });
+
+  start();
+})();
+</script>
+</body>
+</html>
