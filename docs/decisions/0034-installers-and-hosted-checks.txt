@@ -1,0 +1,41 @@
+DECISION 0034: installers built by GitHub with the checks on every push, and an installed copy that starts and stops its own database (replaces decision 0014's "no hosted CI" and decision 0008's "service")
+DATE: 2026-12-16
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+  - GitHub Actions runs the steps of "just check" after every push to any branch, on Ubuntu and
+    on Windows. "just check" stays the check before every commit on the developer's PC.
+  - A version tag (vX.Y.Z, equal to the version in Cargo.toml) makes GitHub build the installers:
+    a Windows setup .exe (NSIS) that installs for the current Windows user without administrator
+    rights, and a .deb for Ubuntu 24.04 / Debian 13 and newer. Each is installed and started on a
+    fresh GitHub machine (smoke test) before both go into a draft GitHub release with their SHA-256
+    checksums and the version's CHANGELOG notes. The owner publishes a release, or not. Tags are
+    never moved; a fix gets the next version. Tags and pushes only on the owner's word (0013).
+  - Both installers carry PostgreSQL 18 (18.7 now): on Windows the official zip that postgresql.org
+    offers for bundling (built by EDB), on Linux built by the pipeline from the official source,
+    both checked against their published SHA-256.
+  - An installed copy runs its own private database (decision 0008: own data folder, own port,
+    never touching another PostgreSQL), and the app itself starts it when it opens and stops it on
+    Quit; there is no operating-system service. On its first start an installed copy writes its
+    settings ([database] own_server = true, the first free port from 54330) and creates the
+    database cluster in its data folder with random passwords kept only in the computer's key
+    store. A copy run from the source code keeps the development database of "just db-up".
+  - Not signed, no automatic updates, no AppImage, RPM or MSI for now. Uninstalling never deletes
+    the data folder (addendum D.6).
+This replaces decision 0014's "No hosted CI for now" and the word "service" in decision 0008. The
+rest of decisions 0008 and 0014 stands.
+
+WHY / SOURCE:
+The owner, 2026-12-16 10:17 UTC: "I need installer before new feature to test so complete ci cd
+part first" (ALG-10 before ALG-9). Q-18 answered 2026-12-16 10:46 UTC on a card: "App starts and
+stops it" (no administrator rights, the same on Windows and Linux, nothing runs while the app is
+closed). Brief .agent/briefs/ALG-10_INSTALLERS_CI_CD.txt approved 2026-12-16 10:46 UTC ("Approve
+all (ALG-10)"), rules A to G and PICK 74 to 92. GitHub's standard runners are free for public
+repositories. postgresql.org: the Windows zip "is intended for users who wish to include Postgres
+as part of another application installer". PostgreSQL 19.0 came out 2026-11-19; standard 7.2 waits
+for 19.1.
+
+REVISIT WHEN:
+The repository becomes private (runner minutes are then billed); the installer goes to a client's
+PC (signing); PostgreSQL 19.1 is out; an operating-system service or automatic updates are wanted.

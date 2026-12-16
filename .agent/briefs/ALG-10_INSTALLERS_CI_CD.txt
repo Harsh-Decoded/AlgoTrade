@@ -1,0 +1,379 @@
+FEATURE BRIEF (Standard 2.7) WITH ITS VERDICT RECORD (Standard 2.4)
+FEATURE: Installers for Windows and Linux built by GitHub, the checks on GitHub after every push, and
+an installed copy that sets itself up with its own database | ALG-10
+STATUS: APPROVED by the owner on 2026-12-16 at 10:46 UTC ("Approve all (ALG-10)"), with Q-18 answered the same minute ("App starts and stops it"); decision 0034. Order changed by the owner on 2026-12-16 at
+10:17 UTC: "I need installer before new feature to test so complete ci cd part first", so ALG-10
+comes before ALG-9 (live trading). Written to the owner's rule of 16 Dec: "Do not over engineer".
+SOURCE: decisions 0004 (Windows and Linux), 0008 (PostgreSQL 18 installed with the app as a private
+cluster on its own data folder and port, never touching another PostgreSQL), 0010 (logs; delete
+nothing), 0013 (work on main; push only on the owner's word), 0014 (no hosted CI for now; "GitHub
+Actions (free for public repos) may be added later, including Windows installer builds"), 0019
+(SemVer with a CHANGELOG; keys in the computer's key store), 0022 (no brand in the code; the install
+folder, data folder and installer identity may carry the product name), 0024 and 0025 (licences,
+dependencies); addendum B.2 (no live order from any tooling), D.6 (delete nothing until the retention
+period is given, Q-3); standard 7 (licences and versions), 10.2, 11.10, 14.6, 15.5, 16.1 to 16.6,
+19, 21; known issues K-1, K-7, K-8.
+
+------------------------------------------------------------------------------------------------
+VERDICT RECORD
+------------------------------------------------------------------------------------------------
+VERDICT: ASK
+RISK LEVEL: R3 (CI/CD pipeline, release process, installer, the database's creation and its
+  password; standard 2.1 and 16.6)
+REQUEST: "I need installer before new feature to test so complete ci cd part first"
+WHAT CHANGES: two GitHub workflows (Checks, Installers); a release configuration for the desktop
+  bundle with the Windows installer's hooks; the engine's start-up (an installed copy's first
+  settings and its own database: create, start, stop); the desktop shell (where the bundled
+  PostgreSQL is, stopping it on Quit); .gitattributes; a third-party notices file; README, a
+  runbook, decision 0034, CHANGELOG and the project memory.
+WHY THIS VERDICT: R3 areas; a new feature (standard 2.7); it changes two recorded decisions
+  (0014's "no hosted CI", and 0008's "service" if Q-18 is answered as recommended).
+OPTIONS:
+  A (recommended): this brief: checks on every push, Windows and Ubuntu installers on a version
+    tag, an installed copy that creates and runs its own database. Reversible: the workflows can be
+    switched off and the installers uninstalled; the data folder is never deleted.
+  B: the checks on GitHub only, no installers. Cheaper, but gives you nothing to install.
+  C: installers without the database: each PC would need PostgreSQL 18 installed and set up by
+    hand first, as for development. Not a real installer.
+QUESTION: Approve this brief with its picks (PICK 74 to 92)? Q-18 is on its own card.
+IF APPROVED, VERIFICATION PLAN: the TEST PLAN below; rollout and rollback in rules D3 and D4.
+
+------------------------------------------------------------------------------------------------
+WHY
+------------------------------------------------------------------------------------------------
+Today the app runs only from the source code: Rust, Node, just, "just setup", a database started by
+hand with "just db-up", then "just run". You want to install it on your PC as a user would and test
+it before the next feature, and later the operator's PC needs the same. This feature makes GitHub
+build ready-to-run installers for Windows and Ubuntu, and makes an installed copy set itself up on
+its first start, including its own private PostgreSQL database, as decision 0008 planned. It also
+runs the same checks as "just check" on GitHub after every push, on Linux and on Windows: the app has
+never been built or tested on Windows (K-7), so Windows-only problems show up now, not on a PC.
+
+------------------------------------------------------------------------------------------------
+WHO USES IT
+------------------------------------------------------------------------------------------------
+You: make a release (on your word, rule B1), download, install, update, uninstall. Later the
+operator's PC gets the same installer. Nothing about trading changes: an installed copy is the same
+paper-only app (live trading comes with ALG-9; nothing can place an order at the broker, rule E1 of
+ALG-6/ALG-8).
+
+------------------------------------------------------------------------------------------------
+USER FLOW
+------------------------------------------------------------------------------------------------
+  1. Release: you say the word ("release 0.1.0"). I move the CHANGELOG's Unreleased notes under
+     0.1.0, set the version, commit, tag v0.1.0 and push.
+  2. GitHub runs the checks on Linux and Windows, then builds AlgoTrade_0.1.0_x64-setup.exe
+     (Windows) and AlgoTrade_0.1.0_amd64.deb (Ubuntu and Debian), then installs each one on a fresh
+     GitHub machine, starts it and checks that it runs with its own database (smoke test). About
+     30 to 45 minutes in all.
+  3. A draft release "v0.1.0" appears under Releases on GitHub with both installers, their SHA-256
+     checksums and the CHANGELOG notes. Only people with write access see a draft. You download from
+     there; you may Publish it later or leave it as a draft.
+  4. Install. Windows: run the setup. Windows SmartScreen says "Windows protected your PC" because
+     the installer is not signed (rule B4): More info, then Run anyway. It installs for your Windows
+     user only, without administrator rights. Ubuntu: sudo apt install ./AlgoTrade_0.1.0_amd64.deb
+     (apt adds the system libraries the window needs).
+  5. First start: about 10 to 20 seconds longer than usual (the status bar says "Starting"). The
+     app writes its settings file, creates its own database, starts it and opens on the Dashboard,
+     whose checklist leads the setup as today: Market Data, client account, strategies, the alert
+     address.
+  6. Every later start: the app starts its database if it is not running. Quit (tray) stops new
+     work as today, then stops the database. Closing the window keeps the app in the tray, as today.
+  7. Update: Quit the app from the tray, run the newer installer; your data stays; at its next
+     start the app brings the database tables up to date. The Windows setup will not go on while the
+     app runs, so it never closes a trading app for you (rule D1).
+  8. Uninstall (Windows: Settings > Apps; Ubuntu: sudo apt remove algo-trade): the program goes,
+     the data folder with the settings, logs and the database stays (rule C10).
+  Besides releases, every push (always on your word) runs the checks; a red run is visible on the
+  commit on GitHub, and I tell you about it.
+
+------------------------------------------------------------------------------------------------
+SCREENS
+------------------------------------------------------------------------------------------------
+None new, and no layout change. The start-up check screen (approved 2026-12-14) keeps its look; its
+Database line gets new words for the app's own database (rule C8), shown in its existing place. The
+status bar's "Starting" covers the longer first start. So there is no preview to approve; say if you
+want one.
+
+------------------------------------------------------------------------------------------------
+BUSINESS RULES
+------------------------------------------------------------------------------------------------
+[PICK n] is a small call made here, numbered after 8c's 73; the list at the end shows them all, and
+approving this brief approves them.
+
+A. Checks on GitHub (CI)
+  A1 [PICK 74] Every push to any branch runs "Checks": the steps of "just check" in its order
+     (cargo fmt, clippy with warnings as errors, oxlint, tsc, the Rust tests with the integration
+     tests, the UI tests, the UI build, cargo deny for licences, advisories, bans and sources, the npm
+     licence check, gitleaks over the whole history and the files), on Ubuntu 24.04 and on Windows
+     Server 2025 (GitHub's current machines). Both run the whole list with the same command, so a
+     step that does not depend on the OS runs twice; that costs minutes, not money.
+  A2 The Rust integration tests use the same PostgreSQL 18.7 that the installers carry (rule B3),
+     started with "devtool db-up" as on your PC.
+  A3 [PICK 75] "just e2e" does not run on GitHub yet: its paper fills depend on the time of day
+     (K-20) and it needs a desktop. It stays a local check before a release; the installers' smoke
+     test (B6) covers an installed copy.
+  A4 A newer push to the same branch cancels a run still going. The result shows on the commit (a
+     green tick or a red cross). GitHub's standard machines are free for public repositories.
+  A5 [PICK 76] The pipeline holds no secret (the development secrets are random for each run). The
+     workflows' token can only read, except in the one job that makes the draft release. Every
+     third-party GitHub action is pinned to an exact commit; tools are pinned to exact versions
+     (just, cargo-deny 0.22, gitleaks 8.30, as in README) and checked against their published
+     checksums. A pull request from someone else's copy of the repository runs the checks with no
+     write access.
+
+B. Installers (CD)
+  B1 Pushing a version tag (v0.1.0) builds the installers; the run can also be started again by
+     hand from GitHub's Actions tab for an existing tag. The tag must equal the version in
+     Cargo.toml, or the run stops before building. Tags are never moved: a fix gets the next
+     version (0.1.1). I tag and push only on your word.
+  B2 [PICK 77] Windows: one setup .exe (NSIS, the Tauri installer) that installs for the current
+     Windows user without administrator rights, in %LOCALAPPDATA%\AlgoTrade, with a Start menu
+     shortcut. No MSI.
+     [PICK 78] Linux: one .deb for Ubuntu and Debian (your PC runs Ubuntu), built on Ubuntu 24.04,
+     so it needs Ubuntu 24.04 or Debian 13 or newer. No AppImage or RPM for now: an AppImage would
+     run the database from a mount that disappears when the app stops.
+  B3 [PICK 79] Both installers carry PostgreSQL 18.7, the latest 18.x (decision 0008). Version 19.0
+     came out on 19 Nov 2026; standard 7.2 waits for 19.1 before a new major version.
+     Windows: the official zip that postgresql.org offers for exactly this ("intended for users who
+     wish to include Postgres as part of another application installer", built by EDB), checked
+     against its published SHA-256 and trimmed to the server, its tools and their libraries (no
+     pgAdmin, StackBuilder, documents or headers).
+     Linux: no official ready-made build exists, so GitHub builds it from the official source,
+     checked against its published SHA-256, with only what the app needs (no extra system
+     libraries beyond the C library). The build is cached until the version changes.
+     If the Windows zip needs Microsoft's C++ runtime and a PC lacks it, the setup downloads
+     Microsoft's own runtime installer from Microsoft and runs it (Windows asks for permission
+     once); the installer does not carry Microsoft's files. The app itself needs no runtime.
+  B4 [PICK 80] The installers are not signed. Windows SmartScreen warns on the setup's first run
+     (More info, then Run anyway). Signing needs a paid code-signing certificate issued to your
+     company (a few hundred US dollars a year; Microsoft's cheaper signing service is open only to
+     US and Canadian organisations so far). Worth doing before the installer goes to a client's PC;
+     a separate decision when you want it.
+  B5 [PICK 81] Each release is a draft: only people with write access see it. The repository is
+     public, so a published release can be downloaded by anyone. Its files: the two installers,
+     SHA256SUMS.txt and the version's CHANGELOG notes.
+  B6 [PICK 82] Smoke test before the draft is made: on a fresh GitHub machine each installer is
+     installed, the app is started, and the run passes only when the app's log says it is running
+     with its own database (PostgreSQL 18.7 on 127.0.0.1), and the database stops when the app is
+     stopped.
+  B7 [PICK 83] No automatic updates: each version is downloaded and installed by hand. An update
+     that installs itself could close a trading app in market hours; an updater with signed
+     updates can come later if you want one.
+  B8 Version numbers follow SemVer (decision 0019), starting at 0.1.0; About this copy already
+     shows the version and the commit, and the installers carry the same version.
+  B9 [PICK 84] Names: the installed program is "AlgoTrade" (AlgoTrade.exe on Windows,
+     /usr/bin/AlgoTrade on Linux) and Windows lists the publisher as "AlgoTrade". Both come from the
+     product name (decision 0022); tell me a company name if you want it shown as the publisher.
+
+C. An installed copy's own database (decision 0008; Q-18)
+  C1 An installed copy carries PostgreSQL 18.7 and runs its own private database. A copy run from
+     the source code ("just run") keeps using the development database from "just db-up",
+     unchanged. A new setting says which: [database] own_server (true in an installed copy's
+     settings, false in config/settings.example.toml).
+  C2 [PICK 85] First start, no settings file: the app writes settings.toml from the documented
+     defaults (config/settings.example.toml): paper mode, log level info, the computer's key store,
+     its own database on the first free port from 54330 up (54329 stays the development database's,
+     so both can run on your PC), and logs that it did. An existing settings file is never
+     overwritten.
+  C3 [PICK 86] First start, no database folder: the app creates its own database cluster in the
+     data folder, as "just db-up" does: UTF-8 with no locale, password login only (SCRAM),
+     listening on 127.0.0.1 only, no Unix socket; an administrator user "postgres" and the app's
+     user "trading", which owns the database "trading" and may not create databases (K-1's split of
+     the table owner from the app's user stays open). Where: Windows %APPDATA%\AlgoTrade\database,
+     Linux ~/.local/share/AlgoTrade/database, beside the settings and logs the app keeps today.
+  C4 [PICK 87] The two passwords are random (32 letters and digits) and kept only in this
+     computer's key store (Windows Credential Manager or the Linux Secret Service, as the XTS keys,
+     decision 0019): never in a file, the settings or a log. A copy run from the source code keeps
+     APP_DB_PASSWORD from .env.
+  C5 Every start: if the app's database is not running, the app starts it (PostgreSQL's pg_ctl,
+     waiting up to 60 seconds) on the port in settings.toml (the port is kept only there), then
+     connects, checks for PostgreSQL 18 or later and brings the tables up to date, as today.
+  C6 Quit: after the engine has stopped (as today), the app stops its database ("fast": open
+     transactions are rolled back; nothing committed is lost). A crash or a power cut does no harm:
+     PostgreSQL recovers from its write-ahead log at the next start, as any PostgreSQL does.
+  C7 [PICK 88] If the app's own database stops while the app runs (for example its process was
+     ended), the app starts it again at its next database check (every few seconds); meanwhile the
+     "Database lost" banner shows, as today.
+  C8 The start-up check screen's Database line (words only): passed "PostgreSQL 18.7 on
+     127.0.0.1:54330, the app's own database in <folder>"; failed, with what to do:
+       - "The app's own database could not be created: <PostgreSQL's words>. See <log file>."
+       - "The app's own database did not start: <reason>. See <log file>."
+       - "Port 54330 is in use by another program. Set another port under [database] in <settings
+         file>, then press Retry."
+       - "The key store has no password for the app's own database. <how to unlock or what to do>"
+       - "This copy has no PostgreSQL in <folder>. Install the app again."
+  C9 The database server's own log: <data folder>/logs/database/, one file a day, nothing deleted
+     (decision 0010).
+  C10 Uninstalling never deletes the data folder or the key store entries (addendum D.6: delete
+     nothing while Q-3 is open); installing again uses them.
+
+D. Installing over an older version, rollback, uninstalling
+  D1 [PICK 89] Windows: the setup will not go on while the app runs: "Quit AlgoTrade from its tray
+     icon first (Quit asks about runs that hold positions), then press Retry." If the app is not
+     running but its database is (left after a crash), the setup stops that database itself, with
+     its own pg_ctl and data folder only; it never touches another PostgreSQL. The same for
+     uninstalling.
+  D2 Linux: apt replaces the files even while the app runs; the new version runs from the app's
+     next start.
+  D3 [standard 16.4] Install updates outside market hours (09:15 to 15:30 IST). README and every
+     release's notes say so.
+  D4 [standard 16.3] Rollback: install the older version's installer (Windows: uninstall first).
+     It works when the newer version made no database change; otherwise the older app refuses to
+     start ("the database is newer than this copy") and only a backup would help. There is no
+     backup yet (OUT OF SCOPE; strongly advised before live trading).
+
+E. Licences and notices (K-8)
+  E1 Each installer carries THIRD-PARTY-NOTICES.txt, made by the build from the lock files so it
+     cannot go stale: the Rust crates and npm packages inside the app with their licence texts, the
+     two fonts (OFL-1.1), PostgreSQL (PostgreSQL licence) and, on Windows, the libraries inside the
+     PostgreSQL zip. This resolves K-8.
+  E2 [PICK 90] Licences outside the allowed list (standard 7.1), for your approval: the Windows
+     PostgreSQL zip carries GNU libiconv and gettext's libintl under the LGPL as separate libraries
+     that PostgreSQL loads at run time, unmodified; the same terms as the tray's LGPL library you
+     approved for ALG-8. The notices name them and where their source is. The zip's other libraries
+     (such as OpenSSL, ICU, libxml2, zlib, lz4, zstd) carry licences on the allowed list. The exact
+     list is read from the zip in the first build and goes into the report; any other licence
+     outside the allowed list comes back to you before a release.
+  E3 New build tools (decision 0025, listed as it asks): cargo-about (MIT OR Apache-2.0) for the
+     Rust part of the notices, run only by the build; the GitHub actions actions/checkout,
+     actions/setup-node, actions/cache, actions/upload-artifact, actions/download-artifact
+     (GitHub, MIT) and Swatinem/rust-cache (MIT). No new library inside the app.
+
+F. Windows (K-7)
+  F1 The checks on Windows are the app's first build and test run on Windows. Small Windows-only
+     failures they find are fixed in this feature (they bring back the agreed behaviour); anything
+     bigger comes back to you first.
+  F2 [PICK 91] A .gitattributes file keeps every text file with Unix line endings on Windows too, so
+     the format check and the tests read the same bytes on both.
+
+G. Pushes and documents
+  G1 [PICK 92] To prove the pipeline before it reaches main, I push this work to a side branch
+     (claude/project-thread-qbma36): GitHub runs the checks there. Then, on that branch, the tag
+     v0.1.0 builds the first installers into a draft release for you to download and try (the
+     version is already 0.1.0; the CHANGELOG's Unreleased notes move under 0.1.0). Approving this
+     brief is your word for these pushes to the side branch and for that tag. main gets the same
+     commits only on your word ("commit and push"), as always (decision 0013); the tag then sits on
+     main too. Say if you prefer everything straight on main.
+  G2 Documents: decision 0034 (checks and installers on GitHub, replacing 0014's "no hosted CI";
+     the app's own database as Q-18 answers, updating 0008); README (Install, Update, Uninstall,
+     Where your data is, Making a release); docs/runbooks/INSTALL_AND_RELEASE.txt;
+     config/settings.example.toml (database.own_server); CHANGELOG; KNOWN_ISSUES (K-7 partly, K-8
+     resolved, new ones found); the project memory.
+
+------------------------------------------------------------------------------------------------
+EDGE CASES AND ERRORS
+------------------------------------------------------------------------------------------------
+  - Key store locked or missing at the first start: no database is created; the Database line
+    says so; unlock it and press Retry.
+  - Disk full or the data folder not writable: creating the database fails with PostgreSQL's
+    words and the log file.
+  - Data folder paths with spaces or non-English letters: handled; the tests use a path with a
+    space.
+  - The database folder deleted by hand while the settings stay: a new, empty database is created
+    and the app log says so (the records went with the folder).
+  - The port taken at a later start: the Database line names the port and the settings file.
+  - A GitHub run fails, or GitHub, postgresql.org or EDB cannot be reached: no draft is made, the
+    last release stays usable; I fix it and the next version is tagged.
+
+------------------------------------------------------------------------------------------------
+IN SCOPE / OUT OF SCOPE
+------------------------------------------------------------------------------------------------
+IN: rules A to G.
+OUT (each can be its own brief later): code signing; automatic updates; macOS; AppImage or RPM;
+just e2e on GitHub; automatic dependency-update pull requests (standard 7.4; you work on main);
+backups of the app's database with a restore test (standard 11.10; advised before live trading);
+K-1's owner and user split; live trading (ALG-9, next).
+
+------------------------------------------------------------------------------------------------
+TECHNICAL IMPACT
+------------------------------------------------------------------------------------------------
+  - New: .github/workflows/checks.yml and installers.yml; the scripts they call to get PostgreSQL
+    (Windows: download, verify, trim; Linux: download, verify, build); src-tauri/tauri.release.conf.json
+    (bundle on, targets, PostgreSQL as a resource, program name, publisher, the NSIS hooks, the deb's
+    dependencies), used only by the release build so "just run" and "just e2e" do not change;
+    src-tauri/windows/hooks.nsh; .gitattributes; THIRD-PARTY-NOTICES generation.
+  - Engine: the own database (create, start, stop, status), shared with devtool's db-up so both
+    create the cluster the same way; settings: [database] own_server and the first settings file;
+    start-up: start the own database before connecting; the health monitor starts it again (C7);
+    the key store's database entries.
+  - Desktop shell: hands the bundled PostgreSQL folder to the engine; stops the database on Quit.
+  - No database schema change, no new screen, no change to trading, no new library in the app.
+  - Logging: app log events for the first settings, the database created, started, stopped and
+    started again, each with the folder, port and how long it took (never a password). The audit
+    log is unchanged (nothing a person does changes here).
+
+------------------------------------------------------------------------------------------------
+ACCEPTANCE CRITERIA
+------------------------------------------------------------------------------------------------
+  - Given a push to any branch, when Checks runs, then every step of "just check" passes on Ubuntu
+    and on Windows.
+  - Given the tag v0.1.0 equal to the version in Cargo.toml, when Installers runs, then a draft
+    release v0.1.0 holds AlgoTrade_0.1.0_x64-setup.exe, AlgoTrade_0.1.0_amd64.deb,
+    SHA256SUMS.txt and the 0.1.0 notes, made only after both smoke tests passed.
+  - Given a PC with no earlier copy and no PostgreSQL, when the installer runs and the app starts,
+    then the app opens on the Dashboard with its own database on 127.0.0.1:54330 (or the next free
+    port), with settings.toml, the logs and the database in the data folder, and nothing else
+    installed by hand.
+  - Given the app was quit, when it starts again, then it starts its database and every record is
+    still there.
+  - Given the app is running, when the Windows setup runs, then it asks you to Quit the app first
+    and does not close it.
+  - Given an uninstall, then the data folder is still there, and a new install uses it.
+  - Given a tag that differs from the version, then the run stops with a message and makes no
+    release.
+
+------------------------------------------------------------------------------------------------
+TEST PLAN
+------------------------------------------------------------------------------------------------
+  - Rust tests: the own database's create, start, status and stop against the real PostgreSQL 18.7
+    binaries in a temporary folder with a space in its path (run in Checks on Ubuntu and Windows,
+    and locally); the first settings file (port choice, never overwriting); the key store entries
+    (memory store); start-up with and without the own database.
+  - GitHub: the checks on the side branch; the installers from the tag v0.1.0 with both smoke
+    tests.
+  - On your PCs (only you can): install on your Ubuntu PC and on a Windows PC if you have one;
+    first start; quit and start again; later install 0.1.1 over it; uninstall keeps the data. K-7,
+    K-21 (a desktop notification), K-23 (the login window on Windows) and K-27 (the key store) get
+    checked along the way.
+
+------------------------------------------------------------------------------------------------
+SIZE ESTIMATE
+------------------------------------------------------------------------------------------------
+Medium to large. The main uncertainty: the first Windows build and test run (K-7) and the Windows
+installer's hooks, which only GitHub's Windows machines can try (this build container is Linux).
+
+------------------------------------------------------------------------------------------------
+QUESTIONS FOR THE OWNER
+------------------------------------------------------------------------------------------------
+  Q-18 (on its own card): how an installed copy runs its database. Recommended: the app starts it
+  when it opens and stops it on Quit (no administrator rights, the same on Windows and Linux,
+  nothing runs while the app is closed). The other choice is an always-on system service, which
+  needs administrator rights to install.
+
+------------------------------------------------------------------------------------------------
+PICK LIST (approving the brief approves them; each can be reversed cheaply)
+------------------------------------------------------------------------------------------------
+  PICK 74 Checks run the whole "just check" on Ubuntu 24.04 and Windows Server 2025.
+  PICK 75 "just e2e" stays local for now.
+  PICK 76 No secrets in the pipeline; read-only token except the release job; actions pinned to
+          commits; tools pinned with checksums.
+  PICK 77 Windows: NSIS setup .exe, per user, no administrator rights; no MSI.
+  PICK 78 Linux: .deb only, built on Ubuntu 24.04 (Ubuntu 24.04 or Debian 13 and newer).
+  PICK 79 PostgreSQL 18.7: Windows from the official EDB zip, Linux built from the official
+          source; both checked against their SHA-256.
+  PICK 80 Not signed for now.
+  PICK 81 Draft releases only; you publish.
+  PICK 82 Smoke test of each installer before the draft is made.
+  PICK 83 No automatic updates.
+  PICK 84 Program named after the product; publisher "AlgoTrade".
+  PICK 85 First settings from the documented defaults; own database on the first free port from
+          54330; never overwrite a settings file.
+  PICK 86 The database in the data folder, created as "just db-up" does; "trading" without
+          CREATEDB; K-1 stays open.
+  PICK 87 Random passwords kept only in the key store.
+  PICK 88 The app starts its own database again if it stops while the app runs.
+  PICK 89 The Windows setup refuses while the app runs; it stops only this app's own database.
+  PICK 90 LGPL libiconv and libintl inside the Windows PostgreSQL zip, unmodified, loaded at run time.
+  PICK 91 .gitattributes: Unix line endings everywhere.
+  PICK 92 Prove the pipeline on a side branch and a draft v0.1.0 first; main on your word.

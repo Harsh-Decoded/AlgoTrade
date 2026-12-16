@@ -7,13 +7,13 @@ NUMBER | DATE | TITLE | STATUS
 0005 | 2026-12-14 | engine language rust | accepted
 0006 | 2026-12-14 | desktop shell tauri | accepted
 0007 | 2026-12-14 | ui stack | accepted
-0008 | 2026-12-14 | database postgresql | accepted
+0008 | 2026-12-14 | database postgresql | accepted; its "service" replaced by 0034 (the app starts and stops its own database, 2026-12-16)
 0009 | 2026-12-14 | modular monolith layout | accepted
 0010 | 2026-12-14 | logging design | accepted
 0011 | 2026-12-14 | human alerts | accepted
 0012 | 2026-12-14 | tradingview intake | accepted; its tunnel superseded by 0030 (2026-12-15)
 0013 | 2026-12-14 | version control | accepted
-0014 | 2026-12-14 | ci local checks | accepted
+0014 | 2026-12-14 | ci local checks | accepted; its "no hosted CI" replaced by 0034 (checks on GitHub after every push, installers from version tags, 2026-12-16)
 0015 | 2026-12-14 | licence mpl transitive | accepted
 0016 | 2026-12-14 | paper first live switch | accepted
 0017 | 2026-12-14 | project memory | accepted
@@ -33,3 +33,4 @@ NUMBER | DATE | TITLE | STATUS
 0031 | 2026-12-15 | strategy runs with paper trading (8a): paper fill price, 10 seconds for fresh prices, picks | accepted
 0032 | 2026-12-16 | records screens (8b): trades worked out from the runs' records, a hedge belongs to the trade it was bought for, picks | accepted
 0033 | 2026-12-16 | logs and alerts, Settings (8c): alerts kept as raised, the whole chain by decision number, app and audit logs in the app, picks | accepted
+0034 | 2026-12-16 | installers built by GitHub with the checks on every push; an installed copy starts and stops its own database | accepted
