@@ -664,13 +664,21 @@ DONE: The owner put installers before live trading (10:17 UTC). Brief and Q-18 a
   time. Making the failure story showed K-49 (a run's change made while the database is down loses
   its event row, audit entry, stop mark and decision row): recorded, not fixed (R3, outside ALG-10;
   asked the owner).
-IN PROGRESS: the tag v0.1.0 on the side branch: the Installers workflow (checks, both installers,
-  both smoke tests, draft release).
-NEXT STEP: check the Installers run and the draft release, fix what it finds (brief F1), then ask
-  the owner before anything goes to main.
+  The owner chose to fix K-49 later (Q-19, 42d455f) and made the tag v0.1.0 on GitHub on 42d455f
+  (this session's proxy refuses tags). Checks run 6 (42d455f) failed on both systems: K-47's second
+  cause (a plan written as its orders are sent, ordered by kind on a stopped clock), fixed in
+  ca829e2; and on Windows a paper order's write that waited over 2 s for a connection failed its
+  step (K-48's cause; also in the tag's Installers run, with no outage in d6). The owner chose to
+  keep trying for up to 10 s (Q-20, decision 0035); built with a failing test first.
+IN PROGRESS: the Installers run for v0.1.0 (42d455f): its Windows checks failed on K-48 and were
+  re-run (attempt 2). Installers from that tag carry K-48; a build with the fix needs the next
+  version (0034: tags are never moved).
+NEXT STEP: check the Installers run and the draft release, fix what it finds (brief F1), see the
+  Checks pass on the branch head, then ask the owner before anything goes to main (and about a
+  next version for the fixes).
 BLOCKERS / WAITING ON: none for the side branch (approved in the brief, G1); main waits for the
   owner's "commit and push".
-DECISIONS MADE: 0034.
+DECISIONS MADE: 0034, 0035.
 NOTES: In this container PostgreSQL refuses root: run the own_database tests as user claude.
   get.enterprisedb.com and ftp.postgresql.org are blocked here (the GitHub runners reach them).
   The Linux smoke test needs gnome-keyring unlocked with a non-empty password, or it prompts.

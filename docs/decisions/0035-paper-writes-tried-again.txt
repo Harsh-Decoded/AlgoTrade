@@ -1,0 +1,34 @@
+DECISION 0035: A paper order, fill or cancel the database does not take at once is tried again for up to ten seconds (Q-20)
+DATE: 2026-12-16
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+Owner answer (2026-12-16 14:38 UTC, decision card "Let a paper order keep trying for 10 s when the
+database is slow?", chosen "Keep trying up to 10 s": "Each paper order and fill write tries again
+for up to 10 s before its step fails; nothing goes out unwritten."):
+  - A paper order's or fill's write that the database does not take (no free connection within
+    2 s, the database down, a statement past its 5 s limit) is logged at WARN
+    (paper.write_retried) and made again after 250 ms, the pause doubling up to 1 s, each with up
+    to a quarter more (standard 9.5), until it is written or 10 s have passed since the first try.
+  - An order goes out when it is written (rule C9): each try stamps its own sent time and latency,
+    so the fill check's 10 seconds (rule C8) count from then.
+  - Still not written after 10 s: the order or fill fails its step as before, and the rules act
+    (rule A7); the step's words say the write was tried for 10 s.
+  - Read as covering the order's cancel at its fill check too (Claude): it gets the same tries;
+    still not written, it is logged and the order is sent once more, as before.
+Option not chosen: leave it as it is (a write that waits over 2 s for a connection fails its step
+and the run needs attention).
+
+WHY / SOURCE:
+GitHub's Windows machine, 2026-12-16 (Checks runs 3, 4 and 6, and the Installers run for v0.1.0):
+a paper order's first write got no connection from the pool within 2 s and its step failed at
+once, right after the test database came back (database_down: the square-off ended in Needs
+attention) and once with no outage at all (d6: the entry ended Paused, an order failed). The
+failing tests' printed events showed the cause (K-48). A run's other writes are already tried
+again at its next tick; these were the only ones that failed a step at the first try. Q-17
+(decision 0031) gave fresh prices ten seconds; the same ten seconds here.
+
+REVISIT WHEN:
+Live trading (ALG-9): sending an order to the broker and writing it need their own rule; the
+owner's PC shows writes that need longer.

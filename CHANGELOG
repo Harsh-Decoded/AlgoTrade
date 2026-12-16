@@ -1,6 +1,10 @@
 CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Security)
 
 ## Unreleased
+### Fixed
+- A paper order, fill or cancel that the database does not take at once is tried again for up
+  to 10 seconds before its step fails; the order goes out when it is written (Q-20, decision
+  0035, K-48).
 
 ## 0.1.0 - 2026-12-16
 ### Added

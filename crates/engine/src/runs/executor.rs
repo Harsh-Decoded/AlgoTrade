@@ -2,10 +2,11 @@
 //! order (the whole Buy leg before the Sell leg), each written to the database before it "goes out", filled at once
 //! at the best ask (a buy) or bid (a sell) when the quote is fresh, otherwise at the first quote update with a price on
 //! its side; 10 seconds after it is sent the fill check cancels an unfilled order and sends it once more, and a second
-//! miss fails the step. Nothing here reaches the broker (rule H1).
+//! miss fails the step. A write the database does not take is tried again for up to 10 seconds (Q-20). Nothing here
+//! reaches the broker (rule H1).
 
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use domain::orders::OrderSide;
 use domain::paper::{BestPrices, paper_fill_price};
@@ -20,11 +21,19 @@ use crate::brokers::paper::{self, Fill, PaperOrder, Purpose};
 use crate::clock::Clock;
 use crate::events::{EngineEvent, EventBus};
 use crate::market_data::prices::PriceBook;
+use crate::platform::db;
 
 /// Rule C8 (PICK 13): the fill check comes this long after an order is sent.
 pub const FILL_CHECK: SignedDuration = SignedDuration::from_secs(10);
 /// One cancel and resend, then the leg has failed.
 const ATTEMPTS: u8 = 2;
+/// Q-20 (the owner, 2026-12-16): a paper order, fill or cancel that the database does not take is tried again for up to
+/// this long; an order or a fill still not written then fails its step. Nothing goes out that is not written (rule C9).
+pub const WRITE_TRIES_FOR: Duration = Duration::from_secs(10);
+/// The pause after a failed write; it doubles after each one up to [`LONGEST_WRITE_PAUSE`] (standard 9.5).
+const FIRST_WRITE_PAUSE: Duration = Duration::from_millis(250);
+/// The longest pause between two tries, so a database that is back is used within about a second.
+const LONGEST_WRITE_PAUSE: Duration = Duration::from_secs(1);
 
 /// One child order to send.
 #[derive(Debug, Clone)]
@@ -124,7 +133,7 @@ async fn send_with_retry(
 ) -> Result<Fill, String> {
     let instrument = planned.contract.instrument().ok_or("the contract’s segment is unknown")?;
     for attempt in 1..=ATTEMPTS {
-        let order = PaperOrder {
+        let mut order = PaperOrder {
             order_id: Uuid::new_v4(),
             run_id: job.run_id,
             run_number: job.run_number,
@@ -142,10 +151,16 @@ async fn send_with_retry(
             latency_us: i64::try_from(job.started.elapsed().as_micros()).unwrap_or(i64::MAX),
             trace_id: job.trace_id,
         };
-        // Rule C9: written before it goes out; a database that cannot take it means the order is not sent.
-        let mut conn = paper.pool.acquire().await.map_err(|e| format!("the order could not be written: {e}"))?;
-        paper::write_order(&mut conn, &order).await.map_err(|e| format!("the order could not be written: {e}"))?;
-        drop(conn);
+        // Rule C9: written before it goes out; a database that does not take it within the tries (Q-20) means the
+        // order is not sent. It goes out when it is written, so each try stamps its own moment.
+        write_trying_again(job, "order", || {
+            order.sent_at = paper.clock.now();
+            order.latency_us = i64::try_from(job.started.elapsed().as_micros()).unwrap_or(i64::MAX);
+            let (pool, order) = (paper.pool.clone(), order.clone());
+            async move { paper::write_order(&mut *pool.acquire().await?, &order).await }
+        })
+        .await
+        .map_err(|e| not_written("order", &e))?;
         paper.bus.publish(EngineEvent::Records);
         report.orders_sent += 1;
         tracing::info!(
@@ -186,22 +201,28 @@ async fn send_with_retry(
                     spot: None,
                     filled_at: paper.clock.now(),
                 };
-                let mut conn = paper.pool.acquire().await.map_err(|e| format!("the fill could not be written: {e}"))?;
-                paper::write_fill(&mut conn, &fill, job.trace_id)
-                    .await
-                    .map_err(|e| format!("the fill could not be written: {e}"))?;
+                write_trying_again(job, "fill", || {
+                    let (pool, fill, trace_id) = (paper.pool.clone(), fill.clone(), job.trace_id);
+                    async move { paper::write_fill(&mut *pool.acquire().await?, &fill, trace_id).await }
+                })
+                .await
+                .map_err(|e| not_written("fill", &e))?;
                 paper.bus.publish(EngineEvent::Records);
                 tracing::info!(event = "paper.filled", order_id = %order.order_id, decision_id = job.decision_id, price = %price, units = planned.units, "Paper order filled");
                 return Ok(fill);
             }
             None => {
                 let at = paper.clock.now();
-                if let Ok(mut conn) = paper.pool.acquire().await {
-                    match paper::write_cancel(&mut conn, order.order_id, at, "not_filled_at_check").await {
-                        Ok(()) => paper.bus.publish(EngineEvent::Records),
-                        Err(e) => {
-                            tracing::error!(event = "order.cancel_not_written", order_id = %order.order_id, error = %e, "Could not write the cancel");
-                        }
+                let cancel = || {
+                    let (pool, order_id) = (paper.pool.clone(), order.order_id);
+                    async move {
+                        paper::write_cancel(&mut *pool.acquire().await?, order_id, at, "not_filled_at_check").await
+                    }
+                };
+                match write_trying_again(job, "cancel", cancel).await {
+                    Ok(()) => paper.bus.publish(EngineEvent::Records),
+                    Err(e) => {
+                        tracing::error!(event = "order.cancel_not_written", order_id = %order.order_id, error = %e, "Could not write the cancel");
                     }
                 }
                 if attempt < ATTEMPTS {
@@ -222,6 +243,46 @@ async fn send_with_retry(
             OrderSide::Sell => "bid",
         }
     ))
+}
+
+/// Writes one paper record (Q-20): `write` makes one try, on a connection of its own from the pool; a try the database
+/// does not take is logged and made again after a pause, until it is written or [`WRITE_TRIES_FOR`] has passed. `what`
+/// names the record in the log.
+async fn write_trying_again<Try>(
+    job: &StepJob,
+    what: &'static str,
+    mut write: impl FnMut() -> Try,
+) -> Result<(), sqlx::Error>
+where
+    Try: Future<Output = Result<(), sqlx::Error>>,
+{
+    let deadline = Instant::now() + WRITE_TRIES_FOR;
+    let mut pause = FIRST_WRITE_PAUSE;
+    let mut tries: u32 = 1;
+    loop {
+        let Err(error) = write().await else {
+            return Ok(());
+        };
+        let now = Instant::now();
+        if now >= deadline {
+            return Err(error);
+        }
+        tracing::warn!(event = "paper.write_retried", what, decision_id = job.decision_id, run_number = job.run_number, tries, error = %error, "Could not write the paper {what}; trying again");
+        tokio::time::sleep(with_jitter(pause).min(deadline.saturating_duration_since(now))).await;
+        pause = (pause * 2).min(LONGEST_WRITE_PAUSE);
+        tries += 1;
+    }
+}
+
+/// Up to a quarter of `pause` more, so writes that failed together do not all try again at once (standard 9.5).
+fn with_jitter(pause: Duration) -> Duration {
+    let quarter = u64::try_from(pause.as_millis() / 4).unwrap_or(0);
+    pause + Duration::from_millis(rand::random_range(0..=quarter))
+}
+
+/// The step's failure when a record could not be written, in words for the event log (standard 9.10).
+fn not_written(what: &str, error: &sqlx::Error) -> String {
+    format!("the {what} could not be written (tried for {} s): {}", WRITE_TRIES_FOR.as_secs(), db::describe(error))
 }
 
 /// Q-16 (rule C7, PICK 12): the best ask for a buy or the best bid for a sell, from a quote changed in the last 60
@@ -250,6 +311,19 @@ async fn wait_for_price(
                 }
             }
             () = paper.clock.sleep_until(deadline) => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn q20_a_pause_gets_at_most_a_quarter_more() {
+        for _ in 0..100 {
+            let paused = with_jitter(Duration::from_secs(1));
+            assert!(paused >= Duration::from_secs(1) && paused <= Duration::from_millis(1250), "{paused:?}");
         }
     }
 }

@@ -34,3 +34,4 @@ NUMBER | DATE | TITLE | STATUS
 0032 | 2026-12-16 | records screens (8b): trades worked out from the runs' records, a hedge belongs to the trade it was bought for, picks | accepted
 0033 | 2026-12-16 | logs and alerts, Settings (8c): alerts kept as raised, the whole chain by decision number, app and audit logs in the app, picks | accepted
 0034 | 2026-12-16 | installers built by GitHub with the checks on every push; an installed copy starts and stops its own database | accepted
+0035 | 2026-12-16 | a paper order, fill or cancel the database does not take at once is tried again for up to 10 seconds (Q-20) | accepted

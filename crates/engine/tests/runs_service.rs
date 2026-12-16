@@ -19,6 +19,7 @@ use engine::runs::RunForm;
 use engine::strategies::SettingsForm;
 use fake_xts::{Call, Failure, MarginAnswer};
 use rust_decimal::Decimal;
+use sqlx::Connection;
 use uuid::Uuid;
 
 use support::paper::{OrderRow, Paper, nifty, paise, wait_for_outcome, wait_until};
@@ -931,6 +932,57 @@ async fn database_down_refuses_messages_and_sends_no_order_until_it_is_back() {
     let legs: Vec<String> = paper.orders(run_id).await.iter().map(|o| format!("{} {}", o.leg().0, o.leg().1)).collect();
     assert_eq!(legs, ["buy call", "sell put", "buy put", "sell call"]);
     paper.stop().await;
+}
+
+#[tokio::test]
+async fn c9_q20_an_order_the_database_does_not_take_at_once_is_tried_again_and_goes_out_once_written() {
+    // Q-20: a paper order's write that the database does not take is tried again for up to 10 s before its step fails;
+    // nothing goes out that is not written (rule C9). Here the square-off's first order waits for a lock on the paper
+    // orders past the statement timeout (5 s), so that write fails; the next try waits too, and gets through once the
+    // lock is gone.
+    let paper = Paper::start().await;
+    paper.prices_at(monday_at(11, 24, 5)).await;
+    let run_id = paper.start_run().await;
+    paper.post_side("Long", "11:23").await;
+    paper.wait_card(run_id, "Long on paper", |card| card.state == "long").await;
+
+    let mut db = paper.app.db().await;
+    let mut held = db.begin().await.unwrap();
+    sqlx::query("LOCK TABLE paper_order IN SHARE MODE").execute(&mut *held).await.unwrap();
+    paper.app.engine.runs().stop_run(run_id).await.unwrap();
+    paper.prices_at(monday_at(11, 25, 6)).await;
+    let first = wait_for_a_write_waiting_on(&paper, "paper_order", None).await;
+    wait_for_a_write_waiting_on(&paper, "paper_order", Some(&first)).await;
+    held.rollback().await.unwrap();
+
+    paper.wait_card(run_id, "squared off", |card| card.state == "flat").await;
+    let orders = paper.orders(run_id).await;
+    let legs: Vec<String> = orders.iter().map(|o| format!("{} {}", o.leg().0, o.leg().1)).collect();
+    assert_eq!(legs, ["buy call", "sell put", "buy put", "sell call"], "each order written once, the Buy leg first");
+    paper.stop().await;
+}
+
+/// Waits until a statement of the engine waits for a lock on `table`, other than the one `seen` names, and returns it
+/// (its backend and when the statement started).
+async fn wait_for_a_write_waiting_on(paper: &Paper, table: &str, seen: Option<&str>) -> String {
+    let mut db = paper.app.db().await;
+    let deadline = std::time::Instant::now() + support::paper::RUN_WAIT;
+    loop {
+        let waiting: Vec<String> = sqlx::query_scalar(
+            "SELECT format('%s %s', a.pid, a.query_start) FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid \
+             WHERE NOT l.granted AND l.relation = $1::regclass \
+             AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+        )
+        .bind(table)
+        .fetch_all(&mut db)
+        .await
+        .unwrap();
+        if let Some(write) = waiting.into_iter().find(|write| Some(write.as_str()) != seen) {
+            return write;
+        }
+        assert!(std::time::Instant::now() < deadline, "no write (other than {seen:?}) waited for {table}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 }
 
 #[tokio::test]
