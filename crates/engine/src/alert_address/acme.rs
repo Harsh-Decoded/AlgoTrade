@@ -393,7 +393,8 @@ mod tests {
         #[derive(Debug, thiserror::Error)]
         #[error("error sending request for url (http://127.0.0.1:14000/directory)")]
         struct Outer(#[source] std::io::Error);
-        let refused = Outer(std::io::Error::from_raw_os_error(111));
+        // Linux's words for a refused connection, written out: on Windows, system error 111 is another error.
+        let refused = Outer(std::io::Error::other("Connection refused (os error 111)"));
         let words = AcmeError::from(instant_acme::Error::Other(Box::new(refused))).to_string();
         assert_eq!(words, "Could not reach Let's Encrypt from this PC (connection refused)");
         let timed_out = Outer(std::io::Error::new(std::io::ErrorKind::TimedOut, "connection timed out"));

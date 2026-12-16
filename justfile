@@ -53,7 +53,7 @@ xts-record *ARGS:
 
 # Unit, property and integration tests (the Rust integration tests need "just db-up"), then the UI tests
 test:
-    cargo test --workspace
+    cargo test --workspace --no-fail-fast
     npm --prefix ui test
 
 # End-to-end tests: build the app, the pretend XTS and the pretend certificate authority, start the app through
@@ -70,7 +70,7 @@ check:
     cargo clippy --workspace --all-targets -- -D warnings
     npm --prefix ui run lint
     npm --prefix ui run typecheck
-    cargo test --workspace
+    cargo test --workspace --no-fail-fast
     npm --prefix ui test
     npm --prefix ui run build
     cargo deny check licenses advisories bans sources
