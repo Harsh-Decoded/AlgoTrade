@@ -464,7 +464,11 @@ impl Paper {
     pub async fn fail(&self, run_id: Uuid, what: &str) -> ! {
         let card = self.card(run_id);
         let mut story = vec![format!("{what} {card:#?}"), format!("The clock: {}", self.app.now())];
-        match try_admin_connection(&self.app.database).await {
+        // K-48: how long a new connection to the test database takes to open right now.
+        let opening = Instant::now();
+        let connection = try_admin_connection(&self.app.database).await;
+        story.push(format!("A new database connection took {:?} to open", opening.elapsed()));
+        match connection {
             Ok(mut db) => {
                 let events: Result<Vec<String>, _> = sqlx::query_scalar(
                     "SELECT format('  %s %s (%s) -> %s %s', at, event, coalesce(reason, ''), state_after, details) \
