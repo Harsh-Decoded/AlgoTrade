@@ -23,7 +23,7 @@ use jiff::civil::{Date, time};
 use rust_decimal::Decimal;
 use uuid::Uuid;
 
-use super::{Build, TestApp, candle, message, monday, one_minute_form};
+use super::{Build, TestApp, candle, message, monday, one_minute_form, try_admin_connection};
 
 pub const RETURN_URL: &str = "https://broker-login.invalid/return";
 /// How long a paper test waits for the engine to act (a run waits up to 10 s for prices or a fill).
@@ -414,7 +414,9 @@ impl Paper {
             if test(&card) {
                 return card;
             }
-            assert!(Instant::now() < deadline, "{what}: the card is still {card:#?}");
+            if Instant::now() >= deadline {
+                self.fail(run_id, &format!("{what}: the card is still")).await;
+            }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     }
@@ -427,7 +429,9 @@ impl Paper {
             if test(&card) {
                 return card;
             }
-            assert!(Instant::now() < deadline, "{what}: the card is still {card:#?}");
+            if Instant::now() >= deadline {
+                self.fail(run_id, &format!("{what}: the card is still")).await;
+            }
             self.fake.push_ticks();
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
@@ -448,9 +452,51 @@ impl Paper {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
             let at = self.app.now().checked_add(SECOND).unwrap();
-            assert!(Instant::now() < deadline, "{what} by {at}: the card is still {:#?}", self.card(run_id));
+            if Instant::now() >= deadline {
+                self.fail(run_id, &format!("{what} by {at}: the card is still")).await;
+            }
             self.prices_at(at).await;
         }
+    }
+
+    /// Fails the test with the run's card and what the run did: its events, each with its details (a failed step's
+    /// words among them), its paper orders with their fills and cancels, and the prices of the contracts it holds.
+    pub async fn fail(&self, run_id: Uuid, what: &str) -> ! {
+        let card = self.card(run_id);
+        let mut story = vec![format!("{what} {card:#?}"), format!("The clock: {}", self.app.now())];
+        match try_admin_connection(&self.app.database).await {
+            Ok(mut db) => {
+                let events: Result<Vec<String>, _> = sqlx::query_scalar(
+                    "SELECT format('  %s %s (%s) -> %s %s', at, event, coalesce(reason, ''), state_after, details) \
+                       FROM run_event WHERE run_id = $1 ORDER BY event_id",
+                )
+                .bind(run_id)
+                .fetch_all(&mut db)
+                .await;
+                story.push("The run's events:".to_owned());
+                story.extend(events.unwrap_or_else(|e| vec![format!("  not read: {e}")]));
+                let orders: Result<Vec<String>, _> = sqlx::query_scalar(
+                    "SELECT format('  %s %s %s %s (attempt %s): filled at %s, cancelled: %s', o.sent_at, o.side, \
+                            o.units, o.symbol, o.attempt, coalesce(f.price::text, 'no'), coalesce(c.reason, 'no')) \
+                       FROM paper_order o LEFT JOIN paper_fill f ON f.order_id = o.order_id \
+                       LEFT JOIN paper_cancel c ON c.order_id = o.order_id \
+                      WHERE o.run_id = $1 ORDER BY o.sent_at, o.created_at",
+                )
+                .bind(run_id)
+                .fetch_all(&mut db)
+                .await;
+                story.push("The run's paper orders:".to_owned());
+                story.extend(orders.unwrap_or_else(|e| vec![format!("  not read: {e}")]));
+            }
+            Err(e) => story.push(format!("The run's events could not be read: {e}")),
+        }
+        let prices = self.app.engine.market_data().shared_prices();
+        story.push("The prices of the contracts it holds:".to_owned());
+        for line in &card.positions {
+            let contract = InstrumentRef { segment: Segment::NseFo, instrument_id: line.instrument_id };
+            story.push(format!("  {}: {:?}", line.contract, prices.get(&contract)));
+        }
+        panic!("{}", story.join("\n"))
     }
 
     /// Waits until the run has sent `count` paper orders, sending no prices.

@@ -62,6 +62,11 @@ pub fn env(name: &str) -> String {
 }
 
 pub async fn admin_connection(database: &str) -> PgConnection {
+    try_admin_connection(database).await.expect("the development database answers (just db-up)")
+}
+
+/// [`admin_connection`], or why it cannot connect (for a failed test's message, which must not fail itself).
+pub async fn try_admin_connection(database: &str) -> Result<PgConnection, sqlx::Error> {
     PgConnectOptions::new()
         .host("127.0.0.1")
         .port(DEV_PORT)
@@ -70,7 +75,6 @@ pub async fn admin_connection(database: &str) -> PgConnection {
         .database(database)
         .connect()
         .await
-        .expect("the development database answers (just db-up)")
 }
 
 /// Which build the test engine says it is: the DEMO strategy is made only in a development build (rule A13).
