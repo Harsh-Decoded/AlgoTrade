@@ -655,11 +655,19 @@ DONE: The owner put installers before live trading (10:17 UTC). Brief and Q-18 a
   apt remove keeps the data folder); the smoke test found K-44 (a Linux key store crash), fixed.
   The local checks found K-47 (part 8c's chain test failing about 1 run in 6), fixed as its own
   commit. "just check" passes here (the own_database tests run as user claude).
-IN PROGRESS: proving it on GitHub from the side branch claude/project-thread-qbma36: the Checks on
-  Ubuntu and Windows (the first Windows build and test run, K-7), then the tag v0.1.0 for a draft
-  release.
-NEXT STEP: push the side branch, fix what Windows finds (brief F1), tag v0.1.0 there, check the
-  draft release, then ask the owner before anything goes to main.
+  On GitHub (side branch claude/project-thread-qbma36, pushed from 12:13 UTC): the Checks passed on
+  Ubuntu from the first run; Windows found one lint and three tests that assumed Linux or a fast
+  machine (K-7, K-48), each fixed as its own commit (f45c5b9, a53cbb2, 3265643). "just test" and
+  "just check" now run every Rust test binary before reporting (--no-fail-fast). A paper test whose
+  wait runs out now shows the run's events, orders and prices (b504051). Checks run 49811727828 on
+  b504051 passed every step on both systems, the UI tests, build and scans on Windows for the first
+  time. Making the failure story showed K-49 (a run's change made while the database is down loses
+  its event row, audit entry, stop mark and decision row): recorded, not fixed (R3, outside ALG-10;
+  asked the owner).
+IN PROGRESS: the tag v0.1.0 on the side branch: the Installers workflow (checks, both installers,
+  both smoke tests, draft release).
+NEXT STEP: check the Installers run and the draft release, fix what it finds (brief F1), then ask
+  the owner before anything goes to main.
 BLOCKERS / WAITING ON: none for the side branch (approved in the brief, G1); main waits for the
   owner's "commit and push".
 DECISIONS MADE: 0034.

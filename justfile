@@ -64,7 +64,7 @@ e2e:
     cargo build -q -p fake-xts -p fake-acme
     node --test ui/e2e/app.e2e.mjs
 
-# Every check before a commit, in the order of standard 16.1 (decision 0014: run locally, no hosted CI)
+# Every check before a commit, in the order of standard 16.1 (decision 0014); GitHub runs the same after every push (0034)
 check:
     cargo fmt --all --check
     cargo clippy --workspace --all-targets -- -D warnings
