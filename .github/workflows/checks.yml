@@ -1,0 +1,78 @@
+# Checks (decision 0034; brief ALG-10 rule A): every step of "just check", in its order, on Ubuntu 24.04 and on Windows
+# Server 2025, after every push to any branch and for pull requests. The Installers workflow runs it too, before it
+# builds. The Rust integration tests run on the PostgreSQL the installers carry, started with "just db-up" as on a
+# developer's PC (rule A2). "just e2e" stays a local check (rule A3). No secrets: "just setup" makes random development
+# secrets for each run (rule A5).
+name: Checks
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: just check (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - name: Check out (the whole history, which gitleaks reads)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Node.js (.nvmrc)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Rust (rust-toolchain.toml)
+        shell: bash
+        run: rustup toolchain install
+
+      - name: Rust build cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Ubuntu libraries for the desktop window, the tray and the key store
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev pkg-config
+
+      - name: Tools (just, cargo-deny, gitleaks)
+        uses: ./.github/actions/tools
+        with:
+          tools: just cargo-deny gitleaks
+
+      - name: PostgreSQL as the installers carry it
+        id: postgresql
+        uses: ./.github/actions/postgresql
+
+      - name: just setup
+        run: just setup
+
+      - name: just db-up
+        env:
+          PG_BIN: ${{ steps.postgresql.outputs.folder }}${{ runner.os == 'Windows' && '\bin' || '/bin' }}
+        run: just db-up
+
+      - name: just check
+        env:
+          PG_BIN: ${{ steps.postgresql.outputs.folder }}${{ runner.os == 'Windows' && '\bin' || '/bin' }}
+        run: just check

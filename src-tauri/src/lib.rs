@@ -16,7 +16,7 @@ use engine::VersionInfo;
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 use crate::brand::Brand;
-use crate::state::Shared;
+use crate::state::{Folders, Shared};
 
 /// The window's first size: the agreed 1366 × 768 screen; it cannot shrink below 1024 × 640.
 const WINDOW_SIZE: (f64, f64) = (1366.0, 768.0);
@@ -29,6 +29,27 @@ fn version() -> VersionInfo {
         built_at: env!("APP_BUILT_AT").to_owned(),
         environment: if cfg!(debug_assertions) { "dev" } else { "prod" },
     }
+}
+
+/// Linux: the end of the desktop session, or `kill`, sends SIGTERM; the app then stops in order as on Quit, so its
+/// own database stops cleanly too (brief ALG-10 rule C6). Quit's question about runs holding positions is not asked:
+/// nobody is there to answer it.
+#[cfg(unix)]
+fn quit_on_terminate(app: tauri::AppHandle) {
+    use tokio::signal::unix::{SignalKind, signal};
+    tauri::async_runtime::spawn(async move {
+        let mut terminate = match signal(SignalKind::terminate()) {
+            Ok(terminate) => terminate,
+            Err(e) => {
+                tracing::warn!(event = "app.signal_unavailable", error = %e, "Cannot listen for SIGTERM; it ends the app at once");
+                return;
+            }
+        };
+        if terminate.recv().await.is_some() {
+            tracing::info!(event = "app.terminate_requested", "Asked to stop (SIGTERM): stopping in order, as on Quit");
+            app.exit(0);
+        }
+    });
 }
 
 pub fn run() {
@@ -130,8 +151,12 @@ pub fn run() {
         ])
         .setup(move |app| {
             let handle = app.handle();
-            let data_dir = state::data_dir(handle, &brand.data_folder);
-            app.manage(Shared::new(data_dir, app.path().home_dir().ok(), version(), &brand.product));
+            let folders = Folders {
+                data_dir: state::data_dir(handle, &brand.data_folder),
+                home: app.path().home_dir().ok(),
+                postgres: state::bundled_postgres(handle),
+            };
+            app.manage(Shared::new(folders, version(), &brand.product));
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title(&brand.product)
                 .inner_size(WINDOW_SIZE.0, WINDOW_SIZE.1)
@@ -139,6 +164,8 @@ pub fn run() {
                 .build()?;
             app.manage(tray::build(handle, &brand.product));
             state::start(handle);
+            #[cfg(unix)]
+            quit_on_terminate(handle.clone());
             Ok(())
         })
         .build(tauri::generate_context!())

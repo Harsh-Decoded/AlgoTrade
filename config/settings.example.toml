@@ -1,11 +1,13 @@
 # Engine settings: every key, its meaning, type and default (standard 14.3).
 #
 # The app reads `settings.toml` from its data folder at start-up and stops with a message naming the key when a value
-# is missing or wrong. In development `just setup` copies this file to `.dev/settings.toml`.
+# is missing or wrong. In development `just setup` copies this file to `.dev/settings.toml`. An installed copy writes
+# it at its first start, with database.own_server = true and the first free port from 54330 (decision 0034).
 #
-# Secrets never go in this file (standard 10.2). They come from environment variables, which `just setup` writes to
-# the git-ignored `.env` file in development:
-#   APP_DB_PASSWORD   database password for `database.user` (required, secret)
+# Secrets never go in this file (standard 10.2). They come from the computer's key store or from environment
+# variables, which `just setup` writes to the git-ignored `.env` file in development:
+#   APP_DB_PASSWORD   database password for `database.user` when database.own_server is false (then required,
+#                     secret); the app's own database keeps its passwords in the key store instead
 #   APP_DEMO_SECRET   secret code of the DEMO strategy, used only by development builds to try the alert path
 #                     with "just send-alert" (optional, secret, at least 16 characters; installed copies ignore it)
 #   APP_LOG           optional log filter for developers, such as "debug,sqlx=info"; overrides logging.level
@@ -26,8 +28,18 @@ level = "info"
 host = "127.0.0.1"          # text, host name or IP address
 port = 54329                # whole number, 1 to 65535
 name = "trading"            # database name: lower-case letters, digits and '_'
-user = "trading"            # database user: same rule; its password comes from APP_DB_PASSWORD
+user = "trading"            # database user: same rule; its password comes from APP_DB_PASSWORD or the key store
 connect_timeout_secs = 5    # whole seconds, 1 to 60: how long start-up waits for the database
+# own_server (true or false; optional, default false): whether the database is the app's own (decision 0034).
+#   true   an installed copy: the app creates its own PostgreSQL in <data folder>/database at the first start, starts
+#          it when it opens and stops it on Quit, on 127.0.0.1 only and on the port above (host must be 127.0.0.1).
+#          Its server log is in <data folder>/logs/database, one file a day.
+#   false  someone else starts the database, such as `just db-up` in development; APP_DB_PASSWORD holds the password.
+own_server = false
+# key_store (text; optional, default "system"): where the own database's two random passwords are kept when
+# own_server is true. "system" is this computer's key store (Windows Credential Manager, or the Linux Secret Service);
+# "memory" only for tests, as the passwords are forgotten when the app stops and the database cannot be opened again.
+key_store = "system"
 
 [alert_receiver]
 # The receiver on this PC (decision 0012, brief ALG-7 rule F6), at path /hooks/tradingview: for "just send-alert" and

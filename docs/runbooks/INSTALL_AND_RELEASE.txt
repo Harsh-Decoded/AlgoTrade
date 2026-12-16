@@ -1,0 +1,122 @@
+RUNBOOK: INSTALLING, UPDATING AND RELEASING THE APP
+Decision 0034; brief .agent/briefs/ALG-10_INSTALLERS_CI_CD.txt. Updated 2026-12-16.
+
+------------------------------------------------------------------------------------------------
+1. WHAT AN INSTALLED COPY IS
+------------------------------------------------------------------------------------------------
+  - Windows: AlgoTrade_<version>_x64-setup.exe installs for the current Windows user, without
+    administrator rights, into %LOCALAPPDATA%\AlgoTrade (the program, PostgreSQL in postgresql\,
+    THIRD-PARTY-NOTICES.txt, uninstall.exe) with a Start menu shortcut.
+  - Ubuntu 24.04 / Debian 13 and newer: AlgoTrade_<version>_amd64.deb (package "algo-trade")
+    installs /usr/bin/AlgoTrade and /usr/lib/AlgoTrade/ (PostgreSQL in postgresql/,
+    THIRD-PARTY-NOTICES.txt).
+  - The data folder (never deleted by an uninstall, rule C10): Windows %APPDATA%\AlgoTrade, Ubuntu
+    ~/.local/share/AlgoTrade:
+        settings.toml        written at the first start from config/settings.example.toml, with
+                             [database] own_server = true and the first free port from 54330
+        logs/                app.<IST date>.log; database/ holds the database server's own log
+                             (postgresql-<date>.log), pg_ctl.log and initdb.log
+        database/            the app's own PostgreSQL cluster (127.0.0.1 only, password login)
+        instrument-lists/    the day's instrument lists
+  - The two database passwords (the administrator "postgres" and the app's user "trading") are
+    random and kept only in the computer's key store, entry "own-database" under "AlgoTrade
+    Database" (Windows Credential Manager, or the Linux Secret Service: the login keyring).
+  - The app starts its database when it opens and stops it on Quit (tray menu), and on SIGTERM on
+    Linux. If the database stops while the app runs, the app starts it again at its next database
+    check. A crash or power cut leaves no harm: PostgreSQL recovers at the next start.
+
+------------------------------------------------------------------------------------------------
+2. WHEN THE DATABASE LINE OF THE START-UP CHECKS FAILS
+------------------------------------------------------------------------------------------------
+  "This copy has no PostgreSQL in <folder>. Install the app again."
+      The program files are damaged or incomplete: run the installer again (the data stays).
+  "The key store could not be used for the app's own database (...)"
+      Linux: the login keyring is locked or no Secret Service runs (a desktop session normally
+      has gnome-keyring). Unlock it (Passwords and Keys, or log in again), then press Retry.
+      Windows: Credential Manager refused; the words in brackets say why.
+  "The key store has no password for the app's own database in <folder>."
+      The database exists but its key store entry is gone (another user account, a reset
+      keyring). Unlock the key store and press Retry. If the entry is really gone, that database
+      cannot be opened: quit, move the database folder somewhere else (keep it), and start the
+      app; it creates a new, empty database.
+  "The app's own database could not be created: <PostgreSQL's words>. See <log>."
+      Usually a full disk or a folder that cannot be written. Read logs/database/initdb.log.
+  "Port <port> is in use by another program. Set another port under [database] in <settings>"
+      Quit the app, change port under [database] in settings.toml (for example 54331), start it.
+  "The app's own database did not start: <reason>. See <log>."
+      Read logs/database/pg_ctl.log and the newest postgresql-<date>.log.
+  "database.own_server is true, but this copy runs from the source code ..."
+      Development only: a .dev/settings.toml must keep own_server = false (just db-up).
+
+------------------------------------------------------------------------------------------------
+3. UPDATE, ROLL BACK, UNINSTALL (standard 16.3 and 16.4)
+------------------------------------------------------------------------------------------------
+  - Always outside market hours (09:15 to 15:30 IST).
+  - Update: Quit from the tray (Quit asks about runs that hold positions), run the newer
+    installer, start the app: it brings the database's tables up to date. The Windows setup
+    refuses while the app runs, and stops a database a crash left running (its own only).
+    On Ubuntu, apt replaces the files even while the app runs; the new version runs from the
+    next start.
+  - Roll back: install the older installer (Windows: uninstall first). If the newer version
+    changed the database, the older app refuses to start (its Database line says a migration "was
+    previously applied but is missing"); there is no backup yet, so keep the newer version then.
+  - Uninstall: Windows Settings > Apps > AlgoTrade, or sudo apt remove algo-trade. The data folder
+    and the key store entry stay; installing again uses them.
+
+------------------------------------------------------------------------------------------------
+4. MAKE A RELEASE (only on the owner's word)
+------------------------------------------------------------------------------------------------
+  1. On main, with "just check" green: move the CHANGELOG's "## Unreleased" notes under
+     "## <version> - <date>" and set [workspace.package] version in Cargo.toml to it; commit
+     ("chore(release): <version>").
+  2. git tag v<version> && git push origin main v<version>
+  3. GitHub runs "Installers" (.github/workflows/installers.yml): the tag must equal the version;
+     then the checks on Ubuntu and Windows; then both installers; then a smoke test of each on a
+     fresh machine (scripts/smoke/); then a DRAFT release with both installers, SHA256SUMS.txt
+     and the version's CHANGELOG notes. About an hour, most of it compiling.
+  4. Download from the draft, try it, then Publish it on GitHub, or leave it a draft. The
+     repository is public: a published release can be downloaded by anyone.
+  Tags are never moved or reused: a fix is the next version. If a run fails, nothing is
+  released; fix it on main and tag the next version, or, when the failure was GitHub's own,
+  start the run again on the Actions tab (Run workflow, "Use workflow from" the tag). A run for
+  a tag that already has a release stops; delete the draft first to make it again.
+
+------------------------------------------------------------------------------------------------
+5. CHECKS ON GITHUB
+------------------------------------------------------------------------------------------------
+  .github/workflows/checks.yml runs "just check" on Ubuntu 24.04 and Windows Server 2025 after
+  every push to any branch, on the PostgreSQL the installers carry (just db-up with PG_BIN). A red
+  cross on a commit means a step failed: open the run, read the failed step, fix it, push again.
+  A newer push cancels the run still going on the same branch. "just e2e" is not run there (it
+  needs a desktop and market hours): run it on your PC before a release.
+
+------------------------------------------------------------------------------------------------
+6. BUILD AN INSTALLER ON YOUR PC (optional, for trying a change)
+------------------------------------------------------------------------------------------------
+  Needs what "just run" needs, plus cargo-about 0.9 and (Linux) patchelf.
+    scripts/postgresql/build-linux.sh target/bundle-resources/postgresql        (Linux)
+    pwsh scripts/postgresql/fetch-windows.ps1 -Destination target\bundle-resources\postgresql
+                                                                                (Windows)
+    cargo fetch --locked
+    cargo-about generate --offline --locked -m src-tauri/Cargo.toml -c scripts/notices/about.toml \
+      -o target/bundle-resources/rust-notices.txt scripts/notices/about.hbs
+    node ui/scripts/notices.mjs --postgres target/bundle-resources/postgresql \
+      --rust target/bundle-resources/rust-notices.txt --out target/bundle-resources/THIRD-PARTY-NOTICES.txt
+    TAURI_APP_PATH=$PWD/src-tauri TAURI_FRONTEND_PATH=$PWD/ui npm --prefix ui run tauri -- build \
+      --config "$PWD/src-tauri/tauri.release.conf.json" --bundles deb     (Windows: --bundles nsis)
+  The installer is in target/release/bundle/. A release build uses the data folder of an installed
+  copy, not .dev/.
+
+------------------------------------------------------------------------------------------------
+7. MOVING TO A NEW VERSION OF POSTGRESQL OR A PIPELINE TOOL
+------------------------------------------------------------------------------------------------
+  - PostgreSQL: stay on 18.x until 19.1 is out (standard 7.2; 19.0 came out 2026-11-19). For a new
+    18.x: change scripts/postgresql/postgresql.env (version, the source tarball's SHA-256 from
+    ftp.postgresql.org/pub/source/v<version>/, the EDB zip's build number and SHA-256 from
+    get.enterprisedb.com/postgresql/<zip>.sha256) and COPYRIGHT if the new source's differs (the
+    Linux build compares them). The cache key follows those files.
+  - just, cargo-deny, gitleaks, cargo-about: change the line for each system in
+    .github/actions/tools/action.yml with the checksum the project publishes, and README's table.
+  - GitHub actions are pinned to commits; to move one, take the new release tag's commit
+    (git ls-remote https://github.com/<owner>/<action> refs/tags/<tag>) and keep the tag as the
+    comment.

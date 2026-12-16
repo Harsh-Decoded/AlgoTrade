@@ -10,7 +10,8 @@ use sqlx::{ConnectOptions, Connection, PgPool};
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 
-use super::config::DatabaseSettings;
+use super::config::{DatabaseSettings, Secret};
+use super::own_database::OwnDatabase;
 use crate::clock::Clock;
 use crate::events::{EngineEvent, EventBus};
 use crate::health::{DatabaseHealth, Health, RECHECK_INTERVAL};
@@ -55,22 +56,22 @@ pub enum DbError {
 }
 
 /// How the engine connects; also used by the health monitor to find out why the database stopped answering.
-pub fn connect_options(settings: &DatabaseSettings) -> PgConnectOptions {
+pub fn connect_options(settings: &DatabaseSettings, password: &Secret) -> PgConnectOptions {
     PgConnectOptions::new()
         .host(&settings.host)
         .port(settings.port)
         .database(&settings.name)
         .username(&settings.user)
-        .password(settings.password.expose())
+        .password(password.expose())
         .application_name("engine")
         .options([("statement_timeout", STATEMENT_TIMEOUT)])
 }
 
 /// Checks the server with one direct connection (so a failure carries its real cause, such as "connection
 /// refused"), then opens the pool.
-pub async fn connect(settings: &DatabaseSettings) -> Result<(PgPool, ServerInfo), DbError> {
+pub async fn connect(settings: &DatabaseSettings, password: &Secret) -> Result<(PgPool, ServerInfo), DbError> {
     let address = settings.address();
-    let options = connect_options(settings);
+    let options = connect_options(settings, password);
     let mut first = match tokio::time::timeout(settings.connect_timeout, options.connect()).await {
         Ok(Ok(conn)) => conn,
         Ok(Err(e)) => return Err(classify(&e, settings)),
@@ -151,6 +152,8 @@ pub struct HealthMonitor {
     /// Wakes the monitor for an immediate check ("Retry now", or a failed write).
     pub wake: Arc<Notify>,
     pub stop: watch::Receiver<bool>,
+    /// The app's own database, started again when it stops while the app runs (brief ALG-10 rule C7).
+    pub own_database: Option<OwnDatabase>,
 }
 
 impl HealthMonitor {
@@ -165,7 +168,7 @@ impl HealthMonitor {
                     _ = self.stop.changed() => break,
                 }
                 let answer = tokio::time::timeout(PING_TIMEOUT, sqlx::query("SELECT 1").execute(&self.pool)).await;
-                let problem = match answer {
+                let mut problem = match answer {
                     Ok(Ok(_)) => None,
                     Ok(Err(sqlx::Error::Database(e))) => Some(e.message().to_owned()),
                     // The pool only says it timed out; one direct attempt tells the real cause.
@@ -173,6 +176,12 @@ impl HealthMonitor {
                         Some(probe(&self.options).await.unwrap_or_else(|| "the pool is busy".to_owned()))
                     }
                 };
+                if problem.is_some()
+                    && let Some(own) = &self.own_database
+                    && own.start_if_stopped().await
+                {
+                    problem = probe(&self.options).await;
+                }
                 self.record(problem);
             }
         })

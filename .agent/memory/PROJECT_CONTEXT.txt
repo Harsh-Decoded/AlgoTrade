@@ -64,9 +64,18 @@ run card's open trade (brief F1, K-38). Part 8c brief and three previews approve
 raised (migration 0009) with the header's bell; Logs and alerts (Alerts, Event log with each
 decision's whole chain, App log, Audit log; crates/engine/src/notifications/,
 reporting/chain.rs, platform/logfile/read.rs, audit/read.rs; rules list section S), the Live log
-drawer and Settings with Try an alert; every decision number opens its chain. Next (the owner,
-2026-12-16): live trading (ALG-9), then installers built by GitHub CI/CD (ALG-10), each with its
-own brief and thread.
+drawer and Settings with Try an alert; every decision number opens its chain. The owner then moved
+installers before live trading (2026-12-16 10:17 UTC: "I need installer before new feature to test").
+ALG-10 brief approved 2026-12-16 with Q-18 (decision 0034): GitHub runs "just check" on Ubuntu 24.04
+and Windows Server 2025 after every push (.github/workflows/checks.yml); a version tag builds a
+Windows NSIS setup (per user) and an Ubuntu .deb carrying PostgreSQL 18.7 and THIRD-PARTY-NOTICES.txt,
+smoke-tests each on a fresh machine and makes a draft release (.github/workflows/installers.yml). An
+installed copy writes its first settings ([database] own_server = true, port from 54330), creates
+its own database in its data folder with passwords only in the key store, starts it when it opens,
+again if it stops, and stops it on Quit (crates/engine/src/platform/own_database.rs, shared with
+"just db-up"). Runbook: docs/runbooks/INSTALL_AND_RELEASE.txt. Built and proved on the side branch
+claude/project-thread-qbma36 with a draft v0.1.0 first; main on the owner's word. Next: live
+trading (ALG-9) with its own brief and thread.
 
 STACK (decisions 0005-0008, 0019)
 Rust engine (stable 1.100.x, edition 2024) in a Tauri 2 desktop shell; UI Vite + React 19
@@ -97,10 +106,12 @@ test (needs db-up); just e2e (tauri-driver; also sets up Market Data, a client a
 strategy and the alert address against the pretend XTS and certificate authority); just check (all local checks before a commit, 0014); just
 xts-record (on the owner's PC: a short recording of the owner's XTS session in
 .dev/recordings/, keys and token removed).
-Dev files stay in .dev/ and .env (git-ignored).
+Dev files stay in .dev/ and .env (git-ignored). Installed copies keep their data in the user data
+folder (Windows %APPDATA%\AlgoTrade, Linux ~/.local/share/AlgoTrade) with their own database.
 
-WORKING RULES (0013, 0014, 0025)
-Work on main. Commit and push only on the owner's word. No hosted CI; checks run locally.
+WORKING RULES (0013, 0014, 0025, 0034)
+Work on main. Commit and push only on the owner's word. "just check" before every commit; GitHub runs
+the same checks after every push (0034). Releases: a version tag, on the owner's word (runbook).
 Dependencies at their latest stable (LTS) release are pre-approved if their licence allows
 commercial use without forcing our code open (0025): no ASK needed, but list them in the
 brief and report. New services and stack changes are still asked.

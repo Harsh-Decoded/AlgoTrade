@@ -1,5 +1,6 @@
 //! Build-time facts for "About this copy" (commit, build time) and the brand check (decision 0022): the installer's
-//! product name in tauri.conf.json must be the product in brand/brand.json, so the two cannot drift apart.
+//! product name in tauri.conf.json, the program and publisher names in tauri.release.conf.json and the data folder in
+//! the Windows setup's hooks must be those of brand/brand.json, so they cannot drift apart.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -8,7 +9,7 @@ fn main() {
     let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR"));
     let root = manifest_dir.parent().expect("src-tauri sits in the repository root").to_path_buf();
 
-    check_brand(&root.join("brand/brand.json"), &manifest_dir.join("tauri.conf.json"));
+    check_brand(&root.join("brand/brand.json"), &manifest_dir);
     println!("cargo:rustc-env=APP_COMMIT={}", commit(&root));
     // to the second: the time this build script last ran, which it does whenever the code, the brand or git changes
     println!(
@@ -20,7 +21,9 @@ fn main() {
         println!("cargo:rerun-if-changed={}", root.join(path).display());
     }
     println!("cargo:rerun-if-changed=src");
-    println!("cargo:rerun-if-changed=tauri.conf.json");
+    for file in ["tauri.conf.json", "tauri.release.conf.json", "windows/hooks.nsh"] {
+        println!("cargo:rerun-if-changed={file}");
+    }
     tauri_build::build();
 }
 
@@ -29,7 +32,7 @@ fn read_json(path: &Path) -> serde_json::Value {
     serde_json::from_str(&text).unwrap_or_else(|e| panic!("{} is not valid JSON: {e}", path.display()))
 }
 
-fn check_brand(brand_file: &Path, tauri_conf: &Path) {
+fn check_brand(brand_file: &Path, manifest_dir: &Path) {
     let brand = read_json(brand_file);
     let text = |key: &str| match brand[key].as_str() {
         Some(value) if !value.trim().is_empty() => value.to_owned(),
@@ -40,12 +43,34 @@ fn check_brand(brand_file: &Path, tauri_conf: &Path) {
     if data_folder.contains(['/', '\\', ':']) || data_folder == "." || data_folder == ".." {
         panic!("brand/brand.json \"dataFolder\" must be one folder name, not a path: {data_folder:?}");
     }
-    let product_name = read_json(tauri_conf)["productName"].as_str().unwrap_or_default().to_owned();
-    if product_name != product {
-        panic!(
-            "brand/brand.json names the product {product:?} but src-tauri/tauri.conf.json productName is {product_name:?}: \
-             set productName to the same name (brand/README.txt, decision 0022)"
-        );
+    let tauri_conf = read_json(&manifest_dir.join("tauri.conf.json"));
+    let release_conf = read_json(&manifest_dir.join("tauri.release.conf.json"));
+    let hooks = std::fs::read_to_string(manifest_dir.join("windows/hooks.nsh")).expect("src-tauri/windows/hooks.nsh");
+    let hooks_data_folder = hooks
+        .lines()
+        .find_map(|line| line.strip_prefix("!define APP_DATA_FOLDER "))
+        .map(|value| value.trim().trim_matches('"').to_owned());
+    let named = [
+        ("tauri.conf.json productName", tauri_conf["productName"].as_str().map(str::to_owned), &product),
+        (
+            "tauri.release.conf.json mainBinaryName",
+            release_conf["mainBinaryName"].as_str().map(str::to_owned),
+            &product,
+        ),
+        (
+            "tauri.release.conf.json bundle.publisher",
+            release_conf["bundle"]["publisher"].as_str().map(str::to_owned),
+            &product,
+        ),
+        ("windows/hooks.nsh APP_DATA_FOLDER", hooks_data_folder, &data_folder),
+    ];
+    for (place, value, expected) in named {
+        if value.as_deref() != Some(expected.as_str()) {
+            panic!(
+                "brand/brand.json says {expected:?} but src-tauri/{place} is {value:?}: set it to the same name \
+                 (brand/README.txt, decision 0022)"
+            );
+        }
     }
 }
 

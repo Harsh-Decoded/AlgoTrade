@@ -5,6 +5,7 @@ pub mod db;
 pub mod keystore;
 pub mod logfile;
 pub mod logging;
+pub mod own_database;
 pub mod paths;
 pub mod redact;
 pub mod startup;

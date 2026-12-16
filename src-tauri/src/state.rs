@@ -34,6 +34,16 @@ struct Current {
     revision: u64,
 }
 
+/// The folders the shell finds for the engine.
+#[derive(Debug)]
+pub struct Folders {
+    /// The data folder; None when the operating system gives no user data folder (start-up then reports it).
+    pub data_dir: Option<PathBuf>,
+    pub home: Option<PathBuf>,
+    /// The PostgreSQL an installed copy carries (brief ALG-10 rule C1); None when run from the source code.
+    pub postgres: Option<PathBuf>,
+}
+
 /// Shared with every command through Tauri's managed state.
 #[derive(Debug)]
 pub struct Shared {
@@ -45,7 +55,8 @@ pub struct Shared {
 }
 
 impl Shared {
-    pub fn new(data_dir: Option<PathBuf>, home: Option<PathBuf>, version: VersionInfo, product: &str) -> Self {
+    pub fn new(folders: Folders, version: VersionInfo, product: &str) -> Self {
+        let Folders { data_dir, home, postgres } = folders;
         Self {
             current: Mutex::new(Current { phase: Phase::Starting, revision: 0 }),
             options: data_dir.map(|data_dir| EngineOptions {
@@ -54,6 +65,7 @@ impl Shared {
                 product: product.to_owned(),
                 clock: None,
                 lookup: None,
+                postgres,
             }),
             home,
             version,
@@ -243,6 +255,18 @@ fn no_data_folder() -> StartupReport {
         log_file: None,
     }
 }
+
+/// The PostgreSQL an installed copy carries (brief ALG-10 rule C1): the installer puts it in `postgresql/` among the
+/// app's resources. A debug build runs from the source code and uses the development database ("just db-up").
+pub fn bundled_postgres(app: &AppHandle) -> Option<PathBuf> {
+    if cfg!(debug_assertions) {
+        return None;
+    }
+    app.path().resource_dir().ok().map(|dir| dir.join(BUNDLED_POSTGRES_FOLDER))
+}
+
+/// The resource folder that holds PostgreSQL; src-tauri/tauri.release.conf.json puts it there.
+const BUNDLED_POSTGRES_FOLDER: &str = "postgresql";
 
 /// The data folder: APP_DATA_DIR when set (development: .dev), else the user data folder named after the product
 /// (decision 0023, pick 6).

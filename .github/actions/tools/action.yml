@@ -1,0 +1,73 @@
+# The command line tools the checks and the installers use, at the versions README.md names, each download checked
+# against the SHA-256 its project publishes beside it (brief ALG-10 rule A5). To move a tool to a new version, change
+# its line on both systems, with the checksum from the new release's published checksum file.
+name: Tools
+description: Installs the pinned tools named in "tools" and puts them on PATH
+inputs:
+  tools:
+    description: The tools to install, separated by spaces (just, cargo-deny, gitleaks, cargo-about)
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Install on Linux
+      if: runner.os == 'Linux'
+      shell: bash
+      env:
+        TOOLS: ${{ inputs.tools }}
+      run: |
+        set -euo pipefail
+        bin="$RUNNER_TEMP/tools/bin"
+        mkdir -p "$bin"
+        while read -r name sha256 url; do
+          [[ " $TOOLS " == *" $name "* ]] || continue
+          work="$RUNNER_TEMP/tools/$name"
+          mkdir -p "$work"
+          curl -sSfL --retry 3 -o "$work/archive.tar.gz" "$url"
+          echo "$sha256  $work/archive.tar.gz" | sha256sum --check --quiet
+          tar -xzf "$work/archive.tar.gz" -C "$work"
+          program=$(find "$work" -type f -name "$name" | head -n 1)
+          [[ -n "$program" ]] || { echo "::error::$name is not in $url"; exit 1; }
+          install -m 755 "$program" "$bin/$name"
+          echo "$name: $url (SHA-256 checked)"
+        done <<'LIST'
+        just 409044617b6f06517c1035e55ca38c8c856ff8b650e41bc2aa1ef82d5903a23e https://github.com/casey/just/releases/download/1.59.0/just-1.59.0-x86_64-unknown-linux-musl.tar.gz
+        cargo-deny 98c56e6a408bfa5c3c60744b6015aaa6aa08f743fdeb88386d06fca035bb1786 https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.0/cargo-deny-0.22.0-x86_64-unknown-linux-musl.tar.gz
+        gitleaks 79a3ab579b53f71efd634f3aaf7e04a0fa0cf206b7ed434638d1547a2470a66e https://github.com/gitleaks/gitleaks/releases/download/v8.30.0/gitleaks_8.30.0_linux_x64.tar.gz
+        cargo-about 3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4 https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/cargo-about-0.9.3-x86_64-unknown-linux-musl.tar.gz
+        LIST
+        echo "$bin" >> "$GITHUB_PATH"
+
+    - name: Install on Windows
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        TOOLS: ${{ inputs.tools }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $ProgressPreference = 'SilentlyContinue'
+        $bin = New-Item -ItemType Directory -Force -Path (Join-Path $env:RUNNER_TEMP 'tools\bin')
+        $wanted = $env:TOOLS -split '\s+'
+        $list = @'
+        just 9c5463e2d0974e31bee71346aa5cbf19167de1585a4abc1bae7b3b04604ea9c0 https://github.com/casey/just/releases/download/1.59.0/just-1.59.0-x86_64-pc-windows-msvc.zip
+        cargo-deny a85b270b4aa28633d2cb2be97fccd4518ccb783014914e99463e75468cb3183c https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.0/cargo-deny-0.22.0-x86_64-pc-windows-msvc.tar.gz
+        gitleaks 54fe94f644b832dd08e8c3a5915efb3bfa862386d59fb27ca0792cb687a83573 https://github.com/gitleaks/gitleaks/releases/download/v8.30.0/gitleaks_8.30.0_windows_x64.zip
+        cargo-about 9e2942533ef1c592c4a70bdb384cae1550a3f5fc9ae40379b6662e3d2f16fe02 https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/cargo-about-0.9.3-x86_64-pc-windows-msvc.tar.gz
+        '@
+        foreach ($line in $list -split "`n") {
+          $name, $sha256, $url = $line.Trim() -split '\s+'
+          if (-not $name -or $wanted -notcontains $name) { continue }
+          $work = New-Item -ItemType Directory -Force -Path (Join-Path $env:RUNNER_TEMP "tools\$name")
+          $archive = Join-Path $work ([IO.Path]::GetFileName($url))
+          Invoke-WebRequest -Uri $url -OutFile $archive -MaximumRetryCount 3 -RetryIntervalSec 5
+          $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant()
+          if ($actual -ne $sha256) { throw "${name}: the download has SHA-256 $actual, not the pinned $sha256" }
+          # Windows' own tar reads both zip and tar.gz files.
+          & (Join-Path $env:SystemRoot 'System32\tar.exe') -xf $archive -C $work
+          if ($LASTEXITCODE -ne 0) { throw "${name}: tar could not unpack $archive" }
+          $program = Get-ChildItem -LiteralPath $work -Recurse -File -Filter "$name.exe" | Select-Object -First 1
+          if (-not $program) { throw "${name}: $name.exe is not in $url" }
+          Copy-Item -LiteralPath $program.FullName -Destination (Join-Path $bin "$name.exe")
+          Write-Output "${name}: $url (SHA-256 checked)"
+        }
+        Add-Content -LiteralPath $env:GITHUB_PATH -Value $bin.FullName

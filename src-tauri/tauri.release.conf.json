@@ -1,0 +1,27 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "mainBinaryName": "AlgoTrade",
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "deb"],
+    "publisher": "AlgoTrade",
+    "category": "Finance",
+    "shortDescription": "Keeps strategy runs matched to their TradingView signals with synthetic futures, on paper.",
+    "longDescription": "Receives each strategy's side from TradingView alerts and keeps every strategy run matched to it with synthetic futures, on paper, with its own PostgreSQL database.",
+    "resources": {
+      "../target/bundle-resources/postgresql/": "postgresql/",
+      "../target/bundle-resources/THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "./windows/hooks.nsh"
+      }
+    },
+    "linux": {
+      "deb": {
+        "depends": ["libdbus-1-3", "libayatana-appindicator3-1"]
+      }
+    }
+  }
+}

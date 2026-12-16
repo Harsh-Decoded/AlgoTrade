@@ -12,10 +12,48 @@ orders fill in that account's paper ledger at live prices. Their records (part 8
 Positions, Orders, Trades and Trade history with the roll log; Logs and alerts (part 8c) keeps
 every alert, shows each decision's whole chain and reads the app and audit logs. Nothing in the
 app sends, changes or cancels an order at the broker: live trading comes with its own brief.
+GitHub builds installers for Windows and Ubuntu from a version tag (ALG-10, decision 0034); an
+installed copy runs its own PostgreSQL, which it starts when it opens and stops on Quit.
 
 Project rules and memory: `.agent/README.txt`. Decisions: `docs/decisions/`.
 
-## Install once
+## Install the app
+
+Installers come from the project's GitHub releases (a draft until it is published): the Windows
+setup `AlgoTrade_<version>_x64-setup.exe` and the Ubuntu package `AlgoTrade_<version>_amd64.deb`,
+with `SHA256SUMS.txt` to check a download. Install and update outside market hours (09:15 to 15:30
+IST).
+
+- Windows 10 or 11: run the setup. It is not signed yet, so SmartScreen says "Windows protected
+  your PC": More info, then Run anyway. It installs for your Windows user only, without
+  administrator rights, in `%LOCALAPPDATA%\AlgoTrade`, with a Start menu shortcut. If PostgreSQL
+  needs Microsoft's Visual C++ runtime and the PC lacks it, the setup downloads it from Microsoft.
+- Ubuntu 24.04 or Debian 13 and newer: `sudo apt install ./AlgoTrade_<version>_amd64.deb` (apt adds
+  the system libraries the window and the tray need). Start it from the app menu or as `AlgoTrade`.
+
+The first start takes 10 to 20 seconds longer: the app writes its settings, creates its own
+database and starts it, then opens on the Dashboard, whose checklist leads the setup. Every later
+start starts the database again; Quit (in the tray menu) stops it. Closing the window keeps the app
+in the tray.
+
+- Where your data is: Windows `%APPDATA%\AlgoTrade`, Ubuntu `~/.local/share/AlgoTrade`. It holds
+  `settings.toml`, `logs/` (the app log per IST day and the database's own logs in
+  `logs/database/`), `instrument-lists/` and `database/` (the app's own PostgreSQL on 127.0.0.1, on
+  the port in `settings.toml`, from 54330 up). Its two passwords are only in the computer's key
+  store (Windows Credential Manager, or the Linux Secret Service), under "AlgoTrade Database".
+- Update: Quit the app from its tray icon, then run the newer installer; your data stays, and the
+  next start brings the database's tables up to date. The Windows setup will not go on while the
+  app runs; it never closes it for you.
+- Roll back: install the older version's installer (on Windows, uninstall first). This works when
+  the newer version changed nothing in the database; otherwise the older app refuses to start (its
+  Database line says a migration "was previously applied but is missing"), and only a backup would
+  help (there is none yet).
+- Uninstall: Windows Settings > Apps, or `sudo apt remove algo-trade`. The program goes; the data
+  folder and the key store entries stay, and installing again uses them.
+
+What to do when a start-up check fails, and how a release is made: `docs/runbooks/INSTALL_AND_RELEASE.txt`.
+
+## Develop: install once
 
 | Tool | Version (tested) | Used for |
 | --- | --- | --- |
@@ -25,6 +63,7 @@ Project rules and memory: `.agent/README.txt`. Decisions: `docs/decisions/`.
 | PostgreSQL | 18, on PATH or in `PG_BIN` | dev database |
 | Tauri system libraries | see [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) | the window: WebKitGTK 4.1 on Linux, WebView2 on Windows |
 | cargo-deny, gitleaks | 0.22, 8.30 | `just check` |
+| cargo-about | 0.9 | only to build an installer on your PC (`docs/runbooks/INSTALL_AND_RELEASE.txt`) |
 | tauri-driver, WebKitWebDriver | 2.2 (`cargo install tauri-driver --locked`), see [WebDriver](https://v2.tauri.app/develop/tests/webdriver/) | `just e2e` only |
 | libayatana-appindicator3, libdbus-1 | the system's (Debian and Ubuntu: `libayatana-appindicator3-dev`, `libdbus-1-dev`) | Linux only: the tray icon (LGPL library, loaded at run time) and the check that the desktop shows tray icons |
 
@@ -83,7 +122,8 @@ session token removed; the file stays on your PC. See `docs/xts/XTS_MARKET_DATA_
 Development keeps everything in `.dev/` (settings, `logs/app.<IST date>.log`, the database
 cluster) and the secrets in `.env`; git ignores both. Installed copies use the user data
 folder named in `brand/brand.json` (Linux `~/.local/share/<folder>`, Windows
-`%APPDATA%\<folder>`). Every setting is described in `config/settings.example.toml`.
+`%APPDATA%\<folder>`) and their own database (`[database] own_server = true`). Every setting is
+described in `config/settings.example.toml`.
 
 ## Test and check
 
@@ -100,7 +140,17 @@ folder named in `brand/brand.json` (Linux `~/.local/share/<folder>`, Windows
     just check      # everything before a commit: format, lint, types, tests, build,
                     # licence and advisory checks, secret scan
 
-There is no hosted CI (decision 0014): run `just check` before every commit.
+Run `just check` before every commit. GitHub runs the same checks after every push, on Ubuntu
+24.04 and Windows Server 2025 (`.github/workflows/checks.yml`, decision 0034); the commit shows a
+green tick or a red cross. `just e2e` runs on your PC only.
+
+## Make a release
+
+On the owner's word: move the CHANGELOG's Unreleased notes under the new version, set the version
+in `Cargo.toml`, commit, then tag and push (`git tag v0.1.0`, `git push origin v0.1.0`). GitHub runs
+the checks, builds both installers, installs and starts each on a fresh machine, and makes a draft
+release with the installers, `SHA256SUMS.txt` and the notes (`.github/workflows/installers.yml`).
+Tags are never moved: a fix gets the next version. Details: `docs/runbooks/INSTALL_AND_RELEASE.txt`.
 
 ## Layout
 
@@ -113,9 +163,16 @@ There is no hosted CI (decision 0014): run `just check` before every commit.
                      book and positions (read-only), strategy runs on paper (runs/: the runs
                      service, timers, cards; brokers/paper.rs: the paper ledger's fills)
     src-tauri        desktop shell: window, tray, start-up checks, the broker's login window,
-                     commands for the UI
+                     commands for the UI; tauri.release.conf.json and windows/hooks.nsh make
+                     the installers
     ui               Vite + React + shadcn (Base UI) screens, ported from PrimeRMS ui-new
     scripts/devtool  the Rust tool behind the just commands
+    scripts/postgresql  the PostgreSQL the installers carry: its pinned version and checksums,
+                     the Linux build from source and the Windows download
+    scripts/notices  the Rust part of THIRD-PARTY-NOTICES.txt (cargo-about); ui/scripts/notices.mjs
+                     puts the file together
+    scripts/smoke    the installers' smoke tests (Ubuntu, Windows)
+    .github          the Checks and Installers workflows and their two actions
     tests/scenarios  whole trading days replayed through the rules (scenario suite)
     tests/fake-xts   pretend XTS (Market Data, Interactive login and book, the margin calculator;
                      no order calls) for development and tests

@@ -1,0 +1,13 @@
+RUST CRATES BUILT INTO THE APP
+==============================
+
+{{#each overview}}{{{name}}}: {{count}} crate(s)
+{{/each}}
+{{#each licenses}}
+--------------------------------------------------------------------------------
+{{{name}}}, used by:
+{{#each used_by}}  {{crate.name}} {{crate.version}}
+{{/each}}
+
+{{{text}}}
+{{/each}}

@@ -1,0 +1,7 @@
+# Every text file keeps Unix line endings on every computer, Windows included, so the format check, the tests and the
+# build read the same bytes everywhere (brief ALG-10 rule F2).
+* text=auto eol=lf
+
+# Pictures stay byte for byte.
+*.png binary
+*.ico binary

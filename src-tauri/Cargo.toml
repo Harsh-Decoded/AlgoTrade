@@ -29,7 +29,8 @@ tauri.workspace = true
 tauri-plugin-clipboard-manager.workspace = true
 tauri-plugin-notification.workspace = true
 tauri-plugin-opener.workspace = true
-tokio.workspace = true
+# signal: stop in order on SIGTERM (Linux), so the app's own database stops cleanly too (brief ALG-10 rule C6)
+tokio = { workspace = true, features = ["signal"] }
 tracing.workspace = true
 uuid.workspace = true
 

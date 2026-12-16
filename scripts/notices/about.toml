@@ -1,0 +1,15 @@
+# cargo-about: the Rust part of THIRD-PARTY-NOTICES.txt, the notices every installer carries (brief ALG-10 rule E1).
+# Run by the Installers workflow: cargo about generate -c scripts/notices/about.toml scripts/notices/about.hbs.
+# The licence policy itself is deny.toml's (standard 7.1, decisions 0015 and 0025); this list only lets cargo-about
+# pick a licence for crates offered under several, in this order of preference.
+accepted = [
+    "MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib",
+    "PostgreSQL", "PSF-2.0", "Unicode-3.0", "Unicode-DFS-2016", "BSL-1.0", "CC0-1.0", "Unlicense", "0BSD", "MPL-2.0",
+]
+# The platforms the app is built for (decision 0004), as in deny.toml.
+targets = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
+# Only what is built into the app: not the tools that build it or the tests.
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+# Our own crates are not third-party.
+private = { ignore = true }

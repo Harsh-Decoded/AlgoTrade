@@ -31,6 +31,7 @@ use crate::platform::config::TradingMode;
 use crate::platform::db;
 use crate::platform::logfile::read::{self as log_read, LivePage, LiveQuery, LogPage, LogQuery};
 use crate::platform::logging;
+use crate::platform::own_database::OwnDatabase;
 use crate::problem::Problem;
 use crate::runs::Runs;
 use crate::signals::decisions::DecisionTask;
@@ -83,6 +84,8 @@ struct Inner {
     alert_address: AlertAddress,
     runs: Runs,
     notifications: Notifications,
+    /// The app's own database (an installed copy), stopped last at shutdown (brief ALG-10 rule C6).
+    own_database: Option<OwnDatabase>,
     running: Mutex<Option<Running>>,
 }
 
@@ -116,6 +119,7 @@ pub(crate) struct Parts {
     pub alert_address: AlertAddress,
     pub runs: Runs,
     pub notifications: Notifications,
+    pub own_database: Option<OwnDatabase>,
     pub running: Running,
 }
 
@@ -137,6 +141,7 @@ impl Engine {
                 alert_address: parts.alert_address,
                 runs: parts.runs,
                 notifications: parts.notifications,
+                own_database: parts.own_database,
                 running: Mutex::new(Some(parts.running)),
             }),
         }
@@ -427,6 +432,10 @@ impl Engine {
         let _ = running.stop_health.send(true);
         let _ = running.health_task.await;
         self.inner.pool.close().await;
+        // Brief ALG-10 rule C6: Quit stops the app's own database once nothing uses it.
+        if let Some(own_database) = &self.inner.own_database {
+            own_database.stop().await;
+        }
         tracing::info!(event = "app.stop", trace_id = %trace_id.simple(), "Stopped");
     }
 }

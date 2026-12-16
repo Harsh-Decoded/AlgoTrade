@@ -1,9 +1,9 @@
 //! The computer's own key store (decision 0019): Windows Credential Manager or the Linux Secret Service, through the
 //! keyring crates. It keeps the Market Data key and secret (brief ALG-5 rule K2), each client account's key, secret
-//! and day's session (brief ALG-6 rules A4 and B4) and each strategy's secret code (brief ALG-7 rule A10), each under
-//! its own entry name. Never a file, the database, a log or a screen. For development and tests the settings can
-//! choose a store in memory instead (`key_store = "memory"` under `[market_data]`, `[accounts]` or `[strategies]`),
-//! which forgets everything when the app closes.
+//! and day's session (brief ALG-6 rules A4 and B4), each strategy's secret code (brief ALG-7 rule A10) and the app's
+//! own database passwords (brief ALG-10 rule C4), each under its own entry name. Never a file, the database, a log or
+//! a screen. For development and tests the settings can choose a store in memory instead (`key_store = "memory"`
+//! under `[market_data]`, `[accounts]`, `[strategies]` or `[database]`), which forgets everything when the app closes.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -79,7 +79,7 @@ pub struct KeyStore {
     memory: Arc<Mutex<HashMap<String, String>>>,
     /// The system store once opened. Opening is tried again on the next use after a failure (a locked or not yet
     /// started Secret Service).
-    system: Arc<Mutex<Option<Arc<keyring_core::CredentialStore>>>>,
+    system: Arc<Mutex<OpenedStore>>,
 }
 
 impl fmt::Debug for KeyStore {
@@ -110,8 +110,18 @@ impl KeyStore {
         Self::named(kind, format!("{product} Alert address"))
     }
 
+    /// The app's own database's store ("<product> Database"): its two passwords (brief ALG-10 rule C4).
+    pub fn for_database(kind: KeyStoreKind, product: &str) -> Self {
+        Self::named(kind, format!("{product} Database"))
+    }
+
     fn named(kind: KeyStoreKind, service: String) -> Self {
-        Self { kind, service, memory: Arc::new(Mutex::new(HashMap::new())), system: Arc::new(Mutex::new(None)) }
+        Self {
+            kind,
+            service,
+            memory: Arc::new(Mutex::new(HashMap::new())),
+            system: Arc::new(Mutex::new(OpenedStore(None))),
+        }
     }
 
     pub fn kind(&self) -> KeyStoreKind {
@@ -221,15 +231,31 @@ impl KeyStore {
         let opened = Arc::clone(&self.system);
         let store = blocking(move || {
             let mut opened = opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            if let Some(store) = opened.as_ref() {
+            if let Some(store) = opened.0.as_ref() {
                 return Ok(Arc::clone(store));
             }
             let store = open_system_store().map_err(|e| KeyStoreError::Unavailable(e.to_string()))?;
-            *opened = Some(Arc::clone(&store));
+            opened.0 = Some(Arc::clone(&store));
             Ok(store)
         })
         .await?;
         keyring_core::Entry::new_in_store(&store, &self.service, entry).map_err(|e| refused(&e))
+    }
+}
+
+/// The opened system store, which closes off the async workers when the last copy of its [`KeyStore`] goes: the Linux
+/// Secret Service store's D-Bus connection runs a runtime of its own when it is dropped, which panics on a Tokio worker
+/// thread (found by the installer's smoke test, brief ALG-10 rule B6).
+struct OpenedStore(Option<Arc<keyring_core::CredentialStore>>);
+
+impl Drop for OpenedStore {
+    fn drop(&mut self) {
+        if let Some(store) = self.0.take()
+            && tokio::runtime::Handle::try_current().is_ok()
+        {
+            // A thread of its own is outside every runtime.
+            std::thread::spawn(move || drop(store));
+        }
     }
 }
 

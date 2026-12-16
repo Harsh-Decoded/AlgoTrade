@@ -1,0 +1,43 @@
+# The PostgreSQL that the installers carry (brief ALG-10 rule B3), made by scripts/postgresql: on Linux built from the
+# official source, on Windows the official zip; each checked against the SHA-256 in scripts/postgresql/postgresql.env.
+# Kept in GitHub's cache until those scripts change. The checks run the Rust tests on it (rule A2) and the installers
+# carry it.
+name: PostgreSQL
+description: Makes PostgreSQL as the installers carry it and gives its folder (bin, lib, share)
+outputs:
+  folder:
+    description: The PostgreSQL folder; its bin folder is what PG_BIN names
+    value: ${{ steps.folder.outputs.folder }}
+runs:
+  using: composite
+  steps:
+    - name: Folder
+      id: folder
+      shell: bash
+      env:
+        FOLDER: ${{ runner.os == 'Windows' && format('{0}\postgresql', runner.temp) || format('{0}/postgresql', runner.temp) }}
+      run: echo "folder=$FOLDER" >> "$GITHUB_OUTPUT"
+
+    - name: Cache
+      id: cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.folder.outputs.folder }}
+        key: postgresql-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/postgresql/**') }}
+
+    - name: Build on Linux
+      if: runner.os == 'Linux' && steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        FOLDER: ${{ steps.folder.outputs.folder }}
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq --no-install-recommends patchelf
+        scripts/postgresql/build-linux.sh "$FOLDER"
+
+    - name: Download on Windows
+      if: runner.os == 'Windows' && steps.cache.outputs.cache-hit != 'true'
+      shell: pwsh
+      env:
+        FOLDER: ${{ steps.folder.outputs.folder }}
+      run: scripts/postgresql/fetch-windows.ps1 -Destination $env:FOLDER

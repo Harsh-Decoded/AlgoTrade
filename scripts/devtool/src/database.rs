@@ -1,11 +1,13 @@
 //! `devtool db-up` / `db-down`: the project-local development PostgreSQL (decision 0021; decision 0023, pick 5).
 //! PostgreSQL 18 comes from PG_BIN or PATH; the cluster lives in .dev/postgres and listens on 127.0.0.1:54329 only.
+//! It is created and started by the engine's own-database code, so it is made as an installed copy's is (brief
+//! ALG-10 rule C3); only its user may also create databases, for the tests.
 
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::Path;
 use std::time::Duration;
 
+use engine::platform::config::Secret;
+use engine::platform::own_database::{self, AppDatabase, Cluster, Programs, UserRights};
 use sqlx::postgres::PgConnectOptions;
 use sqlx::{ConnectOptions, Connection};
 
@@ -14,36 +16,52 @@ use super::setup::DEV_DIR;
 const PORT: u16 = 54329;
 const APP_DATABASE: &str = "trading";
 const APP_USER: &str = "trading";
-const MIN_MAJOR_VERSION: u32 = 18;
 
-fn cluster_dir() -> PathBuf {
-    Path::new(DEV_DIR).join("postgres")
-}
-
-fn data_dir() -> PathBuf {
-    cluster_dir().join("data")
+fn cluster() -> Cluster {
+    Cluster::new(Programs::from_env(), Path::new(DEV_DIR).join("postgres").join("data"), PORT)
 }
 
 pub fn up() -> Result<(), String> {
-    let password = super::env_var("APP_DB_PASSWORD")?;
-    if !password.chars().all(|c| c.is_ascii_alphanumeric()) {
+    let password = Secret::new(super::env_var("APP_DB_PASSWORD")?);
+    if !password.expose().chars().all(|c| c.is_ascii_alphanumeric()) {
         // The password goes into a CREATE ROLE statement, which takes no parameters.
         return Err("APP_DB_PASSWORD may hold only letters and digits for the dev database".to_owned());
     }
-    check_version()?;
-    if !data_dir().join("PG_VERSION").exists() {
-        create_cluster(&password)?;
+    let cluster = cluster();
+    cluster.check_version().map_err(|e| with_hint(&e.to_string()))?;
+    if !cluster.exists() {
+        cluster.create(&password).map_err(|e| format!("cannot create the dev database cluster: {e}"))?;
+        println!("Created the dev database cluster in {}.", cluster.data_dir().display());
     }
-    if is_running()? {
+    if cluster.is_running().map_err(|e| e.to_string())? {
         println!("The dev database is already running on 127.0.0.1:{PORT}.");
     } else {
-        let log = cluster_dir().join("server.log");
-        run(pg_tool("pg_ctl").args(["start", "-w", "-t", "30", "-D"]).arg(data_dir()).arg("-l").arg(&log))
-            .map_err(|e| format!("{e}\nSee {} for the server's own messages.", log.display()))?;
+        cluster.start(own_database::START_WAIT).map_err(|e| {
+            format!("cannot start the dev database: {e}\nSee {} for the server's own messages.", log_dir(&cluster))
+        })?;
         println!("Started the dev database on 127.0.0.1:{PORT}.");
     }
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
-    runtime.block_on(create_app_database(&password))
+    // The same password for the administrator and the app's user, both from .env (development only).
+    let app =
+        AppDatabase { name: APP_DATABASE, user: APP_USER, password: &password, rights: UserRights::CreateDatabases };
+    let made = runtime.block_on(own_database::ensure_app_database(PORT, &password, &app))?;
+    if made.user {
+        println!("Created the database user {APP_USER}.");
+    }
+    if made.database {
+        println!("Created the database {APP_DATABASE}.");
+    }
+    println!("The dev database is ready: {APP_DATABASE} on 127.0.0.1:{PORT}, user {APP_USER}.");
+    Ok(())
+}
+
+fn log_dir(cluster: &Cluster) -> String {
+    cluster.log_dir().display().to_string()
+}
+
+fn with_hint(problem: &str) -> String {
+    format!("{problem}. Install PostgreSQL {} or set PG_BIN to its bin folder.", own_database::MIN_MAJOR_VERSION)
 }
 
 /// `devtool test-db create` prints the name of a new empty database for one test run; `devtool test-db drop NAME`
@@ -94,123 +112,13 @@ fn is_test_database(name: &str) -> bool {
 }
 
 pub fn down() -> Result<(), String> {
-    if !data_dir().join("PG_VERSION").exists() || !is_running()? {
+    let cluster = cluster();
+    if !cluster.exists() || !cluster.is_running().map_err(|e| e.to_string())? {
         println!("The dev database is not running.");
         return Ok(());
     }
-    run(pg_tool("pg_ctl").args(["stop", "-w", "-m", "fast", "-D"]).arg(data_dir()))?;
+    cluster.stop().map_err(|e| format!("cannot stop the dev database: {e}"))?;
     println!("Stopped the dev database.");
-    Ok(())
-}
-
-/// A PostgreSQL program from PG_BIN when set, otherwise from PATH.
-fn pg_tool(name: &str) -> Command {
-    let program = match std::env::var_os("PG_BIN") {
-        Some(dir) => PathBuf::from(dir).join(format!("{name}{}", std::env::consts::EXE_SUFFIX)),
-        None => PathBuf::from(name),
-    };
-    Command::new(program)
-}
-
-fn run(command: &mut Command) -> Result<String, String> {
-    let shown = format!("{command:?}");
-    let output = command.output().map_err(|e| {
-        format!("cannot run {shown}: {e}. Install PostgreSQL {MIN_MAJOR_VERSION} or set PG_BIN to its bin folder.")
-    })?;
-    if output.status.success() {
-        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
-    } else {
-        Err(format!(
-            "{shown} failed: {}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        ))
-    }
-}
-
-fn check_version() -> Result<(), String> {
-    // "pg_ctl (PostgreSQL) 18.7"
-    let text = run(pg_tool("pg_ctl").arg("--version"))?;
-    let major = text
-        .split_whitespace()
-        .last()
-        .and_then(|version| version.split('.').next())
-        .and_then(|major| major.parse::<u32>().ok())
-        .ok_or_else(|| format!("cannot read the PostgreSQL version from {text:?}"))?;
-    if major < MIN_MAJOR_VERSION {
-        return Err(format!("PostgreSQL {MIN_MAJOR_VERSION} or later is needed; found {}", text.trim()));
-    }
-    Ok(())
-}
-
-fn create_cluster(password: &str) -> Result<(), String> {
-    fs::create_dir_all(cluster_dir()).map_err(|e| e.to_string())?;
-    let password_file = cluster_dir().join("initdb-password.tmp");
-    fs::write(&password_file, password).map_err(|e| e.to_string())?;
-    let created = run(pg_tool("initdb")
-        .arg("-D")
-        .arg(data_dir())
-        .args(["-U", "postgres", "-A", "scram-sha-256", "-E", "UTF8", "--no-locale"])
-        .arg(format!("--pwfile={}", password_file.display())));
-    let _ = fs::remove_file(&password_file);
-    created?;
-    // Loopback only, on the project port, without a Unix socket folder (none is writable everywhere).
-    let settings = format!(
-        "\n# Development cluster settings written by devtool db-up\nport = {PORT}\nlisten_addresses = '127.0.0.1'\nunix_socket_directories = ''\n"
-    );
-    let config = data_dir().join("postgresql.conf");
-    let mut text = fs::read_to_string(&config).map_err(|e| e.to_string())?;
-    text.push_str(&settings);
-    fs::write(&config, text).map_err(|e| e.to_string())?;
-    println!("Created the dev database cluster in {}.", data_dir().display());
-    Ok(())
-}
-
-fn is_running() -> Result<bool, String> {
-    // pg_ctl status exits 0 when running and 3 when not.
-    let output = pg_tool("pg_ctl")
-        .args(["status", "-D"])
-        .arg(data_dir())
-        .output()
-        .map_err(|e| format!("cannot run pg_ctl: {e}"))?;
-    Ok(output.status.success())
-}
-
-/// Creates the app's user and database when missing. The user may create databases so the integration tests can
-/// make a throwaway database per run (development only).
-async fn create_app_database(password: &str) -> Result<(), String> {
-    let options = PgConnectOptions::new()
-        .host("127.0.0.1")
-        .port(PORT)
-        .username("postgres")
-        .password(password)
-        .database("postgres");
-    let mut conn = tokio::time::timeout(Duration::from_secs(10), options.connect())
-        .await
-        .map_err(|_| "the dev database did not answer within 10 s".to_owned())?
-        .map_err(|e| format!("cannot connect to the dev database as postgres: {e}"))?;
-    let has_user: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1)")
-        .bind(APP_USER)
-        .fetch_one(&mut conn)
-        .await
-        .map_err(|e| e.to_string())?;
-    if !has_user {
-        // CREATE ROLE takes no bind parameters; `up` has checked that the password holds only letters and digits.
-        let statement = format!("CREATE ROLE {APP_USER} LOGIN CREATEDB PASSWORD '{password}'");
-        sqlx::raw_sql(sqlx::AssertSqlSafe(statement)).execute(&mut conn).await.map_err(|e| e.to_string())?;
-        println!("Created the database user {APP_USER}.");
-    }
-    let has_database: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)")
-        .bind(APP_DATABASE)
-        .fetch_one(&mut conn)
-        .await
-        .map_err(|e| e.to_string())?;
-    if !has_database {
-        sqlx::raw_sql("CREATE DATABASE trading OWNER trading").execute(&mut conn).await.map_err(|e| e.to_string())?;
-        println!("Created the database {APP_DATABASE}.");
-    }
-    conn.close().await.map_err(|e| e.to_string())?;
-    println!("The dev database is ready: {APP_DATABASE} on 127.0.0.1:{PORT}, user {APP_USER}.");
     Ok(())
 }
 

@@ -1,7 +1,8 @@
 //! Start-up (brief ALG-3; decision 0023, pick 1). Runs each check in turn (log folder, settings, database, alert
 //! receiver) and returns either the running engine or a report for the start-up check screen. Nothing listens for
 //! alerts until every check has passed (standard 9.9). The built-in trading calendar (brief ALG-5) is read with the
-//! settings; it fails only in a broken build.
+//! settings; it fails only in a broken build. An installed copy writes its first settings and creates and starts its
+//! own database here (brief ALG-10 part C).
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -12,10 +13,11 @@ use tokio::sync::{Notify, oneshot, watch};
 use tracing::Instrument;
 use uuid::Uuid;
 
-use super::config::{self, LogLevel, Settings};
+use super::config::{self, DatabaseServer, LogLevel, Secret, Settings};
 use super::db::{self, HealthMonitor};
 use super::keystore::KeyStore;
 use super::logging::{self, LogIdentity};
+use super::own_database::{self, OwnDatabase, OwnDatabaseError};
 use super::paths::AppPaths;
 use super::tls;
 use crate::accounts::{Accounts, AccountsDeps};
@@ -64,6 +66,10 @@ pub struct EngineOptions {
     /// How the alert domain is looked up (rule F7). `None` (the desktop app) is the computer's resolver; tests give
     /// fixed answers, so they never ask the internet.
     pub lookup: Option<Lookup>,
+    /// The PostgreSQL an installed copy carries: the folder holding its bin/, lib/ and share/ (brief ALG-10 rule
+    /// C1). With it, a missing settings file is written from the defaults with the app's own database (rule C2).
+    /// `None` when run from the source code: the settings file must exist and the database is "just db-up"'s.
+    pub postgres: Option<PathBuf>,
 }
 
 /// The build environment in which the DEMO strategy may be made (brief ALG-7 rule A13).
@@ -171,7 +177,20 @@ pub async fn start(options: &EngineOptions) -> Result<Engine, StartupReport> {
 
 async fn run_checks(options: &EngineOptions, paths: &AppPaths, report: &mut StartupReport) -> Result<Engine, ()> {
     tracing::info!(event = "app.starting", version = %options.version.version, commit = %options.version.commit, data_dir = %paths.data_dir.display(), "Starting");
-    let settings = match config::load(&paths.settings_file, &|name| std::env::var(name).ok()) {
+    let first_settings = match &options.postgres {
+        Some(_) => config::write_first_settings(&paths.settings_file, &own_database::port_is_free),
+        None => Ok(None),
+    };
+    let loaded = match first_settings {
+        Ok(written) => {
+            if let Some(port) = written {
+                tracing::info!(event = "config.first_written", settings_file = %paths.settings_file.display(), database_port = port, "Wrote the first settings file from the documented defaults, with the app's own database");
+            }
+            config::load(&paths.settings_file, &|name| std::env::var(name).ok()).map_err(|e| e.to_string())
+        }
+        Err(problem) => Err(problem),
+    };
+    let settings = match loaded {
         Ok(settings) => {
             logging::set_level(settings.log_level);
             report.set(CheckName::Settings, CheckState::Passed, paths.settings_file.display().to_string());
@@ -187,8 +206,8 @@ async fn run_checks(options: &EngineOptions, paths: &AppPaths, report: &mut Star
             );
             Some(settings)
         }
-        Err(e) => {
-            report.set(CheckName::Settings, CheckState::Failed, e.to_string());
+        Err(problem) => {
+            report.set(CheckName::Settings, CheckState::Failed, problem);
             None
         }
     };
@@ -204,7 +223,45 @@ async fn run_checks(options: &EngineOptions, paths: &AppPaths, report: &mut Star
         return Err(());
     };
     let log_file = report.log_file.clone().unwrap_or_default();
-    open(options, paths, Loaded { settings, calendar }, log_file, report).await
+    let (password, own_database) = match database_login(options, paths, &settings).await {
+        Ok(login) => login,
+        Err(e) => {
+            report.set(CheckName::Database, CheckState::Failed, e.to_string());
+            report.set(CheckName::AlertReceiver, CheckState::Skipped, "Not checked yet: it waits for the database.");
+            return Err(());
+        }
+    };
+    let loaded = Loaded { settings, calendar, password, own_database: own_database.clone() };
+    let started = open(options, paths, loaded, log_file, report).await;
+    // Rule C6: nothing of the app runs while it is closed, so a start-up that failed later on stops the database
+    // it started; Retry starts it again.
+    if started.is_err()
+        && let Some(own_database) = own_database
+    {
+        own_database.stop().await;
+    }
+    started
+}
+
+/// The database password, and the app's own database when the settings choose it (brief ALG-10 rule C5): created
+/// the first time and started before the engine connects.
+async fn database_login(
+    options: &EngineOptions,
+    paths: &AppPaths,
+    settings: &Settings,
+) -> Result<(Secret, Option<OwnDatabase>), OwnDatabaseError> {
+    match &settings.database.server {
+        DatabaseServer::External { password } => Ok((password.clone(), None)),
+        DatabaseServer::Own { key_store } => {
+            let Some(postgres) = &options.postgres else {
+                return Err(OwnDatabaseError::NotInstalled(paths.settings_file.clone()));
+            };
+            let keys = KeyStore::for_database(*key_store, &options.product);
+            let own_database = OwnDatabase::new(postgres, paths, settings.database.port, keys);
+            let password = own_database.open(&settings.database).await?;
+            Ok((password, Some(own_database)))
+        }
+    }
 }
 
 /// The built-in trading calendar. A failure means this copy of the app is damaged; it is shown on the settings line.
@@ -222,10 +279,12 @@ fn load_calendar(report: &mut StartupReport) -> Option<Calendar> {
     }
 }
 
-/// What start-up read before opening the database.
+/// What start-up read before opening the database, and how it logs in.
 struct Loaded {
     settings: Settings,
     calendar: Calendar,
+    password: Secret,
+    own_database: Option<OwnDatabase>,
 }
 
 async fn open(
@@ -235,9 +294,9 @@ async fn open(
     log_file: PathBuf,
     report: &mut StartupReport,
 ) -> Result<Engine, ()> {
-    let Loaded { settings, calendar } = loaded;
+    let Loaded { settings, calendar, password, own_database } = loaded;
     let waits = "Not checked yet: it waits for the database.";
-    let (pool, server) = match db::connect(&settings.database).await {
+    let (pool, server) = match db::connect(&settings.database, &password).await {
         Ok(connected) => connected,
         Err(e) => {
             report.set(CheckName::Database, CheckState::Failed, e.to_string());
@@ -252,11 +311,16 @@ async fn open(
         return Err(());
     }
     tracing::info!(event = "db.migrated", server = %server.describe(), "Database tables are up to date");
+    // Rule C8: the Database line names the app's own database and its folder.
+    let database_line = match &own_database {
+        Some(own) => format!("{}, the app's own database in {}", server.describe(), own.folder().display()),
+        None => server.describe(),
+    };
     let listener = match receiver::bind(&settings.receiver).await {
         Ok(listener) => listener,
         Err(e) => {
             pool.close().await;
-            report.set(CheckName::Database, CheckState::Passed, server.describe());
+            report.set(CheckName::Database, CheckState::Passed, database_line.clone());
             report.set(CheckName::AlertReceiver, CheckState::Failed, e.to_string());
             return Err(());
         }
@@ -304,7 +368,7 @@ async fn open(
     let (stop_health, stop_receiver) = watch::channel(false);
     let health_task = HealthMonitor {
         pool: pool.clone(),
-        options: db::connect_options(&settings.database),
+        options: db::connect_options(&settings.database, &password),
         server: server.clone(),
         health: health_sender,
         receiver_address: receiver_address.clone(),
@@ -312,6 +376,7 @@ async fn open(
         clock: clock.clone(),
         wake: wake_health.clone(),
         stop: stop_receiver,
+        own_database: own_database.clone(),
     }
     .spawn();
     // The worker decides nothing until the strategy runs have started (brief ALG-8 G1); they start last.
@@ -358,12 +423,12 @@ async fn open(
         Err(e) => {
             let _ = stop_health.send(true);
             pool.close().await;
-            report.set(CheckName::Database, CheckState::Passed, server.describe());
+            report.set(CheckName::Database, CheckState::Passed, database_line.clone());
             report.set(CheckName::AlertReceiver, CheckState::Failed, format!("Cannot start the alert receiver: {e}."));
             return Err(());
         }
     };
-    report.set(CheckName::Database, CheckState::Passed, server.describe());
+    report.set(CheckName::Database, CheckState::Passed, database_line);
     report.set(CheckName::AlertReceiver, CheckState::Passed, receiver_address.clone());
     tracing::info!(
         event = "app.start",
@@ -493,6 +558,7 @@ async fn open(
         alert_address,
         runs,
         notifications,
+        own_database,
         running,
     }))
 }

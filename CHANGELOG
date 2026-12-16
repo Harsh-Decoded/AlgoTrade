@@ -1,6 +1,8 @@
 CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Security)
 
 ## Unreleased
+
+## 0.1.0 - 2026-12-16
 ### Added
 - Project kickoff: engineering standard, project addendum, decisions 0001-0021, project memory.
 - Walking skeleton (ALG-3, decisions 0022 and 0023):
@@ -217,6 +219,19 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
   - Every decision number in the app opens its chain on Logs and alerts: the run card's event
     log, Trade history, TradingView alerts' Received tab, the Dashboard and the status bar. On
     Orders and Trades a number still shows only its rows first, with "Whole chain" beside it.
+- Installers and checks on GitHub (ALG-10, decision 0034):
+  - A version tag (v0.1.0) makes GitHub build a Windows setup (per user, no administrator
+    rights) and an Ubuntu/Debian .deb, try each on a fresh machine and put both in a draft
+    release with SHA256SUMS.txt; README.md says how to install, update, roll back and uninstall
+    (install outside market hours). Not signed yet: SmartScreen asks on Windows.
+  - Every push runs the steps of "just check" on Ubuntu 24.04 and Windows Server 2025.
+  - An installed copy carries PostgreSQL 18.7 and runs its own database in its data folder:
+    on its first start it writes settings.toml (`[database] own_server = true`, the first free
+    port from 54330) and creates the database with random passwords kept only in the key store;
+    it starts the database when it opens, starts it again if it stops, and stops it on Quit and
+    on SIGTERM. The start-up check's Database line names it and says what to do when it fails.
+    Uninstalling keeps the data folder.
+  - Each installer carries THIRD-PARTY-NOTICES.txt, made at each release from the lock files.
 ### Changed
 - The alert receiver on this PC moved to 127.0.0.1:8442 (settings `[alert_receiver]`), so the
   alert address can use port 8443.
@@ -245,6 +260,8 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
   placed (ALG-8 B7).
 - Toasts put their buttons under the words, with an amber or red edge for warnings and
   failures (as the approved Strategies preview).
+- "just db-up" creates and starts the development database through the same code as an
+  installed copy's own database; the server's logs are now in .dev/postgres/logs/database/.
 ### Fixed
 - The status bar wrote "Market Data pC clock behind"; it keeps "PC" in capitals.
 - A run card's "Open trade" counted last night's hedge, sold at 09:16 after a change at the
@@ -253,6 +270,8 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
   dash (K-39).
 - When the runs' every-second check (timers, the missing-signal watch, max loss) ran past the
   next second, that second's check waited a second more; now it runs at once (K-40).
+- On Linux, letting go of the system key store (Secret Service) on an engine thread ended the
+  app; it is now let go of on a thread of its own (found by the installer's smoke test).
 ### Security
 - The receiver that faces the internet (ALG-7 part 7b) takes HTTPS only, reads nothing from a
   sender not on the allowed list, and limits each request to 2 seconds (headers included) and
