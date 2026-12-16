@@ -12,7 +12,9 @@ address on the owner's domain and the Received list). Brief:
 .agent/briefs/ALG-7_STRATEGIES_ALERT_MAPPING.txt. Decisions 0029 and 0030.
 Section Q: feature ALG-8 part 8a (strategy runs on paper). Brief:
 .agent/briefs/ALG-8_STRATEGY_RUNS_PAPER_TRADING.txt. Decision 0031.
-Updated: 2026-12-15
+Section R: feature ALG-8 part 8b (the records: Positions, Orders, Trades, Trade history and the
+roll log). Brief: .agent/briefs/ALG-8b_RECORDS.txt. Decision 0032.
+Updated: 2026-12-16
 
 How to read this file
   Each rule has its brief id, its source and where it is proven. Tests are named after the rule:
@@ -1200,6 +1202,147 @@ Q. STRATEGY RUNS ON PAPER (ALG-8 part 8a; addendum B.1: the side-matching rule, 
       a desktop without a tray, closing the window asks whether to quit [PICK 37].
       desktop tray::tests::k1_k2_...; the notification and the tray itself: the owner's desktop
       (not provable in the container, which has no tray host).
+
+R. RECORDS: POSITIONS, ORDERS, TRADES, TRADE HISTORY AND THE ROLL LOG (ALG-8 part 8b; rules A-F
+   of the brief .agent/briefs/ALG-8b_RECORDS.txt; decision 0032; F1 fixes part 8a's open trade)
+  Where the tests are: domain crates/domain/src/trades.rs (trades::tests::, how a run's fills
+  group into trades); engine runs::trades:: (each fill's role from the stored runs) and
+  reporting::orders::, ::words:: unit tests; crates/engine/tests/records.rs (a long history read
+  through the indexes); paper day: crates/engine/tests/paper_days.rs (the F1 day and the sample
+  expiry week read back through the records); service: crates/engine/tests/runs_service.rs; UI:
+  records.test.ts, recordWords.test.ts, historyWords.test.ts, PositionsView.test.tsx,
+  OrdersView.test.tsx, TradesView.test.tsx, TradeHistoryView.test.tsx; end-to-end:
+  ui/e2e/app.e2e.mjs ("Records: the paper run's orders, fills and finished trade, and its exit
+  decision opens its orders"), with the paper journey's Positions check in market hours.
+  Not provable here: the records of the owner's first paper days on his PC; the broker's own
+  orders, fills and positions on these screens (the live trading brief).
+  A1  The four screens show the paper runs of the client account picked in the header, PAPER in
+      the header and each title [plan p.22; PICK 41].
+      UI: PositionsView ("B1: ..."; "no client account: says where to add one"), OrdersView
+      ("today: ..."), TradesView ("a fill: ..."), TradeHistoryView ("a results card per run ...")
+  A2  Read-only: nothing on them sends, changes or cancels an order or changes a run [addendum
+      C.11]. By construction: crates/engine/src/reporting only reads; the screens have no order
+      button (Check positions, Pause and Stop & square off stay on Running strategies).
+  A3  Indian digit grouping, the rupee sign, prices with 2 decimals, lots and units together, IST;
+      Orders and Trades to the millisecond [addendum F.5, F.6].
+      UI: recordWords ("writes durations as the previews do"), historyWords ("writes contracts and
+      deals as the preview does", "compares amounts to the paisa on their text"), OrdersView
+  A4  Grey bars while loading, an empty state that says what fills it, the last rows dimmed with
+      "Not updating since" when the database is lost; newest first, sticky heads, sorting and
+      filters remembered, 100 rows a page [standard 17.10, 17.22; PICK 42].
+      engine tests/records.rs: a4_c5_e2_a_long_history_reads_100_rows_a_page_through_the_indexes_...
+      UI: records ("a column picked the first time: ...", "reads back only the sorts and runs it
+      knows"); each view's "loading ..." and "the database lost ..." tests
+  A5  Positions moves with every tick; Orders, Trades and Trade history add rows as they happen
+      [standard 17.14]. end-to-end: "Records: ..." (the run's orders, fills and finished trade
+      appear without a reload); the screens refresh on the engine's records event.
+  A6  A run's name opens it on Running strategies; a decision number shows only that decision's
+      rows [PICK 43]. UI: OrdersView ("one decision picked: ..."), TradesView ("one decision picked
+      shows only its fills ..."), records ("takes the day, the decision and the run from the
+      link ..."); engine reporting::orders::tests::a6_the_chosen_strikes_prices_come_from_the_...
+      end-to-end: "Records: ..." (the exit decision opens its 2 orders, then all 4)
+  B1  The paper ledger's open lines grouped by run in the order of Running strategies, a subtotal
+      per run and the account's open P&L, the same as Paper trading's [plan p.22; PICK 44].
+      UI: PositionsView ("B1: ..."; "the summary: ..."); end-to-end: the paper journey's
+      Positions check (both legs and "Open P&L on CLIENT-04")
+  B2  P&L before charges; with no live price the LTP as last seen with its time, every P&L
+      "unknown" [8a E1, E6; PICK 21]. UI: PositionsView ("B2: Market Data down ..."),
+      recordWords ("the prices tile ..."); K-39 on the run card: service
+      e6_market_data_down_makes_the_pnl_unknown_opens_nothing_and_the_next_message_tries_again,
+      UI: RunningView ("Market Data down: each LTP as last seen with its time ...")
+  B3  A run with orders out says so in words; a leg not yet filled is a row waiting for its fill
+      with its orders and fill check, counting no P&L [addendum F.7].
+      UI: PositionsView ("B3, B4: ..."), recordWords ("a leg waiting for its fill names its
+      orders and the fill check")
+  B4  A hedge is listed under the run that holds it; last night's hedge after a change at the
+      09:15 open names its trade and its 09:16 sale [rules E5].
+      domain trades::tests::b4_last_nights_hedge_still_held_after_the_reverse_at_the_open_belongs_...
+      paper day: f1_last_nights_hedge_sold_at_09_16_... (the hedge is trade 1's, the legs trade 2's)
+  B5  A run that needs attention shows why, what the ledger holds and, in red, what it lacks; the
+      last match or the runs not matched [8a G1, G2; PICK 45].
+      service: b5_a_restart_with_the_put_sell_out_lists_the_bought_call_as_held_on_the_ledger_but_...
+      UI: PositionsView ("B5: ..."), recordWords ("the last match: ...")
+  B6  A leg expiring today says what happens to it; outside market hours the LTP is the last close,
+      labelled Close [8a D3; PICK 46]. UI: PositionsView ("B6: ..."; "outside market hours ...")
+  C1  One row per child order with its run, decision, trade, what it was for, contract, side, lots
+      and units, child, attempt, status, price and latency [plan p.22; PICK 47].
+      engine reporting::words::tests::c1_each_order_says_what_it_was_for
+      UI: OrdersView ("today: ..."), recordWords ("names its child order, side and the price ...")
+      paper day: f1_... (Monday's orders named, each with its trade); end-to-end: "Records: ..."
+  C2  Paper statuses Filled, Open, Not filled (and its second try), Cancelled; part-filled and
+      rejected come with live orders [8a C7, C8; Q-16; PICK 48].
+      UI: recordWords ("says each status with its time ..."), OrdersView ("an order open waits for
+      its price ...", "not filled at its 10 s check, then sent again and filled ...")
+  C3  Latency from the message or timer to sending; amber above 500 ms with why [8a C10; PICK 49].
+      engine reporting::orders::tests::c3_latency_above_the_target_says_why_when_the_records_know
+      UI: recordWords ("is slow only above the 500 ms target")
+  C4  Openings that sent no order, listed above the orders with why [PICK 50].
+      UI: OrdersView ("an opening that sent no order is listed with why"), recordWords ("margin
+      short, margin not checked, no fresh prices")
+  C5  One trading day at a time, today first; run filter; status chips with counts; the summary
+      line [PICK 51]. UI: records ("lists weekdays from the first day to today ...", "names today
+      as today", "starts at the account's first run"), OrdersView ("an earlier day with a filter
+      and no rows says so"); engine tests/records.rs: a4_c5_e2_...
+  D1  One row per fill with its run, decision, trade, contract, side, lots and units, price, the
+      quote it used and the order it filled [plan p.22; PICK 52].
+      UI: TradesView ("a fill: ..."), recordWords ("names the quote it used ...")
+      paper day: f1_... (every fill names its trade, order and quote time)
+  D2  A settlement at expiry is a fill with no order, at its intrinsic value from spot [8a D8].
+      UI: TradesView ("a contract settled at expiry ..."), recordWords ("says its side, a
+      settlement which way"); domain trades::tests::pick_17_legs_settled_at_expiry_end_the_trade
+  D3  The match: fills counted, each naming its order; orders without a fill and fills without an
+      order counted [flow B4.5; addendum C.10].
+      UI: TradesView ("an order without a fill is counted for a look")
+      paper day: f1_... (fills = orders matched, none without a fill)
+  D4  The same day picker and run filter as Orders [PICK 51]. UI: records, TradesView
+  E1  A trade is one side held by one run, from its opening orders to its square-off; a roll stays
+      inside it; each run numbers its trades [plan p.18, p.24; PICK 53].
+      domain trades::tests::e1_plan_p18_a_roll_stays_inside_the_trade
+      domain trades::tests::e1_a_position_taken_by_check_positions_is_a_new_trade_and_ends_the_...
+      domain trades::tests::pick_53_each_run_numbers_its_trades_in_the_order_they_begin
+      domain trades::tests::a_roll_whose_new_legs_never_fill_ends_the_trade_at_its_last_fill
+      engine runs::trades::tests::e1_stored_operations_and_steps_name_each_fills_role
+      UI: historyWords ("how it began"); paper day: sample_expiry_week_... (the roll in trade 1)
+  E2  A trade's P&L is everything its own orders booked, hedges included (also one sold after it
+      ended); every booked rupee is in one trade, and the total line ties them to the paper ledger
+      [rules E5; PICK 54].
+      domain trades::tests::e2_every_booked_rupee_is_in_exactly_one_trade_or_outside_any
+      domain trades::tests::e2_pick_54_a_hedge_belongs_to_the_trade_it_was_bought_for_also_when_...
+      paper day: f1_... and sample_expiry_week_... (the tie equals the ledger's booked P&L)
+      UI: TradeHistoryView ("the total line ties every booked rupee ...", "a total that does not
+      add up shows the sum and what the ledger says, never a quiet match")
+  E3  An entry that never held is a trade ended "Entry failed"; lines Check positions squared off
+      outside any trade are rows of their own [8a C8, F4; PICK 55].
+      domain trades::tests::e3_an_entry_that_never_held_is_a_trade_that_ended_entry_failed_with_...
+      domain trades::tests::e3_check_positions_squares_off_what_is_left_and_units_of_no_trade_are_...
+      UI: TradeHistoryView ("lines Check positions squared off outside any trade ...")
+  E4  Each finished trade: run and number, side, entry and exit with spot, why it ended with its
+      decision, lasted, rolls, hedges, points and P&L [plan p.18, p.24; PICK 56].
+      domain trades::tests::pick_56_lasted_is_hours_and_minutes_within_a_day_otherwise_trading_...
+      engine reporting::words::tests::e4_why_a_trade_ended
+      UI: TradeHistoryView ("each finished trade: ..."), historyWords ("lasted: ...")
+  E5  Filters (run, side, result, dates; the paper period by default), a results card per run with
+      its open trade now, totals of what is shown [PICK 57].
+      UI: TradeHistoryView ("a results card per run ...", "in market hours the open trade's P&L is
+      now", "one run picked ...", "a side or result filter hides the total line ...", "a filter
+      with no trade says so ...", "every run of the account is a card, the stopped one too")
+  E6  A trade opened shows what made its P&L in time order, each line with its decisions [PICK 58].
+      UI: TradeHistoryView ("a trade opened: ...", "... while its steps load, and when they cannot
+      be read"), historyWords ("a roll: ...", "a Short's roll: ...", "a hedge still held ...")
+      paper day: sample_expiry_week_... (entry, hedges and the roll, their booked P&L adding up)
+  E7  The roll log: every roll time action of a run holding the expiring contract, with its
+      outcome (rolled, no fresh prices, margin short, rolls stopped) [plan p.17-18; PICK 59].
+      paper day: sample_expiry_week_... (one row: rolled at 13:30 by the timer, inside trade 1)
+      UI: TradeHistoryView ("the roll log: ...", "the roll log's other outcomes ..."),
+      historyWords ("a roll not made says why ...", "names what made the roll time action")
+  E8  Open trades are not in Trade history; their rolls are in the roll log and their P&L now on
+      the results card [plan p.22]. paper day: sample_expiry_week_... ("the open trade is not in
+      Trade history"); UI: TradeHistoryView ("no finished trade yet: ...")
+  F1  A run's open trade counts only its own orders: last night's hedge sold at 09:16 after a
+      change at the 09:15 open stays in the trade it protected (fixes K-38) [8a E2; PICK 18].
+      domain trades::tests::f1_the_open_trade_counts_only_its_own_units
+      engine runs::trades::tests::f1_the_live_service_names_the_same_roles_from_the_operation_...
+      paper day: f1_last_nights_hedge_sold_at_09_16_after_a_reverse_at_the_open_stays_out_of_the_...
 
 FAILURE HANDLING ACROSS RULES (safety rules 1, 3-5; addendum C.9, C.13)
   Safety rule 1, margin short before an entry, a reverse, a roll or a hedge: nothing is sent,

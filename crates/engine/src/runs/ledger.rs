@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use domain::orders::OrderSide;
 use domain::risk::{OpenLine, OpenProfitLoss, open_profit_loss};
+use jiff::Timestamp;
 use rust_decimal::Decimal;
 use uuid::Uuid;
 
@@ -111,6 +112,14 @@ pub fn last_price(line: &Line, prices: &PriceBook, data_down: bool) -> Option<De
     }
     let touchline = prices.get(&line.instrument()?)?;
     (touchline.last_price > Decimal::ZERO).then_some(touchline.last_price)
+}
+
+/// The last price Market Data gave for a line's contract and the exchange time of that update, also while the Data
+/// light is red: Positions and the run card show it as "last seen" next to an unknown P&L (brief ALG-8b B2, K-39).
+pub fn last_seen(line: &Line, prices: &PriceBook) -> Option<(Decimal, Option<Timestamp>)> {
+    let touchline = prices.get(&line.instrument()?)?;
+    (touchline.last_price > Decimal::ZERO)
+        .then_some((touchline.last_price, touchline.updated_at.or(touchline.last_traded_at)))
 }
 
 /// The open profit/loss of some lines at their last prices (rule E1): unknown as soon as one has no price (rule E6).

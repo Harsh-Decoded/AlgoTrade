@@ -176,6 +176,11 @@ impl FakeXts {
         lock(&self.shared).asks = asks;
     }
 
+    /// Options' touchlines without a bid from now on (nobody buys, so a paper sell waits), or with one again.
+    pub fn set_bids(&self, bids: bool) {
+        lock(&self.shared).bids = bids;
+    }
+
     /// Interactive: how the login page sends the access token back (rule B8).
     pub fn set_return_form(&self, form: ReturnForm) {
         lock(&self.shared).interactive.return_form = form;

@@ -170,6 +170,14 @@ async fn g1_a_restart_matches_the_record_with_the_paper_ledger_and_keeps_the_run
     .unwrap();
     assert_eq!(matched, [("start_up".to_owned(), true, 2, 2)]);
     assert_eq!(paper.orders(run_id).await.len(), 2, "the restart sent nothing");
+    // Positions' "Last match" (brief ALG-8b B5): the start-up match, then each minute's in market hours.
+    let last = paper.app.engine.runs().published().last_match.expect("the start-up match");
+    assert_eq!((last.kind, last.matched, last.not_matched), ("start_up", vec![run_id], vec![]));
+    paper.app.set_clock(monday_at(11, 25, 0));
+    let minute = || paper.app.engine.runs().published().last_match.is_some_and(|last| last.kind == "minute");
+    wait_until("the 11:25 match", minute).await;
+    let last = paper.app.engine.runs().published().last_match.expect("the minute match");
+    assert_eq!((last.at, last.matched, last.not_matched), (monday_at(11, 25, 0), vec![run_id], vec![]));
     paper.stop().await;
 }
 
@@ -742,6 +750,14 @@ async fn g1_f4_orders_out_when_the_app_stopped_need_attention_and_check_position
     let card = paper.wait_card_quietly(run_id, "needs attention", |card| card.attention.is_some()).await;
     assert_eq!(card.state, "needs_attention");
     assert_eq!(card.attention.as_ref().map(|a| a.code), Some("orders_out_at_restart"));
+    // Positions (brief ALG-8b B5): the record holds nothing and neither does the ledger; nothing shows as waiting.
+    assert!(card.positions.is_empty(), "{:#?}", card.positions);
+    // The start-up match is the last match, and names the run it did not match (B5's "Last match").
+    let last = paper.app.engine.runs().published().last_match.expect("the start-up match");
+    assert_eq!(
+        (last.at, last.kind, last.matched, last.not_matched),
+        (paper.app.now(), "start_up", vec![], vec![run_id])
+    );
     // The order that was out can no longer fill: it is cancelled, so its chain ends (addendum D.1).
     assert_eq!(paper.cancels(run_id).await, ["app_stopped"]);
     let matched: Vec<bool> = sqlx::query_scalar("SELECT matched FROM match_result WHERE run_id = $1")
@@ -768,6 +784,26 @@ async fn g1_f4_orders_out_when_the_app_stopped_need_attention_and_check_position
 }
 
 #[tokio::test]
+async fn b5_a_restart_with_the_put_sell_out_lists_the_bought_call_as_held_on_the_ledger_but_not_in_the_record() {
+    let paper = Paper::start().await;
+    paper.fake.set_bids(false);
+    paper.prices_at(monday_at(11, 24, 5)).await;
+    let run_id = paper.start_run().await;
+    paper.post_side("Long", "11:23").await;
+    // The call is bought at the ask; the put's sell order is out, waiting for a bid, when the app stops.
+    paper.wait_orders(run_id, 2).await;
+
+    let paper = paper.restart().await;
+    let card = paper.wait_card_quietly(run_id, "needs attention", |card| card.attention.is_some()).await;
+    assert_eq!(card.attention.as_ref().map(|a| a.code), Some("orders_out_at_restart"));
+    // Brief ALG-8b B5: the ledger's bought call is listed, as trade 1's, and the record knows no leg of it.
+    let lines: Vec<(&str, &str, bool, bool, Option<u32>)> =
+        card.positions.iter().map(|line| (line.kind, line.side, line.missing, line.waiting, line.trade)).collect();
+    assert_eq!(lines, [("other", "bought", false, false, Some(1))]);
+    paper.stop().await;
+}
+
+#[tokio::test]
 async fn e6_market_data_down_makes_the_pnl_unknown_opens_nothing_and_the_next_message_tries_again() {
     let paper = Paper::start().await;
     let mut events = paper.app.engine.subscribe();
@@ -787,6 +823,11 @@ async fn e6_market_data_down_makes_the_pnl_unknown_opens_nothing_and_the_next_me
     assert!(notice.text.starts_with("A held contract has had no price, or Market Data is down."), "{notice:?}");
     let card = paper.wait_card_quietly(run_id, "P&L unknown", |card| card.money.open.is_none()).await;
     assert_eq!((card.state, card.status, card.light.tone), ("long", "following", "error"));
+    // Known issue K-39 (brief ALG-8b B2): each leg shows its last seen price with that tick's time, its P&L unknown.
+    let seen: Vec<(Option<rust_decimal::Decimal>, bool, bool)> =
+        card.positions.iter().map(|line| (line.last_price, line.seen_price.is_some(), line.pnl.is_none())).collect();
+    assert_eq!(seen, [(None, true, true), (None, true, true)], "{:#?}", card.positions);
+    assert!(card.positions.iter().all(|line| line.seen_at.is_some_and(|at| at <= monday_at(11, 24, 5))));
 
     // A Short message: the reverse needs fresh prices; none come within 10 seconds, so nothing changes.
     let decision_id = paper.post_side_after("Short", "Long", "11:24").await;

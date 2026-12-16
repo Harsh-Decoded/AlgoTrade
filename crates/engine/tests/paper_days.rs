@@ -6,6 +6,7 @@
 
 mod support;
 
+use engine::reporting::{DayQuery, HistoryQuery};
 use engine::strategies::{SettingsForm, StrategyForm};
 use jiff::civil::{Date, date};
 use uuid::Uuid;
@@ -273,6 +274,101 @@ async fn d7_the_09_16_hedge_sale_due_before_the_days_login_runs_as_soon_as_the_o
     paper.stop().await;
 }
 
+#[tokio::test]
+async fn f1_last_nights_hedge_sold_at_09_16_after_a_reverse_at_the_open_stays_out_of_the_new_trade() {
+    // Brief ALG-8b F1 and PICK 54 (known issue K-38): Friday's Long trade buys its overnight hedge at 15:15. Friday's
+    // last candle says Short; the message is kept and matched at Monday's 09:15, so the run reverses at the open while
+    // last night's hedge is still held until its 09:16 sale. The hedge belongs to the Long trade it was bought for:
+    // the new Short trade's P&L is its own legs' P&L only, before and after the sale.
+    let paper = Paper::start_on(FRI, ema_band()).await;
+    paper.prices_at(ist(FRI, 15, 5, 0)).await;
+    let mut form = paper.form("NIFTY EMA Band #1");
+    form.alert_after_secs = 11 * 60;
+    form.square_off_after_secs = 30 * 60;
+    let run_id = paper.start_run_with(form).await;
+    let decision_id = paper.post_on(FRI, "Long", "Flat", (FRI, "14:45"), "14:55").await;
+    assert_eq!(paper.settle(run_id, decision_id).await.0, "enter_long");
+    paper.market_until(run_id, ist(FRI, 15, 15, 20)).await;
+    let hedged = |card: &engine::runs::RunCard| card.positions.iter().any(|line| line.kind == "hedge");
+    paper.wait_card(run_id, "the hedge held", hedged).await;
+    paper.app.set_clock(ist(FRI, 15, 30, 1));
+    paper.post_on(FRI, "Short", "Long", (FRI, "15:25"), "15:25").await;
+
+    paper.morning(MON).await;
+    paper.market_until(run_id, ist(MON, 9, 15, 30)).await;
+    let card = paper.wait_card(run_id, "Short from Friday's last message", |card| card.state == "short").await;
+    assert!(hedged(&card), "last night's hedge is held until its sale at 09:16");
+    let legs_pnl = |card: &engine::runs::RunCard| -> Option<rust_decimal::Decimal> {
+        let legs = card.positions.iter().filter(|line| line.kind == "call_leg" || line.kind == "put_leg");
+        legs.map(|line| line.pnl).sum()
+    };
+    let hedge_pnl = card.positions.iter().find(|line| line.kind == "hedge").and_then(|line| line.pnl);
+    assert_ne!(hedge_pnl, Some(rust_decimal::Decimal::ZERO), "the test needs a hedge that has moved: {card:#?}");
+    assert_eq!(card.money.trade_direction.as_deref(), Some("short"));
+    assert_eq!(card.money.trade, legs_pnl(&card), "the hedge's open P&L is not the new trade's: {:#?}", card.money);
+    // Positions (brief ALG-8b B4): the hedge is listed as trade 1's, the new legs as trade 2's.
+    let trades: Vec<(&str, Option<u32>)> = card.positions.iter().map(|line| (line.kind, line.trade)).collect();
+    assert_eq!(trades, [("call_leg", Some(2)), ("put_leg", Some(2)), ("hedge", Some(1))]);
+    let booked_before_the_sale = card.money.booked;
+
+    paper.market_until(run_id, ist(MON, 9, 16, 30)).await;
+    let card = paper.wait_card(run_id, "the hedge sold at 09:16", |card| !hedged(card)).await;
+    assert_ne!(card.money.booked, booked_before_the_sale, "the sale booked the hedge's P&L");
+    assert_eq!(card.money.trade, legs_pnl(&card), "the hedge's booked P&L is not the new trade's: {:#?}", card.money);
+    assert_eq!(card.money.trade, card.money.open, "the new trade holds only its legs and has booked nothing yet");
+    assert_eq!(card.money.trade_number, Some(2));
+
+    // The records screens (brief ALG-8b C1, D1, E2, E4): Friday's Long is trade 1, reversed at Monday's open, and
+    // keeps its hedge sold at 09:16; Monday's orders and fills name their trades.
+    let reporting = paper.app.engine.reporting();
+    let monday = DayQuery { account_id: paper.account_id, day: Some(MON), ..DayQuery::default() };
+    let orders = reporting.orders(&monday).await.unwrap();
+    let named: Vec<(String, Option<u32>, &str)> =
+        orders.rows.iter().rev().map(|row| (row.what_for.clone(), row.trade, row.status)).collect();
+    let sale = ("Hedge sale at 09:16".to_owned(), Some(1), "filled");
+    assert!(named.contains(&sale), "{named:#?}");
+    assert!(named.contains(&("Reverse to Short: close the Long".to_owned(), Some(1), "filled")), "{named:#?}");
+    assert!(named.contains(&("Reverse to Short: open the Short".to_owned(), Some(2), "filled")), "{named:#?}");
+    assert_eq!(orders.summary.orders, orders.summary.filled);
+    assert_eq!(orders.summary.orders, u32::try_from(orders.rows.len()).unwrap());
+    let fills = reporting.fills(&monday).await.unwrap();
+    assert_eq!(
+        (fills.summary.fills, fills.summary.matched, fills.summary.orders_without_fill),
+        (orders.summary.orders, orders.summary.orders, 0)
+    );
+    assert!(fills.rows.iter().all(|row| row.trade.is_some() && row.order_id.is_some() && row.quote_at.is_some()));
+    let history = reporting
+        .trade_history(&HistoryQuery { account_id: paper.account_id, from: Some(FRI), ..HistoryQuery::default() })
+        .await
+        .unwrap();
+    assert_eq!(history.rows.len(), 1, "{:#?}", history.rows);
+    let long = &history.rows[0];
+    assert_eq!((long.number, long.direction, long.exit_reason), (1, "long", "reversed"));
+    assert_eq!((long.exit_words.as_str(), long.hedges, long.hedge_still_held), ("Reversed to Short", 1, false));
+    assert_ne!(long.hedges_pnl, rust_decimal::Decimal::ZERO, "the hedge sold at 09:16 is inside trade 1 (PICK 54)");
+    assert!(long.entry_spot.is_some() && long.exit_spot.is_some() && long.points.is_some(), "{long:#?}");
+    let tie = history.tie.expect("the range covers the whole paper period");
+    assert_eq!(
+        (tie.finished, tie.inside_open, tie.outside),
+        (long.pnl, rust_decimal::Decimal::ZERO, rust_decimal::Decimal::ZERO)
+    );
+    assert_eq!(tie.ledger, card.money.booked, "every booked rupee is in a trade (rule E2)");
+    // With the run picked, the total line is the run's own; here it is the account's only run.
+    let picked = HistoryQuery { run_id: Some(run_id), from: Some(FRI), ..HistoryQuery::default() };
+    let picked = HistoryQuery { account_id: paper.account_id, ..picked };
+    assert_eq!(reporting.trade_history(&picked).await.unwrap().tie, Some(tie));
+
+    // After a restart the records give the same trades (brief ALG-8b E1, E2).
+    let mut paper = paper.restart_at(ist(MON, 9, 16, 40)).await;
+    paper.keys_again().await;
+    paper.market_until(run_id, ist(MON, 9, 17, 10)).await;
+    let card = paper.wait_card(run_id, "the open trade after the restart", |card| card.money.trade.is_some()).await;
+    assert_eq!(card.state, "short");
+    assert_eq!(card.money.trade, legs_pnl(&card), "after the restart: {:#?}", card.money);
+    assert_eq!(card.money.trade, card.money.open, "after the restart: {:#?}", card.money);
+    paper.stop().await;
+}
+
 /// EMA Band's message times on a day: each 10-minute candle's close from 09:25 to 15:25, then the last candle's at
 /// 15:30, after the market has closed.
 fn ema_band_closes() -> Vec<(i8, i8)> {
@@ -435,5 +531,43 @@ async fn sample_expiry_week_hedges_every_night_and_rolls_at_13_30_on_expiry_day(
     );
     assert_ne!(money.booked, rust_decimal::Decimal::ZERO, "the roll and the hedges booked their P&L");
     assert!(money.trade.is_some() && money.trade == money.since_start, "{money:?}");
+    assert_eq!(money.trade_number, Some(1));
+
+    // Read back through the records screens (brief ALG-8b E7, E8, E2): the roll is in the roll log, rolled, inside
+    // trade 1; the trade is still open, so Trade history lists no finished trade, and what it has booked ties to the
+    // paper ledger.
+    let reporting = paper.app.engine.reporting();
+    let week = HistoryQuery { account_id: paper.account_id, from: Some(FRI), to: Some(WED), ..HistoryQuery::default() };
+    let log = reporting.roll_log(&week).await.unwrap();
+    assert_eq!(log.rows.len(), 1, "{log:#?}");
+    let roll = &log.rows[0];
+    assert_eq!(
+        (roll.outcome, roll.trade, roll.at, roll.direction, roll.trigger.as_deref()),
+        ("rolled", Some(1), ist(TUE, 13, 30, 0), Some("long"), Some("timer"))
+    );
+    let (from, to) = (roll.from.as_ref().unwrap(), roll.to.as_ref().unwrap());
+    assert_eq!((from.expiry, to.expiry), (EXPIRY, NEXT_EXPIRY));
+    assert!(from.booked.is_some() && from.call_price.is_some() && from.put_price.is_some(), "{from:?}");
+    assert!(to.call_price.is_some() && to.difference.is_some(), "the strike chosen again: {to:?}");
+    assert_eq!(roll.lots, Some(10));
+    assert!(roll.spot.is_some());
+    let history = reporting.trade_history(&week).await.unwrap();
+    assert!(history.rows.is_empty(), "the open trade is not in Trade history (rule E8): {:#?}", history.rows);
+    let result = &history.results[0];
+    assert_eq!((result.finished, result.open_trade, result.has_open_trade), (0, Some(1), true));
+    let tie = history.tie.expect("the range covers the whole paper period");
+    assert_eq!(tie.finished, rust_decimal::Decimal::ZERO);
+    assert_eq!(tie.inside_open + tie.outside, tie.ledger, "every booked rupee is in a trade (rule E2)");
+    assert_eq!(tie.ledger, money.booked);
+    let detail = reporting.trade_detail(paper.account_id, run_id, 1).await.unwrap();
+    let steps: Vec<&str> = detail.steps.iter().map(|step| step.kind).collect();
+    assert_eq!(steps, ["entry", "hedge", "hedge", "roll", "hedge", "hedge"], "{detail:#?}");
+    assert!(detail.steps[0].spot.is_some() && detail.steps[0].margin.is_some());
+    // Rule E6's words: an entry closes nothing; a roll squares off the two expiring legs and opens two new ones.
+    assert!(detail.steps[0].legs.iter().all(|leg| !leg.closes), "{:#?}", detail.steps[0]);
+    let roll = detail.steps.iter().find(|step| step.kind == "roll").expect("the roll's step");
+    let closes: Vec<bool> = roll.legs.iter().map(|leg| leg.closes).collect();
+    assert_eq!((closes.len(), closes.iter().filter(|closes| **closes).count()), (4, 2), "{roll:#?}");
+    assert_eq!(detail.steps.iter().map(|step| step.booked).sum::<rust_decimal::Decimal>(), tie.inside_open);
     paper.stop().await;
 }

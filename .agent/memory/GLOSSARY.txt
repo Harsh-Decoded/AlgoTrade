@@ -136,8 +136,16 @@ Margin short: the margin an opening needs is more than is available: nothing is 
   pauses and the alert says how much is missing.
 change not made (no fresh prices): no strike qualified within 10 seconds, so nothing was opened
   or squared off; the run keeps what it holds and the next message tries again (Q-17).
-open trade: the position since its entry, rolls included: everything booked since the entry plus
-  the open P&L of its legs and hedge; points since entry are counted from the spot at the entry.
+trade: one side held by one run, from the orders that open it (an entry, the new side of a
+  reverse, a position Check positions takes) to the square-off of its legs; a roll stays inside
+  it; each run numbers its trades 1, 2, 3 in the order they begin (ALG-8b E1).
+open trade: a trade not ended yet: what its own orders booked (its legs, the legs its rolls
+  closed, the hedges bought while it was open, also one sold after a change at the 09:15 open)
+  plus the open P&L of the legs and hedges it holds; points since entry are counted from the
+  spot at the entry (ALG-8b E2, F1).
+finished trade: a trade whose legs were squared off; listed in Trade history with why it ended.
+roll log: every roll time action on an expiry day of a run holding the expiring contract, with
+  its outcome: rolled, not rolled (no fresh prices, margin short) or squared off (rolls stopped).
 today's P&L: each run's P&L since start now, minus at the last close (15:30 or the next start-up).
 kept message: a message received while the market is closed, matched at the next 09:15.
 fill check: 10 seconds after an order is sent; not filled, it is cancelled and sent once more,

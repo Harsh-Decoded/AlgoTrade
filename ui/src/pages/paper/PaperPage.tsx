@@ -2,7 +2,7 @@
 // account (paper money, booked and open P&L, balance, margin blocked, available), its paper runs and their simulated
 // fills, newest first. Set paper money and Start a new paper period open the app-wide dialogs. Nothing here goes to the
 // broker: paper orders fill in the paper ledger at the best bid or ask (Q-16).
-import { CirclePlusIcon, DatabaseIcon, RotateCcwIcon, UsersIcon, WalletIcon } from 'lucide-react'
+import { ArrowLeftRightIcon, CirclePlusIcon, DatabaseIcon, RotateCcwIcon, UsersIcon, WalletIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -185,12 +185,18 @@ function FillLine({ fill, today }: { fill: FillRow; today: string }) {
   )
 }
 
-function FillsSection({ fills, error, onRetry, today }: { fills: FillsPage | undefined; error: unknown; onRetry: () => void; today: string }) {
+function FillsSection({ fills, error, onRetry, today, onTrades }: { fills: FillsPage | undefined; error: unknown; onRetry: () => void; today: string; onTrades: () => void }) {
   return (
     <Card className="gap-3">
       <CardHeader>
         <CardTitle>Simulated fills</CardTitle>
         <CardDescription>Each paper order fills at once and in full at the best ask (buy) or best bid (sell) of a quote from the last 60 seconds. Newest first.</CardDescription>
+        <CardAction>
+          <Button variant="ghost" onClick={onTrades}>
+            <ArrowLeftRightIcon data-icon="inline-start" />
+            All fills: Trades
+          </Button>
+        </CardAction>
       </CardHeader>
       {error && !fills ? (
         <CardContent>
@@ -264,10 +270,12 @@ export type PaperScreenProps = {
   onSetMoney: (accountId: string) => void
   onNewPeriod: (accountId: string) => void
   onAccounts: () => void
+  /** Trades lists every fill, matched to its order (brief ALG-8b) */
+  onTrades: () => void
 }
 
 /** The page without its data sources, so every state can be drawn from plain values (tests). */
-export function PaperScreen({ published, error, accountId, fills, fillsError, dbDown, today, onRetry, onRetryFills, onSetMoney, onNewPeriod, onAccounts }: PaperScreenProps) {
+export function PaperScreen({ published, error, accountId, fills, fillsError, dbDown, today, onRetry, onRetryFills, onSetMoney, onNewPeriod, onAccounts, onTrades }: PaperScreenProps) {
   const ledger = published?.ledgers.find((l) => l.account_id === accountId) ?? null
   const runs = published?.runs.filter((r) => r.account_id === accountId) ?? []
   return (
@@ -305,7 +313,7 @@ export function PaperScreen({ published, error, accountId, fills, fillsError, db
         <div className={cn('flex flex-col gap-4', dbDown && 'opacity-60')}>
           <LedgerSection ledger={ledger} runs={runs} onSetMoney={() => onSetMoney(ledger.account_id)} onNewPeriod={() => onNewPeriod(ledger.account_id)} />
           <RunsSection ledger={ledger} runs={runs} />
-          {ledger.period && <FillsSection fills={fills} error={fillsError} onRetry={onRetryFills} today={today} />}
+          {ledger.period && <FillsSection fills={fills} error={fillsError} onRetry={onRetryFills} today={today} onTrades={onTrades} />}
         </div>
       )}
     </div>
@@ -333,6 +341,7 @@ export function PaperPage() {
       onSetMoney={runsDialog.paperMoney}
       onNewPeriod={runsDialog.newPeriod}
       onAccounts={() => workspace.open('/accounts')}
+      onTrades={() => workspace.open('/trades')}
     />
   )
 }

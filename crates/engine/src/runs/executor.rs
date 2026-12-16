@@ -18,6 +18,7 @@ use uuid::Uuid;
 use super::record::Contract;
 use crate::brokers::paper::{self, Fill, PaperOrder, Purpose};
 use crate::clock::Clock;
+use crate::events::{EngineEvent, EventBus};
 use crate::market_data::prices::PriceBook;
 
 /// Rule C8 (PICK 13): the fill check comes this long after an order is sent.
@@ -71,6 +72,8 @@ pub struct Paper {
     pub pool: PgPool,
     pub clock: Arc<dyn Clock>,
     pub prices: Arc<PriceBook>,
+    /// Told of each order, fill and cancel written, so the records screens read again (brief ALG-8b A5).
+    pub bus: EventBus,
 }
 
 /// Sends every order of the step, one at a time, and reports.
@@ -143,6 +146,7 @@ async fn send_with_retry(
         let mut conn = paper.pool.acquire().await.map_err(|e| format!("the order could not be written: {e}"))?;
         paper::write_order(&mut conn, &order).await.map_err(|e| format!("the order could not be written: {e}"))?;
         drop(conn);
+        paper.bus.publish(EngineEvent::Records);
         report.orders_sent += 1;
         tracing::info!(
             event = "order.sent",
@@ -186,15 +190,19 @@ async fn send_with_retry(
                 paper::write_fill(&mut conn, &fill, job.trace_id)
                     .await
                     .map_err(|e| format!("the fill could not be written: {e}"))?;
+                paper.bus.publish(EngineEvent::Records);
                 tracing::info!(event = "paper.filled", order_id = %order.order_id, decision_id = job.decision_id, price = %price, units = planned.units, "Paper order filled");
                 return Ok(fill);
             }
             None => {
                 let at = paper.clock.now();
-                if let Ok(mut conn) = paper.pool.acquire().await
-                    && let Err(e) = paper::write_cancel(&mut conn, order.order_id, at, "not_filled_at_check").await
-                {
-                    tracing::error!(event = "order.cancel_not_written", order_id = %order.order_id, error = %e, "Could not write the cancel");
+                if let Ok(mut conn) = paper.pool.acquire().await {
+                    match paper::write_cancel(&mut conn, order.order_id, at, "not_filled_at_check").await {
+                        Ok(()) => paper.bus.publish(EngineEvent::Records),
+                        Err(e) => {
+                            tracing::error!(event = "order.cancel_not_written", order_id = %order.order_id, error = %e, "Could not write the cancel");
+                        }
+                    }
                 }
                 if attempt < ATTEMPTS {
                     tracing::warn!(event = "order.retried", order_id = %order.order_id, decision_id = job.decision_id, "Not filled at the fill check: cancelled and sent once more");

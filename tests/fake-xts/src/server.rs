@@ -107,6 +107,8 @@ pub(crate) struct World {
     pub(crate) muted: bool,
     /// Whether options' touchlines carry an ask; without one nobody sells (a paper buy cannot fill, brief ALG-8 C8).
     pub(crate) asks: bool,
+    /// Whether options' touchlines carry a bid; without one nobody buys (a paper sell cannot fill).
+    pub(crate) bids: bool,
     /// The heartbeat sent in the opening packet: ping interval and ping timeout, in milliseconds.
     pub(crate) heartbeat: (u64, u64),
     pub(crate) access_ends: String,
@@ -143,6 +145,7 @@ impl World {
             streams_opened: 0,
             muted: false,
             asks: true,
+            bids: true,
             heartbeat: (25_000, 60_000),
             access_ends: "29-09-2027".to_owned(),
             stats: Stats::default(),
@@ -225,10 +228,13 @@ impl World {
         };
         self.sequence += 1;
         let mut touchline = touchline_json(key, price, close, xts_seconds((self.time)()), self.sequence);
+        // As XTS shows an empty side: size and price 0.
+        let empty = json!({ "Size": 0, "Price": 0, "TotalOrders": 0, "BuyBackMarketMaker": 0 });
         if !self.asks && self.contracts.contains_key(&key) {
-            // As XTS shows an empty side: size and price 0.
-            touchline["Touchline"]["AskInfo"] =
-                json!({ "Size": 0, "Price": 0, "TotalOrders": 0, "BuyBackMarketMaker": 0 });
+            touchline["Touchline"]["AskInfo"] = empty.clone();
+        }
+        if !self.bids && self.contracts.contains_key(&key) {
+            touchline["Touchline"]["BidInfo"] = empty;
         }
         Some(touchline)
     }

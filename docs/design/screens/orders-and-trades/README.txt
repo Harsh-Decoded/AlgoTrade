@@ -22,3 +22,26 @@ Database down. Trades: Today's fills (each with its order and the quote it used)
 expiry. At 1366 x 768 and 1920 x 1080, dated Tue 15 Dec 2026, client account CLIENT-04 on paper.
 All data in it is fake (the runs and story of the approved 8a previews; made-up prices, times and
 decision numbers).
+
+BUILT SCREEN COMPARED WITH THIS PREVIEW
+Part 8b (2026-12-16) built every state of this preview.
+Compared at 1366 x 768 and 1920 x 1080 with a debug build of the app on a throwaway database,
+the in-memory key store and the pretend XTS, the app's clock moved to Tue 15 Dec 2026 from 11:05
+IST (an expiry day), client account CLIENT-04 on paper, the strategies' messages sent to the
+app's own receiver (screenshots and preview-above-built pairs with the ALG-8b report). The
+figures, times and decision numbers are the pretend XTS's and the screenshot run's; the runs
+started that morning, so their legs are on 22 Dec (on an expiry day new trades take the next
+expiry).
+States reached the real way: No orders yet (before any run traded); Today (three runs' entries,
+child orders of 27, 27 and 23 lots and 20, 20 and 10); an order Open (the pretend XTS sent no
+ask, so a buy waited); Not filled at its 10 s check and its second try filled after waiting for
+an ask, the next child orders saying they were sent once the order before them had filled; One
+decision picked (a Flat message's square-off); Trades: today's fills; Database down. Not shot,
+and checked by tests instead: an opening that sent no order (OrdersView.test.tsx "an opening
+that sent no order ..."), a settlement at expiry (TradesView.test.tsx "a contract settled at
+expiry ..."), Loading. They match the preview, with these differences (K-41):
+- Text a little larger than the preview's 13 px, so rows are a little taller (as K-31).
+- The day and run pickers are the design system's select, grey-filled (preview: outlined).
+- One decision's summary line names the run, what it did and when; the strike and margin facts
+  show for a decision that opened legs (a square-off has none).
+- The pretend XTS's quotes carry whole seconds, so "Quote used" times end in .000.

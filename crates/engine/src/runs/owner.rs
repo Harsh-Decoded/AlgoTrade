@@ -523,7 +523,6 @@ impl Service {
             return Err(conflict("runs.cannot_take", "A stopped run can only square off what it holds.", trace_id));
         }
         let now = self.now();
-        let booked = self.ledger.booked_of_run(run_id);
         let extras = &mut self.runs[index].record.extras;
         extras.legs = plan.held_legs;
         extras.hedge = plan.held_hedge;
@@ -532,9 +531,10 @@ impl Service {
             direction: plan.direction_name.clone().unwrap_or_default(),
             entered_at: now,
             entry_spot: None,
-            booked_before: booked,
         });
         let why = self.owner_decision(index, "take_position", ("take_position", "positions_checked"), trace_id).await;
+        // The trade not yet ended ends here, and a whole position becomes a new trade (brief ALG-8b E1).
+        self.trades.entry(run_id).or_default().take_position(now, why.decision_id.unwrap_or_default());
         let audit_entry = self.owner_audit(
             index,
             "run.positions_checked",

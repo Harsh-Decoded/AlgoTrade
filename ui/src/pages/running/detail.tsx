@@ -32,7 +32,7 @@ import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle }
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { DANGER_OUTLINE } from '@/components/app/ask'
-import { OrderSide, Pl, SideText } from '@/components/app/runParts'
+import { LastPrice, OrderSide, Pl, SideText } from '@/components/app/runParts'
 import { ModeBadge } from '@/components/app/badges'
 import { KeyValues } from '@/components/app/data'
 import { Lamp } from '@/components/app/lights'
@@ -298,7 +298,9 @@ function PositionRow({ line }: { line: PositionLine }) {
       <TableCell className={NUMBER}>{line.lots ?? ''}</TableCell>
       <TableCell className={NUMBER}>{line.units.toLocaleString('en-IN')}</TableCell>
       <TableCell className={NUMBER}>{line.average_price === null ? <span className="text-muted-foreground">waiting</span> : fmtPrice(line.average_price)}</TableCell>
-      <TableCell className={NUMBER}>{line.last_price === null ? '—' : fmtPrice(line.last_price)}</TableCell>
+      <TableCell className={NUMBER}>
+        <LastPrice line={line} />
+      </TableCell>
       <TableCell className="text-right">{line.waiting ? <span className="text-muted-foreground">no fill yet</span> : <Pl value={line.pnl} />}</TableCell>
     </TableRow>
   )

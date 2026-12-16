@@ -5,6 +5,7 @@
 mod brand;
 mod commands;
 mod login_window;
+mod records;
 mod runs;
 mod state;
 mod tray;
@@ -112,6 +113,11 @@ pub fn run() {
             runs::paper_money_set,
             runs::paper_new_period,
             runs::paper_fills,
+            records::records_orders,
+            records::records_trades,
+            records::records_trade_history,
+            records::records_trade_detail,
+            records::records_roll_log,
         ])
         .setup(move |app| {
             let handle = app.handle();

@@ -23,7 +23,14 @@ import type {
   ReceivedPage,
   ReceivedQuery,
   FillsPage,
+  DayQuery,
+  HistoryQuery,
+  OrdersPage,
   PositionsCheck,
+  RollLog,
+  TradeDetail,
+  TradeHistory,
+  TradesPage,
   RunDetail,
   RunForm,
   RunPlan,
@@ -177,6 +184,12 @@ export const engine = {
   newPaperPeriod: (accountId: string, money: string) => call<null>('paper_new_period', { accountId, money }),
   /** The simulated fills of the account's paper period in use, newest first. */
   paperFills: (accountId: string) => call<FillsPage>('paper_fills', { accountId }),
+  // The records screens (brief ALG-8b): read-only.
+  orders: (query: DayQuery) => call<OrdersPage>('records_orders', { query }),
+  trades: (query: DayQuery) => call<TradesPage>('records_trades', { query }),
+  tradeHistory: (query: HistoryQuery) => call<TradeHistory>('records_trade_history', { query }),
+  tradeDetail: (accountId: string, runId: string, number: number) => call<TradeDetail>('records_trade_detail', { accountId, runId, number }),
+  rollLog: (query: HistoryQuery) => call<RollLog>('records_roll_log', { query }),
 }
 
 /** The Add, Edit and Link again dialogs' fields. */

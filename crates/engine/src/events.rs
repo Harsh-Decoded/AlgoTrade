@@ -150,6 +150,9 @@ pub enum EngineEvent {
     /// The strategy runs, their paper ledgers, the schedule or the Stop new orders switch changed (brief ALG-8): the
     /// whole published state, as `runs_snapshot` gives it.
     Runs { runs: Box<RunsPublished> },
+    /// A paper order, fill or cancel, an order intent or a trade mark was written (brief ALG-8b A5): Orders, Trades and
+    /// Trade history read again. Price ticks do not send it; Positions follows `Runs`.
+    Records,
 }
 
 /// The button of an in-app alert: its words and the app page it opens, such as "/strategies?strategy=...".

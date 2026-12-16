@@ -18,8 +18,12 @@ export const leg = (over: Partial<PositionLine> = {}): PositionLine => ({
   units: 5005,
   average_price: '131.10',
   last_price: '71.45',
+  seen_price: null,
+  seen_at: null,
   pnl: '-298548.25',
+  trade: 4,
   waiting: false,
+  missing: false,
   ...over,
 })
 
@@ -86,6 +90,7 @@ export const runCard = (over: Partial<RunCard> = {}): RunCard => ({
     open: '286035.75',
     trade: '256005.75',
     has_trade: true,
+    trade_number: 4,
     trade_direction: 'long',
     trade_entered_at: '2026-12-11T05:01:02Z',
     trade_entry_spot: '24238.20',
@@ -132,6 +137,7 @@ export const published = (over: Partial<RunsPublished> = {}): RunsPublished => {
     ledgers: [ledgerCard()],
     schedule: card.schedule,
     market_open: true,
+    last_match: { at: '2026-12-15T05:54:00Z', kind: 'minute', matched: [card.run_id], not_matched: [] },
     ...over,
   }
 }

@@ -112,15 +112,14 @@ pub enum Prepared {
 }
 
 /// The open trade (brief ALG-8 E2, E3): from the entry's fills until the position is squared off; a roll is not a new
-/// trade.
+/// trade. Its P&L comes from the run's trades (brief ALG-8b E2, F1; `domain::trades::RunTrades`), so a record saved by
+/// part 8a with the run's booked P&L at the entry still reads: that figure is no longer used.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OpenTrade {
     pub direction: String,
     pub entered_at: Timestamp,
     /// Spot when the entry's legs were filled (PICK 19); `None` if spot had no price then.
     pub entry_spot: Option<Decimal>,
-    /// The run's booked P&L when the trade began, so the trade's own booked P&L is the difference (PICK 18).
-    pub booked_before: Decimal,
 }
 
 /// The newest message the run got, for its signal card (brief ALG-8 I1).
@@ -377,6 +376,11 @@ const ATTENTIONS: [Attention; 8] = [
     Attention::RecordNotMatched,
     Attention::SettledAtExpiry,
 ];
+
+/// A square-off reason as stored ([`SquareOffReason::as_str`]).
+pub fn parse_square_off_reason(text: &str) -> Option<SquareOffReason> {
+    SQUARE_OFF_REASONS.into_iter().find(|reason| reason.as_str() == text)
+}
 
 fn parse_attention(text: &str) -> Option<Attention> {
     ATTENTIONS.into_iter().find(|attention| attention.as_str() == text)

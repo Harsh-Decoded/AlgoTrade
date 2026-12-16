@@ -2,7 +2,8 @@
 // Strategies view and the Received tab read again, a decision the Received tab), health goes to the health store, a refused alert and the in-app
 // alerts raise a toast (with the alert's button, such as "Add alert"), Market Data's, the client accounts' and the alert
 // address's status and log lines update their queries, a read at the broker that ended asks for its account's view
-// again, a changed strategy has the Strategies view read again, and the runs' cards arrive whole (lib/engine/runs.ts).
+// again, a changed strategy has the Strategies view read again, the runs' cards arrive whole (lib/engine/runs.ts), and a
+// written paper order, fill, cancel, intent or trade mark has the records screens read again (lib/engine/records.ts).
 // When the engine says events were dropped (a slow window), or the database is back, everything is read again. The
 // tray's Stop new orders and Quit open their dialogs.
 import type { QueryClient } from '@tanstack/react-query'
@@ -16,6 +17,7 @@ import { acceptAccountLogRow, acceptBrokerRead, reloadBroker } from './broker'
 import { acceptAlertAddress, reloadAlertAddress } from './alertAddress'
 import { acceptLogRow, acceptStatus, INSTRUMENTS_KEY, reloadMarketData } from './marketData'
 import { receivedAfterMessage, reloadReceived } from './received'
+import { recordsWritten, reloadRecords } from './records'
 import { acceptRuns, reloadRuns } from './runs'
 import { reloadStrategies, strategiesAfterMessage } from './strategies'
 import type { DashboardSnapshot, EngineEvent } from './types'
@@ -95,6 +97,9 @@ export async function startLive(qc: QueryClient): Promise<() => void> {
         return
       case 'runs':
         acceptRuns(qc, e.runs)
+        return
+      case 'records':
+        recordsWritten(qc)
     }
   })
   const stopLagged = await listen('engine-lagged', () => {
@@ -106,6 +111,7 @@ export async function startLive(qc: QueryClient): Promise<() => void> {
     reloadReceived(qc)
     reloadAlertAddress(qc)
     reloadRuns(qc)
+    reloadRecords(qc)
   })
   // the tray's menu, and a window closed where the desktop shows no tray, open their dialog (brief ALG-8 K1, K2)
   const stopTray = await listen<string>('tray-action', ({ payload }) => {

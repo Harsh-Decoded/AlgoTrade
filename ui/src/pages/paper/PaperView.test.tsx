@@ -56,6 +56,7 @@ function draw(over: Partial<PaperScreenProps> = {}) {
       onSetMoney={nothing}
       onNewPeriod={nothing}
       onAccounts={nothing}
+      onTrades={nothing}
       {...over}
     />,
   )
@@ -102,6 +103,7 @@ describe('Paper trading', () => {
     const { text } = draw()
     expect(text).toContain('Simulated fills')
     expect(text).toContain('at the best ask (buy) or best bid (sell) of a quote from the last 60 seconds')
+    expect(text).toContain('All fills: Trades')
     expect(text).toContain('Fri 10:31:02.118 NIFTY ADC TF #1 NIFTY 15 Dec 24250 CE Bought 77 (27, 27, 23) 131.10 best ask D-4127')
     expect(text).toContain('NIFTY 15 Dec 24250 PE Sold 77 (27, 27, 23) 125.85 best bid D-4127')
     expect(text).not.toContain('The newest')

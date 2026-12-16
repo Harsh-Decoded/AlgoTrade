@@ -17,6 +17,7 @@ use domain::run::{
 };
 use domain::side::{Direction, Side};
 use domain::start::side_begun_at;
+use domain::trades::RunTrades;
 use jiff::Timestamp;
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
@@ -24,13 +25,14 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::AbortHandle;
 use uuid::Uuid;
 
-use super::cards::Published;
+use super::cards::{LastMatch, Published};
 use super::executor::{self, Paper, PlannedOrder, StepJob, StepReport};
 use super::ledger::{self, Ledger};
 use super::opening::{self, IntentDraft, Markets, Opening, OpeningKind, OpeningRequest};
 use super::record::{Contract, Extras, HeldHedge, HeldLegs, KeptMessage, LastMessage, OpenTrade, Prepared, RunRecord};
 use super::settings::RunSettings;
 use super::store::{self, DecisionRow, EventRow, IntentRow, RecordRow, Snapshots, Switch};
+use super::trades;
 use super::words;
 use super::{Command, MessageFacts, RunsDeps};
 use crate::accounts::words::rupees;
@@ -181,6 +183,9 @@ pub(super) struct Service {
     /// Each account's paper period in use (rule E9).
     pub periods: HashMap<Uuid, Period>,
     pub ledger: Ledger,
+    /// Each run's fills grouped into trades (brief ALG-8b E1, E2), kept with the ledger: the run card's open trade
+    /// counts only its own units (F1).
+    pub trades: HashMap<Uuid, RunTrades>,
     pub switch: Switch,
     pub snapshots: HashMap<Uuid, Snapshots>,
     /// The day `snapshots` was read for: "last close" means the newest snapshot before it.
@@ -193,6 +198,8 @@ pub(super) struct Service {
     pub market: MarketNow,
     /// The minute whose match is done (rule G2).
     pub matched_minute: Option<Timestamp>,
+    /// The last match of the runs' records with the ledger, at start-up or a minute (Positions' "Last match").
+    pub last_match: Option<LastMatch>,
     /// The trading day whose close (15:30 snapshot and settlement) is done.
     pub closed_day: Option<jiff::civil::Date>,
     held_sent: Option<(BTreeSet<InstrumentRef>, u32)>,
@@ -220,8 +227,12 @@ impl Service {
             calendar: Arc::clone(&deps.calendar),
             clock: Arc::clone(&deps.clock),
         };
-        let paper =
-            Paper { pool: deps.pool.clone(), clock: Arc::clone(&deps.clock), prices: deps.market_data.shared_prices() };
+        let paper = Paper {
+            pool: deps.pool.clone(),
+            clock: Arc::clone(&deps.clock),
+            prices: deps.market_data.shared_prices(),
+            bus: deps.bus.clone(),
+        };
         let mut service = Self {
             market: MarketNow { list: None, connected: false, data_down: true },
             deps,
@@ -231,6 +242,7 @@ impl Service {
             runs: Vec::new(),
             periods: HashMap::new(),
             ledger: Ledger::default(),
+            trades: HashMap::new(),
             switch: Switch::default(),
             snapshots: HashMap::new(),
             snapshots_day: jiff::civil::Date::default(),
@@ -240,6 +252,7 @@ impl Service {
             paper,
             next_preparation: 0,
             matched_minute: None,
+            last_match: None,
             closed_day: None,
             held_sent: None,
             changed: true,
@@ -317,6 +330,9 @@ impl Service {
         let run_ids: Vec<Uuid> = self.runs.iter().map(Entry::run_id).collect();
         let fills = paper::read_fills(&pool, paper::FillFilter::Runs(&run_ids)).await?;
         self.ledger = Ledger::from_fills(&fills);
+        let roles = trades::read_roles(&pool, &run_ids).await?;
+        let marks = trades::read_marks(&pool, &run_ids).await?;
+        self.trades = trades::replay(&fills, &roles, &marks).trades;
         tracing::info!(event = "run.loaded", runs = self.runs.len(), fills = fills.len(), "Strategy runs read");
         Ok(())
     }
@@ -877,6 +893,10 @@ impl Service {
             entry.op_started = None;
             if run.legs() == Legs::None {
                 extras.trade = None;
+                // A roll whose new legs never came ends its trade at its last fill (brief ALG-8b E1).
+                if let Some(run_trades) = self.trades.get_mut(&entry.settings.run_id) {
+                    run_trades.finish_unfinished_roll();
+                }
             }
         }
         let stopped_now = !was_stopped && matches!(run.status(), RunStatus::Stopped(_));
@@ -979,6 +999,11 @@ impl Service {
             tx.commit().await
         }
         .await;
+        // The trade grouping's marks (a square-off's reason, a position taken) change what the records screens show.
+        if result.is_ok() && event.is_some_and(|event| matches!(event.event, "run.squaring_off" | "run.position_taken"))
+        {
+            self.deps.bus.publish(EngineEvent::Records);
+        }
         let entry = &mut self.runs[index];
         match result {
             Ok(()) => entry.dirty = false,
@@ -1085,6 +1110,7 @@ impl Service {
         tracing::info!(event = "order.intent", run_id = %row.run_id, decision_id = row.decision_id, intent_id = %row.intent_id, outcome = row.outcome, step = row.step, "Order intent");
         match result {
             Ok(()) => {
+                self.deps.bus.publish(EngineEvent::Records);
                 self.send_decision_again(row.decision_id);
                 true
             }
@@ -1346,18 +1372,26 @@ impl Service {
             return;
         };
         self.runs[index].stepping = false;
+        // The fills belong to the operation under way, before the report changes it (brief ALG-8b E1, E2).
+        let role = trades::live_role(report.step, self.runs[index].record.run.operation());
+        let run_trades = self.trades.entry(report.run_id).or_default();
         for fill in &report.fills {
             self.ledger.apply(fill);
+            run_trades.apply(&trades::trade_fill(fill, role));
         }
         let now = self.now();
         let moment = self.moment();
         let decision_id = self.runs[index].extras().decision_id;
         let trace_id = self.runs[index].extras().trace_id.unwrap_or_else(Uuid::new_v4);
+        // Spot when the step's fills came in: Trade history's entry and exit spot and the roll log's (brief ALG-8b E4,
+        // E7).
+        let spot = self.spot_of(index);
         let details = json!({
             "step": report.step.as_str(),
             "orders_sent": report.orders_sent,
             "fills": fills_summary(&report.fills, &self.runs[index].settings.instrument.name),
             "detail": report.failure_detail,
+            "spot": spot,
         });
         let why = Why::new(decision_id, trace_id).with(details);
         if self.runs[index].record.run.current_step() != Some(report.step) {
@@ -1366,9 +1400,7 @@ impl Service {
             return;
         }
         let Some(leftover) = report.failed else {
-            let spot = self.spot_of(index);
-            let booked = self.ledger.booked_of_run(report.run_id);
-            let filled = self.record_fill(index, report.step, now, spot, booked);
+            let filled = self.record_fill(index, report.step, now, spot);
             let gate = self.switch.gate;
             let entry = &self.runs[index];
             let t = entry.record.run.on_step_filled(filled, &moment, &entry.settings.hedge, gate);
@@ -1389,14 +1421,7 @@ impl Service {
     }
 
     /// What a filled step changes in the record beside the rules' state (rules E2, E3, E8).
-    fn record_fill(
-        &mut self,
-        index: usize,
-        step: Step,
-        now: Timestamp,
-        spot: Option<Decimal>,
-        booked: Decimal,
-    ) -> domain::run::Filled {
+    fn record_fill(&mut self, index: usize, step: Step, now: Timestamp, spot: Option<Decimal>) -> domain::run::Filled {
         use domain::run::Filled;
         let operation = self.runs[index].record.run.operation();
         let extras = &mut self.runs[index].record.extras;
@@ -1412,12 +1437,8 @@ impl Service {
                 }
                 let is_new_trade = !matches!(operation, Some(Operation::Roll(_))) || extras.trade.is_none();
                 if is_new_trade {
-                    extras.trade = Some(OpenTrade {
-                        direction: direction.as_str().to_owned(),
-                        entered_at: now,
-                        entry_spot: spot,
-                        booked_before: booked,
-                    });
+                    extras.trade =
+                        Some(OpenTrade { direction: direction.as_str().to_owned(), entered_at: now, entry_spot: spot });
                 }
                 Filled::LegsOpened { expiry: expiry.unwrap_or_else(|| crate::accounts::words::ist_date(now)) }
             }
@@ -1545,6 +1566,7 @@ impl Service {
                 || current.schedule != next.schedule
                 || current.switch != next.switch
                 || current.market_open != next.market_open
+                || current.last_match != next.last_match
         };
         if differs || self.changed {
             self.changed = false;

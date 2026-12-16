@@ -20,6 +20,7 @@ use super::opening::{OpeningKind, PRICE_WAIT};
 use super::record::{Contract, Prepared, parse_direction};
 use super::service::{Entry, Service, Trigger};
 use super::settings::minute_text;
+use super::store::MatchRow;
 use super::words;
 use crate::accounts::AccountState;
 use crate::brokers::paper::Line;
@@ -39,6 +40,34 @@ pub struct Published {
     /// first, D9).
     pub schedule: Vec<ScheduledAction>,
     pub market_open: bool,
+    /// The last match of the runs' records with the paper ledger, at start-up or each minute (rules G1, G2;
+    /// Positions' "Last match", brief ALG-8b B5). The runs it found not matched need attention.
+    pub last_match: Option<LastMatch>,
+}
+
+/// One match of the runs' records with the paper ledger that checked at least one run (rules G1, G2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LastMatch {
+    pub at: Timestamp,
+    /// `start_up` or `minute`.
+    pub kind: &'static str,
+    /// The runs whose record and ledger lines agreed.
+    pub matched: Vec<Uuid>,
+    /// The runs they did not agree for (or that had orders out at start-up): each needs attention.
+    pub not_matched: Vec<Uuid>,
+}
+
+impl LastMatch {
+    pub(super) fn of(rows: &[MatchRow]) -> Option<Self> {
+        let first = rows.first()?;
+        let (matched, not_matched): (Vec<&MatchRow>, Vec<&MatchRow>) = rows.iter().partition(|row| row.matched);
+        Some(Self {
+            at: first.at,
+            kind: first.kind,
+            matched: matched.iter().map(|row| row.run_id).collect(),
+            not_matched: not_matched.iter().map(|row| row.run_id).collect(),
+        })
+    }
 }
 
 /// One run (rule I1).
@@ -185,6 +214,8 @@ pub struct MoneyView {
     /// The open trade (E2): `None` without a trade, or while unknown.
     pub trade: Option<Decimal>,
     pub has_trade: bool,
+    /// The run's number of the trade (brief ALG-8b E1: each run numbers its trades 1, 2, 3).
+    pub trade_number: Option<u32>,
     pub trade_direction: Option<String>,
     pub trade_entered_at: Option<Timestamp>,
     /// Spot when the trade's legs were filled (rule E3), shown with the time it was entered.
@@ -218,9 +249,18 @@ pub struct PositionLine {
     /// `None` while its orders wait for their fill.
     pub average_price: Option<Decimal>,
     pub last_price: Option<Decimal>,
+    /// With no live price (Market Data down): the last price seen and the exchange time of that update, shown dimmed
+    /// next to an unknown P&L (brief ALG-8b B2, K-39).
+    pub seen_price: Option<Decimal>,
+    pub seen_at: Option<Timestamp>,
     pub pnl: Option<Decimal>,
+    /// The run's trade these units belong to (brief ALG-8b E1), such as last night's hedge still held by the trade
+    /// that ended at the 09:15 open (B4); `None` for an order still waiting for its fill.
+    pub trade: Option<u32>,
     /// An order of the opening under way that has not filled yet (addendum F.7).
     pub waiting: bool,
+    /// The run needs attention and its record says it holds this, but the paper ledger does not (brief ALG-8b B5).
+    pub missing: bool,
 }
 
 /// A timed action still to come (rule D9).
@@ -299,6 +339,7 @@ impl Service {
             ledgers: self.ledger_cards(),
             schedule,
             market_open: moment.is_market_open(),
+            last_match: self.last_match.clone(),
         }
     }
 
@@ -432,10 +473,12 @@ impl Service {
             }
         };
         let instrument = &entry.settings.instrument.name;
+        let run_trades = self.trades.get(&run_id);
         let mut rows: Vec<PositionLine> = lines
             .iter()
             .map(|line| {
                 let last_price = ledger::last_price(line, prices, self.market.data_down);
+                let seen = if last_price.is_none() { ledger::last_seen(line, prices) } else { None };
                 let side = if line.units > 0 { OrderSide::Buy } else { OrderSide::Sell };
                 let units = u32::try_from(line.units.unsigned_abs()).unwrap_or(u32::MAX);
                 PositionLine {
@@ -450,8 +493,12 @@ impl Service {
                     units,
                     average_price: Some(line.average_price),
                     last_price,
+                    seen_price: seen.map(|(price, _)| price),
+                    seen_at: seen.and_then(|(_, at)| at),
                     pnl: last_price.map(|last| line_profit_loss(side, units, line.average_price, last)),
+                    trade: run_trades.and_then(|run_trades| run_trades.holder(line.instrument_id)),
                     waiting: false,
+                    missing: false,
                 }
             })
             .collect();
@@ -472,16 +519,53 @@ impl Service {
                         units,
                         average_price: None,
                         last_price: None,
+                        seen_price: None,
+                        seen_at: None,
                         pnl: None,
+                        trade: None,
                         waiting: true,
+                        missing: false,
                     });
                 }
             }
         }
+        // Brief ALG-8b B5: a run that needs attention has nothing waiting; what its record says it holds and the paper
+        // ledger does not is listed as missing.
+        if entry.record.run.attention().is_some() {
+            for row in rows.iter_mut().filter(|row| row.waiting) {
+                row.waiting = false;
+                row.missing = true;
+            }
+            for (contract, side, lots, units, kind) in record_contracts(entry) {
+                if !rows.iter().any(|row| row.instrument_id == contract.instrument_id) {
+                    rows.push(PositionLine {
+                        kind,
+                        contract: contract.short_name(instrument),
+                        instrument_id: contract.instrument_id,
+                        expiry: contract.expiry,
+                        strike: contract.strike,
+                        option: contract.option_type().as_str(),
+                        side: side_name(side),
+                        lots: Some(lots),
+                        units,
+                        average_price: None,
+                        last_price: None,
+                        seen_price: None,
+                        seen_at: None,
+                        pnl: None,
+                        trade: None,
+                        waiting: false,
+                        missing: true,
+                    });
+                }
+            }
+        }
+        // Call leg, put leg, hedge (brief ALG-8b B1), then lines the record does not name.
         let rank = |kind: &str| match kind {
-            "call_leg" | "put_leg" => 0,
-            "hedge" => 1,
-            _ => 2,
+            "call_leg" => 0,
+            "put_leg" => 1,
+            "hedge" => 2,
+            _ => 3,
         };
         rows.sort_by_key(|row| rank(row.kind));
         (rows, open)
@@ -501,6 +585,18 @@ impl Service {
         };
         let since_start = open_known.map(|open| booked + open);
         let trade = extras.trade.as_ref();
+        // F1 (brief ALG-8b E2): the trade's own fills and units only, so last night's hedge sold at 09:16 after a change
+        // at the open stays with the trade it was bought for. While a reverse is under way, or after a settlement at
+        // expiry, the card's trade is the run's newest one, which has just ended.
+        let prices = self.deps.market_data.prices();
+        let data_down = self.market.data_down;
+        let price_of = |instrument_id: u64| {
+            self.ledger.open_line(run_id, instrument_id).and_then(|line| ledger::last_price(line, prices, data_down))
+        };
+        let newest = self.trades.get(&run_id).and_then(|run_trades| Some((run_trades, run_trades.trades().last()?)));
+        let trade_profit_loss = newest.and_then(|(run_trades, newest)| {
+            run_trades.profit_loss(usize::try_from(newest.number).ok()?.checked_sub(1)?, price_of)
+        });
         let trade_direction = trade.and_then(|trade| parse_direction(&trade.direction));
         let points = match (trade.and_then(|trade| trade.entry_spot), trade_direction, self.spot_of_entry(entry)) {
             (Some(entry_spot), Some(direction), Some(spot_now)) => {
@@ -517,8 +613,9 @@ impl Service {
             since_start,
             booked,
             open: open_known,
-            trade: trade.and_then(|trade| open_known.map(|open| booked - trade.booked_before + open)),
+            trade: trade.and(trade_profit_loss),
             has_trade: trade.is_some(),
+            trade_number: trade.and(newest.map(|(_, newest)| newest.number)),
             trade_direction: trade.map(|trade| trade.direction.clone()),
             trade_entered_at: trade.map(|trade| trade.entered_at),
             trade_entry_spot: trade.and_then(|trade| trade.entry_spot),
@@ -899,6 +996,24 @@ fn pending_contracts(entry: &Entry) -> Vec<(&Contract, OrderSide, u32, u32, &'st
         }
     }
     pending
+}
+
+/// What the run's record says it holds: its legs, on the sides of their direction, and its hedge (bought).
+fn record_contracts(entry: &Entry) -> Vec<(&Contract, OrderSide, u32, u32, &'static str)> {
+    let extras = entry.extras();
+    let mut held = Vec::new();
+    if let (Some(legs), Some(direction)) = (&extras.legs, entry.record.run.legs().direction()) {
+        let (call_side, put_side) = match direction {
+            Direction::Long => (OrderSide::Buy, OrderSide::Sell),
+            Direction::Short => (OrderSide::Sell, OrderSide::Buy),
+        };
+        held.push((&legs.call, call_side, legs.lots, legs.units, "call_leg"));
+        held.push((&legs.put, put_side, legs.lots, legs.units, "put_leg"));
+    }
+    if let Some(hedge) = &extras.hedge {
+        held.push((&hedge.contract, OrderSide::Buy, hedge.lots, hedge.units, "hedge"));
+    }
+    held
 }
 
 fn legs_name(extras: &super::record::Extras, instrument: &str) -> String {

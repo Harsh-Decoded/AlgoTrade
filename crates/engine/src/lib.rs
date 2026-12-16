@@ -15,6 +15,7 @@ pub mod instruments;
 pub mod market_data;
 pub mod platform;
 pub mod problem;
+pub mod reporting;
 pub mod runs;
 pub mod signals;
 pub mod strategies;

@@ -21,3 +21,30 @@ prices, then rolled at the next message; margin short; rolls stopped); No finish
 account CLIENT-04 on paper. All data in it is fake (the runs and story of the approved 8a previews:
 eight finished trades and two open ones; every figure is worked out from the prices shown and ties
 to the 8a previews' figures).
+
+BUILT SCREEN COMPARED WITH THIS PREVIEW
+Part 8b (2026-12-16) built every state of this preview.
+Compared at 1366 x 768 and 1920 x 1080 with a debug build of the app on a throwaway database,
+the in-memory key store and the pretend XTS, the app's clock moved to Tue 15 Dec 2026 from 11:05
+IST (an expiry day), client account CLIENT-04 on paper, the strategies' messages sent to the
+app's own receiver (screenshots and preview-above-built pairs with the ALG-8b report). The
+figures, times and decision numbers are the pretend XTS's and the screenshot run's; the runs
+started that morning, so their legs are on 22 Dec (on an expiry day new trades take the next
+expiry).
+States reached the real way: No finished trade yet (before any trade ended); Finished trades
+(three trades of two runs, with the total line tied to the paper ledger); One run picked (its
+card marked, the total line the run's own); A trade opened (its entry and exit with what each
+leg booked); the Roll log tab (empty: no run held an expiring contract that day); Database down.
+Not shot, and checked by tests instead: roll log rows and their outcomes (paper day
+sample_expiry_week_... in crates/engine/tests/paper_days.rs, TradeHistoryView.test.tsx "the roll
+log: ..." and "the roll log's other outcomes ..."), a trade with hedges and a roll in its detail
+(paper day sample_expiry_week_..., historyWords.test.ts), an entry that never held and lines of no
+trade (TradeHistoryView, crates/domain/src/trades.rs e3_...), a total that does not add up, and
+Loading. They match the preview, with these differences (K-41):
+- Text a little larger than the preview's 13 px, so rows are a little taller (as K-31).
+- The run, side, result and date pickers are the design system's select, grey-filled.
+- An opened trade's row is grey (the design system's expanded row; preview: blue).
+- Shorter words: "Max loss" (preview "Max loss reached (₹1,00,000)"); "Reversed to Short"
+  without "at the open"; a roll's "Rolled" line without the time held; a hedge line without
+  "about 3% below spot"; the entry line without its candle.
+- With a side or result filter the total line is hidden (it is about every trade).

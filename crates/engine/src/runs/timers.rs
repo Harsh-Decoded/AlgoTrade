@@ -11,6 +11,7 @@ use domain::paper::intrinsic_value;
 use domain::risk::{MaxLossCheck, OpenProfitLoss, check_max_loss};
 use domain::run::{Attention, Legs, Operation, RunEvent, RunStatus, Step};
 use domain::side::Direction;
+use domain::trades::FillRole;
 use domain::watch::{SignalWatch, check_signals};
 use jiff::Timestamp;
 use jiff::civil::Date;
@@ -18,11 +19,14 @@ use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use super::cards::LastMatch;
 use super::ledger;
 use super::record::Extras;
 use super::service::{Service, Trigger, Why};
 use super::store::{self, DecisionRow, MatchRow};
+use super::trades;
 use crate::brokers::paper::{self, Fill, FillFilter, Line};
+use crate::events::EngineEvent;
 
 impl Service {
     /// Every second (PICK 16).
@@ -385,6 +389,7 @@ impl Service {
             rows.push(row);
         }
         self.write_match_rows(&rows).await;
+        self.last_match = LastMatch::of(&rows);
         tracing::info!(event = "match.done", runs = rows.len(), mismatches = mismatched.len(), trace_id = %trace_id.simple(), "Minute match with the paper ledger");
         for (index, detail) in mismatched {
             self.cannot_tell(index, Attention::RecordNotMatched, "match", detail).await;
@@ -440,6 +445,9 @@ impl Service {
             rows.push(row);
         }
         self.write_match_rows(&rows).await;
+        if !rows.is_empty() {
+            self.last_match = LastMatch::of(&rows);
+        }
         tracing::info!(
             event = "match.done",
             kind = "start_up",
@@ -544,9 +552,12 @@ impl Service {
             tracing::error!(event = "paper.settlement_not_written", run_id = %run_id, error = %e, "Could not write the expiry settlement");
             return;
         }
+        self.deps.bus.publish(EngineEvent::Records);
         let mut settled = Vec::new();
+        let run_trades = self.trades.entry(run_id).or_default();
         for fill in &fills {
             self.ledger.apply(fill);
+            run_trades.apply(&trades::trade_fill(fill, FillRole::Settles));
             tracing::warn!(event = "paper.settled_at_expiry", run_id = %run_id, symbol = %fill.symbol, units = fill.units, price = %fill.price, spot = %spot, "Settled at expiry");
             settled.push(
                 json!({ "symbol": fill.symbol, "side": fill.side.as_str(), "units": fill.units, "price": fill.price }),

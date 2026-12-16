@@ -1,5 +1,5 @@
 PROJECT CONTEXT: ALGOTRADE APP
-Updated: 2026-12-15
+Updated: 2026-12-16
 
 WHAT IT IS
 A desktop app that receives each strategy's current side (Long/Short/Flat) from
@@ -54,9 +54,13 @@ seconds, then opens nothing, alerts, and the next message tries again). Part 8a 
 2026-12-15 (committed on the owner's word): strategy runs on paper (paper orders fill in a paper
 ledger per client account; the broker session is used only for the margin calculator; the runs
 service is crates/engine/src/runs/, rules list section Q), Running strategies (Ctrl+8), New
-strategy run (Ctrl+9), Paper trading, the Dashboard's cards, Stop new orders and the tray. 8b
-(records) and 8c (Logs and alerts, Settings) come back with their previews first; live trading
-has its own brief later.
+strategy run (Ctrl+9), Paper trading, the Dashboard's cards, Stop new orders and the tray. Part
+8b brief and three previews approved 2026-12-16 (decision 0032); built 2026-12-16 (committed on
+the owner's word): the records, read-only, worked out from what the runs store (no new table):
+Positions, Orders, Trades and Trade history with the roll log (crates/domain/src/trades.rs groups
+a run's fills into trades; crates/engine/src/reporting/; rules list section R); it also fixes the
+run card's open trade (brief F1, K-38). 8c (Logs and alerts, Settings) comes back with its
+previews first; live trading has its own brief later.
 
 STACK (decisions 0005-0008, 0019)
 Rust engine (stable 1.100.x, edition 2024) in a Tauri 2 desktop shell; UI Vite + React 19

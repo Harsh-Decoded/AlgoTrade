@@ -179,6 +179,16 @@ impl Engine {
         &self.inner.runs
     }
 
+    /// The records screens' reads: Orders, Trades, Trade history and the roll log (brief ALG-8b).
+    pub fn reporting(&self) -> crate::reporting::Reporting {
+        crate::reporting::Reporting::new(
+            self.inner.pool.clone(),
+            Arc::clone(&self.inner.clock),
+            Arc::clone(&self.inner.calendar),
+            self.inner.runs.clone(),
+        )
+    }
+
     /// The time on the engine's clock.
     pub fn now(&self) -> jiff::Timestamp {
         self.inner.clock.now()

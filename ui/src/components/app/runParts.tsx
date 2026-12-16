@@ -2,6 +2,8 @@
 // a signed amount of P&L in its colour, or "unknown" when it is not known (rule E6); the side as the plan writes it; and
 // the side of a contract. Colour is never the only sign: P&L carries its sign, sides their words (standard 17.7).
 import { signedRupees, sideTitle } from './runWords'
+import { fmtPrice, fmtTime } from '@/lib/format'
+import type { PositionLine } from '@/lib/engine/types'
 import { cn } from '@/lib/utils'
 
 /** A signed amount in its colour; "unknown" in words when it is not known (rule E6). */
@@ -20,4 +22,15 @@ export function SideText({ side, className }: { side: string | null; className?:
 /** "Bought" in green, "Sold" in red: the side of a contract. */
 export function OrderSide({ side }: { side: 'bought' | 'sold' }) {
   return <span className={side === 'bought' ? 'text-success' : 'text-destructive'}>{side === 'bought' ? 'Bought' : 'Sold'}</span>
+}
+
+/**
+ * A line's LTP: the live price, or with none (Market Data down) the last price seen with that tick's time, dimmed
+ * (brief ALG-8b B2, known issue K-39); a dash when it has never had one.
+ */
+export function LastPrice({ line }: { line: Pick<PositionLine, 'last_price' | 'seen_price' | 'seen_at'> }) {
+  if (line.last_price !== null) return <>{fmtPrice(line.last_price)}</>
+  if (line.seen_price === null) return <>—</>
+  const at = line.seen_at === null ? 'last seen' : fmtTime(line.seen_at)
+  return <span className="text-muted-foreground" title="Last seen: Market Data has no live price now">{`${fmtPrice(line.seen_price)} · ${at}`}</span>
 }

@@ -93,6 +93,7 @@ export type EngineEvent =
   | { kind: 'strategies' }
   | { kind: 'alert_address'; status: AlertAddressStatus }
   | { kind: 'runs'; runs: RunsPublished }
+  | { kind: 'records' }
   | BrokerReadEvent
 
 /** An in-app alert's button: its words and the app page it opens ("/strategies?strategy=…&add_alert=NIFTY"). */
@@ -930,7 +931,12 @@ export type RunsPublished = {
   /** every run's timed actions still to come, soonest first (the status bar shows the first) */
   schedule: ScheduledAction[]
   market_open: boolean
+  /** the last match of the runs' records with the paper ledger, at start-up or each minute (brief ALG-8b B5) */
+  last_match: LastMatch | null
 }
+
+/** One match of the runs' records with the paper ledger (rules G1, G2); each run it did not match needs attention. */
+export type LastMatch = { at: string; kind: 'start_up' | 'minute'; matched: string[]; not_matched: string[] }
 
 export type RunStatus = 'following' | 'paused' | 'stopped'
 export type LightToneWord = 'ok' | 'warn' | 'error' | 'off'
@@ -1026,6 +1032,8 @@ export type MoneyView = {
   open: DecimalText | null
   trade: DecimalText | null
   has_trade: boolean
+  /** the run's number of its open trade (brief ALG-8b E1) */
+  trade_number: number | null
   trade_direction: string | null
   trade_entered_at: string | null
   /** spot when the trade's legs were filled (rule E3) */
@@ -1053,9 +1061,16 @@ export type PositionLine = {
   /** `null` while its orders wait for their fill */
   average_price: DecimalText | null
   last_price: DecimalText | null
+  /** with no live price (Market Data down): the last price seen and that tick's time (brief ALG-8b B2, K-39) */
+  seen_price: DecimalText | null
+  seen_at: string | null
   pnl: DecimalText | null
+  /** the run's trade these units belong to (brief ALG-8b B4); `null` for an order waiting for its fill */
+  trade: number | null
   /** an order of the opening under way that has not filled yet (addendum F.7) */
   waiting: boolean
+  /** the run needs attention and its record says it holds this, but the paper ledger does not (brief ALG-8b B5) */
+  missing: boolean
 }
 
 /** A timed action still to come (rule D9). */
@@ -1184,4 +1199,350 @@ export type FillRow = {
   /** `ask`, `bid` or `expiry` */
   from: string
   decision_id: number
+}
+
+// The records screens (brief ALG-8b; decision 0032): Orders, Trades, Trade history and its roll log, read from what the
+// strategy runs store. Positions comes from the runs' cards (RunsPublished).
+
+/** A list's sort (rule A4): its time by default, newest first. */
+export type SortBy = 'time' | 'run' | 'latency' | 'price' | 'entry' | 'pnl' | 'points'
+
+/** Orders and Trades: one IST trading day of one client account (rules C5, D4). */
+export type DayQuery = {
+  accountId: string
+  /** today (IST) when left out */
+  day?: Day
+  runId?: string
+  /** only one decision's rows (rule A6) */
+  decisionId?: number
+  /** Orders only */
+  status?: 'open' | 'filled' | 'not_filled' | 'cancelled'
+  page?: number
+  sort?: SortBy
+  ascending?: boolean
+}
+
+/** Trade history and the roll log: a date range of one client account (rule E5). */
+export type HistoryQuery = {
+  accountId: string
+  /** the paper period's first day when left out */
+  from?: Day
+  /** today (IST) when left out */
+  to?: Day
+  runId?: string
+  side?: 'long' | 'short'
+  result?: 'profit' | 'loss'
+  page?: number
+  sort?: SortBy
+  ascending?: boolean
+}
+
+/** A run of the account, for the run filter. */
+export type RunName = { run_id: string; run_number: number; label: string; instrument: string; stopped: boolean }
+
+export type OrdersPage = {
+  account_id: string
+  day: Day
+  runs: RunName[]
+  summary: OrdersSummary
+  /** the openings that sent no order (rule C4), newest first */
+  sent_nothing: NotSent[]
+  /** the decision picked (rule A6), when one is */
+  decision: DecisionView | null
+  rows: PaperOrderRow[]
+  /** the rows the filters match, on every page */
+  total: number
+  page: number
+  page_rows: number
+}
+
+export type OrdersSummary = {
+  orders: number
+  filled: number
+  open: number
+  not_filled: number
+  cancelled: number
+  sent_nothing: number
+  within_target: number
+  slowest: { run_id: string; decision_id: number; latency_us: number; why: string | null } | null
+}
+
+export type OrderStatus = 'filled' | 'open' | 'not_filled' | 'cancelled'
+
+/** One paper order of a run (rule C1): one row per child order. */
+export type PaperOrderRow = {
+  order_id: string
+  sent_at: string
+  run_id: string
+  run_label: string
+  decision_id: number
+  /** the run's trade it belongs to (rule E1) */
+  trade: number | null
+  /** such as "Reverse to Short: close the Long" */
+  what_for: string
+  contract: string
+  side: 'buy' | 'sell'
+  lots: number
+  units: number
+  child: number
+  children: number
+  /** 2 for the order sent again after its fill check (rule C8) */
+  attempt: number
+  status: OrderStatus
+  filled_at: string | null
+  /** the best ask (a buy) or best bid (a sell) it filled at */
+  price: DecimalText | null
+  /** how long it waited for a price on its side, in milliseconds */
+  waited_ms: number | null
+  /** an open order's fill check */
+  check_at: string | null
+  cancelled_at: string | null
+  /** from the message or timer to sending (rule C10) */
+  latency_us: number
+  /** above the target, why, when the records know (rule C3) */
+  latency_why: string | null
+}
+
+export type NotSent = {
+  at: string
+  run_id: string
+  run_label: string
+  decision_id: number
+  what_for: string
+  /** `not_placed`, `margin_short` or `margin_not_checked` */
+  outcome: string
+  margin_required: DecimalText | null
+  margin_available: DecimalText | null
+  margin_freed: DecimalText | null
+  missing: DecimalText | null
+  detail: string | null
+}
+
+export type DecisionView = {
+  decision_id: number
+  run_id: string
+  run_label: string
+  /** `message`, `timer`, `owner`, ... */
+  trigger: string
+  decided_at: string
+  /** such as "Reverse to Short" */
+  what: string
+  /** how long its opening took to price (fresh prices and the margin check), in milliseconds */
+  prepared_ms: number | null
+  strike: DecimalText | null
+  expiry: Day | null
+  call_price: DecimalText | null
+  put_price: DecimalText | null
+  difference: DecimalText | null
+  margin_required: DecimalText | null
+  margin_available: DecimalText | null
+  margin_freed: DecimalText | null
+  orders: number
+  filled: number
+}
+
+export type TradesPage = {
+  account_id: string
+  day: Day
+  runs: RunName[]
+  summary: { fills: number; matched: number; settlements: number; orders_without_fill: number }
+  rows: TradeFillRow[]
+  total: number
+  page: number
+  page_rows: number
+}
+
+/** A fill's side; at expiry a sold line is bought back and a bought line sold at intrinsic value (rule D2). */
+export type FillSide = 'bought' | 'sold' | 'settled_bought' | 'settled_sold'
+
+export type TradeFillRow = {
+  fill_id: string
+  filled_at: string
+  run_id: string
+  run_label: string
+  decision_id: number
+  trade: number | null
+  contract: string
+  side: FillSide
+  lots: number | null
+  units: number
+  price: DecimalText
+  quote: 'ask' | 'bid' | 'expiry'
+  /** the exchange time of the quote it used */
+  quote_at: string | null
+  /** a settlement's spot */
+  spot: DecimalText | null
+  order_id: string | null
+  sent_at: string | null
+  child: number | null
+  children: number | null
+  attempt: number | null
+  /** from sending to the fill, in milliseconds */
+  after_sending_ms: number | null
+}
+
+export type TradeHistory = {
+  account_id: string
+  /** the paper period in use */
+  period: { number: number; started_at: string } | null
+  from: Day
+  to: Day
+  runs: RunName[]
+  /** one card per run, in the order of Running strategies (rule E5) */
+  results: RunResult[]
+  summary: HistorySummary
+  /** every booked rupee in exactly one trade (rule E2), when the range is the whole paper period; the picked run's own */
+  tie: { finished: DecimalText; inside_open: DecimalText; outside: DecimalText; ledger: DecimalText; since: string } | null
+  rows: TradeRow[]
+  /** lines squared off by Check positions that belonged to no trade (rule E3) */
+  outside: OutsideRow[]
+  total: number
+  page: number
+  page_rows: number
+}
+
+export type RunResult = {
+  run_id: string
+  run_label: string
+  finished: number
+  won: number
+  lost: number
+  pnl: DecimalText
+  open_trade: number | null
+  open_direction: string | null
+  /** its P&L now; `null` while unknown */
+  open_pnl: DecimalText | null
+  has_open_trade: boolean
+  /** what the run is doing now, such as "Paused · margin short" */
+  now_words: string
+  status: RunStatus
+  stopped_at: string | null
+}
+
+export type HistorySummary = {
+  trades: number
+  won: number
+  lost: number
+  pnl: DecimalText
+  average: DecimalText | null
+  best: DecimalText | null
+  worst: DecimalText | null
+}
+
+export type TradeRow = {
+  run_id: string
+  run_label: string
+  number: number
+  direction: 'long' | 'short'
+  /** `entry`, `reverse` or `position_taken` */
+  opened_by: string
+  entry_decision: number
+  entered_at: string
+  entry_spot: DecimalText | null
+  exited_at: string
+  exit_spot: DecimalText | null
+  exit_decision: number
+  exit_reason: string
+  exit_words: string
+  /** max loss stopped the run (rule E4) */
+  run_stopped: boolean
+  lasted: { hours: number | null; minutes: number | null; trading_days: number | null }
+  rolls: number
+  hedges: number
+  hedges_pnl: DecimalText
+  points: DecimalText | null
+  pnl: DecimalText
+  /** its hedge is still held after it ended: its P&L is so far */
+  hedge_still_held: boolean
+}
+
+export type OutsideRow = { run_id: string; run_label: string; at: string; decision_id: number; kind: 'leftovers' | 'settlement'; pnl: DecimalText }
+
+export type TradeDetail = {
+  trade: {
+    run_id: string
+    run_label: string
+    number: number
+    direction: 'long' | 'short'
+    opened_by: string
+    entered_at: string
+    entry_spot: DecimalText | null
+    exited_at: string | null
+    exit_spot: DecimalText | null
+    exit_words: string | null
+    booked: DecimalText
+    hedges_pnl: DecimalText
+  }
+  steps: TradeStep[]
+}
+
+export type TradeStep = {
+  kind: 'entry' | 'taken' | 'roll' | 'hedge' | 'exit' | 'other'
+  /** hedges are numbered 1, 2, 3 in the trade */
+  number: number | null
+  decisions: number[]
+  at: string
+  until: string
+  legs: TradeLeg[]
+  spot: DecimalText | null
+  /** an opening's margin (rule E6) */
+  margin: DecimalText | null
+  booked: DecimalText
+}
+
+export type TradeLeg = {
+  contract: string
+  side: FillSide
+  lots: number | null
+  order_lots: number[]
+  units: number
+  price: DecimalText
+  quote: 'ask' | 'bid' | 'expiry'
+  booked: DecimalText
+  decision_id: number
+  /** it squares off a line the trade held: a buy here buys back */
+  closes: boolean
+}
+
+export type RollLog = { account_id: string; from: Day; to: Day; runs: RunName[]; rows: RollRow[]; total: number; page: number; page_rows: number }
+
+export type RollOutcome =
+  | 'rolled'
+  | 'rolled_at_next_message'
+  | 'not_rolled_no_prices'
+  | 'not_rolled_margin_short'
+  | 'not_rolled_margin_not_checked'
+  | 'squared_off_rolls_stopped'
+  | 'not_completed'
+  | 'under_way'
+
+export type RollRow = {
+  decision_id: number
+  at: string
+  run_id: string
+  run_label: string
+  trade: number | null
+  direction: 'long' | 'short' | null
+  from: RollSide | null
+  to: RollSide | null
+  lots: number | null
+  units: number | null
+  spot: DecimalText | null
+  /** what made the decision: `timer` at the roll time, `message` at the run's next message */
+  trigger: string | null
+  outcome: RollOutcome
+  detail: string | null
+  missing: DecimalText | null
+}
+
+export type RollSide = {
+  expiry: Day
+  strike: DecimalText
+  call_price: DecimalText | null
+  put_price: DecimalText | null
+  /** what the closed legs booked (from) */
+  booked: DecimalText | null
+  chosen_call: DecimalText | null
+  chosen_put: DecimalText | null
+  difference: DecimalText | null
 }

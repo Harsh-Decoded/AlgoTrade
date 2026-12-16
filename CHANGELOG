@@ -176,6 +176,26 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
     stopped. Linux needs libayatana-appindicator3 for the icon.
   - The pretend XTS answers the broker's margin calculator (made-up figures, or short,
     refused, late or failing on request).
+- The records of the paper runs (ALG-8 part 8b, decision 0032), for the client account picked
+  in the header; these screens only read: nothing on them sends, changes or cancels an order.
+  Docs: rules section R.
+  - Positions (Trading): the paper ledger's open legs and hedges grouped by run, with LTP and P&L
+    on every tick, a leg waiting for its fill, last night's hedge with its trade, what a run that
+    needs attention lacks (Check positions opens on Running strategies), the last minute match
+    and the prices; the account's open P&L as on Paper trading.
+  - Orders (Trading): every paper child order of a day with its run, decision and trade, what it
+    was for, its status (Filled, Open, Not filled with its second try, Cancelled), the price it
+    filled at and its latency, amber above the 500 ms target with why; the openings that sent no
+    order above them; a day picker, a run filter and status chips.
+  - Trades (Trading): every fill with the quote it used and the order it filled; settlements at
+    expiry as fills with no order. "All fills: Trades" on Paper trading opens it.
+  - Trade history (Records): each finished trade with entry and exit, spot, why it ended, how
+    long it lasted, rolls, hedges, points and P&L, and what made its P&L in time order; a
+    results card per run with its open trade now; a total line tied to the paper ledger's booked
+    P&L; the roll log.
+  - A decision number shows only that decision's orders or fills; a run's name opens it on
+    Running strategies. 100 rows a page, sorting and filters remembered.
+  - Migration 0008: two indexes for the per-day lists.
 ### Changed
 - The alert receiver on this PC moved to 127.0.0.1:8442 (settings `[alert_receiver]`), so the
   alert address can use port 8443.
@@ -206,6 +226,10 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
   failures (as the approved Strategies preview).
 ### Fixed
 - The status bar wrote "Market Data pC clock behind"; it keeps "PC" in capitals.
+- A run card's "Open trade" counted last night's hedge, sold at 09:16 after a change at the
+  09:15 open, in the new trade (K-38): a hedge belongs to the trade it was bought for.
+- While Market Data is down, a run card shows each leg's last seen price with its time, not a
+  dash (K-39).
 ### Security
 - The receiver that faces the internet (ALG-7 part 7b) takes HTTPS only, reads nothing from a
   sender not on the allowed list, and limits each request to 2 seconds (headers included) and

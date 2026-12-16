@@ -24,4 +24,5 @@ pub mod side;
 pub mod start;
 pub mod strategy;
 pub mod strike;
+pub mod trades;
 pub mod watch;

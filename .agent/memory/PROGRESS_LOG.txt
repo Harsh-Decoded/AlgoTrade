@@ -478,3 +478,73 @@ NOTES: In this container (no Nix) the desktop build needs the Tauri system libra
   "now" with waits set; the runs service acts on whole-second ticks of its clock, so tests move a
   test clock one second after a change they want acted on.
 
+DATE: 2026-12-16   AGENT/PERSON: Claude   TASKS: ALG-8 part 8b (brief and previews)
+DONE: Read the plan for the records screens (p.9, p.18, p.22, p.24) and the screen flow (B4.3 to
+  B4.5, B5.2). Drafted the 8b brief: .agent/briefs/ALG-8b_RECORDS.txt (Positions, Orders, Trades,
+  Trade history with the roll log; rules A to F; PICK 41 to 59; no question left open by the plan
+  and part 8a). Trades and rolls are worked out from what part 8a stores (order intents, orders,
+  fills, cancels, run events): no new table, so 8a paper days show too; migration 0008 adds two
+  indexes only. Found while planning: K-38 (the run card's open trade counts last night's hedge
+  in the new trade after a 09:15 change; brief F1 fixes it) and K-39 (the run card shows a dash
+  for the LTP while Market Data is down).
+  Drew the three previews (positions: 7 states; orders-and-trades: 9; trade-history: 8) from the
+  8a story's paper period (Mon 7 to Tue 15 Dec 2026, CLIENT-04): every figure is checked by
+  story8b.py and ties to the approved 8a previews (two 8a story points the first draft missed:
+  SENSEX ADC TF #1 Short, stopped at max loss Thu 10 Dec 14:22:06; BANKNIFTY EMA Band #1 margin
+  short at 10:45:02). Previews, chat widgets, sources and a README in
+  /mnt/project-files/design/ALG-8b/. Posted the brief, the three previews and the approval card
+  to the owner 2026-12-16.
+  The owner approved the brief, the three previews and PICK 41-59 on 2026-12-16 at 02:53 UTC
+  ("Approve all (8b)"). Recorded: decision 0032 (docs/decisions/0032-records-screens.txt, index
+  line), the brief's STATUS, the previews saved under docs/design/screens/positions,
+  orders-and-trades and trade-history with a README each, the tracker line.
+IN PROGRESS: building part 8b: F1 first (a failing test, then the fix), then the trade grouping
+  in crates/domain, the reporting module and migration 0008, the four screens, K-39 and the link
+  from Paper trading, then just check, screenshots beside the previews and the report.
+NEXT STEP: the F1 failing test (the story at 11:24:31: EMA Band #1's open trade -1,06,294.50, not
+  -1,17,507.00; booked since start +38,421.50).
+BLOCKERS / WAITING ON: none. Commit only on the owner's word.
+DECISIONS MADE: 0032.
+NOTES: The 8b previews reuse the 8a preview kit (/mnt/project-files/design/ALG-8/src, copied to
+  /tmp/prev8) and its story (Tue 15 Dec 2026, a NIFTY expiry day, CLIENT-04 on paper).
+
+DATE: 2026-12-16   AGENT/PERSON: Claude   TASKS: ALG-8 part 8b (build)
+DONE: F1 first (the failing paper day f1_..., then the fix: the run card's open trade counts only
+  its own orders, K-38) and K-39 (the run card shows the last seen LTP while Market Data is down).
+  Built the records: crates/domain/src/trades.rs (a run's fills grouped into trades, rules E1-E3
+  and F1; property tests, proptest-regressions/trades.txt keeps a case they found),
+  crates/engine/src/reporting/ (Orders, Trades, Trade history with each trade's steps, the roll
+  log, the words), crates/engine/src/runs/trades.rs (each fill's role from what the runs store,
+  shared with the run card), migration 0008 (two indexes), a records event when an order, fill or
+  cancel is written; the desktop's records commands (src-tauri/src/records.rs); the UI's
+  Positions, Orders, Trades and Trade history with the roll log, records.tsx and recordWords.ts,
+  Paper trading's "All fills: Trades", Running strategies opening Check positions when Positions
+  asks; the pretend XTS can switch options' bids off and on. Tests: domain unit and property tests,
+  the reporting unit tests, crates/engine/tests/records.rs (100 rows a page through the indexes),
+  paper days f1 and the sample expiry week read back through the records, runs_service B5 and
+  K-39, vitest per screen state, e2e test 9 (records). Screens compared with the previews at both
+  sizes: 18 states, 36 pairs in /mnt/project-files/build/screens-ALG-8b-2026-12-16/. Fixed while
+  comparing: record rows packed closer (RECORD_ROW), the Positions footer names the app from the
+  brand file, a later child order's latency says why ("sent once the order before it had
+  filled", its test first). Docs: rules list section R (A1-F1), glossary (trade, open trade,
+  finished trade, roll log), the preview READMEs (built screens compared, K-41), README,
+  CHANGELOG. Known issues K-38 and K-39 resolved; K-40 and K-41 new. Report
+  /mnt/project-files/build/ALG-8b_REPORT_2026-12-16.txt (PASS-WITH-GAPS, judgement calls J1-J10).
+IN PROGRESS: none. Checks 2026-12-16 on the final code: every step of just check passes (fmt and
+  clippy after one small fix each, oxlint, tsc, cargo test 683 with p10 and a12_d1 failing once on
+  K-40 and passing when run again, vitest 437, UI build, cargo deny, npm licences, gitleaks git and
+  dir); e2e 9 of 9 on the real clock in market hours (11:11 IST) and 9 of 9 earlier the same day
+  with the app's clock moved past the close.
+NEXT STEP: the owner's word on the commit (two commits: docs with decision 0032, the brief and the
+  three previews with their READMEs as approved; feat(records) with the rest, the READMEs'
+  built-screen sections included) and on K-40's fix (runs service, R3). Then part 8c's brief and
+  previews (Logs and alerts, Settings).
+BLOCKERS / WAITING ON: the owner's commit word. Checks only the owner's PC can do: as for part 8a
+  (K-10, K-35, K-32, the tray), plus the records of a real paper day.
+DECISIONS MADE: none new (0032 at approval).
+NOTES: K-40: the runs service takes its next tick from the clock after a tick has run
+  (crates/engine/src/runs/service.rs run()); a test clock moved while a tick runs skips that
+  second's tick. Run a failed paper day again; do not change the runs service without the owner's
+  word. Trade history groups the fills on every read (J1): about 0.5 to 1 s on a debug build for a
+  made-up year of 24,000 orders. The screenshots moved the app's clock with libfaketime as the 8a
+  e2e notes say (shot scripts were throwaway, in /tmp).

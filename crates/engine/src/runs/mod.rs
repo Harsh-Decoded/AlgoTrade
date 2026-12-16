@@ -19,6 +19,7 @@ pub mod record;
 mod service;
 pub mod settings;
 pub mod store;
+pub mod trades;
 pub mod view;
 pub mod words;
 
@@ -39,7 +40,8 @@ use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 pub use cards::{
-    LedgerCard, LightView, MoneyView, PositionLine, Published, RunCard, ScheduledAction, SignalView, SwitchView,
+    LastMatch, LedgerCard, LightView, MoneyView, PositionLine, Published, RunCard, ScheduledAction, SignalView,
+    SwitchView,
 };
 pub use fills::{FillRow, FillsPage};
 pub use plan::RunPlan;

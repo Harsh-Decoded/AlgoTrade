@@ -8,8 +8,9 @@ trading rules (ALG-4), Market Data with the daily instrument list and trading ca
 client accounts with the daily broker login (ALG-6), strategies with their alert rows and the
 alert address on your domain (ALG-7), and strategy runs on paper (ALG-8 part 8a): each run
 follows one strategy's TradingView alerts on one instrument for one client account, and its
-orders fill in that account's paper ledger at live prices. Nothing in the app sends, changes or
-cancels an order at the broker: live trading comes with its own brief.
+orders fill in that account's paper ledger at live prices. Their records (part 8b) are on
+Positions, Orders, Trades and Trade history with the roll log. Nothing in the app sends, changes
+or cancels an order at the broker: live trading comes with its own brief.
 
 Project rules and memory: `.agent/README.txt`. Decisions: `docs/decisions/`.
 
@@ -57,8 +58,10 @@ trading, then start a run under Trading > New strategy run (Ctrl+9) and follow i
 strategies (Ctrl+8). A paper run needs Market Data and the account's login for today (the
 broker's margin calculator is asked before anything opens); in market hours (09:15 to 15:30
 IST on a trading day) `just send-alert --strategy "ADC TF" --secret` makes it trade on the
-pretend XTS's prices, which also answers the margin calculator with made-up figures. Closing the
-window keeps the app running in the tray; Quit there asks first while a run is not stopped.
+pretend XTS's prices, which also answers the margin calculator with made-up figures. What the
+runs hold, sent, filled and finished is under Trading > Positions, Orders and Trades, and
+Records > Trade history (with the roll log); these screens only read. Closing the window keeps
+the app running in the tray; Quit there asks first while a run is not stopped.
 
 The alert receiver on this PC listens on 127.0.0.1:8442 (`just send-alert` sends there).
 TradingView itself sends to the alert address on your own domain, set up under Connections >

@@ -2,7 +2,8 @@
 // on the left, stopped ones under their own heading; the picked run on the right with its banner when something needs
 // saying, the Signal, Money and Scheduled cards, the position from the paper ledger and the event log. Pause signals,
 // Modify, Stop & square off and Check positions ask first; Resume does not (F1). A run is picked from the URL
-// ("/running?run=…", from New strategy run) or by a click; the first run otherwise.
+// ("/running?run=…", from New strategy run and the records screens; "&check=1" from Positions also opens its Check
+// positions) or by a click; the first run otherwise.
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate } from '@tanstack/react-router'
@@ -223,12 +224,15 @@ export function RunningPage() {
   const accounts = useAccounts((s) => linkedAccounts(s.accounts)).data ?? []
   const picks = useMarketData((s) => s.picks).data ?? []
 
-  // New strategy run links here with the new run in the URL: take it once, while rendering, then clear the URL
+  // New strategy run and the records screens link here with a run in the URL (Positions adds check=1 for a run that
+  // needs attention, brief ALG-8b B5): take it once, while rendering, then clear the URL
   const linkRun = typeof search.run === 'string' ? search.run : null
+  const linkCheck = search.check === 1 || search.check === '1'
   const [takenLink, setTakenLink] = useState<string | null>(null)
   if (linkRun !== takenLink) {
     setTakenLink(linkRun)
     if (linkRun) setSelected(linkRun)
+    if (linkRun && linkCheck) setDialog({ kind: 'check', runId: linkRun })
   }
   useEffect(() => {
     if (linkRun) void navigate({ to: PAGE_PATH, search: {}, replace: true })

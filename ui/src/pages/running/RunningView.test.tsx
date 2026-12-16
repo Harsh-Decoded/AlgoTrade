@@ -142,6 +142,20 @@ describe('Running strategies', () => {
     expect(text).toContain('no fill yet')
   })
 
+  it('Market Data down: each LTP as last seen with its time, every P&L unknown (known issue K-39)', () => {
+    const seen = { last_price: null, pnl: null, seen_at: '2026-12-15T05:53:12Z' }
+    const down = runCard({
+      money: { ...runCard().money, open: null, trade: null, since_start: null, today: null, unknown: true },
+      positions_open: null,
+      positions: [leg({ ...seen, seen_price: '71.25' }), leg({ ...seen, kind: 'put_leg', contract: 'NIFTY 15 Dec 24250 PE', option: 'PE', side: 'sold', average_price: '125.85', seen_price: '9.10' })],
+    })
+    const { text } = draw({ published: published({ runs: [down] }) })
+    expect(text).toContain('LTP as last seen: P&L unknown')
+    expect(text).toContain('71.25 · 11:23:12')
+    expect(text).toContain('9.10 · 11:23:12')
+    expect(text).not.toContain('—')
+  })
+
   it('paused by you: an amber banner, and Resume in place of Pause signals', () => {
     const paused = runCard({ status: 'paused', status_reason: 'by_owner', status_words: 'Paused by you' })
     const { html, text } = draw({ published: published({ runs: [paused] }) })

@@ -15,7 +15,10 @@
 // secret code removed (part 7b). On Paper trading, CLIENT-04 gets its paper money; a DEMO run on NIFTY is started from
 // New strategy run; in market hours on a trading day a Long message makes it hold both legs on paper (outside them the
 // test says so and checks the run without fills); then Stop new orders and Square off everything stop it (ALG-8 part
-// 8a).
+// 8a). While the run holds both legs, Positions shows them in the run's group; afterwards Paper trading's All fills
+// opens Trades, Orders and Trades list the run's four paper orders and fills with their decisions, Trade history shows
+// the finished trade, its steps and the tie with the paper ledger, and its exit decision opens Orders with only that
+// decision's two orders; outside market hours the record screens say there is nothing yet (ALG-8 part 8b).
 //
 // Run them with "just e2e", which builds the app, the pretend XTS and the pretend certificate authority first. Needs "just db-up", tauri-driver ("cargo
 // install tauri-driver --locked") and, on Linux, WebKitWebDriver on PATH (package webkit2gtk-driver or the WebKitGTK
@@ -621,6 +624,8 @@ const pickOption = (css, text) =>
     "const s = document.querySelector(arguments[0]); const o = s && [...s.options].find((e) => e.text.trim().startsWith(arguments[1])); if (!o) return false; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true",
     [css, text],
   )
+/** The paper journey's run: its label, and whether it traded (in market hours); null when no run was started. */
+let paperRun = null
 /** Whether the app's clock (this process's too) is in market hours on a weekday, with a few minutes to spare: 09:15 to 15:25 IST. */
 function inMarketHours() {
   const ist = new Date(Date.now() + 330 * 60_000)
@@ -688,7 +693,17 @@ test('Strategy runs on paper: paper money set, a DEMO run on NIFTY holds both le
     })
     t.diagnostic(`both legs held ${Date.now() - sentAt} ms after the message (D-${reply.decision_id})`)
     assert.match(held, /Holds\s+Long in /)
+
+    // Positions (part 8b, rules B1-B3): the run's group with both legs from the paper ledger, then the account's open P&L
+    await openPageNamed('Positions', 'Trading')
+    const legs = await waitFor('both legs on Positions', async () => {
+      const rows = await rowsOf('Open legs and hedges')
+      return rows.some((row) => /^Call leg\s+NIFTY [^\n]*CE\s+Bought/.test(row)) && rows.some((row) => /^Put leg\s+NIFTY [^\n]*PE\s+Sold/.test(row)) ? rows : null
+    })
+    assert.ok(legs.some((row) => row.includes(label)), `the group is named ${label}`)
+    assert.ok(legs.some((row) => row.startsWith('Open P&L on CLIENT-04')), 'the account’s open P&L closes the table')
   }
+  paperRun = { label, traded }
 
   // Stop new orders from the header (rule F5): it asks first, then shows solid red
   assert.ok(await pressButton('Stop new orders'), 'the header has Stop new orders')
@@ -725,4 +740,74 @@ test('Strategy runs on paper: paper money set, a DEMO run on NIFTY holds both le
   })
   t.diagnostic(fills.map((row) => row.replace(/\s+/g, ' ')).join(' | '))
   assert.ok(fills.every((row) => /D-\d+/.test(row)), 'every fill names its decision')
+})
+
+test('Records: the paper run’s orders, fills and finished trade, and its exit decision opens its orders', async (t) => {
+  // Paper trading's All fills opens Trades (part 8b); once everything is squared off, Positions holds nothing
+  await openPageNamed('Paper trading', 'Testing')
+  await waitFor('All fills: Trades', () => pressButton('All fills: Trades'))
+  await waitFor('the Trades page', async () => (await browser.script(pageText)).includes('Every fill on CLIENT-04’s paper ledger'))
+  await openPageNamed('Positions', 'Trading')
+  await waitFor('nothing open on Positions', async () => (await browser.script(pageText)).includes('Nothing is open on CLIENT-04’s paper ledger'))
+  if (!paperRun?.traded) {
+    await openPageNamed('Orders', 'Trading')
+    await waitFor('no orders today', async () => (await browser.script(pageText)).includes('No orders today yet'))
+    await openPageNamed('Trades', 'Trading')
+    await waitFor('no fills today', async () => (await browser.script(pageText)).includes('No fills today yet'))
+    await openPageNamed('Trade history', 'Records')
+    await waitFor('no finished trade', async () => (await browser.script(pageText)).includes('No finished trade yet'))
+    t.diagnostic('no paper orders today (no run traded): the records are checked when the test runs from 09:15 to 15:25 IST on a trading day')
+    return
+  }
+  const { label } = paperRun
+
+  // Orders: today's four paper orders (the entry's two, then the square off's two), each filled, with its decision and trade
+  await openPageNamed('Orders', 'Trading')
+  const orders = await waitFor('the four paper orders', async () => {
+    const rows = await rowsOf('Orders')
+    return rows.length === 4 ? rows : null
+  })
+  t.diagnostic(orders.map((row) => row.replace(/\s+/g, ' ')).join(' | '))
+  assert.ok(orders.every((row) => row.includes(label) && /D-\d+ · trade 1/.test(row) && /Filled/.test(row)), 'every order is the run’s, filled, with its decision and trade')
+
+  // Trades: the four fills, each matched to its decision and trade
+  await openPageNamed('Trades', 'Trading')
+  const fills = await waitFor('the four fills', async () => {
+    const rows = await rowsOf('Trades')
+    return rows.length === 4 ? rows : null
+  })
+  assert.ok(fills.every((row) => row.includes(label) && /D-\d+ · trade 1/.test(row)), 'every fill is the run’s, with its decision and trade')
+
+  // Trade history: the finished Long trade, ended by the owner's square off, and the tie with the paper ledger (rules E1, E2, E5)
+  await openPageNamed('Trade history', 'Records')
+  // the table's last row is the tie of the finished trades with the paper ledger's booked P&L
+  const trade = await waitFor('the finished trade', async () => {
+    const rows = (await rowsOf('Finished trades')).filter((row) => row.includes(label))
+    return rows.length === 1 ? rows[0] : null
+  })
+  t.diagnostic(trade.replace(/\s+/g, ' '))
+  assert.ok(/trade 1/.test(trade) && /Long/.test(trade) && /Stop & square off/.test(trade), trade)
+  const tie = (await rowsOf('Finished trades')).at(-1)
+  assert.match(tie, /= the paper ledger’s booked P&L since/)
+  // its steps: the entry and the exit, then the trade's total ("Trade 1")
+  assert.ok(await pressButton('trade 1'), 'the trade opens its steps')
+  const steps = await waitFor('the trade’s steps', async () => {
+    const rows = await rowsOf('Finished trades')
+    return rows.find((row) => /Trade 1/.test(row) && /Entry/.test(row) && /Exit/.test(row)) ?? null
+  })
+  t.diagnostic(steps.replace(/\s+/g, ' '))
+
+  // the exit decision opens Orders with only that decision's two orders (the square off), on its day and run
+  const exit = await browser.script(
+    "const b = [...document.querySelectorAll('table[aria-label=\"Finished trades\"] tbody tr:first-child button')].find((e) => /^D-\\d+$/.test(e.innerText.trim())); b?.click(); return b?.innerText.trim() ?? null",
+  )
+  assert.ok(exit, 'the trade names its exit decision')
+  await waitFor(`Orders of ${exit}`, async () => (await browser.script(pageText)).includes(`Orders of ${exit}`))
+  const picked = await waitFor(`the two orders of ${exit}`, async () => {
+    const rows = await rowsOf('Orders')
+    return rows.length === 2 && rows.every((row) => row.includes(exit)) ? rows : null
+  })
+  assert.equal(picked.length, 2)
+  assert.ok(await pressButton('Show all orders'), 'the decision filter can be cleared')
+  await waitFor('all four orders again', async () => (await rowsOf('Orders')).length === 4)
 })
