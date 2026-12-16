@@ -44,6 +44,7 @@ pub struct AboutView {
     pub settings_file: String,
     pub log_folder: String,
     pub log_file: String,
+    pub log_level: &'static str,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -84,6 +85,7 @@ pub fn about_view(about: &About, home: Option<&Path>) -> AboutView {
         settings_file: shown_path(&about.settings_file, home),
         log_folder: shown_path(&about.log_folder, home),
         log_file: shown_path(&about.log_file, home),
+        log_level: about.log_level,
     }
 }
 

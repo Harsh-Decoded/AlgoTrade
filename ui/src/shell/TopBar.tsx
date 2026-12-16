@@ -1,8 +1,8 @@
 // Top bar, on the shell's grey ground with no line under it (PrimeRMS ui-new layout). Left: the brand while the page
 // list is hidden (with the button that shows it again, Ctrl B), then the index tickers. Right: search (Ctrl K), the
-// client account picker (brief ALG-6 rule A2), the connection lights, the trading mode, the app menu (Appearance,
-// status bar, shortcuts, About, Quit) and, set apart at the far right, Stop new orders (brief ALG-8 F5). Every piece is
-// a stock shadcn component.
+// client account picker (brief ALG-6 rule A2), the connection lights, the trading mode, the bell (brief ALG-8c B2), the
+// app menu (Appearance, status bar, shortcuts, About, Quit) and, set apart at the far right, Stop new orders (brief
+// ALG-8 F5). Every piece is a stock shadcn component.
 import type { ReactNode } from 'react'
 import { CheckIcon, ChevronDownIcon, EllipsisVerticalIcon, InfoIcon, KeyboardIcon, PaletteIcon, PowerIcon, SearchIcon, UserPlusIcon, UsersIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -39,6 +39,7 @@ import { shell } from '@/lib/shellState'
 import { cn } from '@/lib/utils'
 import { accountDialog } from '@/lib/accountDialog'
 import { workspace } from '@/workspace/controller'
+import { Bell } from './Bell'
 import { quitApp } from './commands'
 import { headerLights } from './lights'
 import { NewOrdersSwitch } from './NewOrders'
@@ -288,6 +289,7 @@ export function TopBar() {
           </TooltipTrigger>
           <TooltipContent>{PAPER_NOTE}</TooltipContent>
         </Tooltip>
+        <Bell />
         <AppMenu />
         <span className="mx-0.5 h-5 w-px bg-border" aria-hidden="true" />
         <NewOrdersSwitch />

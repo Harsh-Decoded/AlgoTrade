@@ -38,6 +38,7 @@ function draw(over: Partial<TradesScreenProps> = {}) {
       onPage={nothing}
       onSort={nothing}
       onOpenRun={nothing}
+      onChain={nothing}
       onRetry={nothing}
       {...over}
     />,
@@ -66,6 +67,8 @@ describe('Trades', () => {
     expect(text).toContain('Trades of D-5092')
     expect(text).toContain('Showing D-5092 only')
     expect(text).toContain('Show all fills')
+    // beside it, the decision's whole chain on Logs and alerts (8c rule C4)
+    expect(text).toContain('Whole chain')
   })
 
   it('no fills yet: says what fills the list (rule A4)', () => {

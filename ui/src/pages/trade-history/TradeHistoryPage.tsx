@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ModeBadge } from '@/components/app/badges'
+import { chainHref } from '@/components/app/chainLink'
 import { PageHeader } from '@/components/app/data'
 import { DatabaseDown, LoadingCard, NEWEST_FIRST, NoAccount, dayOptions, firstDay, isBoolean, isRunId, isSortBy, useScreenPrefs, type Sorting } from '@/components/app/records'
 import { Pl } from '@/components/app/runParts'
@@ -330,10 +331,7 @@ export function TradeHistoryPage() {
       onRollPage={setRollPage}
       onPick={setPicked}
       onOpenRun={(id) => workspace.openLink(`/running?run=${id}`)}
-      onDecision={(decisionId, at, id) => {
-        const day = istDay(at)
-        if (day) workspace.openLink(`/orders?day=${day}&decision=${decisionId}&run=${id}`)
-      }}
+      onDecision={(decisionId) => workspace.openLink(chainHref(decisionId))}
       onRetry={() => void q.refetch()}
       onRetryRolls={() => void r.refetch()}
       onRetryDetail={() => void d.refetch()}

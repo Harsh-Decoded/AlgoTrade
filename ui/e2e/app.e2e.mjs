@@ -17,8 +17,12 @@
 // test says so and checks the run without fills); then Stop new orders and Square off everything stop it (ALG-8 part
 // 8a). While the run holds both legs, Positions shows them in the run's group; afterwards Paper trading's All fills
 // opens Trades, Orders and Trades list the run's four paper orders and fills with their decisions, Trade history shows
-// the finished trade, its steps and the tie with the paper ledger, and its exit decision opens Orders with only that
-// decision's two orders; outside market hours the record screens say there is nothing yet (ALG-8 part 8b).
+// the finished trade, its steps and the tie with the paper ledger, and its exit decision opens its whole chain in Logs
+// and alerts, whose Orders of it lists only that decision's two orders; outside market hours the record screens say
+// there is nothing yet (ALG-8 parts 8b and 8c). The bell counts the alerts not shown yet and its list holds DEMO's
+// rejected BANKNIFTY messages; All alerts opens the Alerts tab, and the bell counts none once seen. The Event log has
+// the paper run's Square off everything with its whole chain, the App log finds that decision's lines, the Audit log
+// lists your entries, and Settings' Try an alert brings a test alert into the bell (part 8c).
 //
 // Run them with "just e2e", which builds the app, the pretend XTS and the pretend certificate authority first. Needs "just db-up", tauri-driver ("cargo
 // install tauri-driver --locked") and, on Linux, WebKitWebDriver on PATH (package webkit2gtk-driver or the WebKitGTK
@@ -624,6 +628,10 @@ const pickOption = (css, text) =>
     "const s = document.querySelector(arguments[0]); const o = s && [...s.options].find((e) => e.text.trim().startsWith(arguments[1])); if (!o) return false; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true",
     [css, text],
   )
+/** The text of the chain card of this decision ("D-5092") on Logs and alerts' Event log; empty while it is not shown. */
+const chainText = "return document.querySelector('[aria-label=\"Chain of ' + arguments[0] + '\"]')?.innerText ?? ''"
+/** Opens the tab with this label on the page shown. */
+const openTab = (label) => browser.script("const t = [...document.querySelectorAll('[role=tab]')].find((e) => e.innerText.trim().startsWith(arguments[0])); t?.click(); return !!t", [label])
 /** The paper journey's run: its label, and whether it traded (in market hours); null when no run was started. */
 let paperRun = null
 /** Whether the app's clock (this process's too) is in market hours on a weekday, with a few minutes to spare: 09:15 to 15:25 IST. */
@@ -742,7 +750,7 @@ test('Strategy runs on paper: paper money set, a DEMO run on NIFTY holds both le
   assert.ok(fills.every((row) => /D-\d+/.test(row)), 'every fill names its decision')
 })
 
-test('Records: the paper run’s orders, fills and finished trade, and its exit decision opens its orders', async (t) => {
+test('Records: the paper run’s orders, fills and finished trade, and its exit decision opens its whole chain, then its orders', async (t) => {
   // Paper trading's All fills opens Trades (part 8b); once everything is squared off, Positions holds nothing
   await openPageNamed('Paper trading', 'Testing')
   await waitFor('All fills: Trades', () => pressButton('All fills: Trades'))
@@ -797,12 +805,18 @@ test('Records: the paper run’s orders, fills and finished trade, and its exit 
   })
   t.diagnostic(steps.replace(/\s+/g, ' '))
 
-  // the exit decision opens Orders with only that decision's two orders (the square off), on its day and run
+  // the exit decision opens its whole chain in Logs and alerts (part 8c, rule C4); Orders of it lists only that
+  // decision's two orders (the square off), on its day and run
   const exit = await browser.script(
     "const b = [...document.querySelectorAll('table[aria-label=\"Finished trades\"] tbody tr:first-child button')].find((e) => /^D-\\d+$/.test(e.innerText.trim())); b?.click(); return b?.innerText.trim() ?? null",
   )
   assert.ok(exit, 'the trade names its exit decision')
-  await waitFor(`Orders of ${exit}`, async () => (await browser.script(pageText)).includes(`Orders of ${exit}`))
+  const chain = await waitFor(`the chain of ${exit}`, async () => {
+    const text = await browser.script(chainText, [exit])
+    return text.includes('Your action: Square off everything') && text.includes('2 orders, all filled') ? text : null
+  })
+  t.diagnostic(chain.replace(/\s+/g, ' ').slice(0, 600))
+  assert.ok(await pressButton(`Orders of ${exit}`), 'the chain has Orders of its decision')
   const picked = await waitFor(`the two orders of ${exit}`, async () => {
     const rows = await rowsOf('Orders')
     return rows.length === 2 && rows.every((row) => row.includes(exit)) ? rows : null
@@ -810,4 +824,87 @@ test('Records: the paper run’s orders, fills and finished trade, and its exit 
   assert.equal(picked.length, 2)
   assert.ok(await pressButton('Show all orders'), 'the decision filter can be cleared')
   await waitFor('all four orders again', async () => (await rowsOf('Orders')).length === 4)
+})
+
+test('Logs and alerts: the bell and the Alerts tab, the paper run’s Square off everything with its whole chain and its App log lines, your audit entries, and Try an alert', async (t) => {
+  // The bell (rule B2) counts the alerts this PC has not shown yet: DEMO's message for BANKNIFTY (Strategies) raised one
+  await openPage(1)
+  const BELL = '[data-region=topbar] button[aria-label^=Alerts]'
+  const bellLabel = () => browser.script("return document.querySelector(arguments[0])?.getAttribute('aria-label') ?? null", [BELL])
+  const bellList = "return document.querySelector('[aria-label=\"The newest alerts\"]')?.innerText ?? ''"
+  const counted = await waitFor('the bell’s count', async () => {
+    const label = await bellLabel()
+    return label?.startsWith('Alerts:') ? label : null
+  })
+  t.diagnostic(counted)
+  await browser.type(BELL, ENTER)
+  const newest = await waitFor('DEMO’s rejected messages in the bell’s list', async () => {
+    const text = await browser.script(bellList)
+    return text.includes('DEMO: messages for BANKNIFTY are rejected') ? text : null
+  })
+  t.diagnostic(newest.replace(/\s+/g, ' ').slice(0, 300))
+  // All alerts opens the Alerts tab, every alert kept as it was raised (rule B3); opening the list marked them seen
+  assert.ok(await pressButton('All alerts'), 'the list has All alerts')
+  await waitFor('the Alerts tab', async () => {
+    const text = await browser.script(pageText)
+    return text.includes('Kept as they were raised') && text.includes('DEMO: messages for BANKNIFTY are rejected')
+  })
+  await waitFor('the bell with nothing new', async () => (await bellLabel()) === 'Alerts')
+
+  // The Event log (rules C1, C2): today's decisions; the paper run's last is your Square off everything, with its chain
+  assert.ok(await openTab('Event log'), 'the page has the Event log')
+  let decision = null
+  if (!paperRun) {
+    t.diagnostic('no paper run today: its decisions are checked on a trading day after 08:30 IST')
+  } else {
+    const { label, traded } = paperRun
+    const item = await waitFor(`${label}’s Square off everything among the day’s decisions`, () =>
+      browser.script(
+        "const b = [...document.querySelectorAll('[aria-label=\"The day’s decisions\"] button')].find((e) => e.innerText.includes(arguments[0]) && e.innerText.includes('Square off everything')); b?.click(); return b?.innerText ?? null",
+        [label],
+      ),
+    )
+    decision = /D-\d+/.exec(item)[0]
+    const chain = await waitFor(`the chain of ${decision}`, async () => {
+      const text = await browser.script(chainText, [decision])
+      return text.includes('Your action: Square off everything') && text.includes(`${label} held`) ? text : null
+    })
+    t.diagnostic(chain.replace(/\s+/g, ' ').slice(0, 600))
+    if (traded) assert.match(chain, /2 orders, all filled/)
+
+    // The App log (rule D1): today's file; a search for the decision number finds its lines
+    assert.ok(await openTab('App log'), 'the page has the App log')
+    await waitFor('the App log', async () => (await browser.script(pageText)).includes('newest first'))
+    assert.ok(await setField('[aria-label="Search the lines"]', decision.slice(2)), 'the App log has its search')
+    const lines = await waitFor(`the App log’s lines with ${decision}`, async () => {
+      const text = await browser.script("return document.querySelector('[aria-label=\"App log lines\"]')?.innerText ?? ''")
+      return text.includes(decision) ? text : null
+    })
+    t.diagnostic(lines.replace(/\s+/g, ' ').slice(0, 400))
+  }
+
+  // The Audit log (rule E1): your entries, kept as written; Set paper money among them, Square off everything once it ran
+  assert.ok(await openTab('Audit log'), 'the page has the Audit log')
+  await waitFor('the Audit log', async () => (await browser.script(pageText)).includes('Kept as written'))
+  await waitFor('You among who wrote', () =>
+    browser.script("const b = [...document.querySelectorAll('button[aria-pressed]')].find((e) => e.innerText.trim().startsWith('You')); b?.click(); return !!b"),
+  )
+  const yours = await waitFor('your audit entries', async () => {
+    const text = await browser.script(pageText)
+    return text.includes('paper.money_set') && (!decision || text.includes('everything.squared_off')) ? text : null
+  })
+  assert.doesNotMatch(yours, /alert\.received/)
+
+  // Settings: Try an alert (rule F3, K-21) brings a test alert 5 seconds later, here and in the bell, marked Test
+  await openPageNamed('Settings', 'Settings')
+  await waitFor('Try an alert', () => pressButton('Try an alert'))
+  const came = await waitFor('the test alert', async () => {
+    const text = await browser.script(pageText)
+    return /The test alert came at \d\d:\d\d:\d\d/.test(text) ? text : null
+  })
+  assert.match(came, /allow notifications for /)
+  await waitFor('the bell counts the test alert', async () => (await bellLabel())?.startsWith('Alerts: 1 not seen'))
+  await browser.type(BELL, ENTER)
+  await waitFor('the test alert in the bell’s list', async () => /Test alert\s*Test/.test(await browser.script(bellList)))
+  await browser.script("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))")
 })

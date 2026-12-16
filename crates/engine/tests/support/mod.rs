@@ -18,6 +18,7 @@ use domain::market_time::ist_timestamp;
 use engine::alert_address::checks::Lookup;
 use engine::clock::{Clock, ManualClock};
 use engine::events::EngineEvent;
+use engine::reporting::chain::{ChainStep, DecisionChain};
 use engine::strategies::{SettingsForm, StrategyForm};
 use engine::{Engine, EngineOptions, VersionInfo};
 use jiff::Timestamp;
@@ -388,6 +389,23 @@ pub async fn notices_so_far(events: &mut broadcast::Receiver<EngineEvent>, title
         }
     }
     seen
+}
+
+/// A decision's chain in short words, one per step, for comparing with what the Event log should show (brief ALG-8c
+/// rule C2).
+pub fn chain_steps(chain: &DecisionChain) -> Vec<String> {
+    chain
+        .steps
+        .iter()
+        .map(|step| match step {
+            ChainStep::Message(step) => format!("message {}", step.message.side),
+            ChainStep::Decided(step) => format!("decided {} {} {}", step.trigger, step.asked, step.action),
+            ChainStep::Plan(step) => format!("plan {} {}", step.step, step.outcome),
+            ChainStep::Orders(step) => format!("orders {} x{}", step.what_for, step.rows.len()),
+            ChainStep::Changed(step) => format!("changed {}", step.event),
+            ChainStep::Alert(step) => format!("alert {}", step.title),
+        })
+        .collect()
 }
 
 /// Drops a test database. An autovacuum worker that just started on it cannot be stopped by the test role ("permission

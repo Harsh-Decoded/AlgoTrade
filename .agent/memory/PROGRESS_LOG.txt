@@ -580,3 +580,47 @@ BLOCKERS / WAITING ON: none.
 DECISIONS MADE: none new.
 NOTES: In this container the dev PostgreSQL is stopped with every other process a few minutes
   after a reply; start it again as user claude with devtool db-up (it recovers cleanly).
+
+DATE: 2026-12-16   AGENT/PERSON: Claude   TASKS: ALG-8 part 8c (brief and previews)
+DONE: K-42 left as a known risk: the owner's rule of 2026-12-16 07:00 UTC ("Do not over engineer
+  about senarios or edge cases which could not be generated") came right after it was raised;
+  read as covering it and told him; KNOWN_ISSUES updated. The owner's order of 07:10 UTC (project
+  chat): after 8c, live trading, then installers built by GitHub CI/CD (tracker ALG-9, ALG-10).
+  The 8c brief (.agent/briefs/ALG-8c_LOGS_ALERTS_SETTINGS.txt: rules A-F, PICK 60-73, no open
+  question) and three previews (docs/design/screens/logs-and-alerts with two files, settings)
+  shown in the chat as three widgets; approved 2026-12-16 08:02 UTC ("Approve all (8c)"),
+  decision 0033. The owner, 08:04 UTC, on the build's last step (screenshots next to the
+  previews, a report, the result shown before the commit): "Not needed".
+IN PROGRESS: the 8c build.
+NEXT STEP: migration 0009 (kept alerts), the engine's reads (alerts, the day's decisions and each
+  chain, the app log file, the audit log), the screens, tests, just check; then ask the owner to
+  commit.
+BLOCKERS / WAITING ON: none.
+DECISIONS MADE: 0033.
+NOTES: The existing table "alert" holds TradingView's accepted messages; the kept human alerts
+  need a table of another name (the engine calls them notices: EngineEvent::Notice).
+
+DATE: 2026-12-16   AGENT/PERSON: Claude   TASKS: ALG-8 part 8c (build)
+DONE: Part 8c built to the approved brief and previews (decision 0033). Engine: migration 0009
+  (the kept alerts, an index on decision times); notifications/ (each alert kept as it is raised,
+  the reads, Try an alert's test alert 5 s later); reporting/chain.rs (a day's decisions with
+  the first day for the picker, one decision's chain); platform/logfile/read.rs (a day's file
+  read from its end, the Live log); audit/read.rs (day, who and kind, the entries' words). Desktop:
+  src-tauri/src/logs.rs commands. UI: pages/logs (Alerts, Event log, App log, Audit log),
+  pages/settings, shell/Bell.tsx, shell/LiveLog.tsx; decision numbers open their chain on the
+  run card, Trade history, TradingView alerts, the Dashboard and the status bar, and Orders and
+  Trades have Whole chain (C4). AboutDetails moved to components/app/about.tsx (pages may not
+  import the shell). ui/src/components/ui/switch.tsx written by hand after shadcn's base-mira
+  switch (ui.shadcn.com cannot be reached from this container). Rules list section S; CHANGELOG;
+  README. K-43 (the screen's words that differ from the preview).
+  Checks: just check passes (cargo fmt, clippy -D warnings, oxlint, tsc, 708 Rust tests, 492 UI
+  tests, UI build, cargo deny, licences, gitleaks); just e2e 10 of 10 in market hours on the
+  real clock (2026-12-16 ~09:40 UTC; the paper run traded; the new Logs and alerts test passes).
+IN PROGRESS: none.
+NEXT STEP: commit and push on the owner's word (a docs commit with decision 0033, the brief and
+  previews, then the feature commit); then ALG-9 (live trading) in a new thread when he asks.
+BLOCKERS / WAITING ON: the owner's word to commit.
+DECISIONS MADE: none new (0033 covers the part).
+NOTES: Rule C4 changed the 8b end-to-end step: Trade history's exit decision now opens its
+  chain, and that chain's "Orders of D-n" opens Orders with the decision's orders. No
+  screenshots or report for 8c (the owner, 08:04 UTC).

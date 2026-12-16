@@ -3,7 +3,7 @@
 pub mod config;
 pub mod db;
 pub mod keystore;
-mod logfile;
+pub mod logfile;
 pub mod logging;
 pub mod paths;
 pub mod redact;

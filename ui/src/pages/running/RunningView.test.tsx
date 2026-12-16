@@ -29,6 +29,7 @@ const actions: RunActions = {
   checkPositions: nothing,
   startCopy: nothing,
   open: nothing,
+  openChain: nothing,
 }
 
 function draw(over: Partial<RunningScreenProps> = {}) {

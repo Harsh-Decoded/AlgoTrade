@@ -81,7 +81,7 @@ function ShellBody() {
     <>
       <PageSidebar pages={PAGES} active={page?.path ?? ''} />
       {/* the shell ground: top bar and status bar stand on it, the page on its own panel */}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-sidebar">
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-sidebar">
         <TopBar />
         {database?.state === 'down' && <DatabaseBanner since={database.since} recheckSecs={health!.recheck_secs} className={cn('mb-2', side)} />}
         <PagePanel className={cn('min-h-0 min-w-0', side, !statusBar && 'mb-2')}>

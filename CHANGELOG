@@ -196,6 +196,27 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
   - A decision number shows only that decision's orders or fills; a run's name opens it on
     Running strategies. 100 rows a page, sorting and filters remembered.
   - Migration 0008: two indexes for the per-day lists.
+- Logs and alerts, and Settings (ALG-8 part 8c, decision 0033); these screens only read: nothing
+  on them sends, changes or cancels an order or changes a run. Docs: rules section S.
+  - Every alert the app raises is kept as it is raised (migration 0009); pop-ups and desktop
+    notifications are as before. The bell in the header counts the alerts not seen yet (red
+    when one is urgent, amber for warnings), lists the newest 20 with their buttons, and opening
+    it marks them seen on this PC.
+  - Logs and alerts (Records), for the whole app: Alerts, every kept alert by day with level
+    chips; Event log, a day's decisions (messages with nothing to do hidden and counted) and
+    the picked decision's whole chain to the millisecond, from the message or timer through the
+    order plan, its strike table and margin check, the orders and fills, to the run's changes,
+    alerts and audit entries; App log, a day's log file read from its end, with a level filter
+    and a search, each line opening to all its fields; Audit log, who did what, by day or over
+    all days, by who and kind.
+  - The Live log: a button at the left of the status bar opens a drawer with the app log's
+    newest lines, every second while it is open.
+  - Settings: the trading mode, the defaults new runs start from, how alerts reach you with
+    "Try an alert" (a test alert 5 seconds later, kept and marked Test), where the logs are
+    (Copy, Open folder) and the level in use, and About this copy.
+  - Every decision number in the app opens its chain on Logs and alerts: the run card's event
+    log, Trade history, TradingView alerts' Received tab, the Dashboard and the status bar. On
+    Orders and Trades a number still shows only its rows first, with "Whole chain" beside it.
 ### Changed
 - The alert receiver on this PC moved to 127.0.0.1:8442 (settings `[alert_receiver]`), so the
   alert address can use port 8443.

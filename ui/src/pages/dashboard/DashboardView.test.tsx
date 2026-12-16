@@ -26,6 +26,7 @@ function draw(
 ) {
   const html = renderToStaticMarkup(
     <DashboardView
+      onChain={() => undefined}
       health={health}
       data={data}
       isPending={!data && !error}
@@ -83,7 +84,7 @@ describe('Dashboard stub', () => {
     // with fresh prices: the newest spot update (brief ALG-5 part 5c, approved Dashboard preview v2)
     expect(draw(healthy, snapshot([]), null, connected()).text).toContain('Market Data Fresh : Connected, prices fresh, today’s list in use')
     const html = renderToStaticMarkup(
-      <DashboardView health={healthy} data={snapshot([])} isPending={false} error={null} onRetry={() => undefined} density="normal" marketData={connected()} newestPrice="2026-12-14T05:54:31Z" />,
+      <DashboardView onChain={() => undefined} health={healthy} data={snapshot([])} isPending={false} error={null} onRetry={() => undefined} density="normal" marketData={connected()} newestPrice="2026-12-14T05:54:31Z" />,
     )
     expect(html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).toContain('Market Data Fresh · 11:24:31')
   })

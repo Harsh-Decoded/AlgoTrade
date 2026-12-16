@@ -22,6 +22,7 @@ import { cn } from '@/lib/utils'
 import { dashboardSteps, type SetupKey, type SetupStep } from '@/components/app/setupWords'
 import { loginsNeeded, scheduleRows, todayRuns, type LoginNeeded } from '@/components/app/dashboardWords'
 import { NewOrdersStoppedBanner } from '@/components/app/newOrdersBanner'
+import { chainHref } from '@/components/app/chainLink'
 import { workspace } from '@/workspace/controller'
 import { AlertsCard } from './AlertsCard'
 import { LoginBanner, RunsCard, ScheduleCard, SetupCard, TodayCard } from './RunsCards'
@@ -85,6 +86,8 @@ export type DashboardViewProps = {
   accounts?: AccountsStatus | null
   /** The alert address, for the Alert receiver signal; null until it has loaded. */
   alertAddress?: AlertAddressStatus | null
+  /** A decision number: its whole chain on Logs and alerts (brief ALG-8c C4). */
+  onChain: (decisionId: number) => void
   /** The IST day, "2026-12-15". */
   today?: string
   runs?: DashboardRuns
@@ -118,7 +121,7 @@ function RunsSection({ runs, today, dbDown }: { runs: DashboardRuns; today: stri
 }
 
 /** The page without its data sources, so every state can be drawn from plain values (tests). */
-export function DashboardView({ health, data, isPending, error, onRetry, density, marketData = null, newestPrice = null, accounts = null, alertAddress = null, today, runs }: DashboardViewProps) {
+export function DashboardView({ health, data, isPending, error, onRetry, density, marketData = null, newestPrice = null, accounts = null, alertAddress = null, onChain, today, runs }: DashboardViewProps) {
   const day = today ?? ''
   const sw = runs?.published.switch
   return (
@@ -133,7 +136,7 @@ export function DashboardView({ health, data, isPending, error, onRetry, density
           {runs?.logins.map((needed) => <LoginBanner key={needed.accountId} needed={needed} onLogIn={() => runs.onLogIn(needed)} />)}
           {runs?.setup && <SetupCard steps={runs.setup} onStep={runs.onStep} />}
           {runs && <RunsSection runs={runs} today={day} dbDown={health.database.state === 'down'} />}
-          <AlertsCard data={data} error={error} onRetry={onRetry} health={health} density={density} />
+          <AlertsCard data={data} error={error} onRetry={onRetry} health={health} density={density} onChain={onChain} />
         </>
       )}
     </div>
@@ -191,6 +194,7 @@ export function DashboardPage() {
       newestPrice={newestPrice}
       accounts={accounts}
       alertAddress={alertAddress}
+      onChain={(decisionId) => workspace.openLink(chainHref(decisionId))}
       today={today}
       runs={runs}
     />

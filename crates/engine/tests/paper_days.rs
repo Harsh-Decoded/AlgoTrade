@@ -8,14 +8,16 @@ mod support;
 
 use std::time::{Duration, Instant};
 
-use engine::reporting::{DayQuery, HistoryQuery};
+use engine::reporting::chain::{ChainStep, Trigger};
+use engine::reporting::{DayQuery, DecisionsQuery, HistoryQuery};
 use engine::strategies::{SettingsForm, StrategyForm};
+use jiff::Timestamp;
 use jiff::civil::{Date, date};
 use sqlx::Connection;
 use uuid::Uuid;
 
 use support::paper::{Paper, RUN_WAIT};
-use support::{ist, monday, one_minute_form, wait_for_notice};
+use support::{chain_steps, ist, monday, one_minute_form, wait_for_notice};
 
 /// The week of the plan's sample (p.17-18) on the test calendar: NIFTY's weekly expiry is Tuesday 15 Dec 2026, the
 /// next one Tuesday 22 Dec.
@@ -624,5 +626,72 @@ async fn sample_expiry_week_hedges_every_night_and_rolls_at_13_30_on_expiry_day(
     let closes: Vec<bool> = roll.legs.iter().map(|leg| leg.closes).collect();
     assert_eq!((closes.len(), closes.iter().filter(|closes| **closes).count()), (4, 2), "{roll:#?}");
     assert_eq!(detail.steps.iter().map(|step| step.booked).sum::<rust_decimal::Decimal>(), tie.inside_open);
+
+    // The Event log (brief ALG-8c rules C1 and C2): Tuesday lists the decision at the open on the message kept
+    // overnight, the hedge sale, the 13:30 roll, the hedge buy and the message kept for Wednesday's open; the
+    // messages that matched the side held are hidden until asked for.
+    let tuesday = DecisionsQuery { day: Some(TUE), ..DecisionsQuery::default() };
+    let listed = reporting.decisions(&tuesday).await.unwrap();
+    let lines: Vec<(Trigger, &str, &str, Timestamp)> =
+        listed.rows.iter().map(|line| (line.trigger, line.asked.as_str(), line.reason.as_str(), line.at)).collect();
+    assert_eq!(
+        lines,
+        [
+            (Trigger::Message, "long", "market_closed", ist(TUE, 15, 30, 0)),
+            (Trigger::Timer, "hedge_buy_time", "hedge_buy_due", ist(TUE, 15, 15, 0)),
+            (Trigger::Timer, "roll_time", "roll_due", ist(TUE, 13, 30, 0)),
+            (Trigger::Timer, "hedge_sell_time", "hedge_sale_due", ist(TUE, 9, 16, 0)),
+            (Trigger::KeptMessage, "long", "same_side", ist(TUE, 9, 15, 0)),
+        ]
+    );
+    let kept = listed.rows[4].message.as_ref().expect("rule C3: the message it acted on");
+    assert_eq!(kept.received_at, ist(MON, 15, 30, 0));
+    assert_eq!((listed.total, listed.nothing_to_do), (5, 37));
+    let all = reporting.decisions(&DecisionsQuery { show_all: true, ..tuesday }).await.unwrap();
+    assert_eq!((all.total, all.rows.len()), (42, 42), "the switch shows them too");
+
+    // The roll's chain (addendum D.2: the timer starts it). On the test's stopped clock the close and the open happen
+    // at the same instant, so the "step filled" change follows both groups of orders; on a running clock it sits
+    // between them, as the reverse at the open in tests/logs_and_alerts.rs shows.
+    let chain = reporting.chain(listed.rows[2].decision_id).await.unwrap();
+    assert_eq!(
+        chain_steps(&chain),
+        [
+            "decided timer roll_time roll",
+            "plan open_legs placed",
+            "plan close_legs placed",
+            "changed run.rolling",
+            "orders Roll: close 15 Dec x2",
+            "orders Roll: open 22 Dec x2",
+            "changed run.step_filled",
+            "changed run.held_long",
+        ]
+    );
+    assert!(chain.line.message.is_none() && chain.audit.is_empty(), "a timer: no message, no audit entry");
+    let ChainStep::Plan(open) = &chain.steps[1] else { unreachable!() };
+    assert_eq!((open.expiry, open.expiry_reason.as_deref()), (Some(NEXT_EXPIRY), Some("expiry_day")));
+    let table = open.strike_table.as_ref().expect("the strike chosen again, with its table (addendum D.4)");
+    let rows = table["rows"].as_array().unwrap();
+    assert_eq!(rows.iter().filter(|row| row["verdict"] == "chosen").count(), 1, "{table}");
+    let ChainStep::Changed(rolling) = &chain.steps[3] else { unreachable!() };
+    assert_eq!((rolling.state_before.as_str(), rolling.state_after.as_str()), ("Long", "Rolling to the next expiry"));
+    // The Buy leg first: the closes buy back the PE and sell the CE; the new legs buy the CE and sell the PE.
+    let legs = |index: usize| match &chain.steps[index] {
+        ChainStep::Orders(orders) => orders
+            .rows
+            .iter()
+            .map(|order| {
+                let parts: Vec<&str> = order.contract.split(' ').collect();
+                assert!(order.price.is_some() && order.quote_at.is_some(), "{order:?}");
+                format!("{} {} {} {}", order.side, parts[1], parts[2], parts[4])
+            })
+            .collect::<Vec<_>>(),
+        _ => Vec::new(),
+    };
+    assert_eq!(legs(4), ["buy 15 Dec PE", "sell 15 Dec CE"]);
+    assert_eq!(legs(5), ["buy 22 Dec CE", "sell 22 Dec PE"]);
+    let ChainStep::Orders(opened) = &chain.steps[5] else { unreachable!() };
+    let strike = open.strike.expect("the chosen strike").normalize();
+    assert!(opened.rows.iter().all(|order| order.contract.contains(&format!(" {strike} "))), "{opened:?}");
     paper.stop().await;
 }

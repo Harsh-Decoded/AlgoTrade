@@ -32,12 +32,14 @@ import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle }
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { DANGER_OUTLINE } from '@/components/app/ask'
+import { ChainLink } from '@/components/app/chainLink'
 import { LastPrice, OrderSide, Pl, SideText } from '@/components/app/runParts'
 import { ModeBadge } from '@/components/app/badges'
 import { KeyValues } from '@/components/app/data'
 import { Lamp } from '@/components/app/lights'
 import {
-  eventRef,
+  eventTrigger,
+  foldedFrom,
   eventTime,
   headWords,
   holdsWords,
@@ -73,6 +75,8 @@ export type RunActions = {
   startCopy: (card: RunCard) => void
   /** a banner's button: the login, Paper trading or Market Data */
   open: (action: BannerAction, card: RunCard) => void
+  /** a decision number: its whole chain on Logs and alerts (brief ALG-8c C4) */
+  openChain: (decisionId: number) => void
 }
 
 export function DetailHead({ card, actions, today, dim = false }: { card: RunCard; actions: RunActions; today: string; dim?: boolean }) {
@@ -394,7 +398,25 @@ const EVENT_ICON: Record<string, LucideIcon> = {
 
 const EVENT_TONE: Record<EventView['tone'], string> = { ok: 'text-success', note: 'text-muted-foreground', warn: 'text-warning', error: 'text-destructive' }
 
-function EventRow({ event, today }: { event: EventView; today: string }) {
+/** An event line's decision numbers, each opening its whole chain (brief ALG-8c C4), and what started it. */
+function EventRef({ event, onChain }: { event: EventView; onChain: (decisionId: number) => void }) {
+  if (event.decision_id === null) return <span />
+  const first = foldedFrom(event)
+  return (
+    <span className="font-mono text-muted-foreground">
+      {first !== null && (
+        <>
+          <ChainLink id={first} onOpen={onChain} />
+          {' … '}
+        </>
+      )}
+      <ChainLink id={event.decision_id} onOpen={onChain} />
+      {eventTrigger(event)}
+    </span>
+  )
+}
+
+function EventRow({ event, today, onChain }: { event: EventView; today: string; onChain: (decisionId: number) => void }) {
   const Icon = EVENT_ICON[event.event] ?? (event.tone === 'error' ? TriangleAlertIcon : CircleDotIcon)
   return (
     <li className="grid grid-cols-[9.5rem_1rem_minmax(0,1fr)_auto] items-start gap-x-2.5 border-b border-border/60 py-1.5 last:border-b-0">
@@ -404,12 +426,12 @@ function EventRow({ event, today }: { event: EventView; today: string }) {
         <div className={cn(event.tone === 'error' && 'text-destructive')}>{event.words}</div>
         {event.detail && <div className="text-muted-foreground">{event.detail}</div>}
       </div>
-      <span className="font-mono text-muted-foreground">{eventRef(event)}</span>
+      <EventRef event={event} onChain={onChain} />
     </li>
   )
 }
 
-export function EventLogCard({ events, error, onRetry, today }: { events: EventView[] | undefined; error: unknown; onRetry: () => void; today: string }) {
+export function EventLogCard({ events, error, onRetry, today, onChain }: { events: EventView[] | undefined; error: unknown; onRetry: () => void; today: string; onChain: (decisionId: number) => void }) {
   return (
     <Card className="gap-3">
       <CardHeader>
@@ -430,7 +452,7 @@ export function EventLogCard({ events, error, onRetry, today }: { events: EventV
         ) : (
           <ol aria-label="Event log">
             {events.map((e, i) => (
-              <EventRow key={`${e.at}:${i}`} event={e} today={today} />
+              <EventRow key={`${e.at}:${i}`} event={e} today={today} onChain={onChain} />
             ))}
           </ol>
         )}

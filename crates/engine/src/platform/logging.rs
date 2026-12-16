@@ -110,6 +110,11 @@ pub fn init(dir: &Path, level: LogLevel, identity: LogIdentity) -> Result<PathBu
     Ok(today)
 }
 
+/// The folder the app log is written in, once started (tests in one process share the first one).
+pub fn folder() -> Option<PathBuf> {
+    LOGGING.get().map(|logging| logging.dir.clone())
+}
+
 /// Applies a new level (settings changed between start-up attempts).
 pub fn set_level(level: LogLevel) {
     if let Some(logging) = LOGGING.get()

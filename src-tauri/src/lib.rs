@@ -5,6 +5,7 @@
 mod brand;
 mod commands;
 mod login_window;
+mod logs;
 mod records;
 mod runs;
 mod state;
@@ -118,6 +119,14 @@ pub fn run() {
             records::records_trade_history,
             records::records_trade_detail,
             records::records_roll_log,
+            logs::alerts_bell,
+            logs::alerts_page,
+            logs::alerts_try,
+            logs::event_log_decisions,
+            logs::event_log_chain,
+            logs::app_log_page,
+            logs::app_log_live,
+            logs::audit_log_page,
         ])
         .setup(move |app| {
             let handle = app.handle();

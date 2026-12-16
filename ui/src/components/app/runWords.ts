@@ -94,12 +94,21 @@ export function eventTime(at: string, today: string): string {
   return istDay(at) === today ? clock : `${WEEKDAYS[x.wd]} ${clock}`
 }
 
+/** What started an event line's decision, after its number: " · timer"; nothing for a message or your action. */
+export function eventTrigger(e: Pick<EventView, 'decision_id' | 'trigger'>): string {
+  return e.decision_id !== null && e.trigger && e.trigger !== 'message' && e.trigger !== 'owner' ? ` · ${e.trigger.replaceAll('_', ' ')}` : ''
+}
+
+/** The first decision of a folded line ("D-5100 … D-5252"), when it has one. */
+export const foldedFrom = (e: Pick<EventView, 'decision_id' | 'first_decision_id'>) =>
+  e.first_decision_id !== null && e.first_decision_id !== e.decision_id ? e.first_decision_id : null
+
 /** An event line's decision numbers and trigger: "D-5092", "D-5098 · timer", "D-5100 … D-5252". */
 export function eventRef(e: Pick<EventView, 'decision_id' | 'first_decision_id' | 'trigger'>): string {
   if (e.decision_id === null) return ''
-  const ids = e.first_decision_id !== null && e.first_decision_id !== e.decision_id ? `${decisionRef(e.first_decision_id)} … ${decisionRef(e.decision_id)}` : decisionRef(e.decision_id)
-  const trigger = e.trigger && e.trigger !== 'message' && e.trigger !== 'owner' ? ` · ${e.trigger.replaceAll('_', ' ')}` : ''
-  return `${ids}${trigger}`
+  const first = foldedFrom(e)
+  const ids = first !== null ? `${decisionRef(first)} … ${decisionRef(e.decision_id)}` : decisionRef(e.decision_id)
+  return `${ids}${eventTrigger(e)}`
 }
 
 /** "22 Dec 24300": the legs' expiry and strike. */
@@ -443,6 +452,9 @@ function outcomeWords(line: Pick<RunDecisionLine, 'action' | 'outcome' | 'missin
 
 const HELD: Record<string, string> = { long: 'Long', short: 'Short', flat: 'nothing' }
 
+/** What a run holds, in words: "Long", "Short", "nothing". */
+export const heldWords = (held: string) => HELD[held] ?? held.replaceAll('_', ' ')
+
 const NOT_FOLLOWED: Record<string, string> = {
   orders_pending: 'not followed, its orders are out',
   run_paused: 'not followed, paused',
@@ -465,7 +477,7 @@ const SQUARE_OFF: Record<string, string> = {
 /** "holds Long, nothing to do", "enter Long", "reverse to Short", "not followed, paused". */
 export function runDecisionWords(line: Pick<RunDecisionLine, 'held' | 'action' | 'reason'>): string {
   if (line.action === 'no_action') {
-    if (line.reason === 'same_side') return `holds ${HELD[line.held] ?? line.held.replaceAll('_', ' ')}, nothing to do`
+    if (line.reason === 'same_side') return `holds ${heldWords(line.held)}, nothing to do`
     return NOT_FOLLOWED[line.reason] ?? `nothing to do (${line.reason.replaceAll('_', ' ')})`
   }
   if (line.action === 'square_off') return SQUARE_OFF[line.reason] ?? `square off (${line.reason.replaceAll('_', ' ')})`

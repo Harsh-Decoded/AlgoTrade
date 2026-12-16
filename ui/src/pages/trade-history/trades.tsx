@@ -10,7 +10,8 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { Count, DecisionLink, Pager, RECORD_ROW, RunFilter, RunLink, STICKY_HEAD, SortHead, SummaryLine, TableScroll, TwoLine, type Sorting } from '@/components/app/records'
+import { ChainLink } from '@/components/app/chainLink'
+import { Count, Pager, RECORD_ROW, RunFilter, RunLink, STICKY_HEAD, SortHead, SummaryLine, TableScroll, TwoLine, type Sorting } from '@/components/app/records'
 import { Pl, SideText } from '@/components/app/runParts'
 import { signedPoints, sumAmounts } from '@/components/app/runWords'
 import { ErrorState } from '@/components/app/states'
@@ -91,7 +92,7 @@ function TradeLine({ row, open, onToggle, onOpenRun, onDecision }: { row: TradeR
         <TwoLine
           sub={
             <>
-              <DecisionLink id={row.exit_decision} onPick={(id) => onDecision(id, row.exited_at, row.run_id)} />
+              <ChainLink id={row.exit_decision} onOpen={onDecision} />
               {row.run_stopped && ' · the run stopped'}
             </>
           }
@@ -140,7 +141,7 @@ function OutsideLine({ row, onOpenRun, onDecision }: { row: OutsideRow; onOpenRu
       </TableCell>
       <TableCell>{tradeMoment(row.at)}</TableCell>
       <TableCell>
-        <TwoLine sub={<DecisionLink id={row.decision_id} onPick={(id) => onDecision(id, row.at, row.run_id)} />}>{row.kind === 'settlement' ? 'Settled at expiry' : 'Squared off by Check positions'}</TwoLine>
+        <TwoLine sub={<ChainLink id={row.decision_id} onOpen={onDecision} />}>{row.kind === 'settlement' ? 'Settled at expiry' : 'Squared off by Check positions'}</TwoLine>
       </TableCell>
       <TableCell>
         <Dash />
@@ -236,7 +237,7 @@ function DetailRow({ row, detail, onClose, onDecision, onRetry }: { row: TradeRo
                         {line.decisions.map((id, n) => (
                           <Fragment key={id}>
                             {n > 0 && ' · '}
-                            <DecisionLink id={id} onPick={(picked) => onDecision(picked, n === 0 ? step.at : step.until, row.run_id)} />
+                            <ChainLink id={id} onOpen={onDecision} />
                           </Fragment>
                         ))}
                         {line.facts.map((fact) => ` · ${fact}`).join('')}

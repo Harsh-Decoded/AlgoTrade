@@ -1,12 +1,16 @@
-// Status bar: the latest event on the left (the newest alert, Market Data event, broker session event, read at the
-// broker, that is a margin read or a failed refresh, or alert address event, such as a certificate got; one that needs
-// attention in its colour, such as a rejected alert or a refused certificate in red); the IST date and clock and "About
-// this copy" (i) on the right, after the strategy runs' next timed action (brief ALG-8). While the database is lost,
-// the left side says since when (decision 0023, pick 7). Shown or hidden from the app menu.
+// Status bar: the Live log button (brief ALG-8c D2) and the latest event on the left (the newest alert, Market Data
+// event, broker session event, read at the broker, that is a margin read or a failed refresh, or alert address event,
+// such as a certificate got; one that needs attention in its colour, such as a rejected alert or a refused certificate
+// in red; an accepted alert's decision number opens its chain, ALG-8c C4); the IST date and clock and "About this copy"
+// (i) on the right, after the strategy runs' next timed action (brief ALG-8). While the database is lost, the left side
+// says since when (decision 0023, pick 7). Shown or hidden from the app menu.
+import { useState } from 'react'
 import { CircleXIcon, InfoIcon, TriangleAlertIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
+import { ABOUT_NOTE, AboutDetails } from '@/components/app/about'
 import { sessionLine } from '@/components/app/accountWords'
+import { ChainLink, chainHref } from '@/components/app/chainLink'
 import { withRenewalFailing } from '@/components/app/alertWords'
 import { brokerReadLine } from '@/components/app/brokerWords'
 import { nextActionWords } from '@/components/app/runWords'
@@ -20,14 +24,15 @@ import { useHealth } from '@/lib/engine/health'
 import { useMarketDataLog } from '@/lib/engine/marketData'
 import { useRuns } from '@/lib/engine/runs'
 import { logLine } from '@/components/app/marketWords'
-import { decisionRef, eventLine } from '@/lib/engine/words'
+import { eventLine } from '@/lib/engine/words'
 import { fmtClock, fmtDay, istDay, toMs } from '@/lib/format'
 import { shell, useShell } from '@/lib/shellState'
 import { cn } from '@/lib/utils'
-import { ABOUT_NOTE, AboutDetails } from './About'
+import { workspace } from '@/workspace/controller'
+import { LiveLog, LiveLogButton } from './LiveLog'
 
 /** The newest of the latest alert, Market Data event, broker session event, read at the broker and alert address event. */
-type Latest = { at: string; text: string; tone?: 'warn' | 'bad'; ref?: string }
+type Latest = { at: string; text: string; tone?: 'warn' | 'bad'; decisionId?: number }
 
 function LatestEvent() {
   const app = useAppState()
@@ -53,7 +58,7 @@ function LatestEvent() {
       at: receipt.received_at,
       text: eventLine(receipt),
       tone: receipt.outcome === 'rejected' ? 'bad' : undefined,
-      ref: receipt.outcome === 'accepted' && receipt.decision_id !== null ? decisionRef(receipt.decision_id) : undefined,
+      decisionId: receipt.outcome === 'accepted' && receipt.decision_id !== null ? receipt.decision_id : undefined,
     })
   if (marketLog) candidates.push({ at: marketLog.at, text: logLine(marketLog) })
   if (brokerLog) candidates.push({ at: brokerLog.at, ...sessionLine(brokerLog) })
@@ -80,10 +85,10 @@ function LatestEvent() {
       <span className="text-muted-foreground">Latest</span>
       <span className="truncate">
         {fmtClock(latest.at)} · {latest.text}
-        {latest.ref && (
+        {latest.decisionId !== undefined && (
           <>
             {' · '}
-            <span className="font-mono">{latest.ref}</span>
+            <ChainLink id={latest.decisionId} onOpen={(id) => workspace.openLink(chainHref(id))} />
           </>
         )}
       </span>
@@ -107,30 +112,36 @@ function NextAction({ today }: { today: string }) {
 export function StatusBar() {
   const now = useNow(1000)
   const { overlay } = useShell()
+  const [live, setLive] = useState(false)
   return (
-    <footer
-      data-region="status"
-      aria-label="Status bar"
-      className="flex h-(--status-height) shrink-0 items-center gap-2 overflow-hidden bg-sidebar px-2 text-xs whitespace-nowrap text-sidebar-foreground"
-    >
-      <LatestEvent />
-      <div className="ml-auto flex items-center gap-2">
-        <NextAction today={istDay(now) ?? ''} />
-        <span>{fmtDay(now)}</span>
-        <span className="font-mono">{fmtClock(now)}</span>
-        <Popover open={overlay === 'about'} onOpenChange={(o) => (o ? shell.open('about') : shell.close())}>
-          <PopoverTrigger render={<Button variant="ghost" size="icon-xs" aria-label="About this copy" />}>
-            <InfoIcon />
-          </PopoverTrigger>
-          <PopoverContent side="top" align="end" className="w-[min(30rem,calc(100vw-2rem))]">
-            <PopoverHeader>
-              <PopoverTitle>About this copy</PopoverTitle>
-              <PopoverDescription>{ABOUT_NOTE}</PopoverDescription>
-            </PopoverHeader>
-            <AboutDetails />
-          </PopoverContent>
-        </Popover>
-      </div>
-    </footer>
+    <>
+      {live && <LiveLog onClose={() => setLive(false)} />}
+      <footer
+        data-region="status"
+        aria-label="Status bar"
+        className="flex h-(--status-height) shrink-0 items-center gap-2 overflow-hidden bg-sidebar px-2 text-xs whitespace-nowrap text-sidebar-foreground"
+      >
+        <LiveLogButton open={live} onToggle={() => setLive(!live)} />
+        <span className="h-4 w-px bg-sidebar-border" aria-hidden="true" />
+        <LatestEvent />
+        <div className="ml-auto flex items-center gap-2">
+          <NextAction today={istDay(now) ?? ''} />
+          <span>{fmtDay(now)}</span>
+          <span className="font-mono">{fmtClock(now)}</span>
+          <Popover open={overlay === 'about'} onOpenChange={(o) => (o ? shell.open('about') : shell.close())}>
+            <PopoverTrigger render={<Button variant="ghost" size="icon-xs" aria-label="About this copy" />}>
+              <InfoIcon />
+            </PopoverTrigger>
+            <PopoverContent side="top" align="end" className="w-[min(30rem,calc(100vw-2rem))]">
+              <PopoverHeader>
+                <PopoverTitle>About this copy</PopoverTitle>
+                <PopoverDescription>{ABOUT_NOTE}</PopoverDescription>
+              </PopoverHeader>
+              <AboutDetails />
+            </PopoverContent>
+          </Popover>
+        </div>
+      </footer>
+    </>
   )
 }

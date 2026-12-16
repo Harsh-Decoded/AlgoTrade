@@ -151,7 +151,10 @@ fn forward_events(app: &AppHandle, engine: &Engine) {
             match events.recv().await {
                 Ok(event) => {
                     emit_event(&app, &event);
-                    if let EngineEvent::Notice { title, text, .. } = &event {
+                    // The test alert of Settings reaches the desktop like any alert (brief ALG-8c rule F3).
+                    if let EngineEvent::Notice { title, text, .. } | EngineEvent::TestNotice { title, text, .. } =
+                        &event
+                    {
                         notify_desktop(&app, title, text);
                     }
                 }

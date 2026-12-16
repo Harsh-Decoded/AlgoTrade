@@ -10,6 +10,7 @@ import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/ca
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ModeBadge, StatusBadge } from '@/components/app/badges'
+import { WholeChainButton, chainHref } from '@/components/app/chainLink'
 import { PageHeader } from '@/components/app/data'
 import {
   Count,
@@ -213,12 +214,14 @@ export type OrdersScreenProps = {
   onPage: (page: number) => void
   onSort: (sorting: Sorting) => void
   onOpenRun: (runId: string) => void
+  /** the picked decision's whole chain on Logs and alerts (brief ALG-8c C4) */
+  onChain: (decisionId: number) => void
   onRetry: () => void
 }
 
 /** The page without its data sources, so every state can be drawn from plain values (tests). */
 export function OrdersScreen(props: OrdersScreenProps) {
-  const { page, error, accountName, days, day, today, runId, status, sorting, dbDown, dbSince, onDay, onRun, onStatus, onDecision, onPage, onSort, onOpenRun, onRetry } = props
+  const { page, error, accountName, days, day, today, runId, status, sorting, dbDown, dbSince, onDay, onRun, onStatus, onDecision, onPage, onSort, onOpenRun, onChain, onRetry } = props
   const picked = page?.decision ?? null
   return (
     <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-4 p-4">
@@ -256,10 +259,13 @@ export function OrdersScreen(props: OrdersScreenProps) {
               </span>
               <span className="flex-1" />
               {picked && (
-                <Button variant="ghost" size="sm" onClick={() => onDecision(null)}>
-                  <XIcon data-icon="inline-start" />
-                  Show all orders
-                </Button>
+                <>
+                  <WholeChainButton id={picked.decision_id} onOpen={onChain} />
+                  <Button variant="ghost" size="sm" onClick={() => onDecision(null)}>
+                    <XIcon data-icon="inline-start" />
+                    Show all orders
+                  </Button>
+                </>
               )}
             </div>
             <SummaryLine label="Orders summary" items={summaryItems(page, onDecision)} />
@@ -389,6 +395,7 @@ export function OrdersPage() {
         setPage(0)
       }}
       onOpenRun={(runId) => workspace.openLink(`/running?run=${runId}`)}
+      onChain={(decisionId) => workspace.openLink(chainHref(decisionId))}
       onRetry={() => void q.refetch()}
     />
   )

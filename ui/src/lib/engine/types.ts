@@ -94,6 +94,10 @@ export type EngineEvent =
   | { kind: 'alert_address'; status: AlertAddressStatus }
   | { kind: 'runs'; runs: RunsPublished }
   | { kind: 'records' }
+  /** Settings' test alert (brief ALG-8c F3): a pop-up like an alert's, marked Test where it is kept */
+  | { kind: 'test_notice'; title: string; text: string; at: string }
+  /** an alert was kept (rule B1): the bell and the Alerts tab read again */
+  | { kind: 'notice_kept'; notice_id: number }
   | BrokerReadEvent
 
 /** An in-app alert's button: its words and the app page it opens ("/strategies?strategy=…&add_alert=NIFTY"). */
@@ -395,6 +399,8 @@ export type About = {
   settings_file: string
   log_folder: string
   log_file: string
+  /** The level in use, from the settings file (brief ALG-8c F4). */
+  log_level: string
 }
 
 type Phase =
@@ -1546,3 +1552,264 @@ export type RollSide = {
   chosen_put: DecimalText | null
   difference: DecimalText | null
 }
+
+// ---- Logs and alerts, the bell, the Live log and Settings (brief ALG-8c, decision 0033): read-only, except the test
+// alert, which only raises an alert.
+
+/** An alert as it was raised (rule B1): `error` alerts are Urgent, `warning` ones Warnings (rule B3). */
+export type KeptAlert = {
+  notice_id: number
+  at: string
+  level: 'warning' | 'error'
+  title: string
+  text: string
+  link: NoticeLink | null
+  /** Settings' test alert (rule F3) */
+  test: boolean
+}
+
+export type AlertsQuery = { level?: 'error' | 'warning'; page?: number }
+export type AlertCounts = { all: number; urgent: number; warnings: number }
+export type AlertsPage = { rows: KeptAlert[]; counts: AlertCounts; total: number; page: number; page_rows: number }
+/** The bell (rule B2): the newest 20, how many came after the newest one this PC has shown, and whether one is urgent. */
+export type BellSummary = { newest: KeptAlert[]; unseen: number; urgent: boolean }
+export type TestAlert = { comes_at: string }
+
+/** What started a decision (rule C1). */
+export type DecisionTrigger = 'message' | 'kept_message' | 'timer' | 'owner' | 'start_up' | 'match'
+
+export type DecisionsQuery = { day?: Day; runId?: string; showAll?: boolean; page?: number }
+
+/** A message as received: what it said and when. */
+export type ChainMessage = { decision_id: number; strategy: string; instrument: string; side: string; candle_time: string; received_at: string }
+
+/** One decision of the day's list (rule C1), and the head of its chain. */
+export type DecisionLine = {
+  decision_id: number
+  at: string
+  trigger: DecisionTrigger
+  /** the message's side, the timer that came due (`roll_time`), or your action (`stop`) */
+  asked: string
+  /** the message; for a decision at the open, the kept message it acted on (rule C3) */
+  message: ChainMessage | null
+  /** a message's own: `trade` or `no_action`; otherwise its run's action */
+  action: string
+  reason: string
+  runs: RunDecisionLine[]
+}
+
+export type DecisionsPage = {
+  day: Day
+  rows: DecisionLine[]
+  total: number
+  nothing_to_do: number
+  page: number
+  page_rows: number
+  /** when the first decision was made (the day picker starts there); null before any */
+  first_at: string | null
+}
+
+/** A decision at the open that acted on a kept message (rule C3). */
+export type OpenLink = { decision_id: number; at: string; run_label: string }
+
+/** One decision's whole chain (rule C2), its steps in time order. A step's trace id is given only when it differs. */
+export type DecisionChain = {
+  line: DecisionLine
+  trace_id: string
+  decided_at_open: OpenLink[]
+  steps: ChainStep[]
+  audit: AuditRow[]
+}
+
+export type ChainStep =
+  | ({ kind: 'message' } & MessageStep)
+  | ({ kind: 'decided' } & DecidedStep)
+  | ({ kind: 'plan' } & PlanStep)
+  | ({ kind: 'orders' } & OrdersStep)
+  | ({ kind: 'changed' } & ChangedStep)
+  | ({ kind: 'alert' } & AlertStep)
+
+export type MessageStep = {
+  at: string
+  message: ChainMessage
+  handled_us: number | null
+  /** the body as received, with the secret removed */
+  body: string | null
+  remote_addr: string | null
+  /** the market was closed: kept for the 09:15 open */
+  kept: boolean
+  trace_id: string | null
+}
+
+export type DecidedStep = {
+  at: string
+  run_id: string
+  label: string
+  trigger: string
+  held: string
+  asked: string
+  action: string
+  reason: string
+  latency_us: number | null
+  trace_id: string | null
+}
+
+/** One candidate of the strike table (addendum D.4), as stored with the order plan. */
+export type StrikeCandidate = {
+  strike: DecimalText
+  call: { price: DecimalText; at: string } | null
+  put: { price: DecimalText; at: string } | null
+  difference: DecimalText | null
+  verdict: string
+}
+
+/** The strike table of an opening, or the hedge's level. */
+export type StrikeTable =
+  | { spot: DecimalText; atm: DecimalText; chosen: DecimalText | null; rows: StrikeCandidate[] }
+  | { spot: DecimalText; level: DecimalText; strike: DecimalText }
+
+export type PlanStep = {
+  at: string
+  run_id: string
+  label: string
+  operation: string
+  /** open_legs, close_legs, buy_hedge, sell_hedge, close_lone_leg or close_leftovers */
+  step: string
+  what_for: string | null
+  outcome: 'placed' | 'not_placed' | 'margin_short' | 'margin_not_checked'
+  expiry: Day | null
+  /** nearest, expiry_day or day_before_expiry */
+  expiry_reason: string | null
+  spot: DecimalText | null
+  strike: DecimalText | null
+  strike_table: StrikeTable | null
+  margin_required: DecimalText | null
+  margin_available: DecimalText | null
+  margin_freed: DecimalText | null
+  margin_detail: string | null
+  planned_orders: number
+  /** from the run's decision to this plan: the wait for fresh prices and the margin check */
+  prepared_ms: number | null
+  trace_id: string | null
+}
+
+export type ChainOrder = {
+  order_id: string | null
+  sent_at: string | null
+  contract: string
+  side: 'buy' | 'sell'
+  units: number
+  lots: number | null
+  child: number | null
+  attempt: number | null
+  latency_us: number | null
+  filled_at: string | null
+  price: DecimalText | null
+  quote_at: string | null
+  cancelled_at: string | null
+  cancel_reason: string | null
+  /** an expiry settlement: no order */
+  settlement: boolean
+}
+
+export type OrdersStep = { at: string; run_id: string; label: string; what_for: string; rows: ChainOrder[]; trace_id: string | null }
+
+export type ChangedStep = {
+  at: string
+  run_id: string
+  label: string
+  event: string
+  words: string
+  tone: 'ok' | 'warn' | 'error' | 'note'
+  /** in words: "Long", "Reversing to Short" */
+  state_before: string
+  state_after: string
+  /** as stored: `following`, `paused:margin_short`, `stopped:max_loss`; none before the run's first change */
+  status_before: string | null
+  status_after: string
+  detail: string | null
+  /** the title of the alert sent with this change */
+  alert: string | null
+  trace_id: string | null
+}
+
+export type AlertStep = { at: string; level: string; title: string; text: string }
+
+/** Who wrote an audit entry: You, the app or TradingView. */
+export type AuditActor = 'operator' | 'system' | 'tradingview'
+
+/** The Audit log's kinds (rule E1). */
+export type AuditKind = 'messages' | 'runs' | 'strategies' | 'accounts' | 'market_data' | 'alert_address' | 'app'
+
+export type AuditQuery = { day?: Day; allDays?: boolean; who?: AuditActor; kind?: AuditKind; page?: number }
+
+export type AuditRow = {
+  audit_id: number
+  at: string
+  actor: AuditActor
+  event: string
+  /** what it was, in words; the event's name when it has none */
+  words: string
+  mode: TradingMode
+  decision_id: number | null
+  /** as written: names and values (before and after for a change) */
+  details: Record<string, unknown> | null
+}
+
+export type WhoCounts = { all: number; operator: number; system: number; tradingview: number }
+
+export type AuditPage = {
+  day: Day | null
+  rows: AuditRow[]
+  counts: WhoCounts
+  total: number
+  page: number
+  page_rows: number
+  /** when the first entry was written (the day picker starts there); null before any */
+  first_at: string | null
+}
+
+/** The App log's level filter (rule D1). */
+export type LevelFilter = 'warnings_and_errors' | 'info_and_up' | 'everything'
+
+export type LogQuery = { day?: Day; level?: LevelFilter; search?: string; before?: number }
+export type LiveQuery = { day?: Day; after?: number; level?: LevelFilter; search?: string }
+
+/** One field of a log line as written: its name and its value as JSON text. */
+export type LogField = { name: string; value: string }
+
+/** One line of the app log; one cut short (a power cut) is shown as it is, marked unreadable. */
+export type LogLine = {
+  /** where the line starts in its file */
+  offset: number
+  at: string | null
+  /** TRACE, DEBUG, INFO, WARN or ERROR */
+  level: string | null
+  event: string | null
+  message: string | null
+  mode: string | null
+  trace_id: string | null
+  decision_id: number | null
+  run_id: string | null
+  /** every field, the fixed ones first */
+  fields: LogField[]
+  text: string
+  unreadable: boolean
+}
+
+/** What a page that read the whole file found in it. */
+export type WholeFile = { matched: number; warnings: number; errors: number }
+
+export type LogPage = {
+  day: Day | null
+  /** the days with a file, newest first */
+  days: Day[]
+  file: string | null
+  size: number
+  lines: LogLine[]
+  /** where "Older" goes on; none at the file's start */
+  older: number | null
+  whole: WholeFile | null
+}
+
+export type LivePage = { day: Day | null; lines: LogLine[]; cursor: number }

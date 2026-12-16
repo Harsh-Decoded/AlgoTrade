@@ -139,7 +139,7 @@ fn held_words(state: &str) -> &'static str {
 }
 
 /// The line's colour: what filled or held in green, what went wrong in red, what was left undone in amber.
-fn tone_of(event: &str, reason: Option<&str>) -> &'static str {
+pub(crate) fn tone_of(event: &str, reason: Option<&str>) -> &'static str {
     match event {
         "run.held_long" | "run.held_short" | "run.flat" | "run.hedge_held" | "run.hedge_sold" | "run.step_filled"
         | "run.position_taken" | "run.restarted" | "run.started" | "run.resumed" | "run.matched" => "ok",
@@ -169,7 +169,7 @@ fn tone_of(event: &str, reason: Option<&str>) -> &'static str {
 }
 
 /// The event's details in words: the fills, the margin check, or the detail the engine wrote.
-fn detail_of(details: &Value) -> Option<String> {
+pub(crate) fn detail_of(details: &Value) -> Option<String> {
     let mut parts = Vec::new();
     if let Some(fills) = details.get("fills").and_then(Value::as_array) {
         parts.extend(fills.iter().filter_map(fill_words));

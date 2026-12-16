@@ -28,6 +28,7 @@ use crate::events::EventBus;
 use crate::health::DatabaseHealth;
 use crate::instruments::calendar::Calendar;
 use crate::market_data::{MarketData, MarketDataDeps};
+use crate::notifications::{Notifications, NotificationsDeps};
 use crate::runs::{Runs, RunsDeps};
 use crate::signals::decisions::DecisionWorker;
 use crate::signals::intake::{IntakeContext, NoticeGates};
@@ -295,6 +296,8 @@ async fn open(
     }
 
     let bus = EventBus::new();
+    // Brief ALG-8c B1: alerts are kept from the first one raised; the keeper starts once start-up has passed.
+    let notice_events = bus.subscribe();
     let receiver_address = settings.receiver.display();
     let (health_sender, health) = watch::channel(DatabaseHealth::Up { since: started_at, server: server.describe() });
     let wake_health = Arc::new(Notify::new());
@@ -381,6 +384,7 @@ async fn open(
         settings_file: paths.settings_file.clone(),
         log_folder: paths.log_dir.clone(),
         log_file,
+        log_level: settings.log_level.as_str(),
     };
     let tls = tls::client_config().map_err(|e| {
         tracing::error!(event = "market_data.no_certificates", error = %e, "The system's certificates cannot be used, so Market Data, the broker logins and Let's Encrypt stay off");
@@ -460,7 +464,20 @@ async fn open(
     if runs_link.send(runs.clone()).is_err() {
         tracing::error!(event = "decision.worker_gone", "The decision worker stopped before the strategy runs started");
     }
-    let running = Running { receiver, decisions, health_task, stop_health, market_data_task, accounts_task, runs_task };
+    let (notifications, notices_task) = Notifications::start(
+        NotificationsDeps { pool: pool.clone(), clock: clock.clone(), bus: bus.clone(), mode: settings.mode },
+        notice_events,
+    );
+    let running = Running {
+        receiver,
+        decisions,
+        health_task,
+        stop_health,
+        market_data_task,
+        accounts_task,
+        runs_task,
+        notices_task,
+    };
     Ok(Engine::assemble(Parts {
         pool,
         mode: settings.mode,
@@ -475,6 +492,7 @@ async fn open(
         strategies,
         alert_address,
         runs,
+        notifications,
         running,
     }))
 }

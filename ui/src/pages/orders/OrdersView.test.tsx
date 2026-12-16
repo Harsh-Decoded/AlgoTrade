@@ -39,6 +39,7 @@ function draw(over: Partial<OrdersScreenProps> = {}) {
       onPage={nothing}
       onSort={nothing}
       onOpenRun={nothing}
+      onChain={nothing}
       onRetry={nothing}
       {...over}
     />,
@@ -93,6 +94,8 @@ describe('Orders', () => {
     expect(text).toContain('margin ₹42,05,210.00 needed; ₹39,98,120.50 available + ₹6,12,500.00 the closing legs free')
     expect(text).toContain('8 orders, all filled')
     expect(text).toContain('Show all orders')
+    // beside it, the decision's whole chain on Logs and alerts (8c rule C4)
+    expect(text).toContain('Whole chain')
     expect(text).not.toContain('Openings that sent no order')
   })
 

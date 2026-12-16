@@ -9,8 +9,9 @@ client accounts with the daily broker login (ALG-6), strategies with their alert
 alert address on your domain (ALG-7), and strategy runs on paper (ALG-8 part 8a): each run
 follows one strategy's TradingView alerts on one instrument for one client account, and its
 orders fill in that account's paper ledger at live prices. Their records (part 8b) are on
-Positions, Orders, Trades and Trade history with the roll log. Nothing in the app sends, changes
-or cancels an order at the broker: live trading comes with its own brief.
+Positions, Orders, Trades and Trade history with the roll log; Logs and alerts (part 8c) keeps
+every alert, shows each decision's whole chain and reads the app and audit logs. Nothing in the
+app sends, changes or cancels an order at the broker: live trading comes with its own brief.
 
 Project rules and memory: `.agent/README.txt`. Decisions: `docs/decisions/`.
 
@@ -60,8 +61,13 @@ broker's margin calculator is asked before anything opens); in market hours (09:
 IST on a trading day) `just send-alert --strategy "ADC TF" --secret` makes it trade on the
 pretend XTS's prices, which also answers the margin calculator with made-up figures. What the
 runs hold, sent, filled and finished is under Trading > Positions, Orders and Trades, and
-Records > Trade history (with the roll log); these screens only read. Closing the window keeps
-the app running in the tray; Quit there asks first while a run is not stopped.
+Records > Trade history (with the roll log); these screens only read. Records > Logs and alerts
+keeps every alert the app raised (the bell in the header counts the ones not seen yet), shows a
+day's decisions with each one's whole chain (any decision number in the app opens it), and reads
+the app log and the audit log; the Live log button at the left of the status bar shows the app
+log's newest lines as they are written. Settings shows how this copy works, with "Try an alert".
+Closing the window keeps the app running in the tray; Quit there asks first while a run is not
+stopped.
 
 The alert receiver on this PC listens on 127.0.0.1:8442 (`just send-alert` sends there).
 TradingView itself sends to the alert address on your own domain, set up under Connections >

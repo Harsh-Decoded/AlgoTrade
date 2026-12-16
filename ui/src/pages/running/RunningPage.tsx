@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardHeader, CardTitle } from '@/components/ui/card'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { ModeBadge } from '@/components/app/badges'
+import { chainHref } from '@/components/app/chainLink'
 import { CheckList, type CheckRow } from '@/components/app/checklist'
 import { PageHeader } from '@/components/app/data'
 import { runBanner } from '@/components/app/runWords'
@@ -64,7 +65,7 @@ function Detail({ card, events, eventsError, onRetryEvents, today, now, dim, act
           <ScheduleCard card={card} today={today} />
         </div>
         <PositionCard card={card} dim={dim} />
-        <EventLogCard events={events} error={eventsError} onRetry={onRetryEvents} today={today} />
+        <EventLogCard events={events} error={eventsError} onRetry={onRetryEvents} today={today} onChain={actions.openChain} />
       </div>
     </div>
   )
@@ -257,6 +258,7 @@ export function RunningPage() {
     stop: (c) => setDialog({ kind: 'stop', runId: c.run_id }),
     checkPositions: (c) => setDialog({ kind: 'check', runId: c.run_id }),
     startCopy: (c) => workspace.openLink(`/new-run?copy=${c.run_id}`),
+    openChain: (decisionId) => workspace.openLink(chainHref(decisionId)),
     open: (action, c) => {
       if (action === 'log_in') void logIn(qc, { account_id: c.account_id, name: c.account_name })
       else if (action === 'paper_trading') workspace.open('/paper')

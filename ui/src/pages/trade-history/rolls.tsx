@@ -6,7 +6,8 @@ import { RepeatIcon } from 'lucide-react'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { StatusBadge } from '@/components/app/badges'
-import { Count, DecisionLink, NUMBER, Pager, RECORD_ROW, RunFilter, RunLink, STICKY_HEAD, SortHead, SummaryLine, TableScroll, TwoLine, type Sorting } from '@/components/app/records'
+import { ChainLink } from '@/components/app/chainLink'
+import { Count, NUMBER, Pager, RECORD_ROW, RunFilter, RunLink, STICKY_HEAD, SortHead, SummaryLine, TableScroll, TwoLine, type Sorting } from '@/components/app/records'
 import { Pl, SideText } from '@/components/app/runParts'
 import type { RollLog, RollRow } from '@/lib/engine/types'
 import { fmtInt, fmtPrice } from '@/lib/format'
@@ -36,7 +37,7 @@ function RollLine({ row, onOpenRun, onDecision }: { row: RollRow; onOpenRun: (ru
         <TwoLine
           sub={
             <>
-              <DecisionLink id={row.decision_id} onPick={(id) => onDecision(id, row.at, row.run_id)} />
+              <ChainLink id={row.decision_id} onOpen={onDecision} />
               {trigger && ` · ${trigger}`}
             </>
           }

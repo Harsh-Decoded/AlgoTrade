@@ -1,9 +1,10 @@
 //! The records screens (plan p.22; brief ALG-8b; decision 0032): Orders, Trades and Trade history with its roll log,
 //! read from what the strategy runs store (part 8a); no table of their own. Positions is worked out from the runs'
-//! cards, which the window already follows. Read-only: nothing here sends, changes or cancels an order or changes a run
-//! (rule A2; 8a H1). Each read logs its duration at DEBUG (standard 8.4) and nothing to the audit log (reading changes
-//! nothing).
+//! cards, which the window already follows. The Event log's decisions and chains (brief ALG-8c C1 to C4; decision 0033)
+//! are read from the same rows. Read-only: nothing here sends, changes or cancels an order or changes a run (rule A2;
+//! 8a H1). Each read logs its duration at DEBUG (standard 8.4) and nothing to the audit log (reading changes nothing).
 
+pub mod chain;
 pub mod fills;
 pub mod history;
 pub mod orders;
@@ -21,6 +22,7 @@ use serde::Deserialize;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+pub use chain::{DecisionChain, DecisionsPage, DecisionsQuery};
 pub use fills::{FillsSummary, TradeFillRow, TradesPage};
 pub use history::{TradeDetail, TradeHistory};
 pub use orders::{OrderRow, OrdersPage};
@@ -184,6 +186,25 @@ impl Reporting {
         Ok(log)
     }
 
+    /// The Event log: one IST day's decisions, newest first (brief ALG-8c C1).
+    pub async fn decisions(&self, query: &DecisionsQuery) -> Result<DecisionsPage, Problem> {
+        let started = Instant::now();
+        let day = query.day.unwrap_or_else(|| ist_date(self.clock.now()));
+        let page = chain::decisions(&self.pool, query, day, day_bounds(day, day)).await.map_err(|e| unreadable(&e))?;
+        log_read("decisions", started, page.rows.len());
+        Ok(page)
+    }
+
+    /// One decision's whole chain (brief ALG-8c C2 to C4).
+    pub async fn chain(&self, decision_id: i64) -> Result<DecisionChain, Problem> {
+        let started = Instant::now();
+        let chain = chain::chain(&self.pool, decision_id).await.map_err(|e| unreadable(&e))?;
+        log_read("chain", started, chain.as_ref().map_or(0, |chain| chain.steps.len()));
+        chain.ok_or_else(|| {
+            Problem::new(404, "records.decision_not_found", format!("No decision D-{decision_id}."), Uuid::new_v4())
+        })
+    }
+
     /// PICK 57: the paper period in use by default, up to today.
     fn range(&self, query: &HistoryQuery, period: Option<&paper::Period>) -> (Date, Date) {
         let today = ist_date(self.clock.now());
@@ -194,7 +215,7 @@ impl Reporting {
 }
 
 /// From the start of `from` to the start of the day after `to`, in IST (addendum C.8).
-fn day_bounds(from: Date, to: Date) -> (Timestamp, Timestamp) {
+pub(crate) fn day_bounds(from: Date, to: Date) -> (Timestamp, Timestamp) {
     let end = to.tomorrow().unwrap_or(to);
     (ist_timestamp(from, Time::midnight()), ist_timestamp(end, Time::midnight()))
 }

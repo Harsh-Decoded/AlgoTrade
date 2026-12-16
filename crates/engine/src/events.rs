@@ -153,6 +153,11 @@ pub enum EngineEvent {
     /// A paper order, fill or cancel, an order intent or a trade mark was written (brief ALG-8b A5): Orders, Trades and
     /// Trade history read again. Price ticks do not send it; Positions follows `Runs`.
     Records,
+    /// The test alert asked for on Settings (brief ALG-8c F3, PICK 72): shown and sent to the desktop like an alert (a
+    /// warning), and kept marked as a test.
+    TestNotice { title: String, text: String, at: Timestamp },
+    /// An alert was kept in the database (brief ALG-8c B1): the bell and the Alerts tab read again.
+    NoticeKept { notice_id: i64 },
 }
 
 /// The button of an in-app alert: its words and the app page it opens, such as "/strategies?strategy=...".

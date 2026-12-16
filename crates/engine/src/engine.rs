@@ -16,6 +16,7 @@ use domain::instruments::InstrumentKey;
 use crate::accounts::view::BrokerView;
 use crate::accounts::{self, Accounts, SessionLogRow};
 use crate::alert_address::AlertAddress;
+use crate::audit::read::{AuditPage, AuditQuery};
 use crate::audit::{self, Actor, AuditEntry};
 use crate::clock::Clock;
 use crate::dashboard::{self, DashboardSnapshot};
@@ -25,8 +26,11 @@ use crate::instruments::calendar::Calendar;
 use crate::instruments::screen::{self, InstrumentDetails, InstrumentsView, ScreenInput};
 use crate::market_data::records::{self, LogRow};
 use crate::market_data::{MarketData, Published};
+use crate::notifications::Notifications;
 use crate::platform::config::TradingMode;
 use crate::platform::db;
+use crate::platform::logfile::read::{self as log_read, LivePage, LiveQuery, LogPage, LogQuery};
+use crate::platform::logging;
 use crate::problem::Problem;
 use crate::runs::Runs;
 use crate::signals::decisions::DecisionTask;
@@ -53,6 +57,8 @@ pub struct About {
     pub settings_file: PathBuf,
     pub log_folder: PathBuf,
     pub log_file: PathBuf,
+    /// The level in use, from the settings file, read at start-up (brief ALG-8c rule F4).
+    pub log_level: &'static str,
 }
 
 /// A started engine. Cheap to clone; every clone is the same engine.
@@ -76,6 +82,7 @@ struct Inner {
     strategies: Strategies,
     alert_address: AlertAddress,
     runs: Runs,
+    notifications: Notifications,
     running: Mutex<Option<Running>>,
 }
 
@@ -89,6 +96,7 @@ pub(crate) struct Running {
     pub market_data_task: JoinHandle<()>,
     pub accounts_task: JoinHandle<()>,
     pub runs_task: JoinHandle<()>,
+    pub notices_task: JoinHandle<()>,
 }
 
 /// Everything a started engine is made of; built by start-up.
@@ -107,6 +115,7 @@ pub(crate) struct Parts {
     pub strategies: Strategies,
     pub alert_address: AlertAddress,
     pub runs: Runs,
+    pub notifications: Notifications,
     pub running: Running,
 }
 
@@ -127,6 +136,7 @@ impl Engine {
                 strategies: parts.strategies,
                 alert_address: parts.alert_address,
                 runs: parts.runs,
+                notifications: parts.notifications,
                 running: Mutex::new(Some(parts.running)),
             }),
         }
@@ -177,6 +187,11 @@ impl Engine {
     /// The strategy runs on paper, the paper ledgers and the Stop new orders switch (brief ALG-8 part 8a).
     pub fn runs(&self) -> &Runs {
         &self.inner.runs
+    }
+
+    /// The kept alerts, the bell and the test alert (brief ALG-8c rules B1 to B3, F3).
+    pub fn notifications(&self) -> &Notifications {
+        &self.inner.notifications
     }
 
     /// The records screens' reads: Orders, Trades, Trade history and the roll log (brief ALG-8b).
@@ -291,6 +306,57 @@ impl Engine {
         }
     }
 
+    /// The Audit log tab (brief ALG-8c rule E1): one IST day (today when none is asked) or all days.
+    pub async fn audit_log(&self, query: &AuditQuery) -> Result<AuditPage, Problem> {
+        let started = std::time::Instant::now();
+        let (day, range) = if query.all_days {
+            (None, None)
+        } else {
+            let day = query.day.unwrap_or_else(|| accounts::words::ist_date(self.inner.clock.now()));
+            (Some(day), Some(crate::reporting::day_bounds(day, day)))
+        };
+        let page = audit::read::page(&self.inner.pool, query, day, range).await.map_err(|e| {
+            let trace_id = Uuid::new_v4();
+            tracing::warn!(event = "audit.unavailable", trace_id = %trace_id.simple(), error = %e, "Could not read the audit log");
+            Problem::new(503, "audit.unavailable", format!("Could not read the audit log: {}.", db::describe(&e)), trace_id)
+        })?;
+        let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        tracing::debug!(event = "audit.read", rows = page.rows.len(), duration_ms, "Audit log read");
+        Ok(page)
+    }
+
+    /// The App log tab (brief ALG-8c rule D1): a page of one day's log file, read from its end.
+    pub async fn app_log(&self, query: LogQuery) -> Result<LogPage, Problem> {
+        let started = std::time::Instant::now();
+        let folder = self.log_folder();
+        let page = tokio::task::spawn_blocking(move || log_read::page(&folder, &query))
+            .await
+            .map_err(|e| log_unreadable(&std::io::Error::other(e)))?
+            .map_err(|e| log_unreadable(&e))?;
+        let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        tracing::debug!(event = "app_log.read", lines = page.lines.len(), duration_ms, "App log read");
+        Ok(page)
+    }
+
+    /// The Live log (brief ALG-8c rule D2): the lines written since the drawer last looked. Asked every second while
+    /// the drawer is open, so its own reads are logged at TRACE: at DEBUG they would fill the log it shows.
+    pub async fn live_log(&self, query: LiveQuery) -> Result<LivePage, Problem> {
+        let started = std::time::Instant::now();
+        let folder = self.log_folder();
+        let page = tokio::task::spawn_blocking(move || log_read::live(&folder, &query))
+            .await
+            .map_err(|e| log_unreadable(&std::io::Error::other(e)))?
+            .map_err(|e| log_unreadable(&e))?;
+        let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        tracing::trace!(event = "live_log.read", lines = page.lines.len(), duration_ms, "Live log read");
+        Ok(page)
+    }
+
+    /// Where the app log is written.
+    fn log_folder(&self) -> PathBuf {
+        logging::folder().unwrap_or_else(|| self.inner.about.log_folder.clone())
+    }
+
     fn received_unavailable(&self, e: &sqlx::Error) -> Problem {
         let trace_id = Uuid::new_v4();
         tracing::warn!(event = "received.unavailable", trace_id = %trace_id.simple(), error = %e, "Could not read the received alerts");
@@ -305,8 +371,8 @@ impl Engine {
         )
     }
 
-    /// Stops in order: no new alerts, queued decisions finished, the strategy runs saved, `app.stop` audited,
-    /// connections closed (standard 9.8). Calling it again does nothing.
+    /// Stops in order: no new alerts, queued decisions finished, the strategy runs saved, the last alerts kept,
+    /// `app.stop` audited, connections closed (standard 9.8). Calling it again does nothing.
     pub async fn shutdown(&self) {
         let Some(running) = self.inner.running.lock().await.take() else {
             return;
@@ -334,6 +400,12 @@ impl Engine {
         if tokio::time::timeout(DRAIN_TIMEOUT, &mut accounts_task).await.is_err() {
             accounts_task.abort();
         }
+        // Every service that raises alerts has stopped: the alerts they raised while stopping are kept now.
+        self.inner.notifications.stop();
+        let mut notices_task = running.notices_task;
+        if tokio::time::timeout(DRAIN_TIMEOUT, &mut notices_task).await.is_err() {
+            notices_task.abort();
+        }
         let trace_id = Uuid::new_v4();
         let entry = AuditEntry {
             at: self.inner.clock.now(),
@@ -357,4 +429,10 @@ impl Engine {
         self.inner.pool.close().await;
         tracing::info!(event = "app.stop", trace_id = %trace_id.simple(), "Stopped");
     }
+}
+
+fn log_unreadable(e: &std::io::Error) -> Problem {
+    let trace_id = Uuid::new_v4();
+    tracing::warn!(event = "app_log.unavailable", trace_id = %trace_id.simple(), error = %e, "Could not read the app log");
+    Problem::new(503, "app_log.unavailable", format!("Could not read the app log: {e}."), trace_id)
 }

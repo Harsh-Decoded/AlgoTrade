@@ -31,6 +31,8 @@ const BUILT: Record<string, LazyExoticComponent<ComponentType>> = {
   '/orders': lazy(() => import('@/pages/orders/OrdersPage').then((m) => ({ default: m.OrdersPage }))),
   '/trades': lazy(() => import('@/pages/trades/TradesPage').then((m) => ({ default: m.TradesPage }))),
   '/trade-history': lazy(() => import('@/pages/trade-history/TradeHistoryPage').then((m) => ({ default: m.TradeHistoryPage }))),
+  '/logs': lazy(() => import('@/pages/logs/LogsPage').then((m) => ({ default: m.LogsPage }))),
+  '/settings': lazy(() => import('@/pages/settings/SettingsPage').then((m) => ({ default: m.SettingsPage }))),
 }
 
 export const PAGES: PageDef[] = NAV.map((it) => ({

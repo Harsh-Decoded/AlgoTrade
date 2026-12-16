@@ -72,6 +72,7 @@ const receivedProps = (over: Partial<ReceivedCardProps> = {}): ReceivedCardProps
   onMore: nothing,
   selected: null,
   onDetails: nothing,
+  onChain: nothing,
   staleSince: null,
   density: 'normal',
   ...over,
@@ -250,7 +251,7 @@ describe('TradingView alerts: Received', () => {
     expect(text).toContain('All 2 Traded 1 No action 1 Ignored 0 Rejected 0')
     expect(text).toContain('11:24:01.087 52.89.214.238 ADC TF NIFTY Long 11:23 Traded NIFTY ADC TF #1: enter Long NIFTY ADC TF #2: holds Long, nothing to do D-404')
     expect(text).toContain('10:45:01.877 52.89.214.238 ADC TF NIFTY Long 11:23 Margin short NIFTY ADC TF #1: enter Long; paused, short by ₹8,45,433.25 D-390')
-    const detail = textOf(renderToStaticMarkup(<DetailBody row={tradedRow} detail={receivedDetail()} error={null} onRetry={nothing} today="2026-12-15" />))
+    const detail = textOf(renderToStaticMarkup(<DetailBody row={tradedRow} detail={receivedDetail()} error={null} onRetry={nothing} today="2026-12-15" onChain={nothing} />))
     expect(detail).toContain('Decision D-404 Traded NIFTY ADC TF #1: enter Long NIFTY ADC TF #2: holds Long, nothing to do')
   })
 
@@ -278,7 +279,7 @@ describe('TradingView alerts: Received', () => {
   })
 
   it('one message in full: who, how fast, the side facts, the version, the checks and the body without the secret code', () => {
-    const html = renderToStaticMarkup(<DetailBody row={receivedRow()} detail={receivedDetail()} error={null} onRetry={nothing} today="2026-12-15" />)
+    const html = renderToStaticMarkup(<DetailBody row={receivedRow()} detail={receivedDetail()} error={null} onRetry={nothing} today="2026-12-15" onChain={nothing} />)
     const text = textOf(html)
     expect(text).toContain('From 52.89.214.238 TradingView Answered in 3 ms, HTTP 200 Side Long was Short; Long since 09:42 at 24,180.55 Candle 11:23 ended 11:24:00')
     expect(text).toContain('Script version 2026-12-14.1 the newest copy Decision D-404 No action: no strategy runs')
@@ -288,7 +289,7 @@ describe('TradingView alerts: Received', () => {
     const late = receivedRow({ outcome: 'ignored', reason: 'late', decision_id: null, decision: null })
     const lateText = textOf(
       renderToStaticMarkup(
-        <DetailBody row={late} detail={receivedDetail({ ...late, message: null, checks: [{ passed: true, text: 'Every field present and valid' }, { passed: false, text: 'Late: came 11 min 20 s after its candle ended' }] })} error={null} onRetry={nothing} today="2026-12-15" />,
+        <DetailBody row={late} detail={receivedDetail({ ...late, message: null, checks: [{ passed: true, text: 'Every field present and valid' }, { passed: false, text: 'Late: came 11 min 20 s after its candle ended' }] })} error={null} onRetry={nothing} today="2026-12-15" onChain={nothing} />,
       ),
     )
     expect(lateText).toContain('Checks, up to the one that decided')

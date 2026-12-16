@@ -3,6 +3,19 @@
 import { invoke } from '@tauri-apps/api/core'
 import type {
   AccountsStatus,
+  AlertsPage,
+  AlertsQuery,
+  AuditPage,
+  AuditQuery,
+  BellSummary,
+  DecisionChain,
+  DecisionsPage,
+  DecisionsQuery,
+  LivePage,
+  LiveQuery,
+  LogPage,
+  LogQuery,
+  TestAlert,
   AlertAddressStatus,
   AlertAddressView,
   AppState,
@@ -190,6 +203,19 @@ export const engine = {
   tradeHistory: (query: HistoryQuery) => call<TradeHistory>('records_trade_history', { query }),
   tradeDetail: (accountId: string, runId: string, number: number) => call<TradeDetail>('records_trade_detail', { accountId, runId, number }),
   rollLog: (query: HistoryQuery) => call<RollLog>('records_roll_log', { query }),
+  // Logs and alerts, the bell, the Live log and Settings (brief ALG-8c): read-only, except the test alert.
+  /** The bell: the newest 20 alerts, and how many came after the newest one this PC has shown (rule B2). */
+  alertsBell: (seenThrough: number | null) => call<BellSummary>('alerts_bell', { seenThrough }),
+  alerts: (query: AlertsQuery) => call<AlertsPage>('alerts_page', { query }),
+  /** Try an alert (rule F3): a test alert comes 5 seconds later. */
+  tryAlert: () => call<TestAlert>('alerts_try'),
+  decisions: (query: DecisionsQuery) => call<DecisionsPage>('event_log_decisions', { query }),
+  /** One decision's whole chain; an unknown number is refused with "No decision D-9999." */
+  chain: (decisionId: number) => call<DecisionChain>('event_log_chain', { decisionId }),
+  appLog: (query: LogQuery) => call<LogPage>('app_log_page', { query }),
+  /** The Live log: the lines written since `after` (rule D2). */
+  liveLog: (query: LiveQuery) => call<LivePage>('app_log_live', { query }),
+  audit: (query: AuditQuery) => call<AuditPage>('audit_log_page', { query }),
 }
 
 /** The Add, Edit and Link again dialogs' fields. */

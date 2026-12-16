@@ -1,6 +1,8 @@
 //! The audit log (standard 8.1, addendum D.3): append-only rows in `audit_event`. Each entry is written in the same
 //! transaction as the change it records, so a change without its audit row cannot exist; if the audit write fails the
-//! change does not happen (decision 0010).
+//! change does not happen (decision 0010). [`read`] gives the Audit log tab its pages (brief ALG-8c rule E1).
+
+pub mod read;
 
 use jiff::Timestamp;
 use serde_json::Value;

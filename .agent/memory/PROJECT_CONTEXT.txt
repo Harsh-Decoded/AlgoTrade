@@ -59,8 +59,14 @@ strategy run (Ctrl+9), Paper trading, the Dashboard's cards, Stop new orders and
 the owner's word): the records, read-only, worked out from what the runs store (no new table):
 Positions, Orders, Trades and Trade history with the roll log (crates/domain/src/trades.rs groups
 a run's fills into trades; crates/engine/src/reporting/; rules list section R); it also fixes the
-run card's open trade (brief F1, K-38). 8c (Logs and alerts, Settings) comes back with its
-previews first; live trading has its own brief later.
+run card's open trade (brief F1, K-38). Part 8c brief and three previews approved 2026-12-16
+(decision 0033); built 2026-12-16 (committed on the owner's word): every alert kept as it is
+raised (migration 0009) with the header's bell; Logs and alerts (Alerts, Event log with each
+decision's whole chain, App log, Audit log; crates/engine/src/notifications/,
+reporting/chain.rs, platform/logfile/read.rs, audit/read.rs; rules list section S), the Live log
+drawer and Settings with Try an alert; every decision number opens its chain. Next (the owner,
+2026-12-16): live trading (ALG-9), then installers built by GitHub CI/CD (ALG-10), each with its
+own brief and thread.
 
 STACK (decisions 0005-0008, 0019)
 Rust engine (stable 1.100.x, edition 2024) in a Tauri 2 desktop shell; UI Vite + React 19

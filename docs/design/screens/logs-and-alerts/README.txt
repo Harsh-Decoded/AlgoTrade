@@ -28,3 +28,21 @@ days; the Live log drawer open over a screen. At 1366 x 768 and 1920 x 1080, dat
 2026, client account CLIENT-04 on paper. All data in them is fake (the runs and story of the
 approved 8a and 8b previews); the App log lines use the app's real messages, event names and
 fields as of commit 466e6f7.
+
+AS BUILT (2026-12-16, part 8c)
+The owner asked for no screenshots next to the previews for 8c (2026-12-16 08:04 UTC: "Not
+needed"); the screen tests draw every state above from the same story (LogsView.test.tsx,
+Bell.test.tsx, LiveLog.test.tsx) and the end-to-end test opens the tabs on a real paper run. The
+built screen follows the preview, with these differences in words (K-43):
+- An order plan counts the strikes looked at and those with a call and a put traded in the last
+  60 s (preview: "39 strikes within 4% of ATM"), and says "the old expiry ends today, so a new
+  position uses the next one" (preview: "15 Dec expires today, so a new position uses the next
+  expiry").
+- The strike table's note: "N more strikes, each further from the chosen one", without their
+  range; the button "All N strikes" shows them.
+- The margin check: "the legs it closes free" (preview: "the Long frees"), without the margin
+  calculator's answer time.
+- An orders step keeps the engine's words for what it was for ("Reverse to Short: close the
+  Long"; preview: "Close the Long").
+- The decision at the open leaves out "Nothing new is sent until prices are fresh (up to 10
+  seconds)"; the hidden note leaves out each strategy's cadence.

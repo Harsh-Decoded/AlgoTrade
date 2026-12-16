@@ -1,6 +1,8 @@
 //! One log file per IST day, `app.2026-12-14.log`, opened when the day's first line is written. Adapted from the
 //! PrimeRMS daily-file writer without its pruning: nothing is deleted until the retention period is decided
-//! (addendum D.6, decision 0010).
+//! (addendum D.6, decision 0010). [`read`] reads the files back for the App log tab and the Live log.
+
+pub mod read;
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};

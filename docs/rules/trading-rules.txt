@@ -14,6 +14,8 @@ Section Q: feature ALG-8 part 8a (strategy runs on paper). Brief:
 .agent/briefs/ALG-8_STRATEGY_RUNS_PAPER_TRADING.txt. Decision 0031.
 Section R: feature ALG-8 part 8b (the records: Positions, Orders, Trades, Trade history and the
 roll log). Brief: .agent/briefs/ALG-8b_RECORDS.txt. Decision 0032.
+Section S: feature ALG-8 part 8c (Logs and alerts with the bell and the Live log, and Settings).
+Brief: .agent/briefs/ALG-8c_LOGS_ALERTS_SETTINGS.txt. Decision 0033.
 Updated: 2026-12-16
 
 How to read this file
@@ -1348,6 +1350,107 @@ R. RECORDS: POSITIONS, ORDERS, TRADES, TRADE HISTORY AND THE ROLL LOG (ALG-8 par
       domain trades::tests::f1_the_open_trade_counts_only_its_own_units
       engine runs::trades::tests::f1_the_live_service_names_the_same_roles_from_the_operation_...
       paper day: f1_last_nights_hedge_sold_at_09_16_after_a_reverse_at_the_open_stays_out_of_the_...
+
+S. LOGS AND ALERTS, AND SETTINGS (ALG-8 part 8c; rules A-F of the brief
+   .agent/briefs/ALG-8c_LOGS_ALERTS_SETTINGS.txt; decision 0033; read-only: no addendum B.1 area
+   changes, nothing here sends, changes or cancels an order or changes a run)
+  Where the tests are: engine crates/engine/tests/logs_and_alerts.rs (alerts kept as raised, the
+  test alert, the chains of a paper day, a busy day's paging, the audit log's filters) and
+  crates/engine/tests/app_log.rs (a message's lines found by its number, the Live log, no
+  secret); unit tests platform::logfile::read::tests:: (a day's file read from its end),
+  audit::read::tests:: (the audit words and kinds), reporting::chain::tests::; paper day:
+  crates/engine/tests/paper_days.rs (sample_expiry_week_...: Tuesday's decisions and the 13:30
+  roll's chain); UI: logWords.test.ts, LogsView.test.tsx, shell/Bell.test.tsx,
+  shell/LiveLog.test.tsx, SettingsView.test.tsx and the decision links of OrdersView, TradesView,
+  RunningView, TradeHistoryView, TradingViewView and DashboardView; end-to-end: ui/e2e/app.e2e.mjs
+  ("Records: ... its exit decision opens its whole chain, then its orders" and "Logs and alerts:
+  the bell and the Alerts tab, the paper run's Square off everything with its whole chain ...").
+  Not provable here: a desktop notification while another window is in front, on the owner's PC
+  (K-21; Settings' Try an alert settles it).
+  A1  Logs and alerts in Records with four tabs, the tab and filters remembered, read-only, for
+      the whole app; IST, newest first, 100 rows a page, grey bars while loading, empty states,
+      rows dimmed while the database is lost, the App log still working [flow D5; PICK 60].
+      UI: LogsView ("the database lost: ...", "loading, then could not read with Retry",
+      "loading, a day with no decisions, and a chain that could not be read")
+  A2  PAPER in the title; every audit entry and app log line shows its mode [addendum F.1].
+      UI: LogsView ("every alert as it was raised ...", "today's entries: who, what ...")
+  B1  Every alert the app raises is kept as it is raised; pop-ups and desktop notifications as
+      before; with the database down it goes to the app log [decision 0011; PICK 61].
+      engine logs_and_alerts: b1_b2_c2_a_margin_short_is_kept_as_an_urgent_alert_and_its_chain_...,
+      b1_market_data_and_broker_session_alerts_are_kept_as_raised; end-to-end: "Logs and alerts:
+      ..." (DEMO's rejected BANKNIFTY messages in the bell and on the Alerts tab)
+  B2  The bell: the count not seen, red when one is urgent, amber for warnings only; its list of
+      the newest 20 with their buttons; opening it marks them seen, remembered on this PC
+      [PICK 62]. UI: Bell.test ("counts the alerts not seen ...", "its list: ...", "no alerts
+      yet"), LogsView ("new warnings only: ..."); end-to-end: "Logs and alerts: ..." (counted,
+      listed, All alerts, then nothing new)
+  B3  Alerts tab: newest first by day, level chips with counts, Urgent and Warning in words, a
+      test alert marked Test [PICK 63]. UI: logWords ("alerts and the bell (rules B1 to B3)"),
+      LogsView ("every alert as it was raised ..."), Bell.test ("a test alert is marked Test")
+  C1  The day's decisions: number, time, trigger, run, what was decided and how it ended;
+      messages with nothing to do hidden and counted, one switch shows them; a day picker, a run
+      filter and a box to go to a number [flow D5; PICK 64].
+      engine logs_and_alerts: c1_c2_c3_the_chains_of_a_paper_day_from_the_entry_to_the_reverse_...,
+      c1_a_busy_day_pages_its_decisions_100_at_a_time_and_hides_the_messages_with_nothing_to_do;
+      reporting::chain::tests::c1_a_timer_that_asks_for_a_side_is_a_kept_message_decided_at_the_open
+      UI: logWords ("the Event log list (rule C1)"), LogsView ("the day's decisions, ...", "every
+      decision shown: ...")
+  C2  The picked decision's chain in time order, to the millisecond: the trigger, each run's
+      decision, the order plan with its strike table and margin check, the orders with their
+      fills or cancels, the run's changes and any alert, the audit entries; the chain's trace id
+      and a step's own [addendum D.1, D.2, D.4; PICK 65].
+      engine logs_and_alerts: b1_b2_c2_..., c1_c2_c3_..., c2_a_number_with_no_decision_says_so;
+      reporting::chain::tests::c2_a_reverse_names_where_it_goes; paper day: sample_expiry_week_...
+      (the 13:30 roll's chain, started by its timer); UI: logWords ("the chain (rules C2, C3)"),
+      LogsView ("the chain of D-5092: ...", "the chain of D-5196: ..."); end-to-end: the paper
+      run's Square off everything, its two orders filled
+  C3  A message kept for the open and its decision at the 09:15 open link to each other [plan
+      p.24; PICK 66]. engine logs_and_alerts: c1_c2_c3_...; UI: LogsView ("the chain of D-5092:
+      ...")
+  C4  Every decision number opens its chain; on Orders and Trades a number still shows only its
+      rows first, with Whole chain beside it [8b A6; PICK 67].
+      UI: OrdersView and TradesView ("one decision picked ..."), LogsView ("a decision number
+      opens its chain; ..."); end-to-end: "Records: ..." (Trade history's exit decision opens its
+      chain, whose Orders of it lists the decision's two orders)
+  D1  App log: one day's file, newest first, 100 lines a page with Older, a level filter and a
+      search over the whole line; a line opens to show all its fields; read from the file's end
+      [decision 0010; PICK 68].
+      logfile::read::tests::d1_reads_the_newest_lines_first_100_a_page_..., d1_the_level_filter_...,
+      d1_searches_the_whole_line_and_d_numbers_find_their_decision, d1_an_opened_line_shows_...,
+      d1_lists_the_days_with_a_file_newest_first, edge_a_line_cut_short_by_a_power_cut_...,
+      edge_a_large_file_reads_a_few_mb_a_page_from_its_end_...; engine app_log: d1_d2_d3_...;
+      UI: logWords ("the App log (rules D1 to D3)"), LogsView ("the day's file ...", "warnings and
+      errors with a search ...", "no lines, and no file for the day"); end-to-end: "Logs and
+      alerts: ..." (the decision's lines found by its number)
+  D2  Live log: the status bar's button opens a drawer with the newest lines, every second while
+      it is open; Open App log; Esc closes it [flow D4; PICK 69].
+      logfile::read::tests::d2_the_live_log_returns_only_lines_written_since_its_last_look_...;
+      engine app_log: d1_d2_d3_...; UI: LiveLog.test ("the newest lines as they are written ...",
+      "no lines yet, ...", "a look's lines go first, none twice; ...")
+  D3  Secrets never show: the log is redacted when it is written [decision 0010].
+      engine app_log: d1_d2_d3_... (the message's secret code is in no line)
+  E1  Audit log: who, what in words with its event name, mode, the decision as a link, the
+      details; filters for the day (or all days), who (with counts) and kind [PICK 70].
+      engine logs_and_alerts: e1_the_audit_log_reads_a_day_or_all_days_by_who_and_kind;
+      audit::read::tests::e1_every_entry_says_what_happened_..., e1_an_event_without_words_...,
+      e1_each_kind_names_the_events_it_covers_...; UI: logWords ("the Audit log (rule E1)"),
+      LogsView ("today's entries: ...", "your entries over all days: ..."); end-to-end: "Logs and
+      alerts: ..." (your entries: Set paper money, Square off everything)
+  F1  Settings: PAPER, every order simulated; live trading has its own brief [decision 0016].
+      UI: SettingsView ("the trading mode, how alerts reach you, ...")
+  F2  The defaults new runs start from are the plan's, changed per run and not here; the
+      missing-signal times are each strategy's [plan p.17, p.23; PICK 71]. UI: SettingsView ("the
+      trading mode, ...", "the missing-signal times of the strategies in use ...")
+  F3  Try an alert: a test alert 5 seconds later, in the bell, as a pop-up and on the desktop,
+      kept as a test [decision 0011; K-21; PICK 72].
+      engine logs_and_alerts: f3_try_an_alert_raises_a_test_alert_5_seconds_later_kept_as_a_test;
+      UI: SettingsView ("Try an alert: waiting for it, ...", "a test alert: idle, waiting ...");
+      end-to-end: "Logs and alerts: ..." (the test alert came and is in the bell, marked Test)
+  F4  Logs and records: the log folder (Copy, Open folder), one file per IST day, the level from
+      the settings file, what the database keeps, nothing deleted (Q-3) [PICK 73].
+      UI: SettingsView ("the trading mode, ...", "before the engine runs: ...")
+  F5  About this copy: the same details as the status bar's (i), with Copy details
+      (components/app/about.tsx, shared with the About dialog).
 
 FAILURE HANDLING ACROSS RULES (safety rules 1, 3-5; addendum C.9, C.13)
   Safety rule 1, margin short before an entry, a reverse, a roll or a hedge: nothing is sent,

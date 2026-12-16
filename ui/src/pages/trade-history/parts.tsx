@@ -1,5 +1,5 @@
 // What Trade history's two tabs share (brief ALG-8b E5, E7): the date range, by default the client account's paper
-// period in use, and a decision number that opens Orders with only that decision's orders (rule A6).
+// period in use, and a decision number that opens its whole chain on Logs and alerts (brief ALG-8c C4).
 import { Button } from '@/components/ui/button'
 import { DayPicker } from '@/components/app/records'
 
@@ -33,5 +33,5 @@ export function RangePickers({ range }: { range: Range }) {
   )
 }
 
-/** A decision number on Trade history: opens Orders with only that decision's orders on its day. */
-export type OpenDecision = (decisionId: number, at: string, runId: string) => void
+/** A decision number on Trade history: opens its whole chain on Logs and alerts (brief ALG-8c C4). */
+export type OpenDecision = (decisionId: number) => void

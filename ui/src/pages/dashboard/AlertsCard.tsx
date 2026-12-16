@@ -5,12 +5,13 @@
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { StatusBadge } from '@/components/app/badges'
+import { ChainLink } from '@/components/app/chainLink'
 import { decisionLineWords } from '@/components/app/runWords'
 import { EmptyState, ErrorState } from '@/components/app/states'
 import { brand } from '@/lib/brand'
 import { hasArrived } from '@/lib/engine/dashboard'
 import type { DashboardSnapshot, Health, ReceiptRow } from '@/lib/engine/types'
-import { decisionRef, resultOf, sideWord } from '@/lib/engine/words'
+import { resultOf, sideWord } from '@/lib/engine/words'
 import { fmtClock, fmtClockMs, fmtHm, fmtInt, fmtMicros } from '@/lib/format'
 import { DENSITY_ROW, type Density } from '@/lib/prefs'
 import { cn } from '@/lib/utils'
@@ -22,7 +23,7 @@ const hostPort = (address: string) => address.split('/')[0] ?? address
 /** "no strategy runs" as the Decision column's sentence: "No strategy runs". */
 const sentence = (words: string) => words.charAt(0).toUpperCase() + words.slice(1)
 
-function Row({ r, height }: { r: ReceiptRow; height: number }) {
+function Row({ r, height, onChain }: { r: ReceiptRow; height: number; onChain: (decisionId: number) => void }) {
   const result = resultOf(r)
   const lines = r.decision?.runs ?? []
   const side = sideWord(r.side)
@@ -51,9 +52,7 @@ function Row({ r, height }: { r: ReceiptRow; height: number }) {
             <span className="flex flex-col">
               {lines.length ? lines.map((line) => <span key={line.run_id}>{decisionLineWords(line)}</span>) : <span>{sentence(result.why)}</span>}
             </span>
-            <span className="font-mono text-primary" title="Opens the whole chain in Logs and alerts (later)">
-              {decisionRef(r.decision_id)}
-            </span>
+            <ChainLink id={r.decision_id} onOpen={onChain} />
           </span>
         ) : (
           <span className="text-muted-foreground">none</span>
@@ -64,7 +63,7 @@ function Row({ r, height }: { r: ReceiptRow; height: number }) {
   )
 }
 
-export function AlertsCard({ data, error, onRetry, health, density }: { data?: DashboardSnapshot; error: unknown; onRetry: () => void; health: Health; density: Density }) {
+export function AlertsCard({ data, error, onRetry, health, density, onChain }: { data?: DashboardSnapshot; error: unknown; onRetry: () => void; health: Health; density: Density; onChain: (decisionId: number) => void }) {
   const stale = health.database.state === 'down'
   const rows = data?.receipts ?? []
   const description = stale ? (
@@ -122,7 +121,7 @@ export function AlertsCard({ data, error, onRetry, health, density }: { data?: D
             </TableHeader>
             <TableBody>
               {rows.map((r) => (
-                <Row key={r.receipt_id} r={r} height={DENSITY_ROW[density]} />
+                <Row key={r.receipt_id} r={r} height={DENSITY_ROW[density]} onChain={onChain} />
               ))}
             </TableBody>
           </Table>

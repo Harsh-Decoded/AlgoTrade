@@ -11,6 +11,7 @@ import { ListIcon, RotateCwIcon, Settings2Icon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { StatusBadge } from '@/components/app/badges'
+import { chainHref } from '@/components/app/chainLink'
 import { PageHeader } from '@/components/app/data'
 import { ErrorState } from '@/components/app/states'
 import { useDebounced } from '@/hooks/use-debounced'
@@ -111,6 +112,9 @@ export function TradingViewScreen({ tab, onTab, view, error, stale, onRetry, str
   )
 }
 
+/** A decision number: its whole chain on Logs and alerts (brief ALG-8c C4). */
+const openChain = (decisionId: number) => workspace.openLink(chainHref(decisionId))
+
 export function TradingViewPage() {
   const qc = useQueryClient()
   const viewQ = useAlertAddressView()
@@ -207,6 +211,7 @@ export function TradingViewPage() {
     onMore: () => void receivedQ.fetchNextPage(),
     selected: selected?.receipt_id ?? null,
     onDetails: setSelected,
+    onChain: openChain,
     staleSince: dbDown ? health.database.since : null,
     density,
   }
@@ -227,7 +232,7 @@ export function TradingViewPage() {
         actions={actions}
         received={received}
       />
-      <DetailSheet row={selected} detail={detailQ.data} error={detailQ.error} onRetry={() => void detailQ.refetch()} today={today} onClose={() => setSelected(null)} />
+      <DetailSheet row={selected} detail={detailQ.data} error={detailQ.error} onRetry={() => void detailQ.refetch()} today={today} onClose={() => setSelected(null)} onChain={openChain} />
       {view && editingSenders && (
         <SendersDialog
           senders={view.senders.map((s) => s.address)}

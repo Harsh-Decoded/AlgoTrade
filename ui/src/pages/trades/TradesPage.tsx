@@ -9,6 +9,7 @@ import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/ca
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ModeBadge } from '@/components/app/badges'
+import { WholeChainButton, chainHref } from '@/components/app/chainLink'
 import { PageHeader } from '@/components/app/data'
 import {
   Count,
@@ -143,12 +144,14 @@ export type TradesScreenProps = {
   onPage: (page: number) => void
   onSort: (sorting: Sorting) => void
   onOpenRun: (runId: string) => void
+  /** the picked decision's whole chain on Logs and alerts (brief ALG-8c C4) */
+  onChain: (decisionId: number) => void
   onRetry: () => void
 }
 
 /** The page without its data sources, so every state can be drawn from plain values (tests). */
 export function TradesScreen(props: TradesScreenProps) {
-  const { page, error, accountName, days, day, today, runId, decisionId, sorting, dbDown, dbSince, onDay, onRun, onDecision, onPage, onSort, onOpenRun, onRetry } = props
+  const { page, error, accountName, days, day, today, runId, decisionId, sorting, dbDown, dbSince, onDay, onRun, onDecision, onPage, onSort, onOpenRun, onChain, onRetry } = props
   return (
     <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-4 p-4">
       {dbDown && page && <DatabaseDown since={dbSince} body="The last rows stay, dimmed." />}
@@ -166,10 +169,13 @@ export function TradesScreen(props: TradesScreenProps) {
             <RunFilter runs={page.runs} value={runId} onChange={onRun} />
             <span className="flex-1" />
             {decisionId !== null && (
-              <Button variant="ghost" size="sm" onClick={() => onDecision(null)}>
-                <XIcon data-icon="inline-start" />
-                Show all fills
-              </Button>
+              <>
+                <WholeChainButton id={decisionId} onOpen={onChain} />
+                <Button variant="ghost" size="sm" onClick={() => onDecision(null)}>
+                  <XIcon data-icon="inline-start" />
+                  Show all fills
+                </Button>
+              </>
             )}
           </div>
           <SummaryLine label="Trades summary" items={summaryItems(page, decisionId)} />
@@ -276,6 +282,7 @@ export function TradesPage() {
         setPage(0)
       }}
       onOpenRun={(runId) => workspace.openLink(`/running?run=${runId}`)}
+      onChain={(decisionId) => workspace.openLink(chainHref(decisionId))}
       onRetry={() => void q.refetch()}
     />
   )

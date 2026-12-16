@@ -159,3 +159,18 @@ Square off everything: from New orders stopped: every run's legs and hedges squa
   runs stopped, after a confirmation naming each run.
 tray: closing the window keeps AlgoTrade running in the system tray (Open AlgoTrade, Stop new
   orders, Quit); only Quit asks first.
+
+Terms added by Logs and alerts and Settings (ALG-8 part 8c, 2026-12-16):
+kept alert: an alert the app raised to you (a pop-up, and the desktop while the window is not
+  in front), kept in the database as it was raised: time, level (Urgent or Warning), title,
+  words and its button. Not a TradingView message (the "alert" of ALG-3 above; "message" on
+  screen).
+bell: the header's count of the kept alerts this PC has not shown yet; its list holds the
+  newest 20, and opening it marks them seen.
+chain (whole chain): everything stored under one decision number in time order: the message or
+  timer, each run's decision, the order plan, the orders and fills, the run's changes, the
+  alerts and the audit entries; Logs and alerts > Event log shows it.
+App log: the app's own log file, one per IST day, read on Logs and alerts; the Live log drawer
+  shows its newest lines as they are written.
+audit log: the append-only record of who did what and when (You, the app, TradingView).
+test alert: the alert "Try an alert" on Settings raises 5 seconds later, kept and marked Test.

@@ -16,12 +16,13 @@ import { Spinner } from '@/components/ui/spinner'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { bodyText, clockHint, receivedWhy, senderWord, sideFacts, versionBadge } from '@/components/app/alertWords'
 import { StatusBadge } from '@/components/app/badges'
+import { ChainLink } from '@/components/app/chainLink'
 import { KeyValues } from '@/components/app/data'
 import { decisionLineWords } from '@/components/app/runWords'
 import { EmptyState, ErrorState, LoadingRows } from '@/components/app/states'
 import { InfoNote } from '@/components/app/text'
 import type { ReceivedDetail, ReceivedPage, ReceivedRow, ResultFilter } from '@/lib/engine/types'
-import { decisionRef, resultOf, sideWord } from '@/lib/engine/words'
+import { resultOf, sideWord } from '@/lib/engine/words'
 import { fmtClock, fmtClockMs, fmtHm, fmtInt, fmtMicros, fmtTime } from '@/lib/format'
 import { DENSITY_ROW, type Density } from '@/lib/prefs'
 import { cn } from '@/lib/utils'
@@ -37,8 +38,6 @@ const CHIPS: { filter: ResultFilter; label: string }[] = [
   { filter: 'rejected', label: 'Rejected' },
 ]
 
-/** "Opens the whole chain" waits for the Logs and alerts screen; the id is shown as everywhere else. */
-const DECISION_TITLE = 'Opens the whole chain in Logs and alerts (later)'
 
 function Chip({ label, count, pressed, onClick }: { label: string; count?: number; pressed: boolean; onClick: () => void }) {
   return (
@@ -76,7 +75,7 @@ function WhyLines({ row }: { row: ReceivedRow }) {
   )
 }
 
-function Row({ row, height, selected, onDetails }: { row: ReceivedRow; height: number; selected: boolean; onDetails: () => void }) {
+function Row({ row, height, selected, onDetails, onChain }: { row: ReceivedRow; height: number; selected: boolean; onDetails: () => void; onChain: (decisionId: number) => void }) {
   const result = resultOf(row)
   // a rejected message's fields are only what was sent: shown muted
   const claimed = row.outcome === 'rejected' ? 'text-muted-foreground' : undefined
@@ -99,11 +98,7 @@ function Row({ row, height, selected, onDetails }: { row: ReceivedRow; height: n
         <WhyLines row={row} />
       </TableCell>
       <TableCell className="py-0 font-mono">
-        {row.outcome === 'accepted' && row.decision_id !== null && (
-          <span className="text-primary" title={DECISION_TITLE}>
-            {decisionRef(row.decision_id)}
-          </span>
-        )}
+        {row.outcome === 'accepted' && row.decision_id !== null && <ChainLink id={row.decision_id} onOpen={onChain} />}
       </TableCell>
       <TableCell className="py-0 pr-4 text-right">
         <Button
@@ -140,6 +135,8 @@ export type ReceivedCardProps = {
   /** the message whose details are open */
   selected: string | null
   onDetails: (row: ReceivedRow) => void
+  /** a decision number: its whole chain on Logs and alerts (brief ALG-8c C4) */
+  onChain: (decisionId: number) => void
   /** while the database is not reachable: since when (the rows are as of then) */
   staleSince: string | null
   density: Density
@@ -153,7 +150,7 @@ function receivedDescription(first: ReceivedPage | undefined, staleSince: string
   return `${lead} Older days stay in the records.`
 }
 
-export function ReceivedCard({ pages, error, onRetry, moreError, filter, onFilter, search, onSearch, loadingMore, onMore, selected, onDetails, staleSince, density }: ReceivedCardProps) {
+export function ReceivedCard({ pages, error, onRetry, moreError, filter, onFilter, search, onSearch, loadingMore, onMore, selected, onDetails, onChain, staleSince, density }: ReceivedCardProps) {
   const first = pages?.[0]
   const rows = pages?.flatMap((p) => p.rows) ?? []
   const more = pages?.[pages.length - 1]?.more ?? false
@@ -234,7 +231,7 @@ export function ReceivedCard({ pages, error, onRetry, moreError, filter, onFilte
             </TableHeader>
             <TableBody>
               {rows.map((row) => (
-                <Row key={row.receipt_id} row={row} height={DENSITY_ROW[density]} selected={row.receipt_id === selected} onDetails={() => onDetails(row)} />
+                <Row key={row.receipt_id} row={row} height={DENSITY_ROW[density]} selected={row.receipt_id === selected} onDetails={() => onDetails(row)} onChain={onChain} />
               ))}
             </TableBody>
           </Table>
@@ -255,7 +252,7 @@ export function ReceivedCard({ pages, error, onRetry, moreError, filter, onFilte
 }
 
 /** One message's facts, beside its name. */
-function DetailFacts({ row, detail, today }: { row: ReceivedRow; detail: ReceivedDetail; today: string }) {
+function DetailFacts({ row, detail, today, onChain }: { row: ReceivedRow; detail: ReceivedDetail; today: string; onChain: (decisionId: number) => void }) {
   const result = resultOf(row)
   const side = sideWord(row.side)
   const facts = detail.message ? sideFacts(row, detail.message, today) : null
@@ -316,9 +313,7 @@ function DetailFacts({ row, detail, today }: { row: ReceivedRow; detail: Receive
           value:
             row.outcome === 'accepted' && row.decision_id !== null ? (
               <>
-                <span className="font-mono text-primary" title={DECISION_TITLE}>
-                  {decisionRef(row.decision_id)}
-                </span>
+                <ChainLink id={row.decision_id} onOpen={onChain} />
                 {row.decision?.runs.length ? (
                   <span className="flex flex-col">
                     <span>{result.badge}</span>
@@ -341,7 +336,7 @@ function DetailFacts({ row, detail, today }: { row: ReceivedRow; detail: Receive
   )
 }
 
-export function DetailBody({ row, detail, error, onRetry, today }: { row: ReceivedRow; detail?: ReceivedDetail; error: unknown; onRetry: () => void; today: string }) {
+export function DetailBody({ row, detail, error, onRetry, today, onChain }: { row: ReceivedRow; detail?: ReceivedDetail; error: unknown; onRetry: () => void; today: string; onChain: (decisionId: number) => void }) {
   if (!detail)
     return error ? (
       <ErrorState error={error} what="Could not read this alert" onRetry={onRetry} />
@@ -356,7 +351,7 @@ export function DetailBody({ row, detail, error, onRetry, today }: { row: Receiv
   const hint = clockHint(row)
   return (
     <>
-      <DetailFacts row={row} detail={detail} today={today} />
+      <DetailFacts row={row} detail={detail} today={today} onChain={onChain} />
       {detail.checks.length > 0 && (
         <section className="flex flex-col gap-2" aria-label={allPassed ? 'Checks passed' : 'Checks'}>
           <h3 className="font-medium">{allPassed ? 'Checks passed' : 'Checks, up to the one that decided'}</h3>
@@ -384,7 +379,7 @@ export function DetailBody({ row, detail, error, onRetry, today }: { row: Receiv
 }
 
 /** One message in full, at the right of the screen. */
-export function DetailSheet({ row, detail, error, onRetry, today, onClose }: { row: ReceivedRow | null; detail?: ReceivedDetail; error: unknown; onRetry: () => void; today: string; onClose: () => void }) {
+export function DetailSheet({ row, detail, error, onRetry, today, onClose, onChain }: { row: ReceivedRow | null; detail?: ReceivedDetail; error: unknown; onRetry: () => void; today: string; onClose: () => void; onChain: (decisionId: number) => void }) {
   const result = row ? resultOf(row) : null
   return (
     <Sheet open={row !== null} onOpenChange={(open) => !open && onClose()}>
@@ -399,7 +394,7 @@ export function DetailSheet({ row, detail, error, onRetry, today, onClose }: { r
               </SheetDescription>
             </SheetHeader>
             <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-3.5">
-              <DetailBody row={row} detail={detail} error={error} onRetry={onRetry} today={today} />
+              <DetailBody row={row} detail={detail} error={error} onRetry={onRetry} today={today} onChain={onChain} />
             </div>
           </>
         )}
