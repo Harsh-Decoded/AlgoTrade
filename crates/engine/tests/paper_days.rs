@@ -6,12 +6,15 @@
 
 mod support;
 
+use std::time::{Duration, Instant};
+
 use engine::reporting::{DayQuery, HistoryQuery};
 use engine::strategies::{SettingsForm, StrategyForm};
 use jiff::civil::{Date, date};
+use sqlx::Connection;
 use uuid::Uuid;
 
-use support::paper::Paper;
+use support::paper::{Paper, RUN_WAIT};
 use support::{ist, monday, one_minute_form, wait_for_notice};
 
 /// The week of the plan's sample (p.17-18) on the test calendar: NIFTY's weekly expiry is Tuesday 15 Dec 2026, the
@@ -180,8 +183,8 @@ async fn plan_p10_signals_stop_at_13_02_red_at_13_03_30_green_at_13_05_and_nothi
     paper.prices_at(ist(day, 13, 3, 30)).await;
     let notice = wait_for_notice(&mut events, "NIFTY ADC TF #1 on NIFTY (PAPER): signals late").await;
     assert!(notice.text.starts_with("No message since 13:02:00"), "{notice:?}");
-    let card = paper.wait_card(run_id, "red", |card| card.signal.watch == "late").await;
-    assert_eq!((card.state, card.status, card.light.tone), ("long", "following", "error"));
+    let card = paper.wait_card(run_id, "red", |card| card.light.tone == "error").await;
+    assert_eq!((card.state, card.status, card.signal.watch), ("long", "following", "late"));
 
     let decided = replay(&paper, run_id, day, &every_minute((13, 5), (13, 10), "Long", "Flat", "12:40")).await;
     assert!(decided.iter().all(|(_, action, reason)| action == "no_action" && reason == "same_side"), "{decided:?}");
@@ -189,6 +192,55 @@ async fn plan_p10_signals_stop_at_13_02_red_at_13_03_30_green_at_13_05_and_nothi
     assert_eq!((card.state, card.signal.watch, card.light.tone), ("long", "on_time", "ok"));
     assert_eq!(paper.orders(run_id).await.len(), 2, "only the first entry");
     paper.stop().await;
+}
+
+#[tokio::test]
+async fn pick_16_a_tick_held_up_past_the_next_second_still_turns_the_light_red_at_13_03_30() {
+    // PICK 16: the runs check their timers and the watch every second. Plan p.10's messages stop at 13:02, so at
+    // 13:03:30 the light turns red. Here the 13:03:00 tick is held up (its minute match waits for the database) until
+    // the clock has reached 13:03:30: the 13:03:30 tick follows at once, and does not wait for 13:03:31 (K-40).
+    let paper = Paper::start().await;
+    let mut events = paper.app.engine.subscribe();
+    let day = monday();
+    paper.prices_at(ist(day, 12, 59, 0)).await;
+    let run_id = paper.start_run().await;
+    replay(&paper, run_id, day, &every_minute((13, 0), (13, 2), "Long", "Flat", "12:40")).await;
+    paper.wait_card(run_id, "Long held", |card| card.state == "long").await;
+
+    let mut db = paper.app.db().await;
+    let mut held = db.begin().await.unwrap();
+    sqlx::query("LOCK TABLE match_result IN SHARE MODE").execute(&mut *held).await.unwrap();
+    paper.prices_at(ist(day, 13, 3, 0)).await;
+    wait_for_a_wait_on(&paper, "match_result").await;
+    paper.prices_at(ist(day, 13, 3, 30)).await;
+    held.rollback().await.unwrap();
+
+    let notice = wait_for_notice(&mut events, "NIFTY ADC TF #1 on NIFTY (PAPER): signals late").await;
+    assert!(notice.text.starts_with("No message since 13:02:00"), "{notice:?}");
+    let card = paper.wait_card(run_id, "red", |card| card.light.tone == "error").await;
+    assert_eq!((card.state, card.signal.watch), ("long", "late"));
+    paper.stop().await;
+}
+
+/// Waits until a statement of the engine waits for a lock on `table` of the test's database.
+async fn wait_for_a_wait_on(paper: &Paper, table: &str) {
+    let mut db = paper.app.db().await;
+    let deadline = Instant::now() + RUN_WAIT;
+    loop {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_locks WHERE NOT granted AND relation = $1::regclass \
+             AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+        )
+        .bind(table)
+        .fetch_one(&mut db)
+        .await
+        .unwrap();
+        if waiting > 0 {
+            return;
+        }
+        assert!(Instant::now() < deadline, "nothing waited for {table}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 }
 
 #[tokio::test]
@@ -210,6 +262,9 @@ async fn a12_d1_a_run_started_before_the_open_takes_the_last_days_newest_message
     let kept = card.schedule.iter().find(|action| action.kind == "kept_message").expect("the 09:15 match is scheduled");
     assert_eq!((kept.at, kept.what.as_str()), (ist(MON, 9, 15, 0), "Match the kept message (Long)"));
 
+    paper.market_until(run_id, ist(MON, 9, 15, 0)).await;
+    // The clock stays at 09:15:00 while the entry is priced: moved on meanwhile, it would date the pricing 09:15:01.
+    paper.wait_card_quietly(run_id, "the entry priced", |card| card.preparing.is_none()).await;
     paper.market_until(run_id, ist(MON, 9, 15, 30)).await;
     let card = paper.wait_card(run_id, "Long from Friday's message", |card| card.state == "long").await;
     assert!(!card.signal.kept);

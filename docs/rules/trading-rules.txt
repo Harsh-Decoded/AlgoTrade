@@ -1073,6 +1073,11 @@ Q. STRATEGY RUNS ON PAPER (ALG-8 part 8a; addendum B.1: the side-matching rule, 
       service: d5_signals_late_turn_the_light_red_then_the_legs_are_squared_off_and_the_run_pauses
       paper day: plan_p10_signals_stop_at_13_02_red_at_13_03_30_green_at_13_05_and_nothing_is_...
       paper day: plan_p10_a_restart_at_11_05_... (the watch counts from the start-up)
+      Every second (PICK 16): a tick that runs past the next whole second is followed at once by
+      the tick of the second it is now, never a second later (K-40).
+      engine runs::service::tests::pick_16_after_a_short_tick_the_next_one_is_at_the_next_whole_...
+      engine runs::service::tests::k40_a_tick_that_ran_past_the_next_second_is_followed_at_once_...
+      paper day: pick_16_a_tick_held_up_past_the_next_second_still_turns_the_light_red_at_13_03_30
   D6  Max loss every second on the latest prices: reached, everything is squared off, hedge
       included, and the run stops [plan p.20 rule 8; PICK 16].
       service: d6_max_loss_reached_squares_everything_off_and_stops_the_run

@@ -548,3 +548,35 @@ NOTES: K-40: the runs service takes its next tick from the clock after a tick ha
   word. Trade history groups the fills on every read (J1): about 0.5 to 1 s on a debug build for a
   made-up year of 24,000 orders. The screenshots moved the app's clock with libfaketime as the 8a
   e2e notes say (shot scripts were throwaway, in /tmp).
+
+DATE: 2026-12-16   AGENT/PERSON: Claude   TASKS: ALG-8 part 8b (commit), K-40
+DONE: Part 8b committed and pushed to main on the owner's card "Commit 8b, then fix K-40"
+  (2026-12-16 06:08 UTC): "docs: record decision 0032 and the approved ALG-8b brief and previews"
+  (each preview README as approved) and "feat(records): show the paper runs' records (ALG-8 part
+  8b)" (the rest, with the READMEs' built-screen sections). K-40 fixed on the same word. First the
+  failing paper day pick_16_a_tick_held_up_past_the_next_second_... (a lock on match_result holds
+  the 13:03:00 tick's minute match until the clock is at 13:03:30; it failed 4 of 4 runs). Then
+  crates/engine/src/runs/service.rs: the tick takes its moment once (on_tick takes it) and the next
+  tick is due at the whole second after the tick's own (next_tick_after, with unit tests), so a
+  tick that ran past it is followed at once; a clock set back meanwhile is followed. p10 and the
+  new test wait for the red light: the card's watch words are worked out when the card is drawn,
+  the light by the tick. a12_d1 had a second, test-only cause: market_until moved the clock to
+  09:15:01 while the entry was still being priced; it now keeps the clock at 09:15:00 until the
+  entry is priced. Found while fixing: K-42 (a PC clock set back between two ticks stops the runs'
+  ticks until it catches up; UNVERIFIED, read from the code). Docs: rules list section Q D5 (every
+  second, K-40), CHANGELOG, KNOWN_ISSUES (K-40 resolved with both causes, correcting the earlier
+  a12_d1 line; K-42 new), the tracker line.
+  Checks 2026-12-16: cargo fmt, clippy -D warnings, cargo test --workspace (687, all pass),
+  gitleaks git and dir; every paper day passed 6 full runs in a row; with an 80 ms pause added at
+  the end of each tick for the experiment only (removed), every paper day passed; e2e 9 of 9 in
+  market hours (12:12 IST). No UI file, lock file or dependency changed since oxlint, tsc, vitest
+  (437), the UI build, cargo deny and the npm licences passed at 05:36 UTC.
+  Shown to the owner (report and diff in his project files); he chose "Commit, then fix K-42"
+  (2026-12-16 06:58 UTC): committed and pushed as one fix(runs) commit.
+IN PROGRESS: none.
+NEXT STEP: K-42 the same way (a failing test first, the fix, the checks), shown to the owner before
+  its commit; then part 8c's brief and previews (Logs and alerts, Settings).
+BLOCKERS / WAITING ON: none.
+DECISIONS MADE: none new.
+NOTES: In this container the dev PostgreSQL is stopped with every other process a few minutes
+  after a reply; start it again as user claude with devtool db-up (it recovers cleanly).

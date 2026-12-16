@@ -338,7 +338,7 @@ impl Service {
     }
 
     pub async fn run(mut self) {
-        let mut next_tick = self.next_tick_at();
+        let mut next_tick = second_after(self.now());
         loop {
             let clock = Arc::clone(&self.deps.clock);
             tokio::select! {
@@ -360,21 +360,15 @@ impl Service {
                 }
                 () = clock.sleep_until(next_tick) => {
                     self.refresh_market();
-                    self.on_tick().await;
-                    next_tick = self.next_tick_at();
+                    let moment = self.moment();
+                    self.on_tick(&moment).await;
+                    next_tick = next_tick_after(moment.at, self.now());
                 }
             }
             self.drain().await;
             self.publish();
         }
         tracing::info!(event = "run.service_stopped", "Strategy runs stopped");
-    }
-
-    /// The next whole second (timers, the watch and max loss are checked every second, PICK 16).
-    fn next_tick_at(&self) -> Timestamp {
-        let now = self.now();
-        let whole = now.as_second().saturating_add(1);
-        Timestamp::from_second(whole).unwrap_or(now)
     }
 
     pub fn now(&self) -> Timestamp {
@@ -1776,4 +1770,47 @@ fn planned_json(order: &PlannedOrder) -> Value {
 /// The reply a closed channel cannot take is dropped: the asker has gone.
 pub(super) fn answer<T>(reply: oneshot::Sender<T>, value: T) {
     let _ = reply.send(value);
+}
+
+/// When the next tick is due after the tick worked out at `ticked_at`, which ended at `now`. Timers, the watch and max
+/// loss are checked every second (PICK 16), so the next tick is at the whole second after the tick's own: a tick that
+/// ran past that second (or a clock moved on meanwhile) is followed at once by the tick of the second it is now, not a
+/// second later (K-40). A clock set back meanwhile is followed.
+fn next_tick_after(ticked_at: Timestamp, now: Timestamp) -> Timestamp {
+    second_after(ticked_at).min(second_after(now))
+}
+
+/// The whole second after `at`.
+fn second_after(at: Timestamp) -> Timestamp {
+    Timestamp::from_second(at.as_second().saturating_add(1)).unwrap_or(at)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(time: &str) -> Timestamp {
+        format!("2026-12-14T{time}Z").parse().unwrap()
+    }
+
+    #[test]
+    fn pick_16_after_a_short_tick_the_next_one_is_at_the_next_whole_second() {
+        assert_eq!(next_tick_after(at("07:33:00"), at("07:33:00.040")), at("07:33:01"));
+        assert_eq!(next_tick_after(at("07:33:00.950"), at("07:33:00.990")), at("07:33:01"));
+    }
+
+    #[test]
+    fn k40_a_tick_that_ran_past_the_next_second_is_followed_at_once_by_the_tick_of_the_second_it_is_now() {
+        // 13:03:00 IST's tick ended at 13:03:30.020: the next tick is due at 13:03:01, which has passed, so it runs at
+        // once, at 13:03:30; the next one after that is at 13:03:31.
+        let next = next_tick_after(at("07:33:00"), at("07:33:30.020"));
+        assert_eq!(next, at("07:33:01"));
+        assert!(next <= at("07:33:30.020"));
+        assert_eq!(next_tick_after(at("07:33:30.020"), at("07:33:30.060")), at("07:33:31"));
+    }
+
+    #[test]
+    fn a_clock_set_back_during_a_tick_is_followed() {
+        assert_eq!(next_tick_after(at("07:33:00"), at("06:33:00.500")), at("06:33:01"));
+    }
 }

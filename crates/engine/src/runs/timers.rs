@@ -29,9 +29,8 @@ use crate::brokers::paper::{self, Fill, FillFilter, Line};
 use crate::events::EngineEvent;
 
 impl Service {
-    /// Every second (PICK 16).
-    pub(super) async fn on_tick(&mut self) {
-        let moment = self.moment();
+    /// Every second (PICK 16), at `moment`.
+    pub(super) async fn on_tick(&mut self, moment: &MarketMoment) {
         if moment.date != self.snapshots_day {
             self.reload_snapshots(moment.date).await;
         }
@@ -41,11 +40,11 @@ impl Service {
             }
             self.retry_restart(index);
             self.send_waiting_step(index);
-            self.tick_run(index, &moment).await;
+            self.tick_run(index, moment).await;
         }
-        self.minute_match(&moment).await;
-        self.close_day(&moment).await;
-        self.take_missed_snapshots(&moment).await;
+        self.minute_match(moment).await;
+        self.close_day(moment).await;
+        self.take_missed_snapshots(moment).await;
     }
 
     /// Rule A11, D7: a step that could not go out while the run waited (or whose decision number or intent could not

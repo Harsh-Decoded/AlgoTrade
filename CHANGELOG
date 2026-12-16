@@ -230,6 +230,8 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
   09:15 open, in the new trade (K-38): a hedge belongs to the trade it was bought for.
 - While Market Data is down, a run card shows each leg's last seen price with its time, not a
   dash (K-39).
+- When the runs' every-second check (timers, the missing-signal watch, max loss) ran past the
+  next second, that second's check waited a second more; now it runs at once (K-40).
 ### Security
 - The receiver that faces the internet (ALG-7 part 7b) takes HTTPS only, reads nothing from a
   sender not on the allowed list, and limits each request to 2 seconds (headers included) and
