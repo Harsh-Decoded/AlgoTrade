@@ -651,8 +651,8 @@ async fn sample_expiry_week_hedges_every_night_and_rolls_at_13_30_on_expiry_day(
     assert_eq!((all.total, all.rows.len()), (42, 42), "the switch shows them too");
 
     // The roll's chain (addendum D.2: the timer starts it). On the test's stopped clock the close and the open happen
-    // at the same instant, so the "step filled" change follows both groups of orders; on a running clock it sits
-    // between them, as the reverse at the open in tests/logs_and_alerts.rs shows.
+    // at the same instant; the order the database stored them in still puts the "step filled" change between them,
+    // as on a running clock.
     let chain = reporting.chain(listed.rows[2].decision_id).await.unwrap();
     assert_eq!(
         chain_steps(&chain),
@@ -662,8 +662,8 @@ async fn sample_expiry_week_hedges_every_night_and_rolls_at_13_30_on_expiry_day(
             "plan close_legs placed",
             "changed run.rolling",
             "orders Roll: close 15 Dec x2",
-            "orders Roll: open 22 Dec x2",
             "changed run.step_filled",
+            "orders Roll: open 22 Dec x2",
             "changed run.held_long",
         ]
     );
@@ -689,8 +689,8 @@ async fn sample_expiry_week_hedges_every_night_and_rolls_at_13_30_on_expiry_day(
         _ => Vec::new(),
     };
     assert_eq!(legs(4), ["buy 15 Dec PE", "sell 15 Dec CE"]);
-    assert_eq!(legs(5), ["buy 22 Dec CE", "sell 22 Dec PE"]);
-    let ChainStep::Orders(opened) = &chain.steps[5] else { unreachable!() };
+    assert_eq!(legs(6), ["buy 22 Dec CE", "sell 22 Dec PE"]);
+    let ChainStep::Orders(opened) = &chain.steps[6] else { unreachable!() };
     let strike = open.strike.expect("the chosen strike").normalize();
     assert!(opened.rows.iter().all(|order| order.contract.contains(&format!(" {strike} "))), "{opened:?}");
     paper.stop().await;

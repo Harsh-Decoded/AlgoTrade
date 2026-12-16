@@ -27,8 +27,9 @@ pub const PAGE_ROWS: i64 = 100;
 const ALERT_WITH_CHANGE: SignedDuration = SignedDuration::from_secs(2);
 /// A decision at the open on a kept message asks for a side; the other timers ask for what came due (8a).
 const SIDES: [&str; 3] = ["long", "short", "flat"];
-/// The run changes that come once a step's orders have filled or failed: written at the same moment as those orders
-/// (a test clock), they still follow them.
+/// The run changes that come once a step's orders have filled or failed. Written at the same moment as those orders
+/// (a test clock), they still follow them, and a next step's orders follow them in turn: among these, the order the
+/// database stored them in decides.
 const AFTER_ORDERS: [&str; 10] = [
     "run.step_filled",
     "run.held_long",
@@ -184,10 +185,19 @@ impl ChainStep {
             ChainStep::Message(_) => 0,
             ChainStep::Decided(_) => 1,
             ChainStep::Plan(_) => 2,
-            ChainStep::Changed(change) if AFTER_ORDERS.contains(&change.event.as_str()) => 5,
+            ChainStep::Changed(change) if AFTER_ORDERS.contains(&change.event.as_str()) => 4,
             ChainStep::Changed(_) => 3,
             ChainStep::Orders(_) => 4,
-            ChainStep::Alert(_) => 6,
+            ChainStep::Alert(_) => 5,
+        }
+    }
+
+    /// When the database stored the step; only the orders and the runs' changes carry it.
+    fn written(&self) -> Option<Timestamp> {
+        match self {
+            ChainStep::Orders(step) => Some(step.written),
+            ChainStep::Changed(step) => Some(step.written),
+            _ => None,
         }
     }
 }
@@ -264,6 +274,9 @@ pub struct OrdersStep {
     pub what_for: String,
     pub rows: Vec<ChainOrder>,
     pub trace_id: Option<Uuid>,
+    /// When the database stored its first order (or the settlement).
+    #[serde(skip)]
+    pub written: Timestamp,
 }
 
 /// One paper order and its fill or cancel; an expiry settlement has no order (8a D8).
@@ -305,6 +318,9 @@ pub struct ChangedStep {
     /// The alert sent with this change (rule C2).
     pub alert: Option<String>,
     pub trace_id: Option<Uuid>,
+    /// When the database stored it.
+    #[serde(skip)]
+    pub written: Timestamp,
 }
 
 /// An alert a run raised that no state change of the chain carries.
@@ -601,7 +617,7 @@ pub async fn chain(pool: &PgPool, decision_id: i64) -> Result<Option<DecisionCha
 
 fn sort(steps: &mut [ChainStep]) {
     // A stable sort: steps of one kind written at the same moment keep their stored order.
-    steps.sort_by_key(|step| (step.at(), step.rank()));
+    steps.sort_by_key(|step| (step.at(), step.rank(), step.written()));
 }
 
 /// The message step and the message's own trace id.
@@ -696,7 +712,7 @@ async fn orders_of(
         "SELECT o.order_id, o.intent_id, o.run_id, o.child_number, o.attempt, o.expiry, o.strike::text AS strike, \
                 o.option_type, o.side::text AS side, o.units, o.lot_size, o.sent_at, o.latency_us, o.trace_id, \
                 i.operation, i.step, f.price::text AS price, f.quote_at, f.filled_at, c.at AS cancelled_at, \
-                c.reason AS cancel_reason \
+                c.reason AS cancel_reason, o.created_at AS written \
          FROM paper_order o JOIN order_intent i ON i.intent_id = o.intent_id \
          LEFT JOIN paper_fill f ON f.order_id = o.order_id \
          LEFT JOIN paper_cancel c ON c.order_id = o.order_id \
@@ -735,6 +751,7 @@ async fn orders_of(
         let operation: String = row.try_get("operation")?;
         let step: String = row.try_get("step")?;
         let trace_id: Uuid = row.try_get("trace_id")?;
+        let written = row.try_get::<jiff_sqlx::Timestamp, _>("written")?.to_jiff();
         let index = *plan_of.entry(intent_id).or_insert_with(|| {
             steps.push(OrdersStep {
                 at: sent_at,
@@ -743,6 +760,7 @@ async fn orders_of(
                 what_for: order_for(&operation, &step, None, expiry, sent_at),
                 rows: Vec::new(),
                 trace_id: Some(trace_id),
+                written,
             });
             steps.len() - 1
         });
@@ -751,7 +769,7 @@ async fn orders_of(
     // 8a D8: a line still open at 15:30 on its expiry day is settled at its intrinsic value, without an order.
     let settled = sqlx::query(
         "SELECT run_id, expiry, strike::text AS strike, option_type, side::text AS side, units, \
-                price::text AS price, filled_at, trace_id \
+                price::text AS price, filled_at, trace_id, created_at AS written \
          FROM paper_fill WHERE decision_id = $1 AND kind = 'expiry_settlement' ORDER BY filled_at, created_at",
     )
     .bind(decision_id)
@@ -787,6 +805,7 @@ async fn orders_of(
             what_for: "Settled at expiry".to_owned(),
             rows: vec![order],
             trace_id: Some(trace_id),
+            written: row.try_get::<jiff_sqlx::Timestamp, _>("written")?.to_jiff(),
         });
     }
     Ok(steps)
@@ -870,7 +889,7 @@ async fn plans_of(
 async fn changes_of(pool: &PgPool, decision_id: i64, line: &DecisionLine) -> Result<Vec<ChangedStep>, sqlx::Error> {
     let rows = sqlx::query(
         "SELECT e.run_id, r.label, e.at, e.event, e.reason, e.state_before, e.state_after, e.status_after, e.details, \
-                e.trace_id, \
+                e.trace_id, e.created_at AS written, \
                 (SELECT p.status_after FROM run_event p \
                   WHERE p.run_id = e.run_id AND (p.at, p.event_id) < (e.at, e.event_id) \
                   ORDER BY p.at DESC, p.event_id DESC LIMIT 1) AS status_before \
@@ -900,6 +919,7 @@ async fn changes_of(pool: &PgPool, decision_id: i64, line: &DecisionLine) -> Res
                 detail: detail_of(&details),
                 alert: None,
                 trace_id: Some(row.try_get("trace_id")?),
+                written: row.try_get::<jiff_sqlx::Timestamp, _>("written")?.to_jiff(),
                 event,
             })
         })
@@ -990,6 +1010,63 @@ mod tests {
         assert_eq!(Trigger::of_run("owner", "square_off"), Trigger::Owner);
         assert_eq!(Trigger::of_run("start_up", "start_up"), Trigger::StartUp);
         assert_eq!(Trigger::of_run("match", "match"), Trigger::Match);
+    }
+
+    #[test]
+    fn c2_a_reverse_written_at_one_moment_shows_each_fill_before_the_next_orders() {
+        // A test clock can write a whole reverse at one moment: the order the database stored the rows in decides.
+        let at: Timestamp = "2026-12-14T03:45:00Z".parse().unwrap();
+        let written = |micros: i64| at.checked_add(SignedDuration::from_micros(micros)).unwrap();
+        let orders = |label: &str, micros: i64| {
+            ChainStep::Orders(OrdersStep {
+                at,
+                run_id: Uuid::nil(),
+                label: label.to_owned(),
+                what_for: String::new(),
+                rows: Vec::new(),
+                trace_id: None,
+                written: written(micros),
+            })
+        };
+        let changed = |event: &str, micros: i64| {
+            ChainStep::Changed(ChangedStep {
+                at,
+                run_id: Uuid::nil(),
+                label: String::new(),
+                event: event.to_owned(),
+                words: String::new(),
+                tone: "ok",
+                state_before: String::new(),
+                state_after: String::new(),
+                status_before: None,
+                status_after: String::new(),
+                detail: None,
+                alert: None,
+                trace_id: None,
+                written: written(micros),
+            })
+        };
+        // As chain() gathers them: the orders, then the changes, each in the order stored.
+        let mut steps = vec![
+            orders("close the Long", 2),
+            orders("open the Short", 4),
+            changed("run.reversing_to_short", 1),
+            changed("run.step_filled", 3),
+            changed("run.held_short", 5),
+        ];
+        sort(&mut steps);
+        let names: Vec<&str> = steps
+            .iter()
+            .map(|step| match step {
+                ChainStep::Orders(orders) => orders.label.as_str(),
+                ChainStep::Changed(change) => change.event.as_str(),
+                _ => "",
+            })
+            .collect();
+        assert_eq!(
+            names,
+            ["run.reversing_to_short", "close the Long", "run.step_filled", "open the Short", "run.held_short"]
+        );
     }
 
     #[test]
