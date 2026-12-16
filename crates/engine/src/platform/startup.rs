@@ -148,6 +148,7 @@ impl StartupReport {
 }
 
 /// Starts the engine, or explains why it cannot. Safe to call again after a failure (the Retry button).
+#[allow(clippy::result_large_err)] // the report comes back once per start; Windows' larger paths take it past 128 bytes
 pub async fn start(options: &EngineOptions) -> Result<Engine, StartupReport> {
     let trace_id = Uuid::new_v4();
     let paths = AppPaths::new(&options.data_dir);
