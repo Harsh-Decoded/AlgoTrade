@@ -20,10 +20,13 @@ use sqlx::{ConnectOptions, Connection, PgConnection};
 use support::{Build, free_port, monday_at};
 use uuid::Uuid;
 
-/// The PostgreSQL folder (holding bin/, lib/ and share/): PG_BIN's parent, or the folder above pg_ctl on PATH.
+/// The PostgreSQL folder (holding bin/, lib/ and share/): PG_BIN's parent, or the folder above pg_ctl on PATH. Both are
+/// canonical, as an installed copy's folder is: Tauri canonicalizes the app's own path, so on Windows the folder it
+/// gives starts with \\?\ (K-50).
 fn postgres_dir() -> PathBuf {
     if let Some(bin) = std::env::var_os("PG_BIN").filter(|bin| !bin.is_empty()) {
-        return PathBuf::from(bin).parent().expect("PG_BIN names a bin folder").to_path_buf();
+        let bin = PathBuf::from(bin).canonicalize().expect("PG_BIN names a folder");
+        return bin.parent().expect("PG_BIN names a bin folder").to_path_buf();
     }
     let pg_ctl = format!("pg_ctl{}", std::env::consts::EXE_SUFFIX);
     std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())

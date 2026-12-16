@@ -664,6 +664,14 @@ mod tests {
         assert_eq!(Programs::OnPath.program("initdb"), PathBuf::from(format!("initdb{suffix}")));
     }
 
+    /// K-50: initdb and pg_ctl run postgres through the command prompt, which cannot take a \\?\ path.
+    #[cfg(windows)]
+    #[test]
+    fn k50_programs_in_a_canonical_windows_folder_run_from_its_plain_path() {
+        let folder = Programs::InFolder(PathBuf::from(r"\\?\C:\Users\me\AppData\Local\App\postgresql\bin"));
+        assert_eq!(folder.program("initdb"), PathBuf::from(r"C:\Users\me\AppData\Local\App\postgresql\bin\initdb.exe"));
+    }
+
     #[test]
     fn c2_a_port_in_use_is_not_free() {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
