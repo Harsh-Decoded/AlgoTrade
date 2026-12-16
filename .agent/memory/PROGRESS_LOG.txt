@@ -682,14 +682,17 @@ DONE: The owner put installers before live trading (10:17 UTC). Brief and Q-18 a
   \\?\ path and initdb cannot run postgres from it. Test first (341a554: the own-database tests
   take PostgreSQL's folder canonical, as the installed app does), then the fix (dunce::simplified
   where the programs' paths are made; dunce 1.0.5 was already in the tree through Tauri). So
-  v0.1.0 has no release.
-IN PROGRESS: the fix's Checks run on the side branch.
+  v0.1.0 has no release. Checks run 49838890814 (341a554) failed on Windows exactly there (the unit
+  test and both own-database tests: initdb with //?/D:/...), passed on Ubuntu.
+  The owner chose fewer tests at once on GitHub's Windows checks for K-48 (Q-21, decision 0036):
+  RUST_TEST_THREADS=2 there; the app keeps its 2 s wait for a connection.
+IN PROGRESS: the Checks run of the fix and the Windows test setting on the side branch.
 NEXT STEP: with the Checks green on both systems, commit "chore(release): 0.1.1" (runbook step 1)
   on the side branch; the owner makes tag v0.1.1 on it on GitHub's website; check its Installers
   run, both smoke tests and the draft release; then ask the owner before anything goes to main.
 BLOCKERS / WAITING ON: none for the side branch (approved in the brief, G1); main waits for the
   owner's "commit and push".
-DECISIONS MADE: 0034, 0035.
+DECISIONS MADE: 0034, 0035, 0036.
 NOTES: In this container PostgreSQL refuses root: run the own_database tests as user claude.
   get.enterprisedb.com and ftp.postgresql.org are blocked here (the GitHub runners reach them).
   The Linux smoke test needs gnome-keyring unlocked with a non-empty password, or it prompts.

@@ -72,6 +72,13 @@ jobs:
           PG_BIN: ${{ steps.postgresql.outputs.folder }}${{ runner.os == 'Windows' && '\bin' || '/bin' }}
         run: just db-up
 
+      # GitHub's Windows machine can take over 2 s to open a new database connection while four test apps share it, past
+      # the app's wait for a connection, so the database-outage test could not reconnect (K-48). There, two Rust tests run
+      # at a time (decision 0036). RUST_TEST_THREADS stays unset elsewhere: an empty value would stop the tests.
+      - name: Two Rust tests at a time on Windows (decision 0036)
+        if: runner.os == 'Windows'
+        run: '"RUST_TEST_THREADS=2" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append'
+
       - name: just check
         env:
           PG_BIN: ${{ steps.postgresql.outputs.folder }}${{ runner.os == 'Windows' && '\bin' || '/bin' }}

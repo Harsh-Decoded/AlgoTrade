@@ -1,0 +1,29 @@
+DECISION 0036: GitHub's Windows checks run two Rust tests at a time (Q-21)
+DATE: 2026-12-16
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+Owner answer (2026-12-16 16:12 UTC, decision card "Fix the Windows database test by running fewer
+tests at once?", chosen "Fewer tests at once on Windows": "GitHub's Windows checks run 2 Rust tests
+at a time instead of 4, about 2 minutes longer. The app itself does not change."):
+  - The Checks workflow sets RUST_TEST_THREADS=2 on its Windows machine only, so the Installers
+    workflow, which runs the Checks before it builds, does the same. Ubuntu and a developer's PC
+    keep one test per processor.
+  - The app keeps its 2 s wait for a database connection.
+Options not chosen: the app waits up to 10 s for a database connection (slow machines ride over
+it, but while the database is down Stop & square off answers in about 20 s instead of 4 s); leave
+it and re-run a Windows check that fails on it.
+
+WHY / SOURCE:
+K-48: after decision 0035 the database-outage test still failed in some Windows runs (Checks run
+49826397362: no decision number for 30 s after the database came back). Reproduced here with a
+proxy that slows each new connection: the pool's 2 s wait for a connection also bounds opening a
+new one, so while opening one takes longer than that nothing reconnects; at 1.5 s per connection
+the square-off went out 2 s after the database came back, at 2.5 s the app could not start. On
+GitHub's Windows machine (4 processors) four test apps, each with its own database, open
+connections at the same time; the owner's PC runs one app.
+
+REVISIT WHEN:
+A Windows check fails again waiting for a connection (a paper test's failure story prints how long
+a new connection took to open), or the owner's PC is slow to reconnect after its database restarts.
