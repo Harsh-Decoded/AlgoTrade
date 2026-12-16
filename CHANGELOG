@@ -1,12 +1,16 @@
 CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Security)
 
 ## Unreleased
+
+## 0.1.1 - 2026-12-16
 ### Fixed
+- Windows: an installed copy creates and starts its own database. In 0.1.0 it stopped at its
+  start-up checks: PostgreSQL's programs were run from a \\?\ path, which initdb cannot use (K-50).
 - A paper order, fill or cancel that the database does not take at once is tried again for up
   to 10 seconds before its step fails; the order goes out when it is written (Q-20, decision
   0035, K-48).
-- Windows: an installed copy creates and starts its own database. In 0.1.0 it stopped at its
-  start-up checks: PostgreSQL's programs were run from a \\?\ path, which initdb cannot use (K-50).
+- In a decision's chain on Logs and alerts, a plan made as its orders are sent comes after the
+  change that started it, also when both carry the same time (K-47).
 
 ## 0.1.0 - 2026-12-16
 ### Added
