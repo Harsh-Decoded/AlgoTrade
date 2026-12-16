@@ -1,0 +1,76 @@
+DECISION 0032: Records screens (ALG-8 part 8b): trades worked out from the runs' records, a hedge belongs to the trade it was bought for, nineteen small picks
+DATE: 2026-12-16
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+Approved with the brief (2026-12-16 02:53 UTC, "Approve all (8b)" on the approval card): the brief
+.agent/briefs/ALG-8b_RECORDS.txt (rules A to F), its three previews and these picks. No question
+was open: the plan and part 8a settle the rules (rule of decision 0026).
+  PICK 41 The four screens follow the client account picked in the header; PAPER in each title.
+  PICK 42 Lists: newest first, sticky headers, sortable when flat, filters and sort remembered per
+          screen, 100 rows a page.
+  PICK 43 A run's name opens it on Running strategies; a decision number shows only its own rows
+          (the whole chain comes with part 8c).
+  PICK 44 Positions: grouped by run, runs holding nothing as one line, stopped runs left out; the
+          broker's positions stay on Interactive API until live trading.
+  PICK 45 Positions: a run that needs attention shows in red what its record and the paper ledger
+          disagree on, with Check positions on Running strategies; the last match on top.
+  PICK 46 Positions: a leg expiring today says it rolls at the roll time; outside market hours
+          prices are the last close.
+  PICK 47 Orders: one row per child order, with its trade and what it was for in words.
+  PICK 48 Orders: paper statuses Filled, Open, Not filled, Cancelled; part-filled and rejected come
+          with live orders.
+  PICK 49 Orders: latency from the message or timer to sending; above 500 ms amber, with why.
+  PICK 50 Orders: openings that sent no order are listed above the orders, with why.
+  PICK 51 Orders and Trades: one trading day at a time (today first), run filter, status chips
+          (Orders), a summary line with counts, orders within the 500 ms target and the slowest.
+  PICK 52 Trades: each fill with the quote it used, its order and how long after sending it filled.
+  PICK 53 A trade runs from the orders that open a side to the square-off of its legs; a roll stays
+          inside it (plan p.18: "A roll is not a new signal"); each run numbers its trades.
+  PICK 54 A hedge belongs to the trade it was bought for, also when sold at 09:16 after that trade
+          ended; every booked rupee is in exactly one trade, so the finished trades plus what the
+          open trades have booked equal the run's booked P&L since start.
+  PICK 55 An entry that never held is a trade with exit "Entry failed"; lines squared off by Check
+          positions outside any trade are their own row.
+  PICK 56 Lasted: hours and minutes within a day, otherwise trading days counted from the entry day
+          to the exit day.
+  PICK 57 Trade history: the current paper period by default; filters for run, side, result and
+          dates; a results card per run with the open trade's P&L now; totals.
+  PICK 58 Clicking a trade shows its entry, rolls, hedges and exit with what each booked.
+  PICK 59 Roll log: every roll time action for a run holding the expiring contract, with its
+          outcome; a roll made at the run's next message is its own row.
+Also approved with the brief:
+  - F1, a fix to part 8a: the run card's "Open trade" uses the same grouping as Trade history
+    (PICK 54), so last night's hedge sold at 09:16 after a change at the 09:15 open is no longer
+    counted in the new trade (K-38). Max loss is unchanged (it uses P&L since start). The fix starts
+    with a failing test (standard 13.2).
+  - The run card's position table shows the LTP as last seen, with its time, while Market Data is
+    down, as its approved preview does (K-39).
+  - Paper trading's "Simulated fills" card links to Trades ("All fills: Trades").
+  - Database migration 0008 adds two indexes only (paper orders and paper fills by account and
+    time); no new table: the screens read what part 8a writes. No new dependency.
+
+Also recorded: the brief's list "settled from the plan and earlier decisions" (what each screen
+shows and is for, p.22; the roll is part of the trade, its direction and entry price kept, p.18;
+the position table's columns, p.24; paper only in this step; P&L before charges, Q-9; paper fills
+at the best bid or ask, Q-16; the open trade includes its rolls and hedges, 8a PICK 18; points from
+spot at the entry's fills, 8a PICK 19; P&L unknown rather than a guess, 8a E6; nothing is deleted
+while the record period is open, Q-3) restates the plan and earlier decisions; nothing in it is new.
+Out of scope, as the brief lists: live trading's broker views, part fills and rejections; export to
+a file; charges and net P&L; the decision chain view, the alerts list and the audit log (part 8c);
+a net position per contract across runs; charts; record retention.
+
+WHY / SOURCE:
+Owner rule 2026-12-14 16:10 UTC: "Rules to be confirmed from AlgoTrade doc only if that not
+satisfied then ask on screen one by one". Plan p.9, p.18, p.22, p.24; the screen flow of 2026-12-14
+(steps B4.3, B4.4, B4.5, B5.2); the approved 8a brief and decision 0031. Brief
+.agent/briefs/ALG-8b_RECORDS.txt with its previews (docs/design/screens/positions,
+orders-and-trades, trade-history; shown in the chat as three widgets), approved 2026-12-16 02:53
+UTC ("Approve all (8b)").
+
+REVISIT WHEN:
+Live trading is briefed (the broker's positions, order book and fills on these screens, part fills
+and rejections, a net position per contract); the owner asks for an export to a file, charges or
+net P&L; the first paper days show a trade the grouping cannot place (the scenario suite and the
+property test are meant to catch these first).

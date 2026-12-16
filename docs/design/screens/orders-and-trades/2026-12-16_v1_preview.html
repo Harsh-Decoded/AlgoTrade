@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orders and Trades: approved preview v1 (2026-12-16)</title>
+<!-- The chat widget took these light-theme colours from its host page; they are set here so the file opens on its own. -->
+<style>:root{--text-primary:#1f1f1f;--text-secondary:#5f6368;--text-muted:#80868b;--text-accent:#1967d2;--text-success:#188038;--text-warning:#b06000;--text-danger:#d93025;--border:#dadce0;--surface-1:#ffffff;--surface-0:#f8f9fa}body{margin:16px;background:#fff}</style>
+</head>
+<body>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.3.0/latin-400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.3.0/latin-500.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.3.0/latin-600.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/roboto-mono@5.3.0/latin-400.css">
+<style>
+#a8o{font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:var(--text-primary);font-size:13px;line-height:1.45}
+#a8o *{box-sizing:border-box}
+#a8o svg.ic{width:16px;height:16px;flex:none;display:inline-block;vertical-align:middle}
+#a8o svg.ic *{fill:none!important;stroke:currentColor!important}
+#a8o svg.s12{width:12px;height:12px}#a8o svg.s14{width:14px;height:14px}
+#a8o .ctl{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:0 0 8px}
+#a8o .ctl.try{margin:8px 0 0}
+#a8o .grp{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+#a8o .l{color:var(--text-secondary);font-size:12px;margin-right:2px}
+#a8o button.chip{font:inherit;font-size:12px;line-height:1.3;padding:3px 9px;border-radius:999px;border:1px solid var(--border);background:transparent;color:var(--text-secondary);cursor:pointer;margin:0}
+#a8o button.chip:hover{color:var(--text-primary)}
+#a8o button.chip[aria-pressed=true]{background:color-mix(in srgb,var(--text-accent) 14%,transparent);border-color:color-mix(in srgb,var(--text-accent) 55%,transparent);color:var(--text-primary)}
+#a8o .stage{position:relative;overflow:hidden;border-radius:10px;border:1px solid var(--border)}
+#a8o .stage.real{overflow:auto}
+#a8o .note{margin:8px 0 0;color:var(--text-secondary);font-size:12px}
+/* the app window: theme roles mapped onto this chat's colours */
+#a8o .cv{--fg:var(--text-primary);--mf:var(--text-secondary);--ff:var(--text-muted);--pr:var(--text-accent);--ok:var(--text-success);--wa:var(--text-warning);--er:var(--text-danger);--bd:var(--border);
+ --card:var(--surface-1);--page:color-mix(in srgb,var(--text-primary) 4%,var(--surface-1));--ground:color-mix(in srgb,var(--text-primary) 10%,var(--surface-1));
+ --mut:color-mix(in srgb,var(--text-primary) 7%,var(--surface-1));--edge:color-mix(in srgb,var(--text-primary) 45%,transparent);--pfg:var(--surface-1);
+ --hov:color-mix(in srgb,var(--text-primary) 8%,transparent);--scrim:color-mix(in srgb,var(--text-primary) 22%,transparent);--lookL:var(--surface-1);--lookD:var(--text-primary);
+ --ring:color-mix(in srgb,var(--text-primary) 11%,transparent);--shadow:color-mix(in srgb,var(--text-primary) 16%,transparent);
+ position:relative;transform-origin:0 0;overflow:hidden;font-size:12px;line-height:1.5;color:var(--fg);background:var(--ground);display:flex}
+#a8o .cv[data-mode=dark]{--card:color-mix(in srgb,var(--text-primary) 8%,var(--surface-1));--page:color-mix(in srgb,var(--text-primary) 4%,var(--surface-1));--ground:var(--surface-1);
+ --mut:color-mix(in srgb,var(--text-primary) 12%,var(--surface-1));--scrim:color-mix(in srgb,var(--surface-1) 62%,transparent);--lookL:var(--text-primary);--lookD:var(--surface-1);--shadow:color-mix(in srgb,var(--surface-1) 70%,transparent)}
+#a8o .cv .mono{font-family:'Roboto Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums slashed-zero}
+#a8o .cv .mf{color:var(--mf)}#a8o .cv .ff{color:var(--ff)}
+#a8o .cv .sp{flex:1}
+#a8o .cv .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+#a8o .cv .app{display:flex;width:100%;height:100%;position:relative}
+#a8o .cv .mark{width:32px;height:32px;border-radius:9px;background:var(--pr);color:var(--pfg);display:flex;align-items:center;justify-content:center;flex:none}
+#a8o .cv .mark svg.ic{width:20px;height:20px}
+#a8o .cv .ib{width:32px;height:32px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;color:var(--fg);cursor:pointer;flex:none;position:relative}
+#a8o .cv .ib:hover,#a8o .cv .ib.act{background:var(--hov)}
+#a8o .cv .ib.sm{width:28px;height:28px}
+#a8o .cv .ib.xs{width:20px;height:20px;border-radius:4px}#a8o .cv .ib.xs svg.ic{width:12px;height:12px}
+/* sidebar: rail and full list */
+#a8o .cv .rail{width:66px;flex:none;display:flex;flex-direction:column;align-items:center;padding:8px 0;position:relative;z-index:5}
+#a8o .cv .groups{margin:auto 0;display:flex;flex-direction:column;gap:14px;width:100%}
+#a8o .cv .gb{display:flex;flex-direction:column;align-items:center;gap:4px;padding:4px 0;cursor:pointer;position:relative}
+#a8o .cv .pill{width:48px;height:28px;border-radius:999px;display:flex;align-items:center;justify-content:center;color:var(--fg)}
+#a8o .cv .pill svg.ic{width:20px;height:20px}
+#a8o .cv .gb:hover .pill,#a8o .cv .gb.open .pill{background:var(--hov)}
+#a8o .cv .gb.on .pill{background:var(--pr);color:var(--pfg)}
+#a8o .cv .gl{font-size:10.2px;line-height:1.2;color:var(--fg)}
+#a8o .cv .gb.on .gl{color:var(--pr);font-weight:500}
+#a8o .cv .full{width:256px;flex:none;display:flex;flex-direction:column;padding:8px;gap:8px}
+#a8o .cv .brand{display:flex;align-items:center;gap:8px;padding:4px}
+#a8o .cv .bn{display:grid;line-height:1.25}#a8o .cv .bn b{font-size:14px;font-weight:500}#a8o .cv .bn small{font-size:12px;color:var(--mf)}
+#a8o .cv .glist{flex:1;overflow:hidden;display:flex;flex-direction:column;gap:1px}
+#a8o .cv .gh{display:flex;align-items:center;height:28px;padding:0 8px;color:var(--mf);margin-top:6px}
+#a8o .cv .gh svg.ic{margin-left:auto;width:14px;height:14px}
+#a8o .cv .mi{height:30px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:6px;white-space:nowrap;position:relative;cursor:default}
+#a8o .cv .mi.pg{height:28px}
+#a8o .cv .mi:hover,#a8o .cv .mi.hl{background:var(--hov)}
+#a8o .cv .mi.on,#a8o .cv .mi.on:hover{background:var(--pr);color:var(--pfg)}
+#a8o .cv .mi.dis{opacity:.5}
+#a8o .cv .mi.er{color:var(--er)}
+#a8o .cv .mi .k{margin-left:auto;color:var(--mf);font-size:11px}
+#a8o .cv .mh{padding:6px 8px 3px;font-size:11px;color:var(--mf)}
+#a8o .cv .sep{height:1px;background:var(--bd);margin:4px -4px}
+#a8o .cv .foot{padding:4px}#a8o .cv .foot.f{padding:0}
+/* top bar */
+#a8o .cv .col{flex:1;min-width:0;display:flex;flex-direction:column}
+#a8o .cv .tb{height:40px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px;position:relative;z-index:6}
+#a8o .cv .tick{display:flex;gap:6px;align-items:baseline;white-space:nowrap}
+#a8o .cv .tick .tl{color:var(--mf)}#a8o .cv .tick .tv{color:var(--ff);margin-right:14px}
+#a8o .cv .acct{height:28px;width:180px;display:flex;align-items:center;gap:6px;padding:0 8px;border:1px solid var(--bd);border-radius:6px;color:var(--mf);opacity:.75}
+#a8o .cv .acct .chev{margin-left:auto}
+#a8o .cv .lights{display:flex;gap:2px}
+#a8o .cv .lt{height:28px;display:inline-flex;align-items:center;gap:5px;padding:0 7px;border-radius:6px;cursor:default}
+#a8o .cv .lt:hover{background:var(--hov)}
+#a8o .cv .lt svg.ic{width:14px;height:14px}
+#a8o .cv .lt.ok svg.ic{color:var(--ok)}#a8o .cv .lt.off svg.ic{color:var(--ff)}#a8o .cv .lt.warn svg.ic{color:var(--wa)}#a8o .cv .lt.bad svg.ic{color:var(--er)}
+#a8o .cv .paper{height:26px;display:inline-flex;align-items:center;padding:0 12px;border:1.5px dashed var(--edge);border-radius:6px;background:var(--mut);font-weight:600;letter-spacing:.08em;font-size:12px;color:var(--fg)}
+#a8o .cv .paper.sm{height:22px;padding:0 8px;font-size:11px}
+/* page panel */
+#a8o .cv .panel{flex:1;min-height:0;margin-right:8px;border-radius:14px;background:var(--page);overflow:hidden;display:flex;flex-direction:column}
+#a8o .cv .scroll{flex:1;min-height:0;overflow:hidden}
+#a8o .cv .dash{max-width:1280px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:16px}
+#a8o .cv .badge{height:18px;display:inline-flex;align-items:center;padding:0 8px;border-radius:999px;font-size:10px;font-weight:500;white-space:nowrap;line-height:1}
+#a8o .cv .badge.ok{background:color-mix(in srgb,var(--ok) 13%,transparent);color:var(--ok)}
+#a8o .cv .badge.wa{background:color-mix(in srgb,var(--wa) 13%,transparent);color:var(--wa)}
+#a8o .cv .badge.er{background:color-mix(in srgb,var(--er) 11%,transparent);color:var(--er)}
+#a8o .cv .badge.nt{background:color-mix(in srgb,var(--fg) 8%,transparent);color:var(--fg)}
+#a8o .cv .card{background:var(--card);border-radius:10px;box-shadow:0 0 0 1px var(--ring);padding:16px 0 4px;display:flex;flex-direction:column;gap:12px}
+#a8o .cv .ch{padding:0 16px;display:grid;grid-template-columns:1fr auto;gap:3px 16px}
+#a8o .cv .ct{font-size:14px;font-weight:500}
+#a8o .cv .cd{color:var(--mf);grid-column:1}
+#a8o .cv .ca{grid-row:1/3;grid-column:2;display:flex;gap:14px;align-items:center;color:var(--mf)}
+#a8o .cv .ca .mono{color:var(--fg)}
+#a8o .cv .wa-t{color:var(--wa)}#a8o .cv .er-t{color:var(--er);display:inline-flex;align-items:center;gap:5px}
+#a8o .cv table.t{width:100%;border-collapse:collapse;font-size:12px}
+#a8o .cv .t th{font-weight:500;color:var(--mf);text-align:left;height:30px;padding:0 10px;border-bottom:1px solid var(--bd);white-space:nowrap;background:transparent}
+#a8o .cv .t td{height:31px;padding:0 10px;border-bottom:1px solid var(--bd);white-space:nowrap;background:transparent}
+#a8o .cv .t th:first-child,#a8o .cv .t td:first-child{padding-left:16px}
+#a8o .cv .t th:last-child,#a8o .cv .t td:last-child{padding-right:16px}
+#a8o .cv .t tr:last-child td{border-bottom:none}
+#a8o .cv .t .r{text-align:right}
+#a8o .cv .t.stale tbody{opacity:.62}
+/* status bar */
+#a8o .cv .sb{height:28px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px;white-space:nowrap;position:relative;z-index:6}
+/* banner, buttons */
+#a8o .cv .ban{margin:0 8px 8px 0;border-radius:10px;border:1px solid color-mix(in srgb,var(--er) 35%,transparent);background:var(--card);color:var(--er);padding:10px 12px;display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:start}
+#a8o .cv .ban .bt{font-weight:500}#a8o .cv .ban .bd{color:color-mix(in srgb,var(--er) 80%,var(--fg))}
+#a8o .cv .btn{height:28px;display:inline-flex;align-items:center;gap:5px;padding:0 10px;border-radius:6px;border:1px solid var(--bd);background:var(--card);color:var(--fg);font-weight:500;cursor:default;white-space:nowrap}
+#a8o .cv .btn.sm{height:24px;padding:0 8px}
+#a8o .cv .btn.pri{background:var(--pr);color:var(--pfg);border-color:transparent}
+#a8o .cv .btn.gh{border-color:transparent;background:transparent}
+/* overlays */
+#a8o .cv .scrim{position:absolute;inset:0;background:var(--scrim);z-index:20}
+#a8o .cv .pop{position:absolute;z-index:30;background:var(--card);color:var(--fg);border-radius:10px;box-shadow:0 0 0 1px var(--ring),0 10px 28px var(--shadow);padding:4px;text-align:left}
+#a8o .cv .dlg{position:absolute;z-index:30;left:50%;top:96px;transform:translateX(-50%);width:560px;background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--ring),0 16px 40px var(--shadow);overflow:hidden}
+#a8o .cv .si{height:44px;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid var(--bd);font-size:13px}
+#a8o .cv .sl{padding:4px}
+#a8o .cv .sf{padding:8px 14px;border-top:1px solid var(--bd);font-size:11px}
+#a8o .cv .sh-h{padding:16px;display:flex;flex-direction:column;gap:2px;position:relative}
+#a8o .cv .sh-t{font-size:14px;font-weight:500}
+#a8o .cv .sh-b{padding:0 16px 16px;display:flex;flex-direction:column;gap:14px;overflow:hidden}
+
+#a8o .cv .pgs{flex:1;min-height:0;overflow:auto}
+#a8o .cv .pg{max-width:1280px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:16px}
+#a8o .cv .phd{display:flex;align-items:flex-start;gap:16px}
+#a8o .cv .phd h1{font-size:18px;font-weight:600;margin:0 0 2px;line-height:1.3}
+#a8o .cv .acts{margin-left:auto;display:flex;gap:6px;align-items:center;flex:none}
+#a8o .cv .g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:stretch}
+#a8o .cv .g2{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px;align-items:start}
+#a8o .cv .g2e{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+#a8o .cv .kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:7px 14px;padding:0 16px 12px;margin:0}
+#a8o .cv .kv dt{color:var(--mf);margin:0}
+#a8o .cv .kv dd{margin:0;min-width:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#a8o .cv .meter{display:block;position:relative;height:6px;border-radius:3px;background:var(--mut);overflow:hidden;width:120px}
+#a8o .cv .meter i,#a8o .cv .meter b{position:absolute;left:0;top:0;bottom:0}
+#a8o .cv .meter i{background:var(--pr)}
+#a8o .cv .meter b{background:color-mix(in srgb,var(--pr) 35%,transparent)}
+#a8o .cv .meter.wa i{background:var(--wa)}
+#a8o .cv .meter.wa b{background:color-mix(in srgb,var(--wa) 40%,transparent)}
+#a8o .cv .pban{border-radius:10px;border:1px solid color-mix(in srgb,var(--er) 35%,transparent);background:var(--card);color:var(--er);padding:10px 12px;display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:start}
+#a8o .cv .pban .bt{font-weight:500}
+#a8o .cv .pban .bd{color:color-mix(in srgb,var(--er) 75%,var(--fg))}
+#a8o .cv .pban.wa{border-color:color-mix(in srgb,var(--wa) 45%,transparent);color:var(--wa)}
+#a8o .cv .pban.wa .bd{color:color-mix(in srgb,var(--wa) 70%,var(--fg))}
+#a8o .cv .pban svg.ic{margin-top:1px}
+#a8o .cv .msg{display:grid;grid-template-columns:auto 1fr;gap:8px;padding:10px 12px;border-radius:8px;background:color-mix(in srgb,var(--er) 8%,transparent);color:color-mix(in srgb,var(--er) 80%,var(--fg))}
+#a8o .cv .msg>svg.ic{color:var(--er);margin-top:1px}
+#a8o .cv .msg.wa{background:color-mix(in srgb,var(--wa) 10%,transparent);color:color-mix(in srgb,var(--wa) 70%,var(--fg))}
+#a8o .cv .msg.wa>svg.ic{color:var(--wa)}
+#a8o .cv .msg.in{background:var(--mut);color:var(--fg)}
+#a8o .cv .msg.in>svg.ic{color:var(--mf)}
+#a8o .cv .msg b{font-weight:500}
+#a8o .cv .mx{margin:0 16px}
+#a8o .cv .form{display:flex;flex-direction:column;gap:14px;padding:0 16px 16px}
+#a8o .cv .fld label{display:block;font-weight:500;margin-bottom:5px}
+#a8o .cv .inp{height:30px;border:1px solid var(--bd);border-radius:6px;display:flex;align-items:center;padding:0 9px;gap:6px;background:var(--card);max-width:440px}
+#a8o .cv .inp .phx{color:var(--ff)}
+#a8o .cv .inp.err{border-color:var(--er)}
+#a8o .cv .inp svg.ic{color:var(--mf)}
+#a8o .cv .inp .end{margin-left:auto}
+#a8o .cv .help{color:var(--mf);font-size:11px;margin-top:4px}
+#a8o .cv .frow{display:flex;gap:8px;align-items:center}
+#a8o .cv .steps{margin:0;padding:0 16px 14px 34px;color:var(--mf);display:flex;flex-direction:column;gap:4px}
+#a8o .cv .seg{display:inline-flex;border:1px solid var(--bd);border-radius:7px;padding:2px;gap:2px;background:var(--card)}
+#a8o .cv .seg span{height:22px;padding:0 10px;border-radius:5px;display:inline-flex;align-items:center;gap:5px;color:var(--mf);white-space:nowrap}
+#a8o .cv .seg span.on{background:var(--mut);color:var(--fg);font-weight:500}
+#a8o .cv .tabs{display:flex;gap:2px;border-bottom:1px solid var(--bd);padding:0 16px}
+#a8o .cv .tab{height:32px;display:inline-flex;align-items:center;gap:6px;padding:0 10px;color:var(--mf);border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+#a8o .cv .tab.on{color:var(--fg);border-bottom-color:var(--pr);font-weight:500}
+#a8o .cv .tbar{display:flex;gap:8px;align-items:center;padding:0 16px;flex-wrap:wrap}
+#a8o .cv .info{padding:0 16px;color:var(--mf);display:flex;gap:6px 16px;flex-wrap:wrap}
+#a8o .cv .info b{color:var(--fg);font-weight:500}
+#a8o .cv .t tr.hl td{background:color-mix(in srgb,var(--ok) 10%,transparent)}
+#a8o .cv .t tr.dim td{color:var(--ff)}
+#a8o .cv .t tr.sel td{background:color-mix(in srgb,var(--pr) 9%,transparent)}
+#a8o .cv .t td.st{font-weight:600}
+#a8o .cv .t th.c,#a8o .cv .t td.c{text-align:center}
+#a8o .cv .t.dense td{height:29px}
+#a8o .cv .pos{color:var(--ok)}#a8o .cv .neg{color:var(--er)}
+#a8o .cv .lnk{color:var(--pr)}
+#a8o .cv .cf{padding:2px 16px 10px;color:var(--mf);display:flex;gap:10px;align-items:center}
+#a8o .cv .pin{color:var(--pr)}
+#a8o .cv .tick .tv{color:var(--fg);margin-right:0}
+#a8o .cv .tick .tc{margin-right:14px}
+#a8o .cv .tick .tv.no{color:var(--ff);margin-right:14px}
+#a8o .cv .tick .ago{color:var(--ff);margin-right:14px}
+#a8o .cv .empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:40px 16px 44px;text-align:center}
+#a8o .cv .em{width:40px;height:40px;border-radius:10px;background:color-mix(in srgb,var(--fg) 7%,transparent);display:flex;align-items:center;justify-content:center}
+#a8o .cv .et{font-size:14px;font-weight:500}#a8o .cv .ed{color:var(--mf);max-width:470px}
+#a8o .cv .modal{position:absolute;z-index:30;left:50%;top:150px;transform:translateX(-50%);width:470px;background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--ring),0 16px 40px var(--shadow);padding:20px;display:flex;flex-direction:column;gap:12px}
+#a8o .cv .modal h2{font-size:15px;font-weight:600;margin:0}
+#a8o .cv .modal .mfoot{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}
+#a8o .cv .btn.dan{background:var(--er);color:var(--pfg);border-color:transparent}
+#a8o .cv .det .dh{display:flex;align-items:center;gap:8px;padding:0 16px;flex-wrap:wrap}
+#a8o .cv .det .dn{font-size:18px;font-weight:600;margin-right:2px}
+#a8o .cv .det .dsub{padding:0 16px;color:var(--mf);margin-top:-6px}
+#a8o .cv .sub{font-size:12px;font-weight:500;padding:0 16px;margin-bottom:-4px}
+#a8o .cv .hlist{display:flex;flex-direction:column;padding:0 16px 12px;gap:4px}
+#a8o .cv .hlist div{display:grid;grid-template-columns:96px 1fr;gap:10px}
+#a8o .cv .t.dense th,#a8o .cv .t.dense td{padding-left:8px;padding-right:8px}
+#a8o .cv .t.dense th:first-child,#a8o .cv .t.dense td:first-child{padding-left:16px}
+#a8o .cv .t.dense th:last-child,#a8o .cv .t.dense td:last-child{padding-right:16px}
+
+
+#a8o .cv .acct.on{opacity:1;color:var(--fg)}
+#a8o .cv .big-n{display:flex;flex-direction:column;gap:2px;padding:0 16px}
+#a8o .cv .big{font-size:22px;font-weight:600;letter-spacing:-.01em}
+#a8o .cv .note-in{padding:0 16px 12px;color:var(--mf);font-size:11px}
+#a8o .cv .empty.sm{padding:14px 16px 20px;gap:6px}
+#a8o .cv .empty.sm .em{width:32px;height:32px}
+#a8o .cv .side.buy{color:var(--ok);font-weight:500}#a8o .cv .side.sell{color:var(--er);font-weight:500}
+#a8o .cv .t tr.tot td{font-weight:500}
+#a8o .cv .dash{max-width:1280px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:16px}
+#a8o .cv .sig{display:flex;flex-wrap:wrap;gap:6px}
+#a8o .cv .sbtn{height:24px;display:inline-flex;align-items:center;gap:6px;padding:0 3px 0 8px;border:1px solid var(--bd);border-radius:6px;background:var(--card);cursor:default}
+#a8o .cv .toast{position:absolute;right:16px;bottom:40px;z-index:50;background:var(--card);border-radius:10px;box-shadow:0 0 0 1px var(--ring),0 10px 28px var(--shadow);padding:10px 12px;display:flex;gap:10px;width:400px;border-left:4px solid var(--er)}
+#a8o .cv .toast>svg.ic{color:var(--er);margin-top:2px}
+#a8o .cv .toast.wa{border-left-color:var(--wa)}#a8o .cv .toast.wa>svg.ic{color:var(--wa)}
+#a8o .cv .modal.wide{width:560px}
+#a8o .cv .modal .fld{display:flex;flex-direction:column}
+#a8o .cv .modal .inp{max-width:none}
+#a8o .cv .acpop{position:absolute;top:36px;z-index:40;width:260px}
+#a8o .cv .acpop .mi .k{margin-left:auto}
+#a8o .cv .lw{position:absolute;z-index:45;left:50%;top:70px;transform:translateX(-50%);width:620px;height:560px;background:var(--card);border-radius:10px;box-shadow:0 0 0 1px var(--ring),0 24px 60px var(--shadow);display:flex;flex-direction:column;overflow:hidden}
+#a8o .cv .lw-t{height:34px;flex:none;display:flex;align-items:center;gap:8px;padding:0 6px 0 12px;border-bottom:1px solid var(--bd);background:var(--mut)}
+#a8o .cv .lw-t .ttl{font-weight:500;white-space:nowrap;flex:none}
+#a8o .cv .lw-b{flex:1;display:flex;align-items:center;justify-content:center;padding:24px}
+#a8o .cv .lw-ph{width:100%;height:100%;border:1.5px dashed var(--edge);border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;color:var(--mf);padding:24px}
+#a8o .cv .lw-ph b{color:var(--fg);font-size:14px;font-weight:500}
+#a8o .cv .wait{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;padding:8px 0}
+#a8o .cv .spin{width:28px;height:28px;border-radius:50%;border:3px solid color-mix(in srgb,var(--pr) 22%,transparent);border-top-color:var(--pr)}
+#a8o .cv .radio-row{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--bd);border-radius:8px}
+#a8o .cv .radio-row.on{border-color:var(--pr);background:color-mix(in srgb,var(--pr) 6%,transparent)}
+#a8o .cv .rdot{width:14px;height:14px;border-radius:50%;border:1.5px solid var(--edge);flex:none}
+#a8o .cv .radio-row.on .rdot{border:4px solid var(--pr)}
+#a8o .cv .acrow td{height:44px}
+#a8o .cv .acname{font-weight:500}
+#a8o .cv .mform{display:flex;flex-direction:column;gap:12px}
+#a8o .cv .fgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+#a8o .cv .cellflex{display:inline-flex;align-items:center;gap:6px}
+#a8o .cv .rowacts{display:inline-flex;align-items:center;gap:4px;justify-content:flex-end;position:relative}
+#a8o .cv .rowmenu{right:0;top:30px;width:190px}
+#a8o .cv .lw-u{color:var(--mf);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;font-size:11px}
+#a8o .cv .modal h2.okh{display:flex;align-items:center;gap:8px}#a8o .cv .modal h2.okh svg.ic{color:var(--ok)}
+#a8o .cv .rlist{display:flex;flex-direction:column;gap:6px}
+#a8o .cv .acpop{left:0}
+#a8o .cv .acpop .mi{gap:8px}
+/* ALG-8 screens: shared parts */
+#a8o .cv .split{display:grid;grid-template-columns:268px minmax(0,1fr);gap:16px;align-items:start}
+#a8o .cv .slist{padding:14px 0 8px;gap:8px}
+#a8o .cv .slist .ch{padding:0 14px}
+#a8o .cv .sls{display:flex;flex-direction:column;gap:2px}
+#a8o .cv .sli{display:flex;flex-direction:column;gap:3px;padding:8px 10px;margin:0 6px;border-radius:8px;cursor:default}
+#a8o .cv .sli:hover{background:var(--hov)}
+#a8o .cv .sli.on{background:color-mix(in srgb,var(--pr) 10%,transparent);box-shadow:inset 3px 0 0 var(--pr)}
+#a8o .cv .sli.ret{opacity:.62}
+#a8o .cv .sli-t{display:flex;align-items:center;gap:8px}
+#a8o .cv .sli-t b{font-weight:500;font-size:13px}
+#a8o .cv .sli-t .mono{margin-left:auto;font-size:11px}
+#a8o .cv .sli-s{display:flex;align-items:center;gap:4px 8px;font-size:11px;color:var(--mf);flex-wrap:wrap}
+#a8o .cv .slist .mh{padding:8px 16px 2px}
+#a8o .cv .lamp{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+#a8o .cv .lamp svg.ic{width:13px;height:13px}
+#a8o .cv .lamp.ok{color:var(--ok)}
+#a8o .cv .lamp.wa{color:var(--wa)}
+#a8o .cv .lamp.off{color:var(--mf)}
+#a8o .cv .lamp.er{color:var(--er)}
+#a8o .cv .dcol{display:flex;flex-direction:column;gap:16px;min-width:0}
+#a8o .cv .dhead{display:flex;align-items:flex-start;gap:12px}
+#a8o .cv .dhead .dn{font-size:20px;font-weight:600;line-height:1.25}
+#a8o .cv .dhead .dt{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#a8o .cv .dhead .dsub{color:var(--mf);margin-top:2px}
+#a8o .cv .apart{margin-left:12px;padding-left:12px;border-left:1px solid var(--bd);display:flex}
+#a8o .cv .btn.out{border-color:color-mix(in srgb,var(--er) 55%,transparent);color:var(--er)}
+#a8o .cv .side{font-weight:500}
+#a8o .cv .side.long{color:var(--ok)}
+#a8o .cv .side.short{color:var(--er)}
+#a8o .cv .bigside{font-size:24px;font-weight:600;line-height:1.15}
+#a8o .cv .ks{height:28px;display:inline-flex;align-items:center;gap:6px;padding:0 10px;border-radius:6px;border:1.5px solid color-mix(in srgb,var(--er) 60%,transparent);color:var(--er);font-weight:500;white-space:nowrap;position:relative}
+#a8o .cv .ks.on{background:var(--er);color:var(--pfg);border-color:transparent}
+#a8o .cv .tbsep{width:1px;height:20px;background:var(--bd);margin:0 4px}
+#a8o .cv .t td.r,#a8o .cv .t th.r{text-align:right}
+#a8o .cv .t tr.tot td{font-weight:500}
+#a8o .cv .t tr.pend td{color:var(--mf)}
+#a8o .cv .elog{display:flex;flex-direction:column;padding:0 16px 8px}
+#a8o .cv .ev{display:grid;grid-template-columns:132px 16px minmax(0,1fr) auto;gap:8px;align-items:start;padding:6px 0;border-top:1px solid var(--bd)}
+#a8o .cv .ev:first-child{border-top:0}
+#a8o .cv .ev svg.ic{width:14px;height:14px;margin-top:1px}
+#a8o .cv .ev .d{color:var(--mf);font-size:11px;margin-top:1px}
+#a8o .cv .ev .n{color:var(--mf);font-size:11px}
+#a8o .cv .ev.ok svg.ic{color:var(--ok)}
+#a8o .cv .ev.wa svg.ic{color:var(--wa)}
+#a8o .cv .ev.er svg.ic{color:var(--er)}
+#a8o .cv .ev.nt svg.ic{color:var(--mf)}
+#a8o .cv .sch{display:flex;flex-direction:column;padding:0 16px 10px}
+#a8o .cv .sch div{display:grid;grid-template-columns:104px minmax(0,1fr);gap:10px;padding:5px 0;border-top:1px solid var(--bd)}
+#a8o .cv .sch div:first-child{border-top:0}
+#a8o .cv .sch .done{color:var(--mf)}
+#a8o .cv .mrow{display:flex;justify-content:space-between;gap:10px;padding:4px 16px}
+#a8o .cv .mrow span:first-child{color:var(--mf)}
+#a8o .cv .mbar{padding:6px 16px 12px;display:flex;flex-direction:column;gap:5px}
+#a8o .cv .mbar .meter{width:100%}
+#a8o .cv .meter.er i{background:var(--er)}
+#a8o .cv .sigtop{padding:0 16px;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+#a8o .cv .skel{display:block;height:10px;border-radius:5px;background:var(--mut)}
+#a8o .cv .cbxs{display:flex;gap:6px;flex-wrap:wrap}
+#a8o .cv .cbx{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 10px 0 7px;border:1px solid var(--bd);border-radius:6px}
+#a8o .cv .cbx i{width:14px;height:14px;flex:none;border-radius:3px;border:1.5px solid var(--edge);display:inline-flex;align-items:center;justify-content:center;font-style:normal}
+#a8o .cv .cbx.on{border-color:color-mix(in srgb,var(--pr) 60%,transparent);background:color-mix(in srgb,var(--pr) 6%,transparent)}
+#a8o .cv .cbx.on i{background:var(--pr);border-color:var(--pr);color:var(--pfg)}
+#a8o .cv .cbx.on i svg.ic{width:11px;height:11px}
+#a8o .cv .inp.dis{opacity:.6}
+#a8o .cv .modal.xwide{width:660px}
+#a8o .cv .rl{display:flex;flex-direction:column;border:1px solid var(--bd);border-radius:8px;max-height:190px;overflow:hidden}
+#a8o .cv .rl div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:7px 10px;border-top:1px solid var(--bd)}
+#a8o .cv .rl div:first-child{border-top:0}
+#a8o .cv .rl .mf{font-size:11px}
+#a8o .cv .r3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+#a8o .cv .r4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+#a8o .cv .tray{position:absolute;right:10px;bottom:36px;z-index:40;width:220px}
+#a8o .cv .tray .ttl{padding:6px 8px 4px;color:var(--mf);font-size:11px}
+#a8o .cv .kmenu{right:8px;top:38px;width:290px;white-space:normal}
+#a8o .cv .modal .kv{padding:0}
+#a8o .cv .chk{display:flex;flex-direction:column;padding:0 16px 12px;gap:2px}
+#a8o .cv .chk div{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:8px;align-items:center;min-height:34px;border-top:1px solid var(--bd)}
+#a8o .cv .chk div:first-child{border-top:0}
+#a8o .cv .chk svg.ic{width:16px;height:16px}
+#a8o .cv .chk .ok svg.ic{color:var(--ok)}
+#a8o .cv .chk .td svg.ic{color:var(--mf)}
+#a8o .cv .tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;padding:0 16px 8px}
+#a8o .cv .tiles>div{display:flex;flex-direction:column;gap:2px;padding:2px 12px 6px 0}
+#a8o .cv .tiles .big{font-size:20px}
+#a8o .cv .ledger{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0 12px;padding:0 16px 10px}
+#a8o .cv .ledger>div{display:flex;flex-direction:column;gap:2px}
+#a8o .cv .ledger .big{font-size:18px}
+#a8o .cv .side2{display:flex;flex-direction:column;gap:16px}
+#a8o .cv .fsec{font-size:12px;font-weight:600;color:var(--mf);text-transform:uppercase;letter-spacing:.04em;padding-top:4px}
+#a8o .cv .fcard{padding:16px 16px 16px;gap:14px}
+#a8o .cv .inp.err+.help{color:var(--er)}
+#a8o .cv .note-l{color:var(--mf);font-size:11px;padding:0 16px 10px}
+#a8o .cv .btn.dis{opacity:.5}
+/* ALG-8b records screens */
+#a8o .cv .t tr.grh td{background:color-mix(in srgb,var(--fg) 4%,transparent);height:36px;border-bottom:1px solid var(--bd)}
+#a8o .cv .ghd{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#a8o .cv .ghd b{font-weight:600}
+#a8o .cv .t tr.tnote td{height:26px;color:var(--mf);font-size:11px}
+#a8o .cv .t tr.bad td{color:var(--er)}
+#a8o .cv .t tr.pend td{color:var(--mf)}
+#a8o .cv .s2{display:block;color:var(--mf);font-size:10.5px;line-height:1.2}
+#a8o .cv .t td.wrap{white-space:normal}
+#a8o .cv .t th .ic{width:12px;height:12px;vertical-align:-2px;margin-left:2px}
+#a8o .cv .t tbody tr.on td{background:color-mix(in srgb,var(--pr) 8%,transparent)}
+#a8o .cv .sum{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;padding:2px 16px 12px}
+#a8o .cv .sum>div{display:flex;flex-direction:column;gap:3px;padding-right:14px}
+#a8o .cv .sum>div+div{border-left:1px solid var(--bd);padding-left:14px}
+#a8o .cv .sum .big{font-size:18px}
+#a8o .cv .fbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:0 16px 10px}
+#a8o .cv .fbar .inp{height:30px;min-width:0}
+#a8o .cv .fbar .chips{display:flex;gap:4px;flex-wrap:wrap}
+#a8o .cv .ch2{height:26px;display:inline-flex;align-items:center;gap:5px;padding:0 10px;border:1px solid var(--bd);border-radius:999px;color:var(--mf);white-space:nowrap}
+#a8o .cv .ch2.on{border-color:color-mix(in srgb,var(--pr) 60%,transparent);background:color-mix(in srgb,var(--pr) 9%,transparent);color:var(--fg);font-weight:500}
+#a8o .cv .ch2 .n{font-family:var(--mono,monospace);font-size:11px;color:var(--mf)}
+#a8o .cv .pager{display:flex;align-items:center;gap:8px;justify-content:flex-end;padding:8px 16px;border-top:1px solid var(--bd);color:var(--mf);font-size:11px}
+#a8o .cv .sline{padding:0 16px 10px;color:var(--mf);display:flex;gap:6px 14px;flex-wrap:wrap}
+#a8o .cv .sline b{color:var(--fg);font-weight:500}
+#a8o .cv .amber{color:var(--wa)}
+#a8o .cv .red{color:var(--er)}
+#a8o .cv .okc{color:var(--ok)}
+#a8o .cv .sline .amber{color:var(--wa)}
+#a8o .cv .sline .red{color:var(--er)}
+#a8o .cv .np{display:flex;flex-direction:column}
+#a8o .cv .np>div{display:grid;grid-template-columns:96px 190px minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 16px;border-top:1px solid var(--bd)}
+#a8o .cv .np>div:first-child{border-top:0}
+#a8o .cv .res{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;padding:0 16px 12px}
+#a8o .cv .res>div{border:1px solid var(--bd);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:4px}
+#a8o .cv .res b{font-weight:500}
+#a8o .cv .res .big{font-size:17px}
+#a8o .cv .brk{display:flex;flex-direction:column;padding:0 16px 12px}
+#a8o .cv .brk>div{display:grid;grid-template-columns:90px 150px minmax(0,1fr) 130px;gap:10px;padding:7px 0;border-top:1px solid var(--bd);align-items:start}
+#a8o .cv .brk>div:first-child{border-top:0}
+#a8o .cv .brk .k{font-weight:500}
+#a8o .cv .brk .d{color:var(--mf);font-size:11px}
+#a8o .cv .brk .tot{font-weight:600}
+#a8o .cv .split2{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:16px;align-items:start}
+#a8o .cv .ex{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:500;color:var(--mf);border:1px dashed var(--bd);border-radius:999px;padding:1px 8px}
+#a8o .cv .pban.in{border-color:var(--bd);color:var(--fg)}
+#a8o .cv .pban.in .bd{color:var(--mf)}
+#a8o .cv .pban.in svg.ic{color:var(--pr)}
+#a8o .cv .sline .okc{color:var(--ok)}
+#a8o .cv .res>div.on{border-color:color-mix(in srgb,var(--pr) 60%,transparent);background:color-mix(in srgb,var(--pr) 6%,transparent)}
+#a8o .cv .t tr.tot td{border-top:1px solid var(--bd)}
+</style><div id="a8o">
+  <div class="ctl"></div>
+  <div class="stage"><div class="cv" aria-label="AlgoTrade window preview"></div></div>
+  <p class="note"></p>
+  <p class="note tail">Orders and Trades, ALG-8 part 8b preview v1 for approval (2026-12-16). Made-up sample data: no real client, account or price. Figures match the 8a previews (Tue 15 Dec 2026, a NIFTY expiry day).</p>
+</div>
+<script>
+(() => {
+  const root = document.getElementById('a8o');
+  const IC = {"activity":"<path d='M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2'/>","arrow-left-right":"<path d='M8 3 4 7l4 4'/><path d='M4 7h16'/><path d='m16 21 4-4-4-4'/><path d='M20 17H4'/>","bell":"<path d='M10.268 21a2 2 0 0 0 3.464 0'/><path d='M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326'/>","cable":"<path d='M17 19a1 1 0 0 1-1-1v-2a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2a1 1 0 0 1-1 1z'/><path d='M17 21v-2'/><path d='M19 14V6.5a1 1 0 0 0-7 0v11a1 1 0 0 1-7 0V10'/><path d='M21 21v-2'/><path d='M3 5V3'/><path d='M4 10a2 2 0 0 1-2-2V6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2a2 2 0 0 1-2 2z'/><path d='M7 5V3'/>","chart-candlestick":"<path d='M9 5v4'/><rect width='4' height='6' x='7' y='9' rx='1'/><path d='M9 15v2'/><path d='M17 3v2'/><rect width='4' height='8' x='15' y='5' rx='1'/><path d='M17 13v3'/><path d='M3 3v16a2 2 0 0 0 2 2h16'/>","chart-line":"<path d='M3 3v16a2 2 0 0 0 2 2h16'/><path d='m19 9-5 5-4-4-3 3'/>","check":"<path d='M20 6 9 17l-5-5'/>","chevron-down":"<path d='m6 9 6 6 6-6'/>","chevron-right":"<path d='m9 18 6-6-6-6'/>","circle-check":"<circle cx='12' cy='12' r='10'/><path d='m16 9-5.5 5.5L8 12'/>","circle-dashed":"<path d='M10.1 2.182a10 10 0 0 1 3.8 0'/><path d='M13.9 21.818a10 10 0 0 1-3.8 0'/><path d='M17.609 3.721a10 10 0 0 1 2.69 2.7'/><path d='M2.182 13.9a10 10 0 0 1 0-3.8'/><path d='M20.279 17.609a10 10 0 0 1-2.7 2.69'/><path d='M21.818 10.1a10 10 0 0 1 0 3.8'/><path d='M3.721 6.391a10 10 0 0 1 2.7-2.69'/><path d='M6.391 20.279a10 10 0 0 1-2.69-2.7'/>","circle-plus":"<circle cx='12' cy='12' r='10'/><path d='M8 12h8'/><path d='M12 8v8'/>","circle-x":"<circle cx='12' cy='12' r='10'/><path d='m15 9-6 6'/><path d='m9 9 6 6'/>","clipboard-list":"<rect width='8' height='4' x='8' y='2' rx='1' ry='1'/><path d='M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2'/><path d='M12 11h4'/><path d='M12 16h4'/><path d='M8 11h.01'/><path d='M8 16h.01'/>","ellipsis-vertical":"<circle cx='12' cy='12' r='1'/><circle cx='12' cy='5' r='1'/><circle cx='12' cy='19' r='1'/>","flask-conical":"<path d='M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2'/><path d='M6.453 15h11.094'/><path d='M8.5 2h7'/>","info":"<circle cx='12' cy='12' r='10'/><path d='M12 16v-4'/><path d='M12 8h.01'/>","layers":"<path d='M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z'/><path d='M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12'/><path d='M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17'/>","layout-dashboard":"<rect width='7' height='9' x='3' y='3' rx='1'/><rect width='7' height='5' x='14' y='3' rx='1'/><rect width='7' height='9' x='14' y='12' rx='1'/><rect width='7' height='5' x='3' y='16' rx='1'/>","list":"<path d='M3 5h.01'/><path d='M3 12h.01'/><path d='M3 19h.01'/><path d='M8 5h13'/><path d='M8 12h13'/><path d='M8 19h13'/>","notebook-pen":"<path d='M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4'/><path d='M2 6h4'/><path d='M2 10h4'/><path d='M2 14h4'/><path d='M2 18h4'/><path d='M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z'/>","panel-left-open":"<rect width='18' height='18' x='3' y='3' rx='2'/><path d='M9 3v18'/><path d='m14 9 3 3-3 3'/>","plug-zap":"<path d='M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z'/><path d='m2 22 3-3'/><path d='M7.5 13.5 10 11'/><path d='M10.5 16.5 13 14'/><path d='m18 3-4 4h6l-4 4'/>","rotate-cw":"<path d='M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8'/><path d='M21 3v5h-5'/>","scroll-text":"<path d='M15 12h-5'/><path d='M15 8h-5'/><path d='M19 17V5a2 2 0 0 0-2-2H4'/><path d='M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3'/>","search":"<path d='m21 21-4.34-4.34'/><circle cx='11' cy='11' r='8'/>","settings":"<path d='M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915'/><circle cx='12' cy='12' r='3'/>","settings-2":"<path d='M14 17H5'/><path d='M19 7h-9'/><circle cx='17' cy='17' r='3'/><circle cx='7' cy='7' r='3'/>","users":"<path d='M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'/><path d='M16 3.128a4 4 0 0 1 0 7.744'/><path d='M22 21v-2a4 4 0 0 0-3-3.87'/><circle cx='9' cy='7' r='4'/>","webhook":"<path d='M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 0 1 2 17c.01-.7.2-1.4.57-2'/><path d='m6 17 3.13-5.78c.53-.97.1-2.18-.5-3.1a4 4 0 1 1 6.89-4.06'/><path d='m12 6 3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 0 8'/>","workflow":"<rect width='8' height='8' x='3' y='3' rx='2'/><path d='M7 11v4a2 2 0 0 0 2 2h4'/><rect width='8' height='8' x='13' y='13' rx='2'/>","x":"<path d='M18 6 6 18'/><path d='m6 6 12 12'/>","key-round":"<path d='M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z'/><circle cx='16.5' cy='7.5' r='.5' fill='currentColor'/>","server":"<rect width='20' height='8' x='2' y='2' rx='2' ry='2'/><rect width='20' height='8' x='2' y='14' rx='2' ry='2'/><line x1='6' x2='6.01' y1='6' y2='6'/><line x1='6' x2='6.01' y1='18' y2='18'/>","unplug":"<path d='m19 5 3-3'/><path d='m2 22 3-3'/><path d='M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z'/><path d='M7.5 13.5 10 11'/><path d='M10.5 16.5 13 14'/><path d='m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z'/>","refresh-cw":"<path d='M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8'/><path d='M21 3v5h-5'/><path d='M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16'/><path d='M8 16H3v5'/>","wifi-off":"<path d='M12 20h.01'/><path d='M8.5 16.429a5 5 0 0 1 7 0'/><path d='M5 12.859a10 10 0 0 1 5.17-2.69'/><path d='M19 12.859a10 10 0 0 0-2.007-1.523'/><path d='M2 8.82a15 15 0 0 1 4.177-2.643'/><path d='M22 8.82a15 15 0 0 0-11.288-3.764'/><path d='m2 2 20 20'/>","pin":"<path d='M12 17v5'/><path d='M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z'/>","pin-off":"<path d='M12 17v5'/><path d='M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89'/><path d='m2 2 20 20'/><path d='M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11'/>","calendar-days":"<path d='M8 2v3'/><path d='M16 2v3'/><rect x='3' y='3' width='18' height='18' rx='2'/><path d='M3 9h18'/><path d='M8 13h.01'/><path d='M12 13h.01'/><path d='M16 13h.01'/><path d='M8 17h.01'/><path d='M12 17h.01'/><path d='M16 17h.01'/>","clock":"<circle cx='12' cy='12' r='10'/><path d='M12 6v6l4 2'/>","lock":"<rect width='18' height='11' x='3' y='11' rx='2' ry='2'/><path d='M7 11V7a5 5 0 0 1 10 0v4'/>","shield-check":"<path d='M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z'/><path d='m9 12 2 2 4-4'/>","download":"<path d='M12 15V3'/><path d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/><path d='m7 10 5 5 5-5'/>","eye-off":"<path d='M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49'/><path d='M14.084 14.158a3 3 0 0 1-4.242-4.242'/><path d='M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143'/><path d='m2 2 20 20'/>","list-checks":"<path d='M13 5h8'/><path d='M13 12h8'/><path d='M13 19h8'/><path d='m3 17 2 2 4-4'/><path d='m3 7 2 2 4-4'/>","octagon-x":"<path d='m15 9-6 6'/><path d='M2.586 16.726A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2h6.624a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586z'/><path d='m9 9 6 6'/>","copy":"<rect width='14' height='14' x='8' y='8' rx='2' ry='2'/><path d='M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2'/>","folder-open":"<path d='m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2'/>","history":"<path d='M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8'/><path d='M3 3v5h5'/><path d='M12 7v5l4 2'/>","triangle-alert":"<path d='m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3'/><path d='M12 9v4'/><path d='M12 17h.01'/>","wallet":"<path d='M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1'/><path d='M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4'/>","log-in":"<path d='m10 17 5-5-5-5'/><path d='M15 12H3'/><path d='M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4'/>","log-out":"<path d='m16 17 5-5-5-5'/><path d='M21 12H9'/><path d='M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4'/>","git-compare-arrows":"<circle cx='5' cy='6' r='3'/><path d='M12 6h5a2 2 0 0 1 2 2v7'/><path d='m15 9-3-3 3-3'/><circle cx='19' cy='18' r='3'/><path d='M12 18H7a2 2 0 0 1-2-2V9'/><path d='m9 15 3 3-3 3'/>","arrow-right":"<path d='M5 12h14'/><path d='m12 5 7 7-7 7'/>","user-plus":"<path d='M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'/><circle cx='9' cy='7' r='4'/><line x1='19' x2='19' y1='8' y2='14'/><line x1='22' x2='16' y1='11' y2='11'/>","pencil":"<path d='M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z'/><path d='m15 5 4 4'/>","unlink":"<path d='m18.84 12.25 1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71'/><path d='m5.17 11.75-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71'/><line x1='8' x2='8' y1='2' y2='5'/><line x1='2' x2='5' y1='8' y2='8'/><line x1='16' x2='16' y1='19' y2='22'/><line x1='19' x2='22' y1='16' y2='16'/>","external-link":"<path d='M15 3h6v6'/><path d='M10 14 21 3'/><path d='M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6'/>","globe":"<circle cx='12' cy='12' r='10'/><path d='M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20'/><path d='M2 12h20'/>","app-window":"<rect x='2' y='4' width='20' height='16' rx='2'/><path d='M10 4v4'/><path d='M2 8h20'/><path d='M6 4v4'/>","user-round-check":"<path d='M2 21a8 8 0 0 1 13.292-6'/><circle cx='10' cy='8' r='5'/><path d='m16 19 2 2 4-4'/>","circle-alert":"<circle cx='12' cy='12' r='10'/><line x1='12' x2='12' y1='8' y2='12'/><line x1='12' x2='12.01' y1='16' y2='16'/>","minus":"<path d='M5 12h14'/>","square":"<rect width='18' height='18' x='3' y='3' rx='2'/>","trash-2":"<path d='M10 11v6'/><path d='M14 11v6'/><path d='M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6'/><path d='M3 6h18'/><path d='M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'/>","file-code":"<path d='M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z'/><path d='M14 2v5a1 1 0 0 0 1 1h5'/><path d='M10 12.5 8 15l2 2.5'/><path d='m14 12.5 2 2.5-2 2.5'/>","eye":"<path d='M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0'/><circle cx='12' cy='12' r='3'/>","upload":"<path d='M12 3v12'/><path d='m17 8-5-5-5 5'/><path d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/>","archive":"<rect width='20' height='5' x='2' y='3' rx='1'/><path d='M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8'/><path d='M10 12h4'/>","rotate-ccw":"<path d='M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8'/><path d='M3 3v5h5'/>","braces":"<path d='M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1'/><path d='M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1'/>","square-check":"<rect width='18' height='18' x='3' y='3' rx='2'/><path d='m16 9-5.5 5.5L8 12'/>","file-text":"<path d='M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z'/><path d='M14 2v5a1 1 0 0 0 1 1h5'/><path d='M10 9H8'/><path d='M16 13H8'/><path d='M16 17H8'/>","router":"<rect width='20' height='8' x='2' y='14' rx='2'/><path d='M6.01 18H6'/><path d='M10.01 18H10'/><path d='M15 10v4'/><path d='M17.84 7.17a4 4 0 0 0-5.66 0'/><path d='M20.66 4.34a8 8 0 0 0-11.31 0'/>","network":"<rect x='16' y='16' width='6' height='6' rx='1'/><rect x='2' y='16' width='6' height='6' rx='1'/><rect x='9' y='2' width='6' height='6' rx='1'/><path d='M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3'/><path d='M12 12V8'/>","shield":"<path d='M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z'/>","funnel":"<path d='M10 20a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14z'/>","layers-2":"<path d='M13 13.74a2 2 0 0 1-2 0L2.5 8.87a1 1 0 0 1 0-1.74L11 2.26a2 2 0 0 1 2 0l8.5 4.87a1 1 0 0 1 0 1.74z'/><path d='m20 14.285 1.5.845a1 1 0 0 1 0 1.74L13 21.74a2 2 0 0 1-2 0l-8.5-4.87a1 1 0 0 1 0-1.74l1.5-.845'/>","radio":"<path d='M16.247 7.761a6 6 0 0 1 0 8.478'/><path d='M19.075 4.933a10 10 0 0 1 0 14.134'/><path d='M4.925 19.067a10 10 0 0 1 0-14.134'/><path d='M7.753 16.239a6 6 0 0 1 0-8.478'/><circle cx='12' cy='12' r='2'/>","plus":"<path d='M5 12h14'/><path d='M12 5v14'/>","square-dashed":"<path d='M5 3a2 2 0 0 0-2 2'/><path d='M19 3a2 2 0 0 1 2 2'/><path d='M21 19a2 2 0 0 1-2 2'/><path d='M5 21a2 2 0 0 1-2-2'/><path d='M9 3h1'/><path d='M9 21h1'/><path d='M14 3h1'/><path d='M14 21h1'/><path d='M3 9v1'/><path d='M21 9v1'/><path d='M3 14v1'/><path d='M21 14v1'/>","circle":"<circle cx='12' cy='12' r='10'/>","pause":"<rect x='14' y='3' width='5' height='18' rx='1'/><rect x='5' y='3' width='5' height='18' rx='1'/>","play":"<path d='M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z'/>","timer":"<line x1='10' x2='14' y1='2' y2='2'/><line x1='12' x2='15' y1='14' y2='11'/><circle cx='12' cy='14' r='8'/>","trending-up":"<path d='M16 7h6v6'/><path d='m22 7-8.5 8.5-5-5L2 17'/>","trending-down":"<path d='M16 17h6v-6'/><path d='m22 17-8.5-8.5-5 5L2 7'/>","hourglass":"<path d='M5 22h14'/><path d='M5 2h14'/><path d='M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22'/><path d='M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2'/>","calendar-clock":"<path d='M16 2v3'/><path d='M17 15.5v1.7l1 .625'/><path d='M21 8.936V5a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2h3.935'/><path d='M3 9h9.873'/><path d='M8 2v3'/><circle cx='17' cy='17' r='5'/>","circle-pause":"<circle cx='12' cy='12' r='10'/><line x1='10' x2='10' y1='15' y2='9'/><line x1='14' x2='14' y1='15' y2='9'/>","circle-play":"<path d='M9 9.003a1 1 0 0 1 1.517-.859l4.997 2.997a1 1 0 0 1 0 1.718l-4.997 2.997A1 1 0 0 1 9 14.996z'/><circle cx='12' cy='12' r='10'/>","copy-plus":"<line x1='15' x2='15' y1='12' y2='18'/><line x1='12' x2='18' y1='15' y2='15'/><rect width='14' height='14' x='8' y='8' rx='2' ry='2'/><path d='M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2'/>","gauge":"<path d='m12 14 4-4'/><path d='M3.34 19a10 10 0 1 1 17.32 0'/>","minimize-2":"<path d='m14 10 7-7'/><path d='M20 10h-6V4'/><path d='m3 21 7-7'/><path d='M4 14h6v6'/>","bell-ring":"<path d='M10.268 21a2 2 0 0 0 3.464 0'/><path d='M22 8c0-2.3-.8-4.3-2-6'/><path d='M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326'/><path d='M4 2C2.8 3.7 2 5.7 2 8'/>","power":"<path d='M12 2v10'/><path d='M18.4 6.6a9 9 0 1 1-12.77.04'/>","database":"<ellipse cx='12' cy='5' rx='9' ry='3'/><path d='M3 5V19A9 3 0 0 0 21 19V5'/><path d='M3 12A9 3 0 0 0 21 12'/>","banknote":"<rect width='20' height='12' x='2' y='6' rx='2'/><circle cx='12' cy='12' r='2'/><path d='M6 12h.01M18 12h.01'/>","arrow-down":"<path d='M12 5v14'/><path d='m19 12-7 7-7-7'/>","repeat-2":"<path d='m2 9 3-3 3 3'/><path d='M13 18H7a2 2 0 0 1-2-2V6'/><path d='m22 15-3 3-3-3'/><path d='M11 6h6a2 2 0 0 1 2 2v10'/>","list-filter":"<path d='M2 5h20'/><path d='M6 12h12'/><path d='M9 19h6'/>","calendar":"<path d='M8 2v3'/><path d='M16 2v3'/><rect x='3' y='3' width='18' height='18' rx='2'/><path d='M3 9h18'/>","split":"<path d='M16 3h5v5'/><path d='M8 3H3v5'/><path d='M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3'/><path d='m15 9 6-6'/>","chevron-left":"<path d='m15 18-6-6 6-6'/>"};
+  const ic = (n, c = '') => IC[n] ? `<svg class="ic ${c}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>` : '';
+  const badge = (tone, text) => `<span class="badge ${tone}">${text}</span>`;
+  const btn = (label, icon = '', cls = '') => `<span class="btn ${cls}">${icon ? ic(icon, 's14') : ''}${label}</span>`;
+  const kv = (rows) => `<dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+  const card = (title, desc, body, aside = '', cls = '') => `<section class="card ${cls}"><div class="ch"><div class="ct">${title}</div>${desc ? `<div class="cd">${desc}</div>` : ''}${aside ? `<div class="ca">${aside}</div>` : ''}</div>${body}</section>`;
+  const sideW = (s) => `<span class="side ${s.toLowerCase()}">${s}</span>`;
+  const lamp = (tone, words, title = '') => `<span class="lamp ${tone}" title="${title}">${ic(tone === 'ok' ? 'circle-check' : tone === 'wa' ? 'triangle-alert' : tone === 'er' ? 'circle-x' : 'circle-dashed')}${words}</span>`;
+  const inp = (val, ph, icon, o = {}) => `<div class="inp${o.err ? ' err' : ''}${o.dis ? ' dis' : ''}">${icon ? ic(icon, 's14') : ''}${val ? `<span class="${o.mono ? 'mono' : ''}">${val}</span>` : `<span class="phx">${ph}</span>`}${o.end || ''}</div>`;
+  const sel = (val, o = {}) => inp(val, '', o.icon || '', { ...o, end: `<span class="end">${ic('chevron-down', 's14')}</span>` });
+  const cbx = (label, on) => `<span class="cbx${on ? ' on' : ''}"><i>${on ? ic('check') : ''}</i><span>${label}</span></span>`;
+  // Money as the app shows it: Indian grouping, rupee sign, a real minus sign, green or red.
+  const pl = (s) => s === '0.00' ? '<span class="mono">₹0.00</span>' : `<span class="mono ${s[0] === '-' ? 'neg' : 'pos'}">${s[0] === '-' ? '−' : '+'}₹${s.slice(1)}</span>`;
+  const rs = (s) => `<span class="mono">₹${s}</span>`;
+  const m = (s) => `<span class="mono">${s}</span>`;
+  const PAPER = '<span class="paper sm" title="Paper: orders are simulated in the paper ledger; none goes to the broker">PAPER</span>';
+  const modal = (title, body, foot, o = {}) => `<div class="scrim"></div><div class="modal ${o.cls || ''}" style="${o.top ? `top:${o.top}px` : ''}" role="dialog" aria-label="${title}"><h2>${title}</h2>${body}<div class="mfoot">${foot}</div></div>`;
+  const toast = (tone, title, body, action = '') => `<div class="toast ${tone}" role="status">${ic(tone === 'wa' ? 'triangle-alert' : 'circle-x')}<div><div style="font-weight:500">${title}</div><div class="mf">${body}</div>${action ? `<div style="margin-top:8px">${action}</div>` : ''}</div><span class="ib xs" title="Close">${ic('x')}</span></div>`;
+
+  const GROUPS = [
+    { id: 'trading', label: 'Trading', icon: 'chart-candlestick' },
+    { id: 'records', label: 'Records', icon: 'history' },
+    { id: 'connections', label: 'Connections', icon: 'cable' },
+    { id: 'testing', label: 'Testing', icon: 'flask-conical' },
+    { id: 'settings', label: 'Settings', icon: 'settings-2' },
+  ];
+  // Header and status bar values shared by the ALG-8 previews (Tue 15 Dec 2026 is a NIFTY expiry day).
+  const TICKS = {
+    live: { rows: [['NIFTY 50', '24,312.40', '+0.42%', 'pos'], ['SENSEX', '80,055.20', '+0.43%', 'pos']] },
+    pre: { rows: [['NIFTY 50', '24,211.30', 'Close', ''], ['SENSEX', '79,710.85', 'Close', '']], title: 'Market closed: closing prices' },
+    stale: { rows: [['NIFTY 50', '24,311.60', '', ''], ['SENSEX', '80,049.95', '', '']], note: 'no update since 11:23:12', title: 'Market Data is down: last prices' },
+  };
+  const DATA = {
+    live: ['ok', 'circle-check', 'Data', 'Market Data: connected, prices fresh, today’s list in use'],
+    pre: ['ok', 'circle-check', 'Data', 'Market Data: connected, market opens at 09:15, today’s list in use'],
+    down: ['bad', 'circle-x', 'Data', 'Market Data: disconnected since 11:23:12 IST, reconnecting'],
+    none: ['off', 'circle-dashed', 'Data', 'Market Data: not set up'],
+  };
+  const BROKER = {
+    ok: ['ok', 'circle-check', 'Broker: CLIENT-04 logged in today at 08:52:14 IST'],
+    need: ['warn', 'triangle-alert', 'Broker: CLIENT-04 needs today’s login (market opens at 09:15)'],
+    none: ['off', 'circle-dashed', 'Broker: no client account yet'],
+  };
+  const TV = {
+    ok: ['ok', 'circle-check', 'TradingView: alerts arrive at alerts.yourdomain.example; last message 11:24:01 IST'],
+    late: ['warn', 'triangle-alert', 'TradingView: ADC TF NIFTY has sent no message since 13:02:01 IST'],
+    pre: ['ok', 'circle-check', 'TradingView: alerts arrive at alerts.yourdomain.example; last message Mon 15:30:02 IST'],
+    down: ['bad', 'circle-x', 'TradingView: refusing alerts, the database is not reachable'],
+    none: ['off', 'circle-dashed', 'TradingView: the receiver listens on this PC only'],
+  };
+  const S = { view: '', size: '1366', zoom: 'fit', mode: 'light' };
+  const chips = (key, items) => items.map(([v, l]) => `<button class="chip" data-${key}="${v}">${l}</button>`).join('');
+  const light = (cls, icon, label, title) => `<span class="lt ${cls}" title="${title}">${ic(icon)}<span>${label}</span></span>`;
+  function rail(group) {
+    return `<aside class="rail" aria-label="Pages"><div class="mark" title="AlgoTrade">${ic('chart-candlestick')}</div><nav class="groups">${GROUPS.map((g) => `<div class="gb${g.id === group ? ' on' : ''}" title="${g.label}"><span class="pill">${ic(g.icon)}</span><span class="gl">${g.label}</span></div>`).join('')}</nav><div class="foot"><span class="ib sm" title="Show page names">${ic('panel-left-open')}</span></div></aside>`;
+  }
+  function tickers(kind) {
+    return `<div class="tick" title="${kind.title || 'Spot prices from Market Data'}">${kind.rows.map(([n, v, c, tone]) => `<span class="tl">${n}</span><span class="tv mono">${v}</span>${c ? `<span class="tc mono ${tone}">${c}</span>` : '<span class="tc"></span>'}`).join('')}${kind.note ? `<span class="ago">${kind.note}</span>` : ''}</div>`;
+  }
+  function stopButton(state) {
+    if (state === 'stopped' || state === 'menu') {
+      const menu = state === 'menu' ? `<div class="pop kmenu" role="menu"><div class="mh" style="padding:6px 8px 2px">Stopped at 11:26:40 IST · hedge buys and rolls stopped too</div><div class="mi">${ic('play', 's14')}Allow new orders…</div><div class="mi">${ic('settings-2', 's14')}Change what still runs…</div><div class="sep"></div><div class="mi er">${ic('octagon-x', 's14')}Square off everything…</div></div>` : '';
+      return `<span class="ks on" title="New orders are stopped on every run; closing still happens">${ic('octagon-x', 's14')}New orders stopped${ic('chevron-down', 's14')}${menu}</span>`;
+    }
+    return `<span class="ks" title="Stop new orders on every run (kill switch)">${ic('octagon-x', 's14')}Stop new orders</span>`;
+  }
+  function topbar(c) {
+    return `<header class="tb">${tickers(c.tickers)}<span class="sp"></span>
+      <span class="ib" title="Search pages and actions (Ctrl K)">${ic('search')}</span>
+      <span class="acct on" title="Client account: filters every screen; the Dashboard shows all accounts">${ic('users', 's14')}<span>${c.account || 'CLIENT-04'}</span>${ic('chevron-down', 's14 chev')}</span>
+      <span class="lights">${light(...c.data)}${light(c.broker[0], c.broker[1], 'Broker', c.broker[2])}${light(c.tv[0], c.tv[1], 'TradingView', c.tv[2])}</span>
+      <span class="paper" title="Paper trading: orders are simulated and none goes to the broker">PAPER</span>
+      <span class="ib" title="Menu">${ic('ellipsis-vertical')}</span><span class="tbsep"></span>${stopButton(c.orders)}</header>`;
+  }
+  function statusbar(c) {
+    const next = c.next ? `<span class="mf">Next</span><span>${c.next}</span><span class="tbsep"></span>` : '';
+    return `<footer class="sb">${c.latest}<span class="sp"></span>${next}<span>${c.date}</span><span class="mono">${c.clock} IST</span><span class="ib xs" title="About this copy">${ic('info')}</span></footer>`;
+  }
+  function render() {
+    const c = pageCtx(S.view);
+    const cv = root.querySelector('.cv');
+    cv.dataset.mode = S.mode;
+    cv.innerHTML = `<div class="app">${rail(c.group)}<div class="col">${topbar(c)}<main class="panel" aria-label="${c.active}"><div class="pgs">${c.page}</div></main>${statusbar(c)}</div>${c.over || ''}</div>`;
+    root.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === S.view)));
+    root.querySelectorAll('[data-size]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.size === S.size)));
+    root.querySelectorAll('[data-zoom]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.zoom === S.zoom)));
+    root.querySelector('.note').innerHTML = c.note || '';
+    fit();
+  }
+  function fit() {
+    const W = S.size === '1920' ? 1920 : 1366, H = S.size === '1920' ? 1080 : 768;
+    const stage = root.querySelector('.stage'), cv = root.querySelector('.cv');
+    cv.style.width = W + 'px';
+    cv.style.height = H + 'px';
+    if (S.zoom === 'fit') {
+      const s = Math.min(1, (stage.clientWidth || W) / W);
+      cv.style.transform = `scale(${s})`;
+      stage.style.height = Math.ceil(H * s) + 'px';
+      stage.classList.remove('real');
+    } else {
+      cv.style.transform = 'none';
+      stage.style.height = 'auto';
+      stage.classList.add('real');
+    }
+  }
+  function detectMode() {
+    const p = document.createElement('span');
+    p.style.color = 'var(--text-primary)';
+    root.appendChild(p);
+    const col = getComputedStyle(p).color;
+    p.remove();
+    const n = (col.match(/-?[0-9.]+/g) || []).map(Number);
+    let lum = 0;
+    if (/^rgb/.test(col)) lum = (0.2126 * n[0] + 0.7152 * n[1] + 0.0722 * n[2]) / 255;
+    else if (/^color[(]/.test(col)) lum = 0.2126 * n[0] + 0.7152 * n[1] + 0.0722 * n[2];
+    else if (n.length) lum = n[0] > 1 ? n[0] / 100 : n[0];
+    S.mode = lum > 0.5 ? 'dark' : 'light';
+  }
+  function start() {
+    S.view = CHIPS[0][2][0][0];
+    root.querySelector('.ctl').innerHTML = CHIPS.map(([key, label, items]) => `<div class="grp"><span class="l">${label}</span>${chips(key, items)}</div>`).join('') +
+      `<div class="grp"><span class="l">Window</span>${chips('size', [['1366', '1366 × 768'], ['1920', '1920 × 1080']])}</div>` +
+      `<div class="grp"><span class="l">Zoom</span>${chips('zoom', [['fit', 'Fit'], ['100', '100%']])}</div>`;
+    root.addEventListener('click', (e) => {
+      const b = e.target.closest('button.chip');
+      if (!b) return;
+      if (b.dataset.view) S.view = b.dataset.view;
+      if (b.dataset.size) S.size = b.dataset.size;
+      if (b.dataset.zoom) S.zoom = b.dataset.zoom;
+      render();
+    });
+    if (window.ResizeObserver) new ResizeObserver(() => fit()).observe(root.querySelector('.stage'));
+    detectMode();
+    render();
+    if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { detectMode(); render(); });
+  }
+
+  // TAIL: Orders and Trades, ALG-8 part 8b preview v1 for approval (2026-12-16). Made-up sample data: no real client, account or price. Figures match the 8a previews (Tue 15 Dec 2026, a NIFTY expiry day).
+  const CHIPS = [['view', 'Orders', [['today', 'Today'], ['open', 'An order open'], ['retry', 'Not filled, sent again'], ['dec', 'One decision'], ['empty', 'No orders yet'], ['load', 'Loading'], ['db', 'Database down']]], ['view', 'Trades', [['fills', 'Today’s fills'], ['settle', 'Settled at expiry']]]];
+  const ctx = (o) => ({ group: 'trading', active: 'Orders', clock: '11:24:31', date: 'Tue 15 Dec 2026', data: DATA.live, broker: BROKER.ok, tv: TV.ok, tickers: TICKS.live, orders: 'open', latest: `${ic('radio', 's14')}<span>11:24:01 ADC TF · NIFTY · Long: nothing to do</span>`, next: '13:30 roll NIFTY ADC TF #1 to 22 Dec', ...o });
+  const head = (t, d) => `<div class="phd"><div><h1>${t}</h1><div class="mf">${d}</div></div><div class="acts">${PAPER}</div></div>`;
+  const ban = (tone, icon, title, body, act = '') => `<div class="pban ${tone}">${ic(icon)}<div><div class="bt">${title}</div><div class="bd">${body}</div></div><div class="acts">${act}</div></div>`;
+  const s2 = (a, b) => `${a}<span class="s2">${b}</span>`;
+  const sideTag = (s) => `<span class="side ${/Buy|Bought/.test(s) ? 'buy' : 'sell'}">${s}</span>`;
+  const chip = (l, n, on) => `<span class="ch2${on ? ' on' : ''}">${l}<span class="n">${n}</span></span>`;
+  const RUNS = { a: 'NIFTY ADC TF #1', e: 'NIFTY EMA Band #1', b: 'BANKNIFTY EMA Band #1' };
+  const st = (tone, word, sub) => s2(badge(tone, word), sub);
+  const lat = (ms, why) => why ? s2(`<span class="mono amber">${ms}</span>`, why) : `<span class="mono">${ms}</span>`;
+  // Order rows: [sent, run, decision, trade, for, contract, side, lots, units, child, status, price, latency, cls]
+  const orow = ([t, r, d, tr, f, c, s, lots, u, ch, stt, p, l, cls = '']) => `<tr class="${cls}"><td class="mono">${t}</td><td>${s2(`<span class="lnk">${RUNS[r]}</span>`, `<span class="lnk">${d}</span> · trade ${tr}`)}</td><td>${f}</td><td class="mono">${c}</td><td>${sideTag(s)}</td><td class="r">${s2(`<span class="mono">${lots}</span>`, `${u} units`)}</td><td>${ch}</td><td>${stt}</td><td class="r">${p}</td><td class="r">${l}</td></tr>`;
+  const OHEAD = '<tr><th>Sent IST</th><th>Run · decision</th><th>For</th><th>Contract</th><th>Side</th><th class="r">Lots</th><th>Child</th><th>Status</th><th class="r">Price</th><th class="r">Latency</th></tr>';
+  const F = (t) => st('ok', 'Filled', t);
+  const px = (v, w) => s2(`<span class="mono">${v}</span>`, `best ${w}`);
+  const SALE = 'Hedge sale at 09:16', CLOSE = 'Reverse to Short: close the Long', OPEN = 'Reverse to Short: open the Short';
+  const W = 'fresh prices at the open';
+  const TODAY = [
+    ['09:16:00.230', 'e', 'D-5099', 3, SALE, 'NIFTY 22 Dec 23500 PE', 'Sell', 19, '1,235', '2 of 2', F('09:16:00.231'), px('17.55', 'bid'), lat('230 ms')],
+    ['09:16:00.229', 'e', 'D-5099', 3, SALE, 'NIFTY 22 Dec 23500 PE', 'Sell', 27, '1,755', '1 of 2', F('09:16:00.230'), px('17.55', 'bid'), lat('229 ms')],
+    ['09:16:00.203', 'a', 'D-5098', 4, SALE, 'NIFTY 22 Dec 23500 PE', 'Sell', 23, '1,495', '3 of 3', F('09:16:00.204'), px('17.55', 'bid'), lat('203 ms')],
+    ['09:16:00.202', 'a', 'D-5098', 4, SALE, 'NIFTY 22 Dec 23500 PE', 'Sell', 27, '1,755', '2 of 3', F('09:16:00.203'), px('17.55', 'bid'), lat('202 ms')],
+    ['09:16:00.201', 'a', 'D-5098', 4, SALE, 'NIFTY 22 Dec 23500 PE', 'Sell', 27, '1,755', '1 of 3', F('09:16:00.202'), px('17.55', 'bid'), lat('201 ms')],
+    ['09:15:04.260', 'e', 'D-5092', 4, OPEN, 'NIFTY 22 Dec 24300 CE', 'Sell', 19, '1,235', '2 of 2', F('09:15:05.214 · waited 0.95 s for a bid'), px('196.05', 'bid'), lat('4.25 s', W)],
+    ['09:15:04.259', 'e', 'D-5092', 4, OPEN, 'NIFTY 22 Dec 24300 CE', 'Sell', 27, '1,755', '1 of 2', F('09:15:05.213 · waited 0.95 s for a bid'), px('196.05', 'bid'), lat('4.25 s', W)],
+    ['09:15:04.213', 'e', 'D-5092', 4, OPEN, 'NIFTY 22 Dec 24300 PE', 'Buy', 19, '1,235', '2 of 2', F('09:15:04.214'), px('194.50', 'ask'), lat('4.21 s', W)],
+    ['09:15:04.212', 'e', 'D-5092', 4, OPEN, 'NIFTY 22 Dec 24300 PE', 'Buy', 27, '1,755', '1 of 2', F('09:15:04.213'), px('194.50', 'ask'), lat('4.21 s', W)],
+    ['09:15:04.151', 'e', 'D-5092', 3, CLOSE, 'NIFTY 15 Dec 24150 CE', 'Sell', 19, '1,235', '2 of 2', F('09:15:04.152'), px('129.65', 'bid'), lat('4.15 s', W)],
+    ['09:15:04.150', 'e', 'D-5092', 3, CLOSE, 'NIFTY 15 Dec 24150 CE', 'Sell', 27, '1,755', '1 of 2', F('09:15:04.151'), px('129.65', 'bid'), lat('4.14 s', W)],
+    ['09:15:04.119', 'e', 'D-5092', 3, CLOSE, 'NIFTY 15 Dec 24150 PE', 'Buy', 19, '1,235', '2 of 2', F('09:15:04.121'), px('3.10', 'ask'), lat('4.11 s', W)],
+    ['09:15:04.118', 'e', 'D-5092', 3, CLOSE, 'NIFTY 15 Dec 24150 PE', 'Buy', 27, '1,755', '1 of 2', F('09:15:04.119'), px('3.10', 'ask'), lat('4.11 s', W)],
+  ];
+  const OPENNOW = TODAY.slice(5).map((r, i) => i < 2 ? [...r.slice(0, 10), st('wa', 'Open', 'waiting for a bid · fill check 09:15:14'), '<span class="mf">—</span>', r[12]] : r);
+  const NB = 'BANKNIFTY 29 Dec 54400', ES = 'Enter Short', SQ = 'Square off: Flat message';
+  const AGAIN = (t) => [t, 'b', 'D-4610', 1, ES, `${NB} CE`, 'Sell'];
+  const RETRY = [
+    ['14:45:02.102', 'b', 'D-4951', 1, SQ, `${NB} PE`, 'Sell', 20, '600', '2 of 2', F('14:45:02.103'), px('645.60', 'bid'), lat('14 ms')],
+    ['14:45:02.101', 'b', 'D-4951', 1, SQ, `${NB} PE`, 'Sell', 30, '900', '1 of 2', F('14:45:02.102'), px('645.60', 'bid'), lat('13 ms')],
+    ['14:45:02.095', 'b', 'D-4951', 1, SQ, `${NB} CE`, 'Buy', 20, '600', '2 of 2', F('14:45:02.096'), px('701.20', 'ask'), lat('7 ms')],
+    ['14:45:02.094', 'b', 'D-4951', 1, SQ, `${NB} CE`, 'Buy', 30, '900', '1 of 2', F('14:45:02.095'), px('701.20', 'ask'), lat('6 ms')],
+    [...AGAIN('11:05:14.356'), 20, '600', s2('2 of 2', '<b>2nd try</b>'), F('11:05:14.702 · waited 0.35 s for a bid'), px('712.35', 'bid'), lat('10.34 s', 'sent again after its check')],
+    [...AGAIN('11:05:14.355'), 30, '900', s2('1 of 2', '<b>2nd try</b>'), F('11:05:14.702 · waited 0.35 s for a bid'), px('712.35', 'bid'), lat('10.34 s', 'sent again after its check')],
+    [...AGAIN('11:05:04.353'), 20, '600', '2 of 2', st('er', 'Not filled', 'no bid · cancelled at its 10 s check'), '<span class="mf">—</span>', lat('341 ms'), 'bad'],
+    [...AGAIN('11:05:04.352'), 30, '900', '1 of 2', st('er', 'Not filled', 'no bid · cancelled at its 10 s check'), '<span class="mf">—</span>', lat('340 ms'), 'bad'],
+    ['11:05:04.319', 'b', 'D-4610', 1, ES, `${NB} PE`, 'Buy', 20, '600', '2 of 2', F('11:05:04.320'), px('662.40', 'ask'), lat('307 ms')],
+    ['11:05:04.318', 'b', 'D-4610', 1, ES, `${NB} PE`, 'Buy', 30, '900', '1 of 2', F('11:05:04.319'), px('662.40', 'ask'), lat('306 ms')],
+  ];
+  const fbar = (day, run, chips, extra = '') => `<div class="fbar">${sel(day, { icon: 'calendar' })}${sel(run, { icon: 'list-filter' })}${chips ? `<span class="chips">${chips}</span>` : ''}<span class="sp" style="flex:1"></span>${extra}</div>`;
+  const OCHIPS = (a, o, f, n, c) => chip('All', a, 1) + chip('Open', o) + chip('Filled', f) + chip('Not filled', n) + chip('Cancelled', c);
+  const sline = (items) => `<div class="sline">${items.map((i) => `<span>${i}</span>`).join('')}</div>`;
+  const pager = (t) => `<div class="pager">${t}<span class="ib xs" title="Previous page">${ic('chevron-left')}</span><span class="ib xs" title="Next page">${ic('chevron-right')}</span></div>`;
+  const NP = card('Openings that sent no order', 'A run decided to open but nothing went out; the run’s event log has the rest', `<div class="np"><div><span class="mono">10:45:02.311</span><span>${s2(`<span class="lnk">${RUNS.b}</span>`, '<span class="lnk">D-5196</span> · Enter Long')}</span><span>${badge('er', 'Margin short')} ₹71,40,600.00 needed, ₹62,95,166.75 available: <b>₹8,45,433.25 missing</b></span><span class="mf">the run paused</span></div></div>`);
+  const OTABLE = (rows, o = {}) => card(o.title || 'Orders', o.desc || 'One row per child order, newest first. A paper order fills whole and is never rejected (the margin is checked before it goes); part-filled and rejected orders come with live trading.', `${fbar(o.day || 'Today · Tue 15 Dec', o.run || 'All runs', o.chips, o.extra)}${o.sum || ''}<table class="t dense${o.dim ? ' stale' : ''}"><thead>${OHEAD}</thead><tbody>${rows.map(orow).join('')}</tbody></table>${pager(o.pg || `${rows.length} of ${rows.length}`)}`, o.aside || '');
+  const OPG = (body, o = {}) => `<div class="pg">${head('Orders', 'Every paper order sent for CLIENT-04, with its status, child number and latency (from the message or timer to sending). Times IST.')}${o.ban || ''}${body}</div>`;
+  const SUM_TODAY = sline(['<b>13</b> orders', '<b>13</b> filled', '0 open', '0 not filled', '0 cancelled', '<b class="red">1</b> opening sent nothing', `<b>5</b> of 13 within the 500 ms target; slowest <b class="amber">4.25 s</b> (D-5092 waited for fresh prices at the open)`]);
+  // Trades: fills
+  const FHEAD = '<tr><th>Filled IST</th><th>Run · decision</th><th>Contract</th><th>Side</th><th class="r">Lots</th><th class="r">Price</th><th>Quote used</th><th>Order</th><th class="r">After sending</th></tr>';
+  const frow = ([t, r, d, tr, c, s, lots, u, p, q, o, after, cls = '']) => `<tr class="${cls}"><td class="mono">${t}</td><td>${s2(`<span class="lnk">${RUNS[r]}</span>`, `<span class="lnk">${d}</span> · trade ${tr}`)}</td><td class="mono">${c}</td><td>${s.includes('Settled') ? `<span class="side">${s}</span>` : sideTag(s)}</td><td class="r">${s2(`<span class="mono">${lots}</span>`, `${u} units`)}</td><td class="r mono">${p}</td><td>${q}</td><td>${o}</td><td class="r mono">${after}</td></tr>`;
+  const FILLS = [
+    ['09:16:00.231', 'e', 'D-5099', 3, 'NIFTY 22 Dec 23500 PE', 'Sold', 19, '1,235', '17.55', s2('best bid', '09:16:00.118'), s2('sent 09:16:00.230', 'child 2 of 2'), '1 ms'],
+    ['09:16:00.230', 'e', 'D-5099', 3, 'NIFTY 22 Dec 23500 PE', 'Sold', 27, '1,755', '17.55', s2('best bid', '09:16:00.118'), s2('sent 09:16:00.229', 'child 1 of 2'), '1 ms'],
+    ['09:16:00.204', 'a', 'D-5098', 4, 'NIFTY 22 Dec 23500 PE', 'Sold', 23, '1,495', '17.55', s2('best bid', '09:16:00.118'), s2('sent 09:16:00.203', 'child 3 of 3'), '1 ms'],
+    ['09:16:00.203', 'a', 'D-5098', 4, 'NIFTY 22 Dec 23500 PE', 'Sold', 27, '1,755', '17.55', s2('best bid', '09:16:00.118'), s2('sent 09:16:00.202', 'child 2 of 3'), '1 ms'],
+    ['09:16:00.202', 'a', 'D-5098', 4, 'NIFTY 22 Dec 23500 PE', 'Sold', 27, '1,755', '17.55', s2('best bid', '09:16:00.118'), s2('sent 09:16:00.201', 'child 1 of 3'), '1 ms'],
+    ['09:15:05.214', 'e', 'D-5092', 4, 'NIFTY 22 Dec 24300 CE', 'Sold', 19, '1,235', '196.05', s2('best bid', '09:15:05.211, the first bid'), s2('sent 09:15:04.260', 'child 2 of 2'), '954 ms'],
+    ['09:15:05.213', 'e', 'D-5092', 4, 'NIFTY 22 Dec 24300 CE', 'Sold', 27, '1,755', '196.05', s2('best bid', '09:15:05.211, the first bid'), s2('sent 09:15:04.259', 'child 1 of 2'), '954 ms'],
+    ['09:15:04.214', 'e', 'D-5092', 4, 'NIFTY 22 Dec 24300 PE', 'Bought', 19, '1,235', '194.50', s2('best ask', '09:15:04.187'), s2('sent 09:15:04.213', 'child 2 of 2'), '1 ms'],
+    ['09:15:04.213', 'e', 'D-5092', 4, 'NIFTY 22 Dec 24300 PE', 'Bought', 27, '1,755', '194.50', s2('best ask', '09:15:04.187'), s2('sent 09:15:04.212', 'child 1 of 2'), '1 ms'],
+    ['09:15:04.152', 'e', 'D-5092', 3, 'NIFTY 15 Dec 24150 CE', 'Sold', 19, '1,235', '129.65', s2('best bid', '09:15:04.140'), s2('sent 09:15:04.151', 'child 2 of 2'), '1 ms'],
+    ['09:15:04.151', 'e', 'D-5092', 3, 'NIFTY 15 Dec 24150 CE', 'Sold', 27, '1,755', '129.65', s2('best bid', '09:15:04.140'), s2('sent 09:15:04.150', 'child 1 of 2'), '1 ms'],
+    ['09:15:04.121', 'e', 'D-5092', 3, 'NIFTY 15 Dec 24150 PE', 'Bought', 19, '1,235', '3.10', s2('best ask', '09:15:04.096'), s2('sent 09:15:04.119', 'child 2 of 2'), '2 ms'],
+    ['09:15:04.119', 'e', 'D-5092', 3, 'NIFTY 15 Dec 24150 PE', 'Bought', 27, '1,755', '3.10', s2('best ask', '09:15:04.096'), s2('sent 09:15:04.118', 'child 1 of 2'), '1 ms'],
+  ];
+  const FTABLE = (rows, o = {}) => card('Trades', 'One row per fill, newest first, each with the order it filled and the quote it used. On paper, fills come from the paper ledger at the best ask (a buy) or best bid (a sell).', `${fbar(o.day || 'Today · Tue 15 Dec', 'All runs', '')}${o.sum}<table class="t dense"><thead>${FHEAD}</thead><tbody>${rows.map(frow).join('')}</tbody></table>${pager(`${rows.length} of ${rows.length}`)}`);
+  const FPG = (body, o = {}) => `<div class="pg">${head('Trades', 'Every fill on CLIENT-04’s paper ledger, matched to its order. Times IST.')}${o.ban || ''}${body}</div>`;
+  const T = (o) => ctx({ active: 'Trades', ...o });
+  const DEC = sline([`Showing <b class="lnk">D-5092</b> only: NIFTY EMA Band #1, reverse to Short at the 09:15 open (the kept message of Mon’s 15:25 candle)`, 'waited 3.77 s for fresh prices', 'strike 24300, 22 Dec (expiry day: the next expiry), CE 196.10 and PE 194.45, difference 1.65', 'margin ₹52,03,520.00 needed; ₹62,14,955.20 available + ₹51,98,920.00 the Long frees', '<b>8</b> orders, all filled']);
+  const skel = (n) => card('<span class="skel" style="width:150px"></span>', '', `<div style="display:flex;flex-direction:column;gap:12px;padding:4px 16px 16px">${Array.from({ length: n }, (_, i) => `<span class="skel" style="width:${[96, 88, 92, 60, 94, 86][i % 6]}%"></span>`).join('')}</div>`);
+  const V = {
+    today: () => ctx({ page: OPG(NP + OTABLE(TODAY, { chips: OCHIPS(13, 0, 13, 0, 0), sum: SUM_TODAY })), note: 'Today’s orders: one row per child (77 lots go as 27, 27 and 23), the trade each belongs to, and latency in amber above the 500 ms target with why (C1 to C5). The hedge sold at 09:16 belongs to trade 3, the Long it protected (E2). Above: an opening that sent nothing.' }),
+    open: () => ctx({ clock: '09:15:04', tickers: { rows: [['NIFTY 50', '24,281.60', '+0.29%', 'pos'], ['SENSEX', '79,951.70', '+0.30%', 'pos']] }, latest: `${ic('radio', 's14')}<span>09:15:04 NIFTY EMA Band #1 · reversing to Short</span>`, next: '09:16 sell last night’s hedges', page: OPG(OTABLE(OPENNOW, { chips: OCHIPS(8, 2, 6, 0, 0), sum: sline(['<b>8</b> orders', '<b>6</b> filled', '<b class="amber">2</b> open: waiting for a bid', '0 not filled', '0 cancelled']) })), note: 'An order waiting for a price on its side is Open, with its fill check time (C2).' }),
+    retry: () => ctx({ clock: '11:24:31', page: OPG(OTABLE(RETRY, { day: 'Mon 14 Dec 2026', run: RUNS.b, chips: OCHIPS(10, 0, 8, 2, 0), sum: sline(['<b>10</b> orders', '<b>8</b> filled', '<b class="red">2</b> not filled, sent again and filled', '0 cancelled', `<b>8</b> of 10 within the 500 ms target; slowest <b class="amber">10.34 s</b> (the second tries)`]) })), note: 'An earlier day, one run: the call sells found no bid, were cancelled at their 10-second check and sent again once (C2, 8a C8). Closing orders need no margin check, so they go in milliseconds.' }),
+    dec: () => ctx({ page: OPG(OTABLE(TODAY.slice(5), { title: 'Orders of D-5092', chips: OCHIPS(8, 0, 8, 0, 0), sum: DEC, extra: btn('Show all orders', 'x', 'sm gh') })), note: 'Clicking a decision number shows only its orders, with what the run decided (A6). The whole chain comes with Logs and alerts (8c).' }),
+    empty: () => ctx({ clock: '09:05:40', date: 'Wed 16 Dec 2026', data: DATA.pre, tv: ['ok', 'circle-check', 'TradingView: alerts arrive at alerts.yourdomain.example; last message Tue 15:30:02 IST'], tickers: { rows: [['NIFTY 50', '24,288.95', 'Close', ''], ['SENSEX', '79,960.40', 'Close', '']], title: 'Market closed: closing prices' }, latest: `${ic('radio', 's14')}<span>Tue 15:30:02 EMA Band · NIFTY · Short</span>`, next: '09:15 market opens', page: OPG(card('Orders', '', `${fbar('Today · Wed 16 Dec', 'All runs', OCHIPS(0, 0, 0, 0, 0))}<div class="empty sm"><span class="em">${ic('clipboard-list')}</span><div class="et">No orders today yet</div><div class="ed">Orders show here as runs send them; the market opens at 09:15. Earlier days are in the day picker.</div></div>`)), note: 'A day with no orders yet: the empty state says what fills it.' }),
+    load: () => ctx({ page: `<div class="pg">${head('Orders', 'Every paper order sent for CLIENT-04. Times IST.')}${skel(8)}</div>`, note: 'Loading: grey bars, never zeros.' }),
+    db: () => ctx({ tv: TV.down, page: OPG(`<div style="opacity:.62">${OTABLE(TODAY.slice(0, 7), { chips: OCHIPS(13, 0, 13, 0, 0), sum: SUM_TODAY, pg: '1–7 of 13' })}</div>`, { ban: ban('', 'database', 'The database is not reachable: not updating since 11:24:02', 'The last rows stay, dimmed. No order is sent while it is down (every order is written before it goes). AlgoTrade tries again every 5 seconds.') }), note: 'Database down: the last rows stay, dimmed (A4).' }),
+    fills: () => T({ page: FPG(FTABLE(FILLS, { sum: sline(['<b>13</b> fills, each matched to its order', '13 of 13 orders filled', '0 orders without a fill', '0 fills without an order (settlements at expiry)']) })), note: 'Each fill with the quote it used and the order it filled (D1). The two call sells waited 0.95 s for the first bid after the open.' }),
+    settle: () => T({ clock: '15:31:05', tickers: { rows: [['NIFTY 50', '24,288.95', '+0.32%', 'pos'], ['SENSEX', '79,960.40', '+0.31%', 'pos']] }, next: 'Wed 09:16 sell the hedges', latest: `${ic('circle-alert', 's14')}<span>15:30:00 NIFTY ADC TF #1 needs attention</span>`, page: FPG(FTABLE([
+      ['15:30:00.000', 'a', 'D-5611', 4, 'NIFTY 15 Dec 24250 PE', 'Settled (bought back)', 77, '5,005', '0.00', s2('intrinsic value', 'spot 24,288.95 is above the strike'), s2('<span class="mf">no order</span>', 'settlement at expiry'), '—'],
+      ['15:30:00.000', 'a', 'D-5611', 4, 'NIFTY 15 Dec 24250 CE', 'Settled (sold)', 77, '5,005', '38.95', s2('intrinsic value', 'spot 24,288.95 − strike 24,250'), s2('<span class="mf">no order</span>', 'settlement at expiry'), '—'],
+    ], { sum: sline(['Showing <b>2</b> settlements at expiry', 'a settlement has no order: it is booked at intrinsic value', 'every other fill today is matched to its order']) }), { ban: ban('in', 'info', 'Example: NIFTY ADC TF #1’s 15 Dec legs settled at expiry', 'Had the 13:30 roll not been made (margin short), the legs would still be open at 15:30 in the expiring contract: settled at intrinsic value from the last spot price, booked, and the run needs attention (8a D8).') }), note: 'A settlement is a fill with no order (D2). This view is an example: in the story the roll was made at 13:30:00 (D-5459).' }),
+  };
+  const pageCtx = (v) => V[v]();
+
+  start();
+})();
+</script>
+</body>
+</html>
