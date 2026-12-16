@@ -496,6 +496,8 @@ impl Paper {
             let contract = InstrumentRef { segment: Segment::NseFo, instrument_id: line.instrument_id };
             story.push(format!("  {}: {:?}", line.contract, prices.get(&contract)));
         }
+        story.push("The app log's warnings and errors of the last minute, and its lines about the run (the tests share one log):".to_owned());
+        story.extend(recent_log_lines(run_id));
         panic!("{}", story.join("\n"))
     }
 
@@ -618,4 +620,51 @@ pub async fn wait_until(what: &str, test: impl Fn() -> bool) {
 
 pub fn paise(paise: i64) -> Decimal {
     Decimal::new(paise, 2)
+}
+
+/// The shared app log's warnings and errors of the last minute, and its lines about `run_id` from then: the last 120,
+/// each cut to 400 characters.
+fn recent_log_lines(run_id: Uuid) -> Vec<String> {
+    let Some(folder) = engine::platform::logging::folder() else {
+        return vec!["  no app log".to_owned()];
+    };
+    let newest = std::fs::read_dir(&folder).ok().and_then(|entries| {
+        entries
+            .filter_map(Result::ok)
+            .filter(|entry| {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                name.starts_with("app.") && name.ends_with(".log")
+            })
+            .max_by_key(|entry| entry.metadata().and_then(|metadata| metadata.modified()).ok())
+    });
+    let Some(text) = newest.and_then(|file| std::fs::read_to_string(file.path()).ok()) else {
+        return vec![format!("  no app log could be read in {}", folder.display())];
+    };
+    let since = Timestamp::now().checked_sub(jiff::SignedDuration::from_secs(60)).unwrap();
+    let run = run_id.to_string();
+    let mut lines: Vec<String> = text
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(line).ok())
+        .filter(|fields| {
+            let text_of = |key: &str| fields.get(key).and_then(serde_json::Value::as_str);
+            let recent = text_of("ts").and_then(|ts| ts.parse::<Timestamp>().ok()).is_some_and(|ts| ts >= since);
+            let loud = matches!(text_of("level"), Some("WARN" | "ERROR"));
+            recent && (loud || text_of("run_id") == Some(run.as_str()))
+        })
+        .map(|mut fields| {
+            let mut take = |key: &str| match fields.remove(key) {
+                Some(serde_json::Value::String(text)) => text,
+                _ => String::new(),
+            };
+            let head = [take("ts"), take("level"), take("event"), take("message")].join(" ");
+            for same_everywhere in ["environment", "service", "mode", "version"] {
+                fields.remove(same_everywhere);
+            }
+            let rest = serde_json::Value::Object(fields).to_string();
+            format!("  {head} {}", rest.chars().take(400).collect::<String>())
+        })
+        .collect();
+    let older = lines.len().saturating_sub(120);
+    lines.drain(..older);
+    lines
 }
