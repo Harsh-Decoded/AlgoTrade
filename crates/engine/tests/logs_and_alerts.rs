@@ -383,8 +383,8 @@ async fn c1_c2_c3_the_chains_of_a_paper_day_from_the_entry_to_the_reverse_at_the
             "message short",
             "decided timer short reverse_to_short",
             "plan open_legs placed",
-            "plan close_legs placed",
             "changed run.reversing_to_short",
+            "plan close_legs placed",
             "orders Reverse to Short: close the Long x2",
             "changed run.step_filled",
             "orders Reverse to Short: open the Short x2",
@@ -396,7 +396,7 @@ async fn c1_c2_c3_the_chains_of_a_paper_day_from_the_entry_to_the_reverse_at_the
     let ChainStep::Plan(plan) = &chain.steps[2] else { unreachable!() };
     assert!(plan.margin_freed.is_some_and(|freed| freed > rust_decimal::Decimal::ZERO), "the Long frees its margin");
     assert_eq!(plan.expiry, Some(date(2026, 12, 22)), "the day before expiry: the next one");
-    let ChainStep::Changed(reversing) = &chain.steps[4] else { unreachable!() };
+    let ChainStep::Changed(reversing) = &chain.steps[3] else { unreachable!() };
     assert_eq!((reversing.state_before.as_str(), reversing.state_after.as_str()), ("Long", "Reversing to Short"));
     assert_eq!((reversing.status_before.as_deref(), reversing.status_after.as_str()), (Some("following"), "following"));
     let contracts = |index: usize| match &chain.steps[index] {
@@ -419,9 +419,10 @@ async fn c1_c2_c3_the_chains_of_a_paper_day_from_the_entry_to_the_reverse_at_the
     let steps = chain_steps(&chain);
     assert_eq!(steps.len(), 5, "{steps:?}");
     assert_eq!(steps[0], "decided timer hedge_sell_time sell_hedge");
+    // The sale is planned as its order is sent, after the run's change to selling the hedge.
     assert_eq!(
         (steps[1].as_str(), steps[2].as_str(), steps[4].as_str()),
-        ("plan sell_hedge placed", "changed run.selling_hedge", "changed run.hedge_sold")
+        ("changed run.selling_hedge", "plan sell_hedge placed", "changed run.hedge_sold")
     );
     assert!(steps[3].starts_with("orders ") && steps[3].ends_with(" x1"), "{steps:?}");
     paper.stop().await;

@@ -42,6 +42,11 @@ const AFTER_ORDERS: [&str; 10] = [
     "run.settled_at_expiry",
     "order.filled",
 ];
+/// The steps whose plan is written as their orders are sent, after the run's change that started the operation; an
+/// opening's plan (open legs, buy the hedge) is written once its prices are in, before that change. Written at the same
+/// moment (a test clock), they keep that order, and such a plan comes before its orders, as a running clock gives it by
+/// time.
+const PLANNED_AS_SENT: [&str; 4] = ["close_legs", "close_lone_leg", "sell_hedge", "close_leftovers"];
 
 /// What started a decision (rule C1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -184,6 +189,7 @@ impl ChainStep {
         match self {
             ChainStep::Message(_) => 0,
             ChainStep::Decided(_) => 1,
+            ChainStep::Plan(plan) if PLANNED_AS_SENT.contains(&plan.step.as_str()) => 4,
             ChainStep::Plan(_) => 2,
             ChainStep::Changed(change) if AFTER_ORDERS.contains(&change.event.as_str()) => 4,
             ChainStep::Changed(_) => 3,
@@ -1066,6 +1072,98 @@ mod tests {
         assert_eq!(
             names,
             ["run.reversing_to_short", "close the Long", "run.step_filled", "open the Short", "run.held_short"]
+        );
+    }
+
+    #[test]
+    fn c2_a_plan_written_as_its_step_is_sent_follows_the_change_that_started_the_operation() {
+        // A reverse at one moment of a test clock: the opening is planned once its prices are in, then the run turns to
+        // Reversing, then the close is planned as its orders are sent. A running clock gives the same order by time.
+        let at: Timestamp = "2026-12-14T03:45:00Z".parse().unwrap();
+        let written = |micros: i64| at.checked_add(SignedDuration::from_micros(micros)).unwrap();
+        let plan = |step: &str| {
+            ChainStep::Plan(PlanStep {
+                at,
+                run_id: Uuid::nil(),
+                label: String::new(),
+                operation: "reverse_to_short".to_owned(),
+                step: step.to_owned(),
+                what_for: None,
+                outcome: "placed".to_owned(),
+                expiry: None,
+                expiry_reason: None,
+                spot: None,
+                strike: None,
+                strike_table: None,
+                margin_required: None,
+                margin_available: None,
+                margin_freed: None,
+                margin_detail: None,
+                planned_orders: 2,
+                prepared_ms: None,
+                trace_id: None,
+            })
+        };
+        let changed = |event: &str, micros: i64| {
+            ChainStep::Changed(ChangedStep {
+                at,
+                run_id: Uuid::nil(),
+                label: String::new(),
+                event: event.to_owned(),
+                words: String::new(),
+                tone: "ok",
+                state_before: String::new(),
+                state_after: String::new(),
+                status_before: None,
+                status_after: String::new(),
+                detail: None,
+                alert: None,
+                trace_id: None,
+                written: written(micros),
+            })
+        };
+        let orders = |label: &str, micros: i64| {
+            ChainStep::Orders(OrdersStep {
+                at,
+                run_id: Uuid::nil(),
+                label: label.to_owned(),
+                what_for: String::new(),
+                rows: Vec::new(),
+                trace_id: None,
+                written: written(micros),
+            })
+        };
+        // As chain() gathers them: the plans, the orders, then the changes.
+        let mut steps = vec![
+            plan("open_legs"),
+            plan("close_legs"),
+            orders("close the Long", 2),
+            orders("open the Short", 4),
+            changed("run.reversing_to_short", 1),
+            changed("run.step_filled", 3),
+            changed("run.held_short", 5),
+        ];
+        sort(&mut steps);
+        let names: Vec<String> = steps
+            .iter()
+            .map(|step| match step {
+                ChainStep::Plan(plan) => format!("plan {}", plan.step),
+                ChainStep::Orders(orders) => orders.label.clone(),
+                ChainStep::Changed(change) => change.event.clone(),
+                _ => String::new(),
+            })
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "plan open_legs",
+                "run.reversing_to_short",
+                "plan close_legs",
+                "close the Long",
+                "run.step_filled",
+                "open the Short",
+                "run.held_short",
+            ]
         );
     }
 

@@ -652,15 +652,15 @@ async fn sample_expiry_week_hedges_every_night_and_rolls_at_13_30_on_expiry_day(
 
     // The roll's chain (addendum D.2: the timer starts it). On the test's stopped clock the close and the open happen
     // at the same instant; the order the database stored them in still puts the "step filled" change between them,
-    // as on a running clock.
+    // and the close, planned as its orders are sent, comes after the change to Rolling, as on a running clock.
     let chain = reporting.chain(listed.rows[2].decision_id).await.unwrap();
     assert_eq!(
         chain_steps(&chain),
         [
             "decided timer roll_time roll",
             "plan open_legs placed",
-            "plan close_legs placed",
             "changed run.rolling",
+            "plan close_legs placed",
             "orders Roll: close 15 Dec x2",
             "changed run.step_filled",
             "orders Roll: open 22 Dec x2",
@@ -673,7 +673,7 @@ async fn sample_expiry_week_hedges_every_night_and_rolls_at_13_30_on_expiry_day(
     let table = open.strike_table.as_ref().expect("the strike chosen again, with its table (addendum D.4)");
     let rows = table["rows"].as_array().unwrap();
     assert_eq!(rows.iter().filter(|row| row["verdict"] == "chosen").count(), 1, "{table}");
-    let ChainStep::Changed(rolling) = &chain.steps[3] else { unreachable!() };
+    let ChainStep::Changed(rolling) = &chain.steps[2] else { unreachable!() };
     assert_eq!((rolling.state_before.as_str(), rolling.state_after.as_str()), ("Long", "Rolling to the next expiry"));
     // The Buy leg first: the closes buy back the PE and sell the CE; the new legs buy the CE and sell the PE.
     let legs = |index: usize| match &chain.steps[index] {
