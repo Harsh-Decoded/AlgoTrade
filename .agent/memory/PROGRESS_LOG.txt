@@ -624,3 +624,21 @@ DECISIONS MADE: none new (0033 covers the part).
 NOTES: Rule C4 changed the 8b end-to-end step: Trade history's exit decision now opens its
   chain, and that chain's "Orders of D-n" opens Orders with the decision's orders. No
   screenshots or report for 8c (the owner, 08:04 UTC).
+
+DATE: 2026-12-16   AGENT/PERSON: Claude   TASKS: ALG-8 part 8c (commit)
+DONE: Part 8c committed and pushed to main on the owner's word ("Commit and push then wrap up
+  currently", 2026-12-16 09:56 UTC): "docs: record decision 0033 and the approved ALG-8c brief
+  and previews" (65541f3; the logs-and-alerts README as approved) and "feat(logs): keep every
+  alert and show each decision's whole chain (ALG-8 part 8c)" (b552a40; the rest, with the
+  README's as-built section and the glossary's 8c terms). The ALG-8 thread is wrapped up: all
+  three parts are on main.
+IN PROGRESS: none.
+NEXT STEP: ALG-9 (live trading) in a new thread when the owner asks: its brief and previews
+  first; it needs Q-1 (the broker's algo ID). Then ALG-10 (installers built by GitHub CI/CD),
+  which needs its own decision record first (it changes decision 0014).
+BLOCKERS / WAITING ON: the owner's word to start ALG-9; Q-1. Checks only the owner's PC can do: a
+  paper day with real XTS (K-10, K-35), the alert address with his domain (K-32), the tray, and
+  Try an alert with another window in front (K-21).
+DECISIONS MADE: none new.
+NOTES: just e2e in market hours on the real clock needs no faketime in this container; outside
+  them the paper journey checks its no-fill path.
