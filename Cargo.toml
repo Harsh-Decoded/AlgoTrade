@@ -19,6 +19,8 @@ fake-xts = { path = "tests/fake-xts" }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 # Linux: whether the desktop shows tray icons (a StatusNotifier host on the session bus), brief ALG-8 K2.
 dbus = "0.9.12"
+# Plain paths for the PostgreSQL programs the app runs: on Windows Tauri gives canonical \\?\ paths (K-50).
+dunce = "1.0.5"
 # The pretend certificate authority reads ACME requests (tests/fake-acme).
 base64 = "0.23.1"
 flate2 = "1.1.11"

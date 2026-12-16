@@ -676,12 +676,17 @@ DONE: The owner put installers before live trading (10:17 UTC). Brief and Q-18 a
   gap, with what a 10 s pool wait would cost). A paper test's failure story now also prints the
   app log's recent warnings and how long a new connection takes to open. Checks run 49831254432
   (18797eb) passed on both systems.
-IN PROGRESS: the Installers run for v0.1.0 (42d455f): its Windows checks failed on K-48 and were
-  re-run (attempt 2). Installers from that tag carry K-48; a build with the fix needs the next
-  version (0034: tags are never moved).
-NEXT STEP: check the Installers run and the draft release, fix what it finds (brief F1), see the
-  Checks pass on the branch head, then ask the owner before anything goes to main (and about a
-  next version for the fixes).
+  The tag's Installers run (49820508192), re-run twice for K-48, passed its checks on both systems
+  and built both installers; the Ubuntu smoke test passed. The Windows smoke test found K-50: the
+  installed app cannot create its database there, because Tauri gives its resource folder as a
+  \\?\ path and initdb cannot run postgres from it. Test first (341a554: the own-database tests
+  take PostgreSQL's folder canonical, as the installed app does), then the fix (dunce::simplified
+  where the programs' paths are made; dunce 1.0.5 was already in the tree through Tauri). So
+  v0.1.0 has no release.
+IN PROGRESS: the fix's Checks run on the side branch.
+NEXT STEP: with the Checks green on both systems, commit "chore(release): 0.1.1" (runbook step 1)
+  on the side branch; the owner makes tag v0.1.1 on it on GitHub's website; check its Installers
+  run, both smoke tests and the draft release; then ask the owner before anything goes to main.
 BLOCKERS / WAITING ON: none for the side branch (approved in the brief, G1); main waits for the
   owner's "commit and push".
 DECISIONS MADE: 0034, 0035.

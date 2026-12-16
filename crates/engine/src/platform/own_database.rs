@@ -72,7 +72,9 @@ impl Programs {
     fn program(&self, name: &str) -> PathBuf {
         let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
         match self {
-            Programs::InFolder(dir) => dir.join(file),
+            // On Windows a folder that Rust or Tauri canonicalized starts with \\?\, and initdb and pg_ctl run postgres
+            // from their own folder through the command prompt, which cannot take such a path (K-50).
+            Programs::InFolder(dir) => dunce::simplified(dir).join(file),
             Programs::OnPath => PathBuf::from(file),
         }
     }
