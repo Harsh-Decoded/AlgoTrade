@@ -1,0 +1,70 @@
+DECISION 0033: Logs and alerts and Settings (ALG-8 part 8c): alerts kept as they are raised, the whole chain by decision number, the app log and audit log in the app, fourteen small picks
+DATE: 2026-12-16
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+Approved with the brief (2026-12-16 08:02 UTC, "Approve all (8c)" on the approval card): the brief
+.agent/briefs/ALG-8c_LOGS_ALERTS_SETTINGS.txt (rules A to F), its three previews and these picks.
+No question was open: the plan, the screen flow of 2026-12-14 and decisions 0010 and 0011 settle
+the rules (rule of decision 0026).
+  PICK 60 Logs and alerts: four tabs (Alerts, Event log, App log, Audit log) for the whole app,
+          tab and filters remembered, 100 rows a page, rows dimmed while the database is lost.
+  PICK 61 Every alert is kept as it is raised; with the database down it goes to the app log.
+  PICK 62 The bell between PAPER and the menu: count of unseen alerts (red if one is urgent), the
+          newest 20 in its list; opening it marks them seen, remembered on this PC.
+  PICK 63 Alerts tab: newest first, grouped by day, level chips; level words Urgent and Warning.
+  PICK 64 Event log: the day's decisions on the left, messages with nothing to do hidden and
+          counted (one switch shows them), day, run filter and a go-to box.
+  PICK 65 The chain in time order to the millisecond, from the trigger to the audit entries, with
+          its trace id.
+  PICK 66 A kept message's chain and the chain of its decision at the open link to each other.
+  PICK 67 Every decision number opens its chain; on Orders and Trades it still filters first, with
+          "Whole chain" beside it.
+  PICK 68 App log: one day's file, newest first, level filter and search, a line opens to show all
+          its fields; read from the end of the file.
+  PICK 69 Live log: a status bar button opens a bottom drawer with the newest lines, refreshed
+          every second while open.
+  PICK 70 Audit log: who, what in words, mode, decision, details; filters for day (today or all
+          days), who and kind.
+  PICK 71 Settings shows the defaults for new runs; they stay changeable per run, not here.
+  PICK 72 Settings explains how alerts reach you; "Try an alert" after 5 seconds, kept as a test.
+  PICK 73 Settings shows the log folder (Copy, Open folder), the level from the settings file and
+          that nothing is deleted (Q-3).
+Also approved with the brief:
+  - Database migration 0009: one append-only table for the kept alerts, and indexes on decision
+    times for the day's decisions. The chain, the audit log and the decisions are read from what
+    is already stored. No new dependency.
+  - Read-only: nothing on these screens places, changes or cancels an order or changes a run (8a
+    H1); reading adds nothing to the audit log. No addendum B.1 area changes.
+  - K-42 (a PC clock set back between two of the runs' ticks) stays a known risk under the
+    owner's rule of 2026-12-16 07:00 UTC ("Do not over engineer about senarios or edge cases which
+    could not be generated"): keep the PC clock synced; no code change.
+The owner, 2026-12-16 08:04 UTC, on the build's last step (screenshots of the built screens next
+to the previews, a report, the result shown before the commit): "Not needed". The build is still
+checked (just check) and committed only on the owner's word.
+
+Also recorded: the brief's list "settled from the plan and earlier decisions" (alerts in the app
+and on the desktop, 0011; the log design and nothing deleted, 0010 and Q-3; the event log's
+content, plan p.24, and the chain by decision number, addendum D.1 and flow D5; run times are
+settings of each run with the plan's defaults, p.17 and p.23) restates the plan and earlier
+decisions; nothing in it is new.
+Out of scope, as the brief lists: changing settings on the Settings screen (run times stay each
+run's settings, the log level stays in the settings file); other alert channels (Telegram, email,
+SMS) and the app's own alert sounds; export to files; deleting or archiving logs and records
+(Q-3); live trading (the next feature, its own thread), then installers built by GitHub CI/CD
+(the owner's word of 2026-12-16 07:10 UTC).
+
+WHY / SOURCE:
+Owner rule 2026-12-14 16:10 UTC: "Rules to be confirmed from AlgoTrade doc only if that not
+satisfied then ask on screen one by one". Plan p.6, p.9, p.17, p.21, p.23, p.24; the screen flow of
+2026-12-14 (D1.1 Settings, D3 Alerts, D4 Live log, D5 Logs and alerts; the header and status bar
+lines); decisions 0010 and 0011; addendum C.12, D.1 to D.5, F.1; standard 8.0, 8.1, 17.10. Brief
+.agent/briefs/ALG-8c_LOGS_ALERTS_SETTINGS.txt with its previews (docs/design/screens/
+logs-and-alerts, settings; shown in the chat as three widgets), approved 2026-12-16 08:02 UTC
+("Approve all (8c)").
+
+REVISIT WHEN:
+The record period is decided (Q-3: archiving and deleting); the owner asks for another alert
+channel, for changing settings on the Settings screen or for an export to a file; live trading is
+briefed (the Live switch left of the bell, LIVE on the screens and in the audit log's mode).

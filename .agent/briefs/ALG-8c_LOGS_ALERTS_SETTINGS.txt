@@ -1,0 +1,295 @@
+FEATURE BRIEF (Standard 2.7)
+FEATURE: Logs and alerts (the alerts list and the header's bell, the event log with the whole chain
+by decision number, the app log, the audit log, the Live log drawer) and Settings | ALG-8 part 8c
+STATUS: APPROVED by Smit (owner) on 2026-12-16 at 08:02 UTC: "Approve all (8c)" on the approval
+card, covering this brief (rules A to F), its three screen previews (docs/design/screens/
+logs-and-alerts and settings; shown in the chat as three widgets) and PICK 60-73. Decision 0033.
+Part 8c of ALG-8; the approved 8a brief (.agent/briefs/ALG-8_STRATEGY_RUNS_PAPER_TRADING.txt)
+outlines it under LATER PARTS. Written to your rule of 16 Dec: "Do not over engineer about
+senarios or edge cases which could not be generated". The owner, 2026-12-16 08:04 UTC, on the
+build's last step (screenshots next to the previews, a report, the result shown before the
+commit): "Not needed"; the commit still waits for his word.
+SOURCE: "Algo Trading App Final Plan - V2 (Build preview).pdf": p.6 ("ignored and logged", "stops
+that strategy run and alerts"), p.9 ("Any mismatch raises an alert instead of a guess"), p.17
+("Times are settings: 9:16 AM, 1:30 PM and 3:15 PM are defaults ... and can be changed per strategy
+run"), p.21 (the Dashboard shows alerts), p.23 (the run settings and their defaults), p.24 ("Event
+log: every signal, order, fill, roll, hedge and alert, newest first"); your screen flow of 14 Dec
+2026 (D1.1 Settings, D3 Alerts, D4 Live log, D5 Logs and alerts; the header and status bar lines);
+decisions 0010 (logging design), 0011 (human alerts: an in-app alert panel and desktop
+notifications), 0016, 0020, 0023; the approved 8a brief (I5, I6, PICK 33, 34) and 8b brief (A6,
+PICK 43); addendum C.12, D.1 to D.5, F.1, F.5, F.6; standard 8.0, 8.1, 17.10, 17.22.
+
+WHY
+Every step of every trade is already stored with its decision number (addendum D.1): the message,
+each run's decision, the order plan with its strike table and margin check, the orders, the fills,
+the run's state changes and the audit entries. Today you can only see pieces of it, one screen at a
+time, and several screens show a decision number that says "opens the whole chain (later)". Alerts
+pop up and go to the desktop but are not kept: once a pop-up closes, it is gone. The app log is in
+files you cannot read from the app. This part puts them in one place, so any trade or alert can be
+explained later: what happened, when, why and in what order. Settings gathers what the flow lists
+for it (D1.1).
+
+WHO USES IT
+You, reading. Nothing here places, changes or cancels an order or changes a run. The engine keeps
+each alert as it is raised; nothing about when or how it trades or alerts changes.
+
+USER FLOW
+  1. An alert pops up (margin short, signals late, Market Data down). Later, the bell in the
+     header shows how many alerts you have not seen; opening it lists the newest with their
+     buttons (Open the run).
+  2. Something to explain (a trade at the open, a strike, a run that paused): click its decision
+     number on any screen, or open Records > Logs and alerts > Event log and type the number. The
+     whole chain shows in time order, to the millisecond.
+  3. To look under the hood: the App log tab reads the app's own log for a day; the Live log
+     drawer (status bar) shows its newest lines as they are written; the Audit log tab shows who
+     changed what.
+  4. Settings shows the trading mode, the defaults new runs start from, how alerts reach you (with
+     a button to try one), where the logs and records are, and About this copy.
+
+SCREENS (previews to approve; shown in the chat as widgets)
+  - Logs and alerts (new, Records group; flow D5), four tabs:
+    Alerts (the kept alerts by day, with level chips), Event log (the day's decisions on the left,
+    the picked decision's chain on the right), App log (one day's file, newest first, filters and
+    search, a line opened to show all its fields), Audit log (every audit entry with who, what and
+    the details; filters for day, who and kind). States: alerts today; the bell opened; a chain of
+    a reverse at the open (D-5092); a chain that sent nothing (margin short, D-5196); every
+    decision shown; the app log, its warnings, and a search for 5092 with a line opened; the audit
+    log today and your own actions on all days; no alerts yet; loading; database not reachable.
+  - The bell (new, header; flow D3): between PAPER and the menu, with its list opened.
+  - The Live log drawer (new, status bar; flow D4): shown over the Audit log; it opens over any
+    screen.
+  - Settings (new, Settings group; flow D1.1): Trading mode, Defaults for new runs, Alerts (with
+    "Try an alert"), Logs and records, About this copy; the test alert waiting and arriving.
+  - Small changes: decision numbers become links to their chain on Running strategies (event
+    log), Orders, Trades, Trade history, TradingView alerts (Received), the Dashboard (Alerts and
+    decisions) and the status bar; the status bar gets a "Live log" button at its left.
+  All screens follow the approved shell and theme (decisions 0020, 0023).
+
+BUSINESS RULES
+[plan] straight from the plan (page given). [8a X] / [8b X] a rule of an approved brief. [flow] your
+screen flow. [PICK n] a small call the plan does not make, numbered after 8b's 59; the list at the
+end shows them all, and approving this brief approves them.
+
+A. What the tabs share
+  A1 [flow D5; 8b A3, A4; PICK 60] Logs and alerts sits in Records (its place in the page list
+     exists since the skeleton) with four tabs; the tab and its filters are remembered. Read-only.
+     It covers the whole app, every client account (the Event log's run filter narrows it).
+     Times in IST with the zone shown; lists newest first, 100 rows a page; grey bars while
+     loading; an empty state that says what fills it; while the database is not reachable the
+     rows stay, dimmed, with "Not updating since" (the App log keeps working: it reads files).
+  A2 [addendum F.1; decision 0016] PAPER in the title. Every audit entry and app log line shows
+     its mode (only paper exists now).
+
+B. Alerts and the bell (flow D3; decision 0011; plan p.6, p.9)
+  B1 [decision 0011; PICK 61] Every alert the app raises (runs, Market Data and the instrument
+     list, broker sessions, the alert address, the alert receiver) is also kept in the database as
+     it is raised: time, level, title, words and its button. Pop-ups and desktop notifications stay
+     as they are (desktop only while the window is not in front). Kept like every record: nothing
+     is deleted (Q-3). If the database is down at that moment, the pop-up and the desktop
+     notification still show, and the alert goes to the app log instead.
+  B2 [flow header line; PICK 62] A bell in the header, between PAPER and the menu (the Live switch
+     comes left of it with live trading): the count of alerts not yet seen, red when one of them is
+     urgent, amber when all are warnings, nothing when all are seen. Opening it lists the newest 20
+     alerts (unseen ones marked) with their buttons, and "All alerts" opens the Alerts tab. Opening
+     the bell marks them seen; this is remembered on this PC.
+  B3 [PICK 63] Alerts tab: every kept alert, newest first, grouped by day, 100 a page; level
+     chips with counts (All, Urgent, Warnings); each alert with its time to the second, level
+     (icon and word), title, words and button. Level words: Urgent (red: the app's error alerts,
+     such as margin short, signals late, max loss, Market Data down) and Warning (amber, such as
+     the holiday file reminder). A test alert from Settings is marked Test.
+
+C. Event log: the whole chain by decision number (flow D5; addendum D.1, D.2, D.4, D.5)
+  C1 [flow D5; PICK 64] On the left, one day's decisions, newest first: number, time, what
+     triggered it (a TradingView message, a message kept for the open, a timer such as the 13:30
+     roll, your action, the start-up check, the minute match), the run or runs, what was decided
+     and how it ended (Traded, Not placed and why, No action). Messages with nothing to do are
+     hidden and counted ("154 messages with nothing to do are hidden"); one switch shows them.
+     A day picker, a run filter and a box to go to a number (5092 or D-5092).
+  C2 [addendum D.1, D.4; PICK 65] On the right, the picked decision's chain in time order, to the
+     millisecond: the trigger (the message as received, its body with the secret removed, its
+     checks and how long it took; or the timer; or your action), each run's decision (held,
+     asked, decided, why, latency), the order plan (expiry and why, spot, the strike chosen with its
+     candidate table and price times, the margin check), each order (child, attempt, sent, latency)
+     with its fill (price, the quote used and its time) or cancel, the run's state changes (before
+     and after, and whether an alert was sent) and the audit entries that carry its number. The
+     chain's trace id is shown, and a step's own when it differs.
+  C3 [plan p.24; flow note 4; PICK 66] A message kept while the market was closed is decided at
+     the 09:15 open under a new number (8a); the two chains link to each other.
+  C4 [8a I5; 8b A6; PICK 67] Every decision number in the app opens its chain: the run card's
+     event log, Trade history, TradingView alerts (Received), the Dashboard and the status bar. On
+     Orders and Trades a number still first shows only its rows (8b PICK 43), with "Whole chain"
+     beside it.
+
+D. App log and the Live log (flow D4, D5; decision 0010)
+  D1 [decision 0010; standard 8.0; PICK 68] App log tab: one day's file (the days with a file are
+     in the picker, today first), newest first, 100 lines a page with "Older"; a level filter
+     (Warnings and errors, Info and up, Everything) and a search over the whole line (a decision
+     number, a trace id, an event name). Each line: time to the millisecond, level (word and
+     colour), message, and under it the event name, the ids it carries (decision number, run) and
+     its other fields on one line; opening a line shows all its fields as written, with "Copy
+     line" and "Whole chain".
+     Files are read from their end, a few MB a page, so a large file opens as fast as a small one.
+  D2 [flow D4 and status bar line; PICK 69] Live log: a "Live log" button at the left of the
+     status bar opens a drawer from the bottom with the app log's newest lines as they are written
+     (Info and up; the same filters as the App log tab), refreshed every second while it is open;
+     "Open App log" goes to the tab. Esc or the button closes it.
+  D3 [decision 0010] Secrets never show: the log is redacted when it is written.
+
+E. Audit log (flow D5; standard 8.1; addendum D.3)
+  E1 [PICK 70] Audit log tab: every audit entry, newest first: time, who (You, AlgoTrade,
+     TradingView), what in words with its event name, mode, its decision number (a link) when it
+     has one, and its details as name and value (before and after for a change). Filters: day
+     (today first, or all days), who (chips with counts for that day) and kind (Messages and
+     decisions, Runs and paper, Strategies, Client accounts and broker, Market Data and
+     instruments, Alert address, App). Words for every event the app writes today; an event
+     without words shows its name. On a market day most entries are TradingView's messages and
+     the app's decision on each; your own actions are under "You".
+
+F. Settings (flow D1.1)
+  F1 [decision 0016; flow D1.2] Trading mode: PAPER: every order is simulated in the paper ledger
+     and none goes to the broker. Live trading has its own brief, next after this part; its Live
+     switch will sit in the header, left of the bell.
+  F2 [plan p.17, p.23; addendum C.12; PICK 71] Defaults for new runs: the plan's values, which
+     New strategy run starts from: enter the strategy's current side at once (On); overnight
+     hedge On, 3% from spot, bought 15:15, sold 09:16; roll at 13:30 on expiry day. Shown here,
+     changed per run (p.17: "can be changed per strategy run") on New strategy run and with
+     Modify. The missing-signal times belong to each strategy (Strategies); quantity and max loss
+     to each run.
+  F3 [decision 0011; K-21; PICK 72] Alerts: how alerts reach you: a pop-up and the bell, always;
+     a desktop notification while the window is not in front (it can be turned off for the app in
+     the computer's own notification settings); other channels (Telegram, email) can come later.
+     "Try an alert" raises a test alert after 5 seconds, time to put another window in front, so
+     you see it in the bell, as a pop-up and on the desktop (this settles K-21 on your PC); it is
+     kept and marked as a test.
+  F4 [decision 0010; Q-3; PICK 73] Logs and records: the log folder (Copy, Open folder), one file
+     per IST day, the level in use (info, from the settings file, read at start-up), what the
+     database keeps (alerts, messages, decisions, order plans, orders, fills, run events and the
+     audit log) and that nothing is deleted until the record period is decided (Q-3).
+  F5 About this copy: the same details as the status bar's (i), with Copy details.
+
+EDGE CASES AND ERRORS (only what can happen)
+  - Several alerts at once (Market Data down with four runs holding): each is kept and counted.
+  - The database down when an alert is raised: pop-up and desktop as today; the alert goes to the
+    app log (B1).
+  - A decision number that does not exist: "No decision D-9999".
+  - A day the app was off: no log file, so that day is not in the App log's picker.
+  - A line cut short by a power cut: shown as it is, marked unreadable.
+  - A large log file (debug level): each page reads a few MB from the end; "Older" goes on.
+  - The database not reachable: Alerts, Event log and Audit log dim their rows; the App log and the
+    Live log keep working.
+
+IN SCOPE (part 8c) The Logs and alerts screen with its four tabs and states; the bell; the Live log
+  drawer; Settings; keeping alerts; the test alert; decision links on six screens and the status
+  bar; tests.
+OUT OF SCOPE
+  - Changing settings on the Settings screen: run times stay settings of each run (F2), the log
+    level stays in the settings file. Either can be added later if you want it.
+  - Other alert channels (Telegram, email, SMS), alert sounds of the app's own, export to files,
+    deleting or archiving logs and records (Q-3).
+  - Live trading (the next feature, its own thread), then installers built by GitHub CI/CD (your
+    word of 16 Dec, 07:10 UTC).
+
+TECHNICAL IMPACT
+  - Database migration 0009: one append-only table for the kept alerts, and an index on decision
+    times for the day's decisions. Nothing else: the chain, the audit log and the decisions are
+    read from what is already stored.
+  - crates/engine: notifications/ (addendum E): keeps each alert as it is raised, following the
+    alert events the window already gets, without holding anything up; the alerts read; the test
+    alert. reporting/chain.rs: the day's decisions and one decision's chain. platform/logfile.rs:
+    a day's log file read from its end, filtered and paged; the days with a file. audit.rs: a
+    paged read with its filters.
+  - Desktop shell: read commands for the tabs, the bell and the drawer; the test alert; Open
+    folder (tauri-plugin-opener, already used).
+  - UI: pages/logs (four tabs), pages/settings, the bell in the header, the Live log drawer in
+    the status bar; decision links on six screens and the status bar.
+  - New dependencies: none.
+  - Logging: the read commands log at DEBUG with their duration; the test alert at INFO. No new
+    audit events (reading changes nothing).
+  - Performance: the decision list and chain read by indexed number and time; log pages read at
+    most a few MB from the end of a file (measured in tests).
+
+RISK LEVEL: R2. New read-only screens, a new append-only table and how alerts are kept (standard
+  8.0). No addendum B.1 area changes: orders, the run state machine, timers, max loss, the position
+  match and the alert intake are untouched. Nothing in this part can place, change or cancel an
+  order (8a H1).
+
+ACCEPTANCE CRITERIA (examples from the previews' story, Tue 15 Dec 2026, CLIENT-04 on paper)
+  - Given BANKNIFTY EMA Band #1's margin short at 10:45:02 (D-5196), then the bell shows one
+    unseen urgent alert; its list and the Alerts tab show "BANKNIFTY EMA Band #1 on BANKNIFTY
+    (PAPER): Margin short" with its words and "Open the run".
+  - Given D-5092, then its chain shows: the kept message D-5090 (Mon 15:30:02, EMA Band, NIFTY,
+    Short, 15:25 candle), the 09:15:00.006 open waiting 3.77 s for fresh prices, strike 24300 in
+    22 Dec (expiry day: the next expiry) from its table with CE 196.10, PE 194.45, difference 1.65,
+    the margin check (₹52,03,520.00 needed; ₹62,14,955.20 available + ₹51,98,920.00 the Long
+    frees), the eight orders and their fills as on Orders and Trades, and the run going Long,
+    Reversing to Short, Short at 09:15:05.217.
+  - Given D-5196, then its chain ends with the plan "margin short: ₹8,45,433.25 missing", no
+    orders, the run paused and its alert.
+  - Clicking D-5092 on the run card, Trade history, TradingView alerts, the Dashboard or the status
+    bar opens that chain.
+  - Searching the App log for 5092 lists its 24 lines; the Live log shows a new line within about
+    a second of its being written.
+  - The Audit log's "You" shows today's 08:52:14 broker login of CLIENT-04.
+  - Settings shows PAPER, the plan's defaults and the log folder; "Try an alert" brings a test
+    alert to the bell, a pop-up and, with another window in front, the desktop.
+  - Nothing on these screens can send, change or cancel an order (the pretend XTS still counts no
+    order call across the whole test suite, 8a H1).
+
+TEST PLAN
+  - Unit: the log file reader (from the end, pages, level and text filters, a cut line, a large
+    file); the chain built from stored rows; the audit and alerts reads; the audit event words.
+  - Integration (engine with the test database): alerts kept as raised (a run, Market Data, a
+    broker session); the chains of a paper day (an entry, a reverse at the open from a kept
+    message, a margin short, a roll); paging.
+  - UI: vitest for every state; tauri-driver end to end: the existing paper journey, then its
+    decision's chain, its alert in the bell and its line in the App log.
+  - On your PC: "Try an alert" with another window in front (K-21).
+  - just check passes with zero warnings.
+
+SIZE ESTIMATE: medium. Main uncertainty: the chain's words for every kind of decision (timers,
+  your actions, the start-up check), which the scenario suite's days exercise.
+
+APPROVAL LINE 8c Logs and alerts and Settings: rules A to F; the Logs and alerts screen, the bell,
+  the Live log drawer and Settings; PICK 60 to 73. Medium. Approving this brief approves part 8c
+  and its picks. It is committed only on your word; live trading follows in its own thread.
+
+SETTLED FROM THE PLAN AND EARLIER DECISIONS (not asked again)
+  1. Alerts in the app and on the desktop (0011); the log design and nothing deleted (0010, Q-3).
+  2. The event log's content (p.24) and the chain by decision number (addendum D.1, flow D5).
+  3. Run times are settings of each run with the plan's defaults (p.17, p.23).
+
+QUESTIONS FOR THE OWNER
+  None: the plan, the flow and decisions 0010 and 0011 settle the rules; the picks below cover
+  the small calls. If you want one changed, say which and it is changed before the build.
+
+FOUND WHILE PLANNING
+  - Two screens say a decision number "opens the whole chain in Logs and alerts (later)" (the
+    Dashboard, TradingView alerts); with the others they become links (C4).
+  - K-21 (no desktop notification seen on a real PC yet): "Try an alert" lets you check it (F3).
+  - K-42 stays a known risk under your rule of 16 Dec (keep the PC clock synced); its record is
+    updated with this part's commit.
+
+SMALL PICKS (the plan does not cover these; approving this brief approves them)
+  PICK 60 Logs and alerts: four tabs (Alerts, Event log, App log, Audit log) for the whole app,
+          tab and filters remembered, 100 rows a page, rows dimmed while the database is lost.
+  PICK 61 Every alert is kept as it is raised; with the database down it goes to the app log.
+  PICK 62 The bell between PAPER and the menu: count of unseen alerts (red if one is urgent), the
+          newest 20 in its list; opening it marks them seen, remembered on this PC.
+  PICK 63 Alerts tab: newest first, grouped by day, level chips; level words Urgent and Warning.
+  PICK 64 Event log: the day's decisions on the left, messages with nothing to do hidden and
+          counted (one switch shows them), day, run filter and a go-to box.
+  PICK 65 The chain in time order to the millisecond, from the trigger to the audit entries, with
+          its trace id.
+  PICK 66 A kept message's chain and the chain of its decision at the open link to each other.
+  PICK 67 Every decision number opens its chain; on Orders and Trades it still filters first, with
+          "Whole chain" beside it.
+  PICK 68 App log: one day's file, newest first, level filter and search, a line opens to show all
+          its fields; read from the end of the file.
+  PICK 69 Live log: a status bar button opens a bottom drawer with the newest lines, refreshed
+          every second while open.
+  PICK 70 Audit log: who, what in words, mode, decision, details; filters for day (today or all
+          days), who and kind.
+  PICK 71 Settings shows the defaults for new runs; they stay changeable per run, not here.
+  PICK 72 Settings explains how alerts reach you; "Try an alert" after 5 seconds, kept as a test.
+  PICK 73 Settings shows the log folder (Copy, Open folder), the level from the settings file and
+          that nothing is deleted (Q-3).

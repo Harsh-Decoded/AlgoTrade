@@ -32,3 +32,4 @@ NUMBER | DATE | TITLE | STATUS
 0030 | 2026-12-15 | TradingView alerts straight to this PC on the owner's domain (replaces 0012's tunnel) | accepted
 0031 | 2026-12-15 | strategy runs with paper trading (8a): paper fill price, 10 seconds for fresh prices, picks | accepted
 0032 | 2026-12-16 | records screens (8b): trades worked out from the runs' records, a hedge belongs to the trade it was bought for, picks | accepted
+0033 | 2026-12-16 | logs and alerts, Settings (8c): alerts kept as raised, the whole chain by decision number, app and audit logs in the app, picks | accepted
