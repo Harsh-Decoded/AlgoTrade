@@ -79,7 +79,16 @@ async fn kept(paper_or_app: &TestApp, title: &str) -> KeptAlert {
 }
 
 /// The newest alert kept so far, once the alerts raised while starting are kept: the bell counts what comes after it.
+/// Market Data raises the calendar's warnings (such as next year's missing holiday file) once it has loaded, which a
+/// slow machine can take longer than a quiet spell to do: those are waited for first.
 async fn newest_kept(app: &TestApp) -> Option<i64> {
+    let calendar = app.engine.calendar();
+    let warnings = calendar.warnings(calendar.trading.moment(app.engine.now()).date).len();
+    let deadline = Instant::now() + RUN_WAIT;
+    while app.engine.notifications().alerts(&AlertsQuery::default()).await.unwrap().rows.len() < warnings {
+        assert!(Instant::now() < deadline, "the calendar's {warnings} warnings were not kept");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     let newest = || async { app.engine.notifications().bell(None).await.unwrap().newest.first().map(|a| a.notice_id) };
     let mut last = newest().await;
     loop {

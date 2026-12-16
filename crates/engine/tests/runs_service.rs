@@ -922,10 +922,12 @@ async fn database_down_refuses_messages_and_sends_no_order_until_it_is_back() {
     paper.prices_at(monday_at(11, 25, 7)).await;
     assert_eq!(paper.card(run_id).state, "squaring_off", "nothing filled while the database was down");
 
-    // The database is back: the square-off goes out once, Buy leg first.
+    // The database is back: the square-off goes out once, Buy leg first. The run tries again every second, so the
+    // clock moves on until it has: on GitHub's Windows machine the first second's try did not get through (the
+    // connections the database dropped may each take the pool's 2 s to be found dead there).
     sqlx::raw_sql(sqlx::AssertSqlSafe(allow(true))).execute(&mut admin).await.unwrap();
     paper.prices_at(monday_at(11, 25, 8)).await;
-    paper.wait_card(run_id, "squared off", |card| card.state == "flat").await;
+    paper.wait_card_ticking(run_id, "squared off", |card| card.state == "flat").await;
     let legs: Vec<String> = paper.orders(run_id).await.iter().map(|o| format!("{} {}", o.leg().0, o.leg().1)).collect();
     assert_eq!(legs, ["buy call", "sell put", "buy put", "sell call"]);
     paper.stop().await;

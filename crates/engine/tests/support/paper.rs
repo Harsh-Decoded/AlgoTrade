@@ -433,6 +433,26 @@ impl Paper {
         }
     }
 
+    /// Waits until the run's card passes `test` while the clock moves on a second at a time, as a running clock would:
+    /// at each second a run tries again what it could not do at the last one (rule D7).
+    pub async fn wait_card_ticking(&self, run_id: Uuid, what: &str, test: impl Fn(&RunCard) -> bool) -> RunCard {
+        let deadline = Instant::now() + RUN_WAIT * 3;
+        loop {
+            let second_ends = Instant::now() + Duration::from_millis(500);
+            while Instant::now() < second_ends {
+                let card = self.card(run_id);
+                if test(&card) {
+                    return card;
+                }
+                self.fake.push_ticks();
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            let at = self.app.now().checked_add(SECOND).unwrap();
+            assert!(Instant::now() < deadline, "{what} by {at}: the card is still {:#?}", self.card(run_id));
+            self.prices_at(at).await;
+        }
+    }
+
     /// Waits until the run has sent `count` paper orders, sending no prices.
     pub async fn wait_orders(&self, run_id: Uuid, count: usize) -> Vec<OrderRow> {
         let deadline = Instant::now() + RUN_WAIT;
