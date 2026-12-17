@@ -788,12 +788,19 @@ DONE: The owner answered Q-22 (07:04 UTC: each live run uses Limit or Market ord
   - just check passes, run in parts in this container: format, clippy, UI lint and type check
     clean; 766 Rust tests pass (the two own_database tests run as a non-root user, as PostgreSQL
     refuses root); 527 UI tests pass; the UI builds; licences, advisories and secrets clean.
-IN PROGRESS: nothing; part 9a waits for the owner's word to commit (nothing committed yet).
-NEXT STEP: on the owner's word: commit on claude/project-thread-othop3, push, fast-forward main and
-  push; GitHub's checks run on both systems. Then part 9b (Positions, Orders, Trades and Trade
-  history with live rows), previews first.
-BLOCKERS / WAITING ON: the owner's word to commit. Q-1 (the algo ID's values) and Q-24 (lots or
-  units) settle on the owner's first live day with 1 lot (K-52).
+  The owner chose "Commit and push" on the card (2026-12-17 10:22 UTC): 97bf3ee (records) and
+  dc84220 (part 9a) on claude/project-thread-othop3, then main. The owner then asked (10:22 UTC):
+  "Need new release too": version 0.2.0 (new features: SemVer minor), CHANGELOG notes moved under
+  "## 0.2.0 - 2026-12-17", Cargo.toml's workspace version 0.2.0 (runbook INSTALL_AND_RELEASE
+  section 4, step 1).
+IN PROGRESS: release 0.2.0: GitHub's checks on main, then tag v0.2.0 on the release commit (the
+  owner makes it on GitHub's website if this session cannot push a tag), then the Installers run
+  makes the draft release.
+NEXT STEP: tag v0.2.0 once the checks on main pass; watch the Installers run; then part 9b
+  (Positions, Orders, Trades and Trade history with live rows), previews first.
+BLOCKERS / WAITING ON: GitHub's checks; Q-1 (the algo ID's values) and Q-24 (lots or units) settle
+  on the owner's first live day with 1 lot (K-52). just e2e was not run for 0.2.0 (runbook section
+  5: run it on the owner's PC before trying the installer).
 DECISIONS MADE: 0037, 0038.
 NOTES: Judgement calls the owner may reverse: a live run's margin goes by the balance's net margin
   available less the account's other live openings under way (the calculator's IsValid with a

@@ -1,6 +1,8 @@
 CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Security)
 
 ## Unreleased
+
+## 0.2.0 - 2026-12-17
 ### Added
 - Live trading, part 9a (ALG-9, decisions 0037 and 0038). Live orders go to the broker only after
   the owner turns live trading on and starts or modifies a run as Live; every run is still Paper
@@ -32,6 +34,8 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
     at the broker and the match; the Dashboard keeps today's paper and live P&L on lines of their
     own. Positions, Orders, Trades and Trade history stay paper only until part 9b and say so.
   - Database migration 0010 adds the live tables and columns; nothing is changed or dropped.
+    Once 0.2.0 has added them, 0.1.1 no longer opens that database (decision 0038; runbook
+    docs/runbooks/INSTALL_AND_RELEASE.txt section 3).
   - Runbook docs/runbooks/LIVE_TRADING.txt; the rules list's section T; the XTS notes' live
     orders, with what the owner's first live day settles (K-52).
 
