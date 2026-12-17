@@ -84,7 +84,8 @@ by its check is cancelled and sent again at the new best price, then as a market
 positions); decision 0037 (also: no paper period before live, as the owner answered 2026-12-14) and
 0038 (no backward compatibility with earlier releases for now: no extra steps to keep an older
 release's data usable; database changes still go in as new migration files). Part 9a built
-2026-12-17 (committed on the owner's word): the Live switch in the header (LIVE typed, audited), a
+2026-12-17 (committed on the owner's word) and released as v0.2.0 (draft release, the owner
+publishes or not): the Live switch in the header (LIVE typed, audited), a
 run's mode with 1 lot first, live orders through the broker's Place Order on the run's client account
 (written before sending, at most 10 order calls a second per account, the order and trade books read
 once a second, the fill check and the tries, an order without an answer looked up by its tag and
@@ -94,7 +95,7 @@ rules list section T; runbook docs/runbooks/LIVE_TRADING.txt). A development bui
 only to the pretend XTS on 127.0.0.1 (rule C12). What the XTS document leaves open about orders
 (lots or units, the algo ID fields, status words) is settled on the owner's first live day with 1 lot
 (K-52, Q-24). Next: part 9b (Positions, Orders, Trades and Trade history with live rows), previews
-first.
+first, in a new thread when the owner asks.
 
 STACK (decisions 0005-0008, 0019)
 Rust engine (stable 1.100.x, edition 2024) in a Tauri 2 desktop shell; UI Vite + React 19

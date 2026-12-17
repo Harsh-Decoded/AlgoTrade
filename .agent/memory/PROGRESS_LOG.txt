@@ -793,14 +793,10 @@ DONE: The owner answered Q-22 (07:04 UTC: each live run uses Limit or Market ord
   "Need new release too": version 0.2.0 (new features: SemVer minor), CHANGELOG notes moved under
   "## 0.2.0 - 2026-12-17", Cargo.toml's workspace version 0.2.0 (runbook INSTALL_AND_RELEASE
   section 4, step 1).
-IN PROGRESS: release 0.2.0: GitHub's checks on main, then tag v0.2.0 on the release commit (the
-  owner makes it on GitHub's website if this session cannot push a tag), then the Installers run
-  makes the draft release.
-NEXT STEP: tag v0.2.0 once the checks on main pass; watch the Installers run; then part 9b
-  (Positions, Orders, Trades and Trade history with live rows), previews first.
-BLOCKERS / WAITING ON: GitHub's checks; Q-1 (the algo ID's values) and Q-24 (lots or units) settle
-  on the owner's first live day with 1 lot (K-52). just e2e was not run for 0.2.0 (runbook section
-  5: run it on the owner's PC before trying the installer).
+IN PROGRESS: nothing (release 0.2.0 made: see the next entry).
+NEXT STEP: see the next entry.
+BLOCKERS / WAITING ON: Q-1 (the algo ID's values) and Q-24 (lots or units) settle on the owner's
+  first live day with 1 lot (K-52).
 DECISIONS MADE: 0037, 0038.
 NOTES: Judgement calls the owner may reverse: a live run's margin goes by the balance's net margin
   available less the account's other live openings under way (the calculator's IsValid with a
@@ -811,3 +807,27 @@ NOTES: Judgement calls the owner may reverse: a live run's margin goes by the ba
   live leg left to settlement) has no live test of its own, as it needs a failed roll first; the
   screens' words that differ from the previews are in K-53. In the tests, a restart empties the
   memory key store: support keys_again() enters the keys again before the start-up match.
+
+DATE: 2026-12-17   AGENT/PERSON: Claude   TASKS: ALG-9 part 9a (release 0.2.0, hand-off)
+DONE: Checks on 9d419c5 (chore(release): 0.2.0) passed on Ubuntu and Windows, on main and on the
+  branch. This session could not push the tag (GitHub refused it, 403, as for v0.1.1); the owner
+  made tag v0.2.0 on 9d419c5 on GitHub's website (2026-12-17 10:48 UTC) and deleted the release
+  that made it. Installers run 50035187529 passed every job at the first try (10:48 to 11:18 UTC:
+  the tag equals the version, the checks on both systems, both installers, both smoke tests) and
+  made the draft release v0.2.0 with AlgoTrade_0.2.0_x64-setup.exe, AlgoTrade_0.2.0_amd64.deb and
+  SHA256SUMS.txt; publishing it is the owner's choice. The owner asked whether uninstalling
+  removes the database: no (the data folder stays, ALG-10 rule C10; the Windows uninstaller's
+  "Delete the application data" box clears only the window's own data under the app identifier,
+  not the data folder). The owner then wrapped up (11:39 UTC: "Okay 9b be in new session we are
+  wrapping up"): this hand-off commit goes to the branch and main on that word.
+IN PROGRESS: nothing.
+NEXT STEP: part 9b (Positions, Orders, Trades and Trade history with live rows beside paper, brief
+  ALG-9 "LATER PART 9b"): its previews first, in a new thread when the owner asks.
+BLOCKERS / WAITING ON: the owner's PC: install v0.2.0 from the draft release (outside market
+  hours), go through the Dashboard checklist, and run "just e2e" there if wanted before trying the
+  installer (runbook section 5; not run here: no tauri-driver, and the market was closed). The
+  first live day with 1 lot settles K-52, Q-24 and Q-1's values (runbook LIVE_TRADING.txt
+  section 7).
+DECISIONS MADE: none.
+NOTES: main = the branch claude/project-thread-othop3 after this commit. Tags: v0.1.0 (no
+  release), v0.1.1 (draft), v0.2.0 (draft).
