@@ -3,12 +3,16 @@ Written 2026-12-15 with ALG-6 part 6a (brief .agent/briefs/ALG-6_CLIENT_ACCOUNT_
 decision 0028). Code: crates/engine/src/brokers/xts/interactive.rs (the calls and their answers),
 crates/engine/src/accounts/ (the login, the session checks), src-tauri/src/login_window.rs (the
 login window). Part 6b (2026-12-15) adds the order book and positions reads for the Interactive
-API screen: crates/engine/src/brokers/xts/book.rs, crates/engine/src/accounts/reads.rs.
+API screen: crates/engine/src/brokers/xts/book.rs, crates/engine/src/accounts/reads.rs. ALG-9 part 9a
+(2026-12-17, brief .agent/briefs/ALG-9_LIVE_TRADING.txt, decision 0037) adds the order calls of live
+runs: crates/engine/src/brokers/xts/orders.rs, crates/engine/src/runs/live.rs (the live order route)
+and crates/engine/src/runs/broker.rs (the match with the broker's positions).
 
 SOURCES
 - The owner's copy of the XTS API documents (folder RISHI-STE/XTS-API-Docs on Smit's PC):
   "Interactive API v2.0", sections User (OAuth login flow, HostLookup, Login, Logout), the
-  balance call, "OrderBook And TradeBook" and "Position". Not in this repository.
+  balance call, "OrderBook And TradeBook", "Position", Place Order and Cancel Order. Not in this
+  repository.
 - SEBI's retail algo framework (in force 2026-04-01) as brokers describe it: API access needs an
   OAuth login with two-factor authentication, sessions end before the next trading day, and the
   key works only from the static IP registered with the broker (brief rule B1a).
@@ -107,9 +111,49 @@ THE ORDER BOOK AND POSITIONS (part 6b, rule C3; read-only)
   code examples daywise, and the login answer lists DAY and NET (known issue K-28).
 - Contract names come from the day's instrument list by segment and instrument id ("NIFTY 22 Dec
   2026 24300 PE"); a row the list does not hold shows the broker's segment and id.
-- No row carries the app's strategy tag: part 8a trades on paper only and sends no order to the
-  broker, so every order and position there shows as not placed by the app and counts for no
-  strategy (addendum C.10, rule C4). Tagged orders come with live trading.
+- A row whose OrderUniqueIdentifier is a live run's tag ("R12-48213": run 12) names that run on
+  Interactive API (ALG-9 rule G3); any other row, and every position no live run holds, is "Not
+  from AlgoTrade" and counts for no strategy (addendum C.10, rule C4).
+
+LIVE ORDERS (ALG-9 part 9a, rules C2 to C13; decision 0037)
+- Only the live order route calls these, only for a run the owner made Live behind the header's
+  Live switch (rule A5). A development build sends them only to the pretend XTS on 127.0.0.1 (a
+  real server: nothing is sent, the run's event log says so; rule C12). Each order is written to
+  the database before it is sent (rule C11); its body holds no token or key and is stored as sent.
+- Place Order: POST <connectionString>/orders with the session token, one try within 5 s. Body:
+  exchangeSegment (NSEFO or BSEFO), exchangeInstrumentID, productType NRML (carried overnight),
+  orderType LIMIT or MARKET, orderSide BUY or SELL, timeInForce DAY, disclosedQuantity 0,
+  orderQuantity (in lots), limitPrice (the limit, 0 for a market order), stopPrice 0,
+  orderUniqueIdentifier (the run's tag, at most 20 characters), clientID (a dealer key only), and
+  algoID with algoCategory when the account has them (rule D1). Answer: result.AppOrderID (the
+  broker's order number); placing is asynchronous, the order book says what follows.
+  A refusal (HTTP below 500) is a rejection: never sent again (rule C7). No answer in 5 s, a
+  broken connection, a server error or an answer without AppOrderID: the outcome is unknown; the
+  order is never sent again and is looked for in the order book by its tag for 10 s (rule C8).
+- Cancel Order: DELETE <connectionString>/orders?appOrderID=<n>&orderUniqueIdentifier=<tag>
+  (&clientID for a dealer), one try within 5 s. Whatever it answers, the order book decides what
+  the order did (a fill before the cancel makes the leg whole).
+- Following orders: the order book (above) once a second while the account has orders out, and
+  the trade book GET <connectionString>/orders/trades for each execution: AppOrderID,
+  ExecutionID (the trade number; an execution counts once), OrderUniqueIdentifier,
+  ExchangeSegment, ExchangeInstrumentID, OrderSide, LastTradedQuantity, LastTradedPrice and
+  LastExecutionTransactTime (IST). A row without its numbers, quantity or price is left out and
+  counted in the app log. Statuses read (any case): Filled, PartiallyFilled, Cancelled (or
+  Canceled) and Rejected; any other word (New, Open, PendingNew, PendingCancel ...) counts as
+  open until one of these comes, and a finished order never goes back to open (rule C5).
+- The broker's limits as the document gives them: order calls (place and cancel) 10 a second,
+  order book and trade book 1 a second; the app keeps under them per account (rule C10).
+- The match with the broker (rules E1, E2): the positions read (above, NetWise) at start-up after
+  the login and every whole minute in market hours for an account with a live run; per contract
+  the net Quantity against the sum the account's live runs hold.
+- UNVERIFIED until the owner's first live day with 1 lot (known issue K-52): the quantity in lots
+  ("Quantity to transact. In terms of Lots"; units would make the exchange reject a 1-lot order,
+  so the first order shows it, with the broker's words); orderType written LIMIT and MARKET as in
+  the request example (the login's list writes Limit and Market); algoID and algoCategory, which
+  only the code examples show; the Cancel Order's orderUniqueIdentifier (its parameter list asks
+  for it, its examples send only appOrderID); the trade book's field names; the statuses' exact
+  words. A wrong guess shows as a rejected first order with the broker's words: the run pauses and
+  nothing else is sent.
 
 THE MARGIN CALCULATOR (ALG-8 part 8a, brief rule C6, PICK 11; decision 0031)
 - Source: the document's "Regular Order Margin". Code: crates/engine/src/brokers/xts/margin.rs,
@@ -126,10 +170,12 @@ THE MARGIN CALCULATOR (ALG-8 part 8a, brief rule C6, PICK 11; decision 0031)
   bought leg against the sold one; a hedge buy is one line.
 - Answer: result.brokerageDeatils (the document's spelling) {IsValid, MarginRequired,
   MarginAvailable, MarginShortfall, ErrorMessage}. The app reads MarginRequired (the margin the
-  step needs) and measures it against the paper ledger's available money, plus, for a reverse or
-  a roll, the margin the old legs free. IsValid false with a shortfall is the real account's
-  margin and does not stop a paper run; IsValid false without one is a refusal (an unknown
-  contract, a closed segment): the margin could not be checked.
+  step needs) and measures it against the paper ledger's available money (a paper run) or the
+  balance's netMarginAvailable read with it, less the account's other live openings under way (a
+  live run, ALG-9 rule C3; both answers within 3 s), plus, for a reverse or a roll, the margin the
+  old legs free. IsValid false with a shortfall is the real account's margin: it does not stop a
+  paper run, and a live run goes by netMarginAvailable; IsValid false without one is a refusal (an
+  unknown contract, a closed segment): the margin could not be checked.
 - UNVERIFIED until the owner's first paper day on his PC: that quantity is in lots (not units),
   that a LIMIT line with a price counts a bought option's premium, the segment names the
   calculator takes, IsValid as a boolean (text "true"/"false" is read too), and how long the
@@ -144,8 +190,8 @@ LOG OUT (rules A9, B1)
   the person's login in the broker's own trading terminal. Done on "Log out" and "Unlink".
 
 THE PRETEND XTS (tests/fake-xts, "just fake-xts")
-- Host lookup, the login page, the session login, the balance, the order book, the positions and
-  the logout, with made-up keys
+- Host lookup, the login page, the session login, the balance, the order book, the positions, the
+  order calls (place, cancel, trade book; ALG-9) and the logout, with made-up keys
   (pretend-interactive-key, pretend-dealer-key), users PRETEND01 (investor) and PRETENDDLR
   (dealer: PRETEND01, PRETEND02) and password pretend-password with any 6-digit TOTP. Its page is
   plain, with no broker's name or look. It can send the token in each of the document's forms.
@@ -153,4 +199,9 @@ THE PRETEND XTS (tests/fake-xts, "just fake-xts")
   WebDriver cannot reach the private login window on Linux (known issue K-22).
 - Its order book and positions are the preview's sample (two filled NIFTY legs, a cancelled limit
   order, two open positions); --empty-book gives none, with no margin used.
-- It has no order calls (rule E1): POST, PUT and DELETE on its order routes answer 404 or 405.
+- Its pretend exchange fills the orders it takes (ALG-9): in full, in part, not at all (a limit
+  the price runs past stays open; a market order with no one on the other side is cancelled by the
+  exchange), or rejects them with given words; it can answer late, end the session, leave a cancel
+  unconfirmed, fill an order just before its cancel, repeat book rows, and show a trade placed
+  elsewhere. Its positions are worked out from its own fills. It counts every order call, so the
+  paper tests prove a paper run makes none (ALG-8 rule H1).

@@ -3,7 +3,7 @@
 // account history and the session log lines of the status bar. Pure, unit-tested.
 import type { Tone } from './badges'
 import { fmtClock, fmtShortDate, fmtTime, istDay } from '@/lib/format'
-import type { AccountView, CancelReason, Day, KeyKind, Light, LoginStage, Provider, SessionLogRow } from '@/lib/engine/types'
+import type { AccountView, AlgoChoice, CancelReason, Day, KeyKind, Light, LoginStage, Provider, SessionLogRow } from '@/lib/engine/types'
 
 export type Badge = { tone: Tone; word: string }
 
@@ -13,6 +13,18 @@ export const sentence = (text: string) => text.charAt(0).toUpperCase() + text.sl
 export const providerWord = (provider: Provider) => ({ xts: 'XTS' })[provider]
 
 export const keyKindWord = (kind: KeyKind) => (kind === 'dealer' ? 'Dealer' : 'Investor')
+
+/** Interactive API's Live trading row (brief ALG-9 D1): "algo ID 21001 · category 211, sent on every live order". */
+export function algoWords(algo: AlgoChoice): { words: string; set: boolean } {
+  switch (algo.choice) {
+    case 'set':
+      return { words: `algo ID ${algo.id}${algo.category ? ` · category ${algo.category}` : ''}, sent on every live order`, set: true }
+    case 'not_needed':
+      return { words: 'no algo ID: your broker needs none for these orders', set: true }
+    case 'not_set':
+      return { words: 'algo ID not set: no run goes live on this account until it is (Client accounts)', set: false }
+  }
+}
 
 /** "08:52:14" today, else "Fri 11 Dec 16:20:03". */
 function whenWords(at: string, today: Day): string {
@@ -161,6 +173,7 @@ const HISTORY: Record<string, Badge> = {
   'client_account.keys_saved': { tone: 'neutral', word: 'Key and secret saved' },
   'client_account.keys_removed': { tone: 'neutral', word: 'Key and secret removed' },
   'client_account.unlinked': { tone: 'warning', word: 'Unlinked' },
+  'client_account.algo_changed': { tone: 'neutral', word: 'Live trading details set' },
   'broker.logged_in': { tone: 'success', word: 'Logged in' },
   'broker.logged_out': { tone: 'neutral', word: 'Logged out' },
 }

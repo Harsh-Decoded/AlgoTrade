@@ -29,6 +29,8 @@ pub struct AccountRow {
     pub return_url: Url,
     pub client_code: String,
     pub key_kind: KeyKind,
+    /// What its live orders carry for the broker's algo ID (brief ALG-9 D1).
+    pub algo: AlgoChoice,
     pub unlinked_at: Option<Timestamp>,
     pub created_at: Timestamp,
 }
@@ -43,8 +45,86 @@ impl AccountRow {
             "return_url": self.return_url.as_str(),
             "client_code": self.client_code,
             "key_kind": self.key_kind.as_str(),
+            "algo": self.algo.describe(),
             "linked": self.unlinked_at.is_none(),
         })
+    }
+}
+
+/// Brief ALG-9 D1 (Q-1; PICK 109): what an account's live orders carry for the broker's algo ID: nothing set yet, the
+/// owner's "My broker does not need an algo ID for these orders", or the ID and category the broker gave. A run goes
+/// live on the account only once it is set or marked not needed (B2).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+#[serde(tag = "choice", rename_all = "snake_case")]
+pub enum AlgoChoice {
+    #[default]
+    NotSet,
+    NotNeeded,
+    Set {
+        id: String,
+        category: Option<String>,
+    },
+}
+
+impl AlgoChoice {
+    /// The most characters an algo ID or category may have.
+    pub const MAX_CHARS: usize = 64;
+
+    /// The owner's input on Client accounts: "not needed" ticked, or an ID with an optional category; neither leaves it
+    /// not set. The error says what to fix.
+    pub fn parse(id: &str, category: &str, not_needed: bool) -> Result<Self, &'static str> {
+        let (id, category) = (id.trim(), category.trim());
+        let fits = |text: &str| text.chars().count() <= Self::MAX_CHARS && !text.chars().any(char::is_control);
+        if !fits(id) || !fits(category) {
+            return Err("An algo ID or category has at most 64 characters and no line breaks.");
+        }
+        match (not_needed, id.is_empty()) {
+            (true, true) if category.is_empty() => Ok(AlgoChoice::NotNeeded),
+            (true, _) => Err("Leave the algo ID and category empty when your broker does not need them."),
+            (false, true) if category.is_empty() => Ok(AlgoChoice::NotSet),
+            (false, true) => Err("Type the algo ID that goes with the category."),
+            (false, false) => {
+                Ok(AlgoChoice::Set { id: id.to_owned(), category: (!category.is_empty()).then(|| category.to_owned()) })
+            }
+        }
+    }
+
+    /// Reads the database's columns.
+    pub fn from_columns(id: Option<String>, category: Option<String>, not_needed: bool) -> Self {
+        match id {
+            Some(id) => AlgoChoice::Set { id, category },
+            None if not_needed => AlgoChoice::NotNeeded,
+            None => AlgoChoice::NotSet,
+        }
+    }
+
+    /// Set, or marked not needed (B2).
+    pub const fn is_ready(&self) -> bool {
+        !matches!(self, AlgoChoice::NotSet)
+    }
+
+    /// The algo ID and category every live order on the account carries, when set (D1).
+    pub fn order_fields(&self) -> (Option<String>, Option<String>) {
+        match self {
+            AlgoChoice::Set { id, category } => (Some(id.clone()), category.clone()),
+            _ => (None, None),
+        }
+    }
+
+    fn columns(&self) -> (Option<&str>, Option<&str>, bool) {
+        match self {
+            AlgoChoice::NotSet => (None, None, false),
+            AlgoChoice::NotNeeded => (None, None, true),
+            AlgoChoice::Set { id, category } => (Some(id), category.as_deref(), false),
+        }
+    }
+
+    pub fn describe(&self) -> Value {
+        match self {
+            AlgoChoice::NotSet => json!({ "choice": "not_set" }),
+            AlgoChoice::NotNeeded => json!({ "choice": "not_needed" }),
+            AlgoChoice::Set { id, category } => json!({ "choice": "set", "id": id, "category": category }),
+        }
     }
 }
 
@@ -53,7 +133,8 @@ impl AccountRow {
 pub async fn load_accounts(pool: &PgPool) -> Result<Vec<(AccountRow, Option<Timestamp>)>, sqlx::Error> {
     let rows = sqlx::query(
         "SELECT a.account_id, a.name, a.provider::text AS provider, a.server_url, a.return_url, a.client_code, \
-                a.key_kind::text AS key_kind, a.unlinked_at, a.created_at, \
+                a.key_kind::text AS key_kind, a.algo_id, a.algo_category, a.algo_not_needed, a.unlinked_at, \
+                a.created_at, \
                 (SELECT max(e.at) FROM broker_session_event e \
                   WHERE e.account_id = a.account_id AND e.event = 'broker_login.finished') AS last_login_at \
            FROM client_account a ORDER BY a.created_at, a.name",
@@ -72,6 +153,11 @@ pub async fn load_accounts(pool: &PgPool) -> Result<Vec<(AccountRow, Option<Time
                 return_url: Url::parse(&row.try_get::<String, _>("return_url").ok()?).ok()?,
                 client_code: row.try_get("client_code").ok()?,
                 key_kind: KeyKind::parse(&row.try_get::<String, _>("key_kind").ok()?)?,
+                algo: AlgoChoice::from_columns(
+                    row.try_get("algo_id").ok()?,
+                    row.try_get("algo_category").ok()?,
+                    row.try_get("algo_not_needed").ok()?,
+                ),
                 unlinked_at: row
                     .try_get::<Option<jiff_sqlx::Timestamp>, _>("unlinked_at")
                     .ok()?
@@ -130,7 +216,8 @@ pub async fn update_account(
     let mut tx = pool.begin().await?;
     let updated = sqlx::query(
         "UPDATE client_account SET name = $2, server_url = $3, return_url = $4, client_code = $5, \
-         key_kind = $6::broker_key_kind, unlinked_at = $7, updated_at = $8 WHERE account_id = $1",
+         key_kind = $6::broker_key_kind, unlinked_at = $7, updated_at = $8, algo_id = $9, algo_category = $10, \
+         algo_not_needed = $11 WHERE account_id = $1",
     )
     .bind(account.account_id)
     .bind(account.name.as_str())
@@ -140,6 +227,9 @@ pub async fn update_account(
     .bind(account.key_kind.as_str())
     .bind(account.unlinked_at.map(jiff_sqlx::Timestamp::from))
     .bind(jiff_sqlx::Timestamp::from(change.at))
+    .bind(account.algo.columns().0)
+    .bind(account.algo.columns().1)
+    .bind(account.algo.columns().2)
     .execute(&mut *tx)
     .await?;
     if updated.rows_affected() != 1 {

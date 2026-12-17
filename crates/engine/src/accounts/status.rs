@@ -48,6 +48,8 @@ pub struct AccountView {
     /// The last session check that failed without ending the session (no answer, a server error), if the latest one
     /// did (rule B6).
     pub check_failed: Option<CheckFailed>,
+    /// What its live orders carry for the broker's algo ID (brief ALG-9 D1).
+    pub algo: super::records::AlgoChoice,
     pub created_at: Timestamp,
     pub unlinked_at: Option<Timestamp>,
 }

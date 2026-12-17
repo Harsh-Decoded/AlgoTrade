@@ -748,3 +748,59 @@ BLOCKERS / WAITING ON: Q-22.
 DECISIONS MADE: none.
 NOTES: This container needed its tools again (just, PostgreSQL 18.7, cargo-deny, gitleaks); PostgreSQL
   refuses root, so the dev database and the own_database tests run as a non-root user.
+
+DATE: 2026-12-17   AGENT/PERSON: Claude   TASKS: ALG-9 part 9a (build)
+DONE: The owner answered Q-22 (07:04 UTC: each live run uses Limit or Market orders, NRML; an order
+  not filled by its check is cancelled and sent again at the new best price as many times as the
+  run says, then as a market order) and Q-23 (07:36 UTC: "Stop the run, you correct it"), said no
+  backward compatibility for now (07:09 UTC, decision 0038), and approved the brief v3 with four
+  previews and PICK 93-117 (07:41 UTC, "Approve all (9a)", decision 0037). Part 9a built:
+  - Records: decisions 0037 and 0038, the brief in .agent/briefs, the previews in
+    docs/design/screens/live-trading with an AS BUILT list.
+  - crates/domain/src/live.rs: a limit's price (best bid or ask, the room, the tick), the tries (a
+    limit at the new best price, one market order, then the leg has failed), a mode change starting
+    the run's money afresh; the attention codes for the broker.
+  - Migration 0010 (adds only): live_switch, a run's mode and Live orders, an account's algo ID,
+    live_order (written before sending), live_order_state, live_fill, broker_match.
+  - Engine: brokers/xts/orders.rs (Place Order, Cancel Order, Trade Book); runs/live.rs (the live
+    order route: at most 10 order calls a second per account, the order and trade books read once
+    a second, the fill check, the cancel and the tries, an order without an answer looked up by its
+    tag and never sent twice, development builds only to 127.0.0.1); runs/broker.rs (the match with
+    the broker at start-up and every minute, Q-23, Check positions against the broker, Not from
+    AlgoTrade); the Live switch, the mode with 1 lot and the live checks (runs/owner.rs, plan.rs,
+    settings.rs); the algo ID fields and the run behind each order book row (accounts); live rows in
+    a decision's chain (reporting/chain.rs).
+  - The pretend XTS: the order calls with faults (fills, part fills, rejections, no answer, a cancel
+    never confirmed, an ended session, repeated and out-of-order rows, a trade made elsewhere, the
+    broker's net margin).
+  - Screens: the Live switch and its dialogs, New strategy run (Mode, Live orders, the live checks,
+    Start LIVE run), Running strategies (LIVE, live orders in the event log, the Broker match line,
+    At the broker, Check positions against the broker), Client accounts (Live trading section),
+    Interactive API (Position match card, Placed by), the Dashboard (LIVE runs, P&L on two lines),
+    Logs and alerts, Settings; the records screens say "Paper runs only" until 9b (K-54).
+  - Tests: crates/engine/tests/live_runs.rs (14 tests against the pretend XTS, the plan's worked
+    days p.8, p.10 and p.18 with a live run among them), support/live.rs, support/days.rs (moved out
+    of paper_days.rs), unit tests in domain and engine, UI tests. Mapping every rule to its tests
+    found B8 (a live run's copy) not built: done in NewRunPage copyValues, with a test.
+  - Docs: rules list section T, docs/xts/XTS_INTERACTIVE_NOTES.txt (LIVE ORDERS and what stays
+    UNVERIFIED), docs/runbooks/LIVE_TRADING.txt, CHANGELOG (Unreleased, Added), README, GLOSSARY,
+    KNOWN_ISSUES K-52 to K-54, OPEN_QUESTIONS Q-24, PROJECT_CONTEXT, TASK_TRACKER.
+  - just check passes, run in parts in this container: format, clippy, UI lint and type check
+    clean; 766 Rust tests pass (the two own_database tests run as a non-root user, as PostgreSQL
+    refuses root); 527 UI tests pass; the UI builds; licences, advisories and secrets clean.
+IN PROGRESS: nothing; part 9a waits for the owner's word to commit (nothing committed yet).
+NEXT STEP: on the owner's word: commit on claude/project-thread-othop3, push, fast-forward main and
+  push; GitHub's checks run on both systems. Then part 9b (Positions, Orders, Trades and Trade
+  history with live rows), previews first.
+BLOCKERS / WAITING ON: the owner's word to commit. Q-1 (the algo ID's values) and Q-24 (lots or
+  units) settle on the owner's first live day with 1 lot (K-52).
+DECISIONS MADE: 0037, 0038.
+NOTES: Judgement calls the owner may reverse: a live run's margin goes by the balance's net margin
+  available less the account's other live openings under way (the calculator's IsValid with a
+  shortfall is ignored for live); taking the broker's position in Check positions writes
+  adjustment fills that bring the run's lines to the broker's; a mode change restarts the run's
+  started_at (B5); the quantity goes in lots (UNVERIFIED); the plan's worked days with a live run
+  live in crates/engine/tests (tests/scenarios is pure and cannot reach the pretend XTS); C14 (a
+  live leg left to settlement) has no live test of its own, as it needs a failed roll first; the
+  screens' words that differ from the previews are in K-53. In the tests, a restart empties the
+  memory key store: support keys_again() enters the keys again before the start-up match.

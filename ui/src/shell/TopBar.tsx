@@ -1,10 +1,11 @@
 // Top bar, on the shell's grey ground with no line under it (PrimeRMS ui-new layout). Left: the brand while the page
 // list is hidden (with the button that shows it again, Ctrl B), then the index tickers. Right: search (Ctrl K), the
-// client account picker (brief ALG-6 rule A2), the connection lights, the trading mode, the bell (brief ALG-8c B2), the
+// client account picker (brief ALG-6 rule A2), the connection lights, the Live switch (brief ALG-9 A1: PAPER while off,
+// LIVE in purple while on, where the PAPER badge was), the bell (brief ALG-8c B2), the
 // app menu (Appearance, status bar, shortcuts, About, Quit) and, set apart at the far right, Stop new orders (brief
 // ALG-8 F5). Every piece is a stock shadcn component.
 import type { ReactNode } from 'react'
-import { CheckIcon, ChevronDownIcon, EllipsisVerticalIcon, InfoIcon, KeyboardIcon, PaletteIcon, PowerIcon, SearchIcon, UserPlusIcon, UsersIcon } from 'lucide-react'
+import { CheckIcon, ChevronDownIcon, EllipsisVerticalIcon, InfoIcon, KeyboardIcon, PaletteIcon, PowerIcon, SearchIcon, ToggleLeftIcon, ToggleRightIcon, UserPlusIcon, UsersIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -19,7 +20,7 @@ import {
 import { SidebarTrigger } from '@/components/ui/sidebar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { loginBadge } from '@/components/app/accountWords'
-import { ModeBadge, StatusBadge } from '@/components/app/badges'
+import { StatusBadge } from '@/components/app/badges'
 import { AppBrand } from '@/components/app/brand'
 import { Light } from '@/components/app/lights'
 import { signedPercent, tickerNote } from '@/components/app/marketWords'
@@ -27,24 +28,26 @@ import { Keys } from '@/components/app/text'
 import { brand } from '@/lib/brand'
 import { linkedAccounts, useAccounts, usePickedAccount } from '@/lib/engine/accounts'
 import { useAlertAddressStatus } from '@/lib/engine/alertAddress'
-import { useAppState } from '@/lib/engine/app'
 import { useDashboard } from '@/lib/engine/dashboard'
 import { useHealth } from '@/lib/engine/health'
 import { useMarketData, useTickers } from '@/lib/engine/marketData'
-import type { AccountView, AlertAddressStatus, Health, Light as LightState, SpotRow, TradingMode } from '@/lib/engine/types'
+import { useRuns } from '@/lib/engine/runs'
+import type { AccountView, AlertAddressStatus, Health, Light as LightState, SpotRow } from '@/lib/engine/types'
 import { fmtPrice } from '@/lib/format'
 import { useToday } from '@/hooks/use-today'
 import { isBool, usePref, useSidebarMode } from '@/lib/prefs'
 import { shell } from '@/lib/shellState'
 import { cn } from '@/lib/utils'
 import { accountDialog } from '@/lib/accountDialog'
+import { runsDialog } from '@/lib/runsDialog'
 import { workspace } from '@/workspace/controller'
 import { Bell } from './Bell'
 import { quitApp } from './commands'
 import { headerLights } from './lights'
 import { NewOrdersSwitch } from './NewOrders'
 
-const PAPER_NOTE = 'Paper trading: orders are simulated and none goes to the broker'
+const LIVE_ON_NOTE = 'Live trading is on: runs you made Live send real orders to the broker. Press to turn it off'
+const LIVE_OFF_NOTE = 'Paper only: no order goes to the broker. Press to turn on live trading'
 
 /** The index tickers before Market Data has prices for them. */
 const TICKERS = ['NIFTY 50', 'SENSEX'] as const
@@ -207,6 +210,38 @@ export function HeaderLights({
   )
 }
 
+/**
+ * The Live switch (brief ALG-9 A1): PAPER on the muted ground with a dashed edge while live trading is off, LIVE solid
+ * in purple while it is on (decision 0020: purple is used for nothing else). Pressing it asks first: Turn on live
+ * trading (the checks, LIVE typed) or Turn off live trading. Disabled until the engine runs.
+ */
+export function LiveSwitchButton({ on, disabled = false, onPress }: { on: boolean; disabled?: boolean; onPress: () => void }) {
+  const note = on ? LIVE_ON_NOTE : LIVE_OFF_NOTE
+  const Icon = on ? ToggleRightIcon : ToggleLeftIcon
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={<button type="button" aria-pressed={on} aria-label={`${on ? 'LIVE' : 'PAPER'}: ${note}`} disabled={disabled} onClick={onPress} />}
+        className={cn(
+          'inline-flex h-6.5 items-center gap-1.5 rounded-md border-[1.5px] pr-2.5 pl-[7px] text-xs font-semibold tracking-[0.08em] outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-60 [&_svg]:size-[17px]',
+          on ? 'border-info bg-info text-info-foreground hover:bg-info/85' : 'border-dashed border-foreground/45 bg-muted text-foreground hover:bg-muted/70',
+        )}
+      >
+        <Icon aria-hidden="true" />
+        {on ? 'LIVE' : 'PAPER'}
+      </TooltipTrigger>
+      <TooltipContent>{note}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+/** The Live switch with the engine's state. */
+function LiveSwitch() {
+  const runs = useRuns((p) => p.live_switch.on)
+  const on = runs.data ?? false
+  return <LiveSwitchButton on={on} disabled={runs.data === undefined} onPress={() => (on ? runsDialog.liveOff() : runsDialog.liveOn())} />
+}
+
 function AppMenu() {
   const [statusBar, setStatusBar] = usePref<boolean>('shell.statusbar', true, isBool)
   return (
@@ -254,9 +289,6 @@ function AppMenu() {
 
 export function TopBar() {
   const { shown } = useSidebarMode()
-  const app = useAppState()
-  // only paper exists in this version (decision 0016); the engine's own word is shown once it runs
-  const mode: TradingMode = app?.state === 'running' ? app.about.mode : 'paper'
   const health = useHealth()
   const lastAlertAt = useDashboard((d) => d.receipts.find((r) => r.outcome === 'accepted')?.received_at ?? null).data ?? null
   const dataLight = useMarketData((s) => s.light).data ?? null
@@ -282,13 +314,7 @@ export function TopBar() {
         </IconButton>
         <AccountPicker />
         <HeaderLights health={health} lastAlertAt={lastAlertAt} data={dataLight} broker={brokerLight} alertAddress={alertAddress} />
-        <Tooltip>
-          <TooltipTrigger render={<span />}>
-            <ModeBadge mode={mode} />
-            <span className="sr-only">: {PAPER_NOTE}</span>
-          </TooltipTrigger>
-          <TooltipContent>{PAPER_NOTE}</TooltipContent>
-        </Tooltip>
+        <LiveSwitch />
         <Bell />
         <AppMenu />
         <span className="mx-0.5 h-5 w-px bg-border" aria-hidden="true" />

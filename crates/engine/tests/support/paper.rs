@@ -226,6 +226,11 @@ impl Paper {
             hedge_buy_at: "15:15".to_owned(),
             hedge_sell_at: "09:16".to_owned(),
             roll_at: "13:30".to_owned(),
+            mode: "paper".to_owned(),
+            live_order_type: "limit".to_owned(),
+            live_limit_room: "1".to_owned(),
+            live_retry_after_secs: 10,
+            live_retries_at_best: 1,
         }
     }
 
@@ -376,6 +381,7 @@ impl Paper {
             key: Some(Secret::new(INVESTOR.key)),
             secret: Some(Secret::new(INVESTOR.secret)),
             return_url: RETURN_URL.to_owned(),
+            algo: None,
         };
         let start = accounts.edit(edit).await.unwrap().expect("new keys start a login");
         let returned = self.fake.return_address(start.page(), INVESTOR.user_id).unwrap();

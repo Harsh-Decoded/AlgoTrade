@@ -2,10 +2,70 @@
 //! shown as held while its orders are pending).
 
 use domain::decision::Wait;
+use domain::live::{LiveOrderType, LiveOrders};
 use domain::run::{
     Attention, NotPlacedReason, Operation, PauseReason, RunState, RunStatus, SquareOffReason, StopReason,
 };
 use domain::side::Direction;
+
+/// Brief ALG-9 B1 to B3 (PICK 95): why a run cannot start live, or be switched to Live, as the form and the New
+/// strategy run panel say it.
+pub const LIVE_SWITCH_OFF: &str = "Turn on live trading in the header first.";
+pub const LIVE_NEEDS_MARKET_DATA: &str = "Live needs Market Data connected with today’s instrument list first.";
+pub const LIVE_STARTS_WITH_ONE_LOT: &str = "Live starts with 1 lot (plan p.27); raise it with Modify once it runs.";
+
+pub fn live_needs_login(account_name: &str) -> String {
+    format!("Log {account_name} in today before a run on it goes live.")
+}
+
+pub fn live_needs_algo(account_name: &str) -> String {
+    format!("Set the algo ID for {account_name}’s orders, or mark it not needed, on Client accounts first.")
+}
+
+/// A live run's orders on its card and in its confirmations (brief ALG-9 B9, G1): "Limit 1% · not filled in 10 s:
+/// 1 try at the new best price, then market".
+pub fn live_orders_short(orders: &LiveOrders) -> String {
+    let wait = format!("not filled in {} s", orders.retry_after_secs);
+    match orders.order_type {
+        LiveOrderType::Market => format!("Market · {wait}: once more as market"),
+        LiveOrderType::Limit => {
+            let room = format!("Limit {}%", orders.limit_room_percent.normalize());
+            match orders.retries_at_best {
+                0 => format!("{room} · {wait}: market"),
+                1 => format!("{room} · {wait}: 1 try at the new best price, then market"),
+                tries => format!("{room} · {wait}: {tries} tries at the new best price, then market"),
+            }
+        }
+    }
+}
+
+/// The New strategy run panel's words for a live run's orders (B9, C4, C6): "Each leg a limit at the best ask (buy)
+/// or best bid (sell) with up to 1% room. Not filled in 10 s: cancelled and sent again at the new best price, 1 time,
+/// then as a market order".
+pub fn live_orders_words(orders: &LiveOrders) -> String {
+    let wait = format!("Not filled in {} s", orders.retry_after_secs);
+    match orders.order_type {
+        LiveOrderType::Market => {
+            format!("Each leg a market order. {wait}: what is missing goes once more as a market order")
+        }
+        LiveOrderType::Limit => {
+            let room = orders.limit_room_percent.normalize();
+            let limit = if room.is_zero() {
+                "Each leg a limit at the best ask (buy) or best bid (sell)".to_owned()
+            } else {
+                format!("Each leg a limit at the best ask (buy) or best bid (sell) with up to {room}% room")
+            };
+            let then = match orders.retries_at_best {
+                0 => "cancelled and sent as a market order".to_owned(),
+                1 => "cancelled and sent again at the new best price, 1 time, then as a market order".to_owned(),
+                tries => {
+                    format!("cancelled and sent again at the new best price, {tries} times, then as a market order")
+                }
+            };
+            format!("{limit}. {wait}: {then}")
+        }
+    }
+}
 
 /// A number of lots with Indian grouping: "1 lot", "77 lots", "1,000 lots".
 pub fn lots_words(lots: u64) -> String {
@@ -74,6 +134,9 @@ pub const fn attention_words(attention: Attention) -> &'static str {
         Attention::OrdersOutAtRestart => "Orders were out when the app stopped.",
         Attention::RecordNotMatched => "The run’s record and the paper ledger differ.",
         Attention::SettledAtExpiry => "A line was still open at its expiry and was settled at its intrinsic value.",
+        Attention::LeftToSettlement => "A live leg was still open at 15:30 on its expiry day: the exchange settles it.",
+        Attention::BrokerDiffers => "The broker’s positions differ from what the live runs hold.",
+        Attention::SessionEnded => "The broker session ended while the run’s orders were out.",
     }
 }
 
@@ -84,6 +147,7 @@ pub fn wait_words(wait: Wait, account_name: &str) -> String {
         Wait::InstrumentList => "Waiting for today’s instrument list".to_owned(),
         Wait::BrokerLogin => format!("Waiting for the broker login ({account_name})"),
         Wait::PaperMoney => format!("Waiting for paper money on {account_name}"),
+        Wait::BrokerMatch => format!("Waiting for the match with the broker’s positions ({account_name})"),
     }
 }
 
@@ -169,12 +233,45 @@ pub fn event_words(event: &str, reason: Option<&str>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::lots_words;
+    use rust_decimal::Decimal;
+
+    use super::*;
 
     #[test]
     fn lots_are_worded_with_indian_grouping_and_one_lot_is_singular() {
         assert_eq!(lots_words(1), "1 lot");
         assert_eq!(lots_words(77), "77 lots");
         assert_eq!(lots_words(1000), "1,000 lots");
+    }
+
+    #[test]
+    fn b9_g1_a_live_runs_orders_are_worded_as_the_previews_show_them() {
+        let defaults = LiveOrders::default();
+        assert_eq!(
+            live_orders_short(&defaults),
+            "Limit 1% · not filled in 10 s: 1 try at the new best price, then market"
+        );
+        assert_eq!(
+            live_orders_words(&defaults),
+            "Each leg a limit at the best ask (buy) or best bid (sell) with up to 1% room. Not filled in 10 s: \
+             cancelled and sent again at the new best price, 1 time, then as a market order"
+        );
+        let two = LiveOrders { retries_at_best: 2, retry_after_secs: 15, ..defaults };
+        assert_eq!(
+            live_orders_short(&two),
+            "Limit 1% · not filled in 15 s: 2 tries at the new best price, then market"
+        );
+        let none = LiveOrders { retries_at_best: 0, limit_room_percent: Decimal::ZERO, ..defaults };
+        assert_eq!(live_orders_short(&none), "Limit 0% · not filled in 10 s: market");
+        assert_eq!(
+            live_orders_words(&none),
+            "Each leg a limit at the best ask (buy) or best bid (sell). Not filled in 10 s: cancelled and sent as a market order"
+        );
+        let market = LiveOrders { order_type: LiveOrderType::Market, ..defaults };
+        assert_eq!(live_orders_short(&market), "Market · not filled in 10 s: once more as market");
+        assert_eq!(
+            live_orders_words(&market),
+            "Each leg a market order. Not filled in 10 s: what is missing goes once more as a market order"
+        );
     }
 }

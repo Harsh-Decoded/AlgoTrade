@@ -1,8 +1,9 @@
 //! The pretend XTS Interactive login (brief ALG-6, addendum G.3): the host lookup, a pretend login page with made-up
-//! users, the API session, its logout, the balance, order book and positions reads, and the margin calculator (brief
-//! ALG-8 C6), in the shapes of the owner's Interactive API document. Nothing here can place, change or cancel an order
-//! (ALG-6 rule E1, ALG-8 rule H1): every order call is refused and counted, so a paper trading test can check that none
-//! came, and the order book only ever shows the made-up orders below.
+//! users, the API session, its logout, the balance, order book, trade book and positions reads, the margin calculator
+//! (brief ALG-8 C6), and Place Order and Cancel Order on a pretend exchange (brief ALG-9, in `orders`), in the shapes of
+//! the owner's Interactive API document. Every order call is counted, so a paper trading test can check that none came
+//! (ALG-8 rule H1); changing an order is refused. The order book shows the made-up orders below (none placed by the
+//! app) and the orders placed here.
 
 use std::collections::{HashMap, HashSet};
 
@@ -17,6 +18,7 @@ use serde_json::{Value, json};
 use url::Url;
 
 use crate::dataset::{Contract, Dataset};
+use crate::orders;
 use crate::server::{Call, Shared, before, error, lock, session_error, success, token};
 
 /// The host lookup's fixed password, as the document gives it.
@@ -102,9 +104,14 @@ pub struct InteractiveStats {
     pub book_clients: Vec<Option<String>>,
     /// Margin calculator questions answered (brief ALG-8 C6).
     pub margin_checks: u32,
-    /// Calls that would place, change or cancel an order. The pretend XTS refuses them all; a test of paper trading
-    /// checks that none came (brief ALG-8 H1).
+    /// Calls that place, change or cancel an order, whatever their answer: a test of paper trading checks that none
+    /// came (brief ALG-8 H1).
     pub order_calls: u32,
+    /// Orders the pretend broker took (brief ALG-9 C2).
+    pub orders_placed: u32,
+    /// Cancel Order calls (brief ALG-9 C6).
+    pub cancels: u32,
+    pub trade_book_reads: u32,
 }
 
 /// How the pretend margin calculator answers (brief ALG-8 C6).
@@ -137,6 +144,8 @@ pub(crate) struct Desk {
     pub(crate) auto_login: Option<&'static str>,
     pub(crate) book: Book,
     pub(crate) margin: MarginAnswer,
+    /// The balance's net margin available in place of the book's, such as "50000.00" (brief ALG-9 C3).
+    pub(crate) net_margin_available: Option<String>,
     pub(crate) stats: InteractiveStats,
 }
 
@@ -153,6 +162,7 @@ impl Desk {
             auto_login: None,
             book: Book::Sample,
             margin: MarginAnswer::Normal,
+            net_margin_available: None,
             stats: InteractiveStats::default(),
         }
     }
@@ -168,7 +178,7 @@ impl Desk {
     }
 
     /// The key whose current session `token` is.
-    fn session_key(&self, token: Option<&str>) -> Option<PretendKey> {
+    pub(crate) fn session_key(&self, token: Option<&str>) -> Option<PretendKey> {
         let token = token?;
         let key = self.sessions.iter().find(|(_, current)| current.as_str() == token).map(|(key, _)| *key)?;
         KEYS.into_iter().find(|pretend| pretend.key == key)
@@ -219,7 +229,11 @@ pub(crate) fn routes() -> Router<Shared> {
         .route("/interactive/thirdparty/login", post(page_login))
         .route("/interactive/user/session", post(open_session).delete(log_out))
         .route("/interactive/user/balance", get(balance))
-        .route("/interactive/orders", get(order_book).post(order_call).put(order_call).delete(order_call))
+        .route(
+            "/interactive/orders",
+            get(order_book).post(orders::place_order).put(order_call).delete(orders::cancel_order),
+        )
+        .route("/interactive/orders/trades", get(trade_book))
         .route("/interactive/orders/margindetails", post(margin_details))
         .route("/interactive/portfolio/positions", get(positions))
         .fallback(unknown_call)
@@ -246,7 +260,7 @@ async fn host_lookup(State(shared): State<Shared>, body: Bytes) -> Response {
     )
 }
 
-fn query_pairs(query: Option<&str>) -> HashMap<String, String> {
+pub(crate) fn query_pairs(query: Option<&str>) -> HashMap<String, String> {
     url::form_urlencoded::parse(query.unwrap_or_default().as_bytes()).into_owned().collect()
 }
 
@@ -401,6 +415,7 @@ async fn balance(State(shared): State<Shared>, headers: HeaderMap, RawQuery(quer
         Book::Sample => ("125000.50", "574999.50", "848.25"),
         Book::Empty => ("0.00", "700000.00", "0"),
     };
+    let available = desk.net_margin_available.clone().unwrap_or_else(|| available.to_owned());
     success(
         "s-user-0003",
         "Balance retrieved",
@@ -424,9 +439,8 @@ async fn balance(State(shared): State<Shared>, headers: HeaderMap, RawQuery(quer
     )
 }
 
-/// Any call that would place, change or cancel an order: counted and refused (brief ALG-8 H1).
-/// Placing, changing or cancelling an order: no such call exists here (rule E1), as XTS would answer a method it does
-/// not have; counted, so a paper trading test can check that none came (brief ALG-8 H1).
+/// Changing an order (Modify Order): the app never changes an order (brief ALG-9 C6 cancels and sends again), so the
+/// pretend has no such call, as XTS would answer a method it does not have; counted with the order calls.
 async fn order_call(State(shared): State<Shared>) -> StatusCode {
     lock(&shared).interactive.stats.order_calls += 1;
     StatusCode::METHOD_NOT_ALLOWED
@@ -500,6 +514,7 @@ pub fn pretend_margin_paise(contract: &Contract, sold: bool, lots: i64, price_pa
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BookRead {
     Orders,
+    Trades,
     Positions,
 }
 
@@ -507,14 +522,20 @@ async fn order_book(State(shared): State<Shared>, headers: HeaderMap, RawQuery(q
     book_read(&shared, &headers, query.as_deref(), BookRead::Orders).await
 }
 
+async fn trade_book(State(shared): State<Shared>, headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
+    book_read(&shared, &headers, query.as_deref(), BookRead::Trades).await
+}
+
 async fn positions(State(shared): State<Shared>, headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
     book_read(&shared, &headers, query.as_deref(), BookRead::Positions).await
 }
 
-/// The order book or positions of the session's client (a dealer key names it with `clientID`).
+/// The order book, trade book or positions of the session's client (a dealer key names it with `clientID`): the
+/// sample book's rows, then those of the orders placed here.
 async fn book_read(shared: &Shared, headers: &HeaderMap, query: Option<&str>, read: BookRead) -> Response {
     let call = match read {
         BookRead::Orders => Call::Orders,
+        BookRead::Trades => Call::TradeBook,
         BookRead::Positions => Call::Positions,
     };
     if let Some(failed) = before(shared, call).await {
@@ -530,6 +551,7 @@ async fn book_read(shared: &Shared, headers: &HeaderMap, query: Option<&str>, re
     };
     match read {
         BookRead::Orders => desk.stats.order_book_reads += 1,
+        BookRead::Trades => desk.stats.trade_book_reads += 1,
         BookRead::Positions => desk.stats.position_reads += 1,
     }
     desk.stats.book_clients.push(client.clone());
@@ -544,11 +566,19 @@ async fn book_read(shared: &Shared, headers: &HeaderMap, query: Option<&str>, re
     let sample = sample.filter(|_| desk.book == Book::Sample);
     match read {
         BookRead::Orders => {
-            let rows = sample.map_or_else(Vec::new, |sample| sample.orders(pretend.user_id, &client));
+            let mut rows = sample.map_or_else(Vec::new, |sample| sample.orders(pretend.user_id, &client));
+            rows.extend(orders::order_rows(&world, pretend.user_id, &client));
             success("s-orders-0001", "Success order book", Value::Array(rows))
         }
+        BookRead::Trades => {
+            let rows = orders::trade_rows(&world, pretend.user_id, &client);
+            success("s-orders-0004", "Success trade book", Value::Array(rows))
+        }
         BookRead::Positions => {
-            let rows = sample.map_or_else(Vec::new, |sample| sample.positions(&client));
+            let mut rows = sample.map_or_else(Vec::new, |sample| sample.positions(&client));
+            for (contract, bought, sold, value) in orders::own_positions(&world, &client) {
+                rows.push(orders::position_row(&client, &contract, bought, sold, value));
+            }
             success("s-portfolio-0001", "Success position", Value::Array(rows))
         }
     }

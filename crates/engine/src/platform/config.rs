@@ -51,19 +51,32 @@ impl fmt::Debug for Secret {
     }
 }
 
-/// Paper or live. Only paper exists in this version; live arrives with its own brief behind the live switch
-/// (decision 0016), so a live order cannot be sent by any setting here (standard 14.6).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+/// Paper or live: a strategy run's mode (brief ALG-9 B1, decision 0037), and the mode the app's own lines carry. The
+/// settings file says paper and nothing else: a run is made live only by the owner on its screens, behind the header's
+/// Live switch (rule A5, decision 0016), so no setting here can send a live order (standard 14.6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TradingMode {
+    #[default]
     Paper,
+    Live,
 }
 
 impl TradingMode {
     pub const fn as_str(self) -> &'static str {
         match self {
             TradingMode::Paper => "paper",
+            TradingMode::Live => "live",
         }
+    }
+
+    /// A stored or sent mode (`paper` or `live`).
+    pub fn parse(text: &str) -> Option<Self> {
+        [TradingMode::Paper, TradingMode::Live].into_iter().find(|mode| mode.as_str() == text)
+    }
+
+    pub const fn is_live(self) -> bool {
+        matches!(self, TradingMode::Live)
     }
 }
 
@@ -316,7 +329,10 @@ pub fn parse(text: &str, env: &dyn Fn(&str) -> Option<String>) -> Result<Setting
     let mode = match file.trading.mode.as_str() {
         "paper" => Some(TradingMode::Paper),
         _ => {
-            problems.push("trading.mode must be \"paper\" (live trading is not available in this version)".to_owned());
+            // A5 (brief ALG-9): a run goes live only on the owner's screens, never from this file.
+            problems.push(
+                "trading.mode must be \"paper\" (live trading is turned on in the app's header, never here)".to_owned(),
+            );
             None
         }
     };

@@ -1,7 +1,10 @@
 //! "What this run will do" and "What it waits for" beside the New strategy run form (brief ALG-8, screens; approved
 //! preview docs/design/screens/new-strategy-run/2026-12-15_v1_preview.html): worked out from today's instrument list,
-//! the prices, the paper ledger and the broker's margin calculator. Nothing is changed and nothing is recorded. It runs
-//! in the caller's task, never in the runs service, so the calculator's 3 seconds never hold up a run.
+//! the prices, the paper ledger and the broker's margin calculator. For Mode Live (brief ALG-9 B1 to B3, B9; preview
+//! docs/design/screens/live-trading/2026-12-17_v2_switch_and_new_strategy_run_preview.html) it says how the run's real
+//! orders go, works the margin out from the broker's figures and lists what it needs to go live. Nothing is changed and
+//! nothing is recorded. It runs in the caller's task, never in the runs service, so the calculator's 3 seconds never
+//! hold up a run.
 
 use domain::expiry::{ExpiryChoice, ExpiryReason, expiry_for_new_trade};
 use domain::hedge::hedge_option;
@@ -19,13 +22,14 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::opening::{MarginNow, Markets, OpeningKind, OpeningRequest, margin_now};
-use super::settings::{RunForm, form_instrument, parse_distance, parse_lots, parse_minute};
+use super::settings::{RunForm, form_instrument, form_live_orders, parse_distance, parse_lots, parse_minute};
 use super::store::{self, StoredMessage, StrategyFacts};
 use super::{Published, words};
-use crate::accounts::AccountState;
 use crate::accounts::words::rupees;
+use crate::accounts::{AccountState, AlgoChoice};
 use crate::market_data::status::Connection;
 use crate::market_data::words::{indian, ist_time};
+use crate::platform::config::TradingMode;
 use crate::platform::db;
 use crate::problem::Problem;
 
@@ -62,18 +66,20 @@ pub struct StrategyDefaults {
 /// One line of "What this run will do".
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PlanLine {
-    /// `quantity`, `expiry`, `at_start`, `margin`, `timed` or `prices`.
+    /// `orders` (live only), `quantity`, `expiry`, `at_start`, `margin`, `timed` or `prices`.
     pub key: &'static str,
     pub label: &'static str,
+    /// Said first, in the live colour: "Real orders at the broker for CLIENT-04." (brief ALG-9 B9).
+    pub lead: Option<String>,
     pub words: String,
     /// `ok`, `note` (not worked out yet), `warn` or `error`.
     pub tone: &'static str,
 }
 
-/// One line of "What it waits for".
+/// One line of "What it waits for" (paper), or of "What it needs to go live" (brief ALG-9 B2).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct WaitLine {
-    /// `market_data`, `login` or `paper_money`.
+    /// `market_data`, `login` or `paper_money`; for Live `live_switch`, `market_data`, `login` and `algo`.
     pub key: &'static str,
     pub done: bool,
     pub words: String,
@@ -100,6 +106,12 @@ struct Facts<'a> {
     /// `None` until paper money is set for the account.
     available: Option<Option<Decimal>>,
     lots: Option<u32>,
+    /// Brief ALG-9 B1: Mode Live is chosen.
+    live: bool,
+    live_switch_on: bool,
+    /// The chosen account's algo ID (D1) and today's login time.
+    algo: Option<AlgoChoice>,
+    logged_in_at: Option<Timestamp>,
 }
 
 /// Works the panel out (brief ALG-8 screens): reads only.
@@ -114,7 +126,7 @@ pub async fn work_out(pool: &PgPool, markets: &Markets, runs: &Published, form: 
     if prices.tone == "error" {
         cannot_start.push(prices.words.clone());
     }
-    let will_do = vec![
+    let mut will_do = vec![
         quantity_line(facts.lots, size, facts.listed.is_some()),
         expiry_line(&facts, expiry),
         at_start_line(&facts, markets),
@@ -122,7 +134,10 @@ pub async fn work_out(pool: &PgPool, markets: &Markets, runs: &Published, form: 
         timed_line(&facts, markets, expiry, direction),
         prices,
     ];
-    let waits = wait_lines(&facts);
+    if facts.live {
+        will_do.insert(0, orders_line(&facts));
+    }
+    let waits = if facts.live { live_wait_lines(&facts) } else { wait_lines(&facts) };
     let waits_title = waits_title(&facts, &waits);
     Ok(RunPlan {
         suggested_label: suggested_label(&facts, runs),
@@ -178,6 +193,8 @@ async fn read_facts<'a>(
     let account_id = account.as_ref().map(|account| account.account_id);
     let logged_in = account_id.is_some_and(|id| markets.accounts.watch().borrow().sessions.contains_key(&id));
     let ledger = runs.ledgers.iter().find(|ledger| Some(ledger.account_id) == account_id);
+    let algo = account.as_ref().map(|account| account.algo.clone());
+    let logged_in_at = account.as_ref().and_then(|account| account.logged_in_at);
     Ok(Facts {
         form,
         moment,
@@ -193,6 +210,10 @@ async fn read_facts<'a>(
         logged_in,
         available: ledger.and_then(|ledger| ledger.period.as_ref().map(|_| ledger.available)),
         lots: parse_lots(&form.lots).ok(),
+        live: TradingMode::parse(&form.mode) == Some(TradingMode::Live),
+        live_switch_on: runs.live_switch.on,
+        algo,
+        logged_in_at,
     })
 }
 
@@ -244,17 +265,63 @@ fn cannot_start(facts: &Facts<'_>, markets: &Markets) -> Vec<String> {
         Some(name) if facts.account_unlinked => {
             reasons.push(format!("{name} is unlinked: link it again on Client account."))
         }
+        Some(_) if facts.live => {}
         Some(name) if facts.available.is_none() => {
             reasons.push(format!("No paper money for {name}: set it on Paper trading."))
         }
         Some(_) => {}
     }
+    if facts.live {
+        live_cannot_start(facts, &mut reasons);
+    }
     reasons
+}
+
+/// Brief ALG-9 B1 to B3 (PICK 95): a live run starts only when all of these pass; it never starts and waits.
+fn live_cannot_start(facts: &Facts<'_>, reasons: &mut Vec<String>) {
+    if !facts.live_switch_on {
+        reasons.push(words::LIVE_SWITCH_OFF.to_owned());
+    }
+    if !facts.market_ready {
+        reasons.push(words::LIVE_NEEDS_MARKET_DATA.to_owned());
+    }
+    if facts.lots.is_some_and(|lots| lots != 1) {
+        reasons.push(words::LIVE_STARTS_WITH_ONE_LOT.to_owned());
+    }
+    if let Some(name) = facts.account_name.as_deref().filter(|_| !facts.account_unlinked) {
+        if !facts.logged_in {
+            reasons.push(words::live_needs_login(name));
+        }
+        if !facts.algo.as_ref().is_some_and(AlgoChoice::is_ready) {
+            reasons.push(words::live_needs_algo(name));
+        }
+    }
+    if form_live_orders(facts.form).is_none() {
+        reasons.push("Correct the Live orders fields.".to_owned());
+    }
+}
+
+/// Brief ALG-9 B9 (Q-22): "Real orders at the broker for CLIENT-04." and how they go.
+fn orders_line(facts: &Facts<'_>) -> PlanLine {
+    let name = facts.account_name.as_deref().unwrap_or("the client account");
+    let lead = Some(format!("Real orders at the broker for {name}."));
+    match form_live_orders(facts.form) {
+        Some(orders) => {
+            PlanLine { key: "orders", label: "Orders", lead, words: words::live_orders_words(&orders), tone: "ok" }
+        }
+        None => PlanLine {
+            key: "orders",
+            label: "Orders",
+            lead,
+            words: "worked out once the Live orders fields are right".to_owned(),
+            tone: "note",
+        },
+    }
 }
 
 /// "10 lots = 650 units: one order per leg (freeze quantity 1,800 units, 27 lots)" (rules A4, C1).
 fn quantity_line(lots: Option<u32>, size: Option<ContractSize>, listed: bool) -> PlanLine {
-    let line = |words: String, tone| PlanLine { key: "quantity", label: "Quantity", words, tone };
+    let line = |words: String, tone| PlanLine { key: "quantity", label: "Quantity", lead: None, words, tone };
     let Some(size) = size else {
         let words = if listed {
             "today’s list gives no lot size for it"
@@ -292,7 +359,7 @@ fn quantity_line(lots: Option<u32>, size: Option<ContractSize>, listed: bool) ->
 
 /// "22 Dec: today is the 15 Dec expiry, so a new trade uses the next one" (rule C2).
 fn expiry_line(facts: &Facts<'_>, expiry: Option<ExpiryChoice>) -> PlanLine {
-    let line = |words: String, tone| PlanLine { key: "expiry", label: "Expiry", words, tone };
+    let line = |words: String, tone| PlanLine { key: "expiry", label: "Expiry", lead: None, words, tone };
     let Some(listed) = &facts.listed else {
         return line("worked out once today’s instrument list is in use".to_owned(), "note");
     };
@@ -319,7 +386,7 @@ fn expiry_line(facts: &Facts<'_>, expiry: Option<ExpiryChoice>) -> PlanLine {
 
 /// What the run does with the strategy's side when it starts (rules A6, A12; PICK 8).
 fn at_start_line(facts: &Facts<'_>, markets: &Markets) -> PlanLine {
-    let line = |words: String, tone| PlanLine { key: "at_start", label: "At start", words, tone };
+    let line = |words: String, tone| PlanLine { key: "at_start", label: "At start", lead: None, words, tone };
     let Some(strategy) = facts.strategy.as_ref().filter(|strategy| strategy.alert_row_id.is_some()) else {
         return line("worked out once a strategy with an alert row is chosen".to_owned(), "note");
     };
@@ -372,10 +439,13 @@ fn next_message_at(moment: &MarketMoment, candle: CandleLength) -> Option<Timest
 
 /// "₹11,31,200.00 a trade needs now (broker's calculator) · ₹61,74,871.50 available" (rules C6, E7).
 async fn margin_line(facts: &Facts<'_>, markets: &Markets, direction: Option<Direction>) -> PlanLine {
-    let line = |words: String, tone| PlanLine { key: "margin", label: "Margin", words, tone };
+    let line = |words: String, tone| PlanLine { key: "margin", label: "Margin", lead: None, words, tone };
     let (Some(account_id), Some(name)) = (facts.account_id, &facts.account_name) else {
         return line("worked out once a client account is chosen".to_owned(), "note");
     };
+    if facts.live {
+        return live_margin_line(facts, markets, direction, account_id).await;
+    }
     let Some(available) = facts.available else {
         return line(format!("no paper money set for {name}"), "error");
     };
@@ -404,6 +474,7 @@ async fn margin_line(facts: &Facts<'_>, markets: &Markets, direction: Option<Dir
         account_id,
         lots,
         hedge_distance: Decimal::ZERO,
+        live: false,
     };
     match margin_now(markets, &request).await {
         MarginNow::Needs { required, .. } if available.is_some_and(|money| required > money) => line(
@@ -423,6 +494,59 @@ async fn margin_line(facts: &Facts<'_>, markets: &Markets, direction: Option<Dir
         MarginNow::Unknown(detail) => {
             line(format!("could not be worked out now: {detail} · {available_words}"), "warn")
         }
+    }
+}
+
+/// Brief ALG-9 C3: "₹1,13,120.00 a trade needs now (broker’s calculator) · ₹18,42,310.40 available at the broker".
+async fn live_margin_line(
+    facts: &Facts<'_>,
+    markets: &Markets,
+    direction: Option<Direction>,
+    account_id: Uuid,
+) -> PlanLine {
+    let line = |words: String, tone| PlanLine { key: "margin", label: "Margin", lead: None, words, tone };
+    let name = facts.account_name.as_deref().unwrap_or_default();
+    let (Some(instrument), Some(lots)) = (&facts.instrument, facts.lots) else {
+        return line("worked out once the instrument and quantity are set".to_owned(), "note");
+    };
+    if !facts.market_ready {
+        return line("worked out once Market Data is connected and today’s list is in use".to_owned(), "note");
+    }
+    if !facts.logged_in {
+        return line(format!("worked out once {name} is logged in"), "note");
+    }
+    let request = OpeningRequest {
+        kind: OpeningKind::Legs(direction.unwrap_or(Direction::Long)),
+        instrument: instrument.clone(),
+        account_id,
+        lots,
+        hedge_distance: Decimal::ZERO,
+        live: true,
+    };
+    match margin_now(markets, &request).await {
+        MarginNow::Needs { required, broker_available: Some(available), .. } if required > available => line(
+            format!(
+                "{} a trade needs now (broker’s calculator) · only {} available at the broker: an opening now would pause the run (margin short)",
+                rupees(required),
+                rupees(available)
+            ),
+            "warn",
+        ),
+        MarginNow::Needs { required, broker_available: Some(available), .. } => line(
+            format!(
+                "{} a trade needs now (broker’s calculator) · {} available at the broker",
+                rupees(required),
+                rupees(available)
+            ),
+            "ok",
+        ),
+        MarginNow::Needs { .. } => {
+            line("could not be worked out now: the broker gave no margin available".to_owned(), "warn")
+        }
+        MarginNow::NoStrike => {
+            line("no strike qualifies on this moment’s prices; worked out again shortly".to_owned(), "note")
+        }
+        MarginNow::Unknown(detail) => line(format!("could not be worked out now: {detail}"), "warn"),
     }
 }
 
@@ -464,7 +588,7 @@ fn timed_line(
     if let (Some(choice), Some(roll_at)) = (expiry, parse_minute(&facts.form.roll_at)) {
         parts.push(format!("{} {} roll", day_words(choice.expiry), minute(roll_at)));
     }
-    PlanLine { key: "timed", label: "Timed", words: parts.join(" · "), tone: "ok" }
+    PlanLine { key: "timed", label: "Timed", lead: None, words: parts.join(" · "), tone: "ok" }
 }
 
 /// Rule J2 (PICK 36): whether one more run fits the Market Data subscriptions at the busiest.
@@ -477,7 +601,7 @@ fn prices_line(markets: &Markets, runs: &Published) -> PlanLine {
         limit: published.status.subscriptions.limit,
         runs: u32::try_from(not_stopped).unwrap_or(u32::MAX),
     };
-    let line = |words: String, tone| PlanLine { key: "prices", label: "Prices", words, tone };
+    let line = |words: String, tone| PlanLine { key: "prices", label: "Prices", lead: None, words, tone };
     match (budget.check_new_run(), budget.limit) {
         (Err((needs, free)), _) => {
             line(format!("needs {needs} more Market Data subscriptions at the busiest; {free} are free"), "error")
@@ -515,7 +639,43 @@ fn wait_lines(facts: &Facts<'_>) -> Vec<WaitLine> {
     ]
 }
 
+/// Brief ALG-9 B2 (PICK 95): what a run needs to go live, each ticked when it passes.
+fn live_wait_lines(facts: &Facts<'_>) -> Vec<WaitLine> {
+    let name = facts.account_name.as_deref().unwrap_or("the client account");
+    let switch_words =
+        if facts.live_switch_on { "Live trading is on" } else { "Live trading is on (turn it on in the header)" };
+    let login_words = match facts.logged_in_at.filter(|_| facts.logged_in) {
+        Some(at) => format!("{name} logged in today at {}", ist_time(at)),
+        None => format!("{name} logged in today"),
+    };
+    let algo_words = match &facts.algo {
+        Some(AlgoChoice::Set { id, category: Some(category) }) => {
+            format!("Algo ID for {name}’s orders: {id} · category {category}")
+        }
+        Some(AlgoChoice::Set { id, category: None }) => format!("Algo ID for {name}’s orders: {id}"),
+        Some(AlgoChoice::NotNeeded) => format!("Algo ID for {name}’s orders: not needed (your broker’s word)"),
+        Some(AlgoChoice::NotSet) | None => format!("Algo ID for {name}’s orders: not set"),
+    };
+    vec![
+        WaitLine { key: "live_switch", done: facts.live_switch_on, words: switch_words.to_owned() },
+        WaitLine {
+            key: "market_data",
+            done: facts.market_ready,
+            words: "Market Data connected, today’s list in use".to_owned(),
+        },
+        WaitLine { key: "login", done: facts.logged_in, words: login_words },
+        WaitLine { key: "algo", done: facts.algo.as_ref().is_some_and(AlgoChoice::is_ready), words: algo_words },
+    ]
+}
+
 fn waits_title(facts: &Facts<'_>, waits: &[WaitLine]) -> String {
+    if facts.live {
+        return match waits.iter().filter(|wait| !wait.done).count() {
+            0 => "Nothing missing: it can start now".to_owned(),
+            1 => "It cannot start live: 1 thing missing".to_owned(),
+            missing => format!("It cannot start live: {missing} things missing"),
+        };
+    }
     if facts.account_name.is_some() && facts.available.is_none() {
         return "It cannot start without paper money".to_owned();
     }

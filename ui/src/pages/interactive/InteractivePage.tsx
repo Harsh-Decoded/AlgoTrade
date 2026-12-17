@@ -3,6 +3,8 @@
 // "Check margin" reads the margin now; "Log in" and "Log in again" open the broker's page (each login needs the
 // password and TOTP); "Log out" asks first. While the page is open the engine reads the margin every 15 s and the
 // order book and positions every 10 s (rules C2 and C3); nothing here can place, change or cancel an order (rule E1).
+// Brief ALG-9: the Position match card shows the account's last match of its live runs with these positions (E6), and
+// the order book and positions name the live run behind each row (E4).
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { EllipsisVerticalIcon, LogInIcon, LogOutIcon, WalletIcon } from 'lucide-react'
@@ -13,13 +15,15 @@ import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { interactiveBanner } from '@/components/app/brokerWords'
 import { PageHeader } from '@/components/app/data'
+import { positionMatchWords } from '@/components/app/matchWords'
 import { ErrorState } from '@/components/app/states'
 import { useToday } from '@/hooks/use-today'
 import { accountDialog, failed, logIn } from '@/lib/accountDialog'
 import { useAccounts, usePickedAccount } from '@/lib/engine/accounts'
 import { engine } from '@/lib/engine/api'
 import { brokerViewKey, useAccountLog, useBrokerView } from '@/lib/engine/broker'
-import type { AccountView, AccountsStatus, BrokerView, SessionLogRow } from '@/lib/engine/types'
+import { useRuns } from '@/lib/engine/runs'
+import type { AccountView, AccountsStatus, BrokerView, RunsPublished, SessionLogRow } from '@/lib/engine/types'
 import { workspace } from '@/workspace/controller'
 import { routeOf } from '@/workspace/pages'
 import { MarginCard, MatchCard, NoAccountCard, OrdersCard, PageBanner, PositionsCard, SessionCard, SessionLogCard } from './cards'
@@ -31,6 +35,8 @@ export type InteractiveActions = {
   logOut: (a: AccountView) => void
   /** "Open Client accounts" before any account exists */
   openAccounts?: () => void
+  /** "Running strategies" on a live run that differs from the broker */
+  openRun: (runId: string) => void
   retryView: () => void
   retryLog: () => void
 }
@@ -44,6 +50,8 @@ export type InteractiveViewProps = {
   viewError: unknown
   log?: SessionLogRow[]
   logError: unknown
+  /** the runs as last published: their live runs on the account and its last match with the broker (ALG-9 E4, E6) */
+  runs?: Pick<RunsPublished, 'runs' | 'broker_matches' | 'market_open'>
   /** the IST day, "2026-12-15" */
   today: string
   /** a "Check margin" or "Try now" read is under way */
@@ -91,9 +99,12 @@ function Actions({ account, loginUnderWay, checking, actions }: { account: Accou
 }
 
 /** The page without its data sources, so every state can be drawn from plain values (tests). */
-export function InteractiveView({ status, statusError, account, view, viewError, log, logError, today, checking, tryingNow, actions, onRetryStatus }: InteractiveViewProps) {
+export function InteractiveView({ status, statusError, account, view, viewError, log, logError, runs, today, checking, tryingNow, actions, onRetryStatus }: InteractiveViewProps) {
   const loginUnderWay = !!status?.login
   const banner = status && account ? interactiveBanner(account, view, status.light) : null
+  const match = account && runs ? positionMatchWords(account, runs, view?.positions?.rows ?? null, today) : null
+  const accountMatch = account ? runs?.broker_matches.find((m) => m.account_id === account.account_id) : undefined
+  const cards = runs?.runs ?? []
   return (
     <div className="mx-auto flex w-full max-w-[1280px] flex-col gap-4 p-4">
       <PageHeader
@@ -101,8 +112,8 @@ export function InteractiveView({ status, statusError, account, view, viewError,
         description={
           account ? (
             <>
-              The broker session, margin, orders and positions of <b className="font-semibold text-foreground">{account.name}</b>, the account picked in the header. Read-only:
-              orders come only from strategy runs.
+              The broker session, margin, orders and positions of <b className="font-semibold text-foreground">{account.name}</b>, the account picked in the header. Orders
+              come only from strategy runs: live runs place theirs here.
             </>
           ) : (
             'The broker session, margin, orders and positions of the client account picked in the header.'
@@ -128,10 +139,10 @@ export function InteractiveView({ status, statusError, account, view, viewError,
           <div className="grid items-stretch gap-4 lg:grid-cols-3">
             <SessionCard account={account} view={view} today={today} keyStore={status.key_store.kind} />
             <MarginCard account={account} view={view} today={today} />
-            <MatchCard />
+            <MatchCard account={account} words={match} onOpenRun={actions.openRun} />
           </div>
-          <OrdersCard account={account} view={view} viewError={viewError} onRetry={actions.retryView} />
-          <PositionsCard account={account} view={view} />
+          <OrdersCard account={account} view={view} viewError={viewError} runs={cards} onRetry={actions.retryView} />
+          <PositionsCard account={account} view={view} match={accountMatch} runs={cards} />
           <SessionLogCard account={account} rows={log} error={logError} onRetry={actions.retryLog} today={today} />
         </>
       )}
@@ -146,6 +157,7 @@ export function InteractivePage() {
   const accountId = account?.account_id ?? null
   const view = useBrokerView(accountId)
   const log = useAccountLog(accountId)
+  const runs = useRuns()
   const today = useToday()
   const [checking, setChecking] = useState(false)
   const [tryingNow, setTryingNow] = useState(false)
@@ -173,6 +185,7 @@ export function InteractivePage() {
       viewError={view.error}
       log={log.data}
       logError={log.error}
+      runs={runs.data}
       today={today}
       checking={checking}
       tryingNow={tryingNow}
@@ -183,6 +196,7 @@ export function InteractivePage() {
         logIn: (a) => void logIn(qc, a),
         logOut: accountDialog.logOut,
         openAccounts: accounts ? () => workspace.open('/accounts') : undefined,
+        openRun: (runId) => workspace.openLink(`/running?run=${runId}`),
         retryView: () => void view.refetch(),
         retryLog: () => void log.refetch(),
       }}

@@ -1,18 +1,22 @@
-//! Strategy runs on paper (brief ALG-8 part 8a; decision 0031): one strategy on one instrument for one client account,
-//! following its strategy's messages with paper orders that fill at the best bid or ask (Q-16), with the timed actions
-//! (the 09:15 match of a kept message, the 09:16 hedge sale, the roll, the 15:15 hedge buy), the missing-signal watch,
-//! max loss, the minute match with the paper ledger, and the owner's actions: Pause signals, Modify, Stop & square
-//! off, Check positions, Stop new orders and Square off everything.
+//! Strategy runs (brief ALG-8 part 8a, decision 0031; brief ALG-9 part 9a, decision 0037): one strategy on one
+//! instrument for one client account, following its strategy's messages with paper orders that fill at the best bid
+//! or ask (Q-16), or, for a run the owner made Live, real orders at the broker on its account's session, with the timed
+//! actions (the 09:15 match of a kept message, the 09:16 hedge sale, the roll, the 15:15 hedge buy), the missing-signal
+//! watch, max loss, the minute match with the paper ledger and with the broker's positions, and the owner's actions:
+//! Pause signals, Modify, Stop & square off, Check positions, Stop new orders, Square off everything and the Live
+//! switch.
 //!
 //! One service task owns every run (standard 5.24): messages, timer ticks, finished preparations, finished steps and
 //! the owner's actions are handled one at a time, in the order they arrive (brief ALG-8 edge cases: "each run handles
-//! its events one at a time"). The rules themselves are the domain's ([`domain::run::Run`]); this module prepares
-//! openings (strike, expiry, the broker's margin calculator), sends the paper orders, keeps the paper ledger and saves
-//! everything. Nothing here can reach the broker's order calls (rule H1).
+//! its events one at a time"). The rules themselves are the domain's ([`domain::run::Run`]), which know no paper or
+//! live; this module prepares openings (strike, expiry, the broker's margin calculator), sends each step's orders
+//! through the route of the run's mode ([`executor::Route`]: the paper ledger, or [`live`] for the broker), keeps the
+//! ledger of every run's fills and saves everything. Only a Live run's orders reach the broker's order calls.
 
 pub mod executor;
 pub mod fills;
 pub mod ledger;
+pub mod live;
 pub mod opening;
 pub mod plan;
 pub mod record;
@@ -23,6 +27,7 @@ pub mod trades;
 pub mod view;
 pub mod words;
 
+mod broker;
 mod cards;
 mod owner;
 mod timers;
@@ -39,6 +44,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
+pub use broker::{BrokerCheck, BrokerMatchView, BrokerShare, ContractMatch};
 pub use cards::{
     LastMatch, LedgerCard, LightView, MoneyView, PositionLine, Published, RunCard, ScheduledAction, SignalView,
     SwitchView,
@@ -109,21 +115,91 @@ pub struct Runs {
 /// What the decision worker, the screens and the tray ask the service to do.
 #[derive(Debug)]
 pub(crate) enum Command {
-    Message { message: MessageFacts, reply: oneshot::Sender<Vec<RunDecision>> },
-    NewRun { form: RunForm, trace_id: Uuid, reply: oneshot::Sender<Result<Uuid, Problem>> },
-    Modify { run_id: Uuid, form: RunForm, trace_id: Uuid, reply: Reply },
-    Pause { run_id: Uuid, trace_id: Uuid, reply: Reply },
-    Resume { run_id: Uuid, trace_id: Uuid, reply: Reply },
-    StopRun { run_id: Uuid, trace_id: Uuid, reply: Reply },
-    CheckPositions { run_id: Uuid, reply: oneshot::Sender<Result<PositionsCheck, Problem>> },
-    TakePosition { run_id: Uuid, trace_id: Uuid, reply: Reply },
-    SquareOffLeftovers { run_id: Uuid, trace_id: Uuid, reply: Reply },
-    StopNewOrders { hedge_buys_run: bool, rolls_run: bool, trace_id: Uuid, reply: Reply },
-    AllowNewOrders { trace_id: Uuid, reply: Reply },
-    SquareOffEverything { trace_id: Uuid, reply: Reply },
-    SetPaperMoney { account_id: Uuid, money: String, trace_id: Uuid, reply: Reply },
-    NewPeriod { account_id: Uuid, money: String, trace_id: Uuid, reply: Reply },
-    Stop { reply: oneshot::Sender<()> },
+    Message {
+        message: MessageFacts,
+        reply: oneshot::Sender<Vec<RunDecision>>,
+    },
+    NewRun {
+        form: RunForm,
+        trace_id: Uuid,
+        reply: oneshot::Sender<Result<Uuid, Problem>>,
+    },
+    Modify {
+        run_id: Uuid,
+        form: RunForm,
+        trace_id: Uuid,
+        reply: Reply,
+    },
+    Pause {
+        run_id: Uuid,
+        trace_id: Uuid,
+        reply: Reply,
+    },
+    Resume {
+        run_id: Uuid,
+        trace_id: Uuid,
+        reply: Reply,
+    },
+    StopRun {
+        run_id: Uuid,
+        trace_id: Uuid,
+        reply: Reply,
+    },
+    CheckPositions {
+        run_id: Uuid,
+        broker: Option<broker::BrokerView>,
+        reply: oneshot::Sender<Result<PositionsCheck, Problem>>,
+    },
+    TakePosition {
+        run_id: Uuid,
+        broker: Option<broker::BrokerView>,
+        trace_id: Uuid,
+        reply: Reply,
+    },
+    SquareOffLeftovers {
+        run_id: Uuid,
+        broker: Option<broker::BrokerView>,
+        trace_id: Uuid,
+        reply: Reply,
+    },
+    StopNewOrders {
+        hedge_buys_run: bool,
+        rolls_run: bool,
+        trace_id: Uuid,
+        reply: Reply,
+    },
+    AllowNewOrders {
+        trace_id: Uuid,
+        reply: Reply,
+    },
+    SquareOffEverything {
+        trace_id: Uuid,
+        reply: Reply,
+    },
+    SetPaperMoney {
+        account_id: Uuid,
+        money: String,
+        trace_id: Uuid,
+        reply: Reply,
+    },
+    NewPeriod {
+        account_id: Uuid,
+        money: String,
+        trace_id: Uuid,
+        reply: Reply,
+    },
+    TurnOnLive {
+        typed: String,
+        trace_id: Uuid,
+        reply: Reply,
+    },
+    TurnOffLive {
+        trace_id: Uuid,
+        reply: Reply,
+    },
+    Stop {
+        reply: oneshot::Sender<()>,
+    },
 }
 
 pub(crate) type Reply = oneshot::Sender<Result<(), Problem>>;
@@ -198,22 +274,76 @@ impl Runs {
         self.ask(|trace_id, reply| Command::StopRun { run_id, trace_id, reply }).await
     }
 
-    /// "Check positions" (rule F4): what the paper ledger holds for the run, and whether it can be taken as the record.
+    /// "Check positions" (rule F4): what the paper ledger holds for the run, and whether it can be taken as the record;
+    /// for a live run, beside what the broker holds for it, read first (brief ALG-9 E5).
     pub async fn check_positions(&self, run_id: Uuid) -> Result<PositionsCheck, Problem> {
         let trace_id = Uuid::new_v4();
+        let broker = self.broker_view(run_id, trace_id).await?;
         let (reply, answer) = oneshot::channel();
-        self.send(Command::CheckPositions { run_id, reply }, trace_id).await?;
+        self.send(Command::CheckPositions { run_id, broker, reply }, trace_id).await?;
         wait(answer, trace_id).await
     }
 
-    /// Check positions: "Take it as the run's record" (rule F4).
+    /// Check positions: "Take it as the run's record" (rule F4; a live run takes the broker's, E5).
     pub async fn take_position(&self, run_id: Uuid) -> Result<(), Problem> {
-        self.ask(|trace_id, reply| Command::TakePosition { run_id, trace_id, reply }).await
+        let trace_id = Uuid::new_v4();
+        let broker = self.broker_view(run_id, trace_id).await?;
+        let (reply, answer) = oneshot::channel();
+        self.send(Command::TakePosition { run_id, broker, trace_id, reply }, trace_id).await?;
+        wait(answer, trace_id).await
     }
 
-    /// Check positions: "Square off what the ledger holds" (rule F4).
+    /// Check positions: "Square off what the ledger holds" (rule F4; a live run what the broker holds for it, E5).
     pub async fn square_off_leftovers(&self, run_id: Uuid) -> Result<(), Problem> {
-        self.ask(|trace_id, reply| Command::SquareOffLeftovers { run_id, trace_id, reply }).await
+        let trace_id = Uuid::new_v4();
+        let broker = self.broker_view(run_id, trace_id).await?;
+        let (reply, answer) = oneshot::channel();
+        self.send(Command::SquareOffLeftovers { run_id, broker, trace_id, reply }, trace_id).await?;
+        wait(answer, trace_id).await
+    }
+
+    /// "Turn on live trading" (brief ALG-9 A1): only with LIVE typed.
+    pub async fn turn_on_live(&self, typed: String) -> Result<(), Problem> {
+        self.ask(|trace_id, reply| Command::TurnOnLive { typed, trace_id, reply }).await
+    }
+
+    /// "Turn off live trading" (A3): refused while a run is Live.
+    pub async fn turn_off_live(&self) -> Result<(), Problem> {
+        self.ask(|trace_id, reply| Command::TurnOffLive { trace_id, reply }).await
+    }
+
+    /// E5: a live run's client account positions at the broker, read before Check positions or its actions (at most
+    /// once a second, the client's pacing); `None` for a paper run, or a run the service does not know (it answers).
+    async fn broker_view(&self, run_id: Uuid, trace_id: Uuid) -> Result<Option<broker::BrokerView>, Problem> {
+        let Some(card) = self.published().runs.into_iter().find(|card| card.run_id == run_id) else {
+            return Ok(None);
+        };
+        if card.mode != TradingMode::Live.as_str() {
+            return Ok(None);
+        }
+        let access = self.markets.accounts.watch().borrow().sessions.get(&card.account_id).cloned();
+        let Some(access) = access else {
+            return Err(Problem::new(
+                409,
+                "runs.broker_not_logged_in",
+                format!("Log {} in first: Check positions reads its positions at the broker.", card.account_name),
+                trace_id,
+            ));
+        };
+        let read_at = self.markets.clock.now();
+        let (positions, skipped) = access.client.positions(&access.api).await.map_err(|error| {
+            tracing::warn!(event = "match.broker.not_read", mode = "live", run_id = %run_id, error = %error, trace_id = %trace_id.simple(), "The broker's positions could not be read for Check positions");
+            Problem::new(
+                503,
+                "runs.broker_unreadable",
+                format!("{}’s positions could not be read at the broker ({error}). Try again in a moment.", card.account_name),
+                trace_id,
+            )
+        })?;
+        if skipped > 0 {
+            tracing::warn!(event = "match.broker.rows_skipped", mode = "live", run_id = %run_id, skipped, "Some of the broker's position rows could not be read");
+        }
+        Ok(Some(broker::BrokerView { read_at, positions }))
     }
 
     /// "Stop new orders" (rule F5), with the owner's choice for the hedge buys and the rolls.
@@ -258,7 +388,10 @@ impl Runs {
         let card =
             self.published().runs.into_iter().find(|card| card.run_id == run_id).ok_or_else(|| not_found(run_id))?;
         let events = store::read_events(&self.pool, run_id, EVENT_LINES).await.map_err(|e| unreadable(&e))?;
-        Ok(view::detail(card, &events))
+        // Brief ALG-9 G1: its live orders (also from before a Modify to Paper), each with the broker's order number,
+        // among its events.
+        let orders = store::read_live_order_lines(&self.pool, run_id, EVENT_LINES).await.map_err(|e| unreadable(&e))?;
+        Ok(view::detail(card, &events, &orders, EVENT_LINES))
     }
 
     /// Stops the service (standard 9.8): no new work; steps under way get a few seconds to finish; every record is

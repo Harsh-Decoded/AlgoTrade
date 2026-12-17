@@ -1,6 +1,6 @@
 // Made-up strategy runs for the screen tests (the approved previews' sample story: Tue 15 Dec 2026, a NIFTY expiry
 // day). No real client, account or price.
-import type { EventView, LedgerCard, PositionLine, RunCard, RunsPublished } from '@/lib/engine/types'
+import type { EventView, LedgerCard, LiveOrdersView, PositionLine, RunCard, RunsPublished } from '@/lib/engine/types'
 
 export const TODAY = '2026-12-15'
 /** Tue 15 Dec 2026 11:24:31 IST. */
@@ -24,6 +24,7 @@ export const leg = (over: Partial<PositionLine> = {}): PositionLine => ({
   trade: 4,
   waiting: false,
   missing: false,
+  broker_units: null,
   ...over,
 })
 
@@ -33,6 +34,8 @@ export const runCard = (over: Partial<RunCard> = {}): RunCard => ({
   run_number: 1,
   label: 'NIFTY ADC TF #1',
   mode: 'paper',
+  live_orders: null,
+  broker_match: null,
   strategy_id: '0193f5a2-0000-7000-8000-0000000000a1',
   strategy_name: 'ADC TF',
   candle_minutes: 1,
@@ -54,6 +57,7 @@ export const runCard = (over: Partial<RunCard> = {}): RunCard => ({
     hedge_buy_at: '15:15',
     hedge_sell_at: '09:16',
     roll_at: '13:30',
+    live_orders: LIMIT_ORDERS,
   },
   started_at: '2026-12-07T04:28:00Z',
   stopped_at: null,
@@ -112,6 +116,41 @@ export const runCard = (over: Partial<RunCard> = {}): RunCard => ({
   ...over,
 })
 
+/** The live orders' defaults (brief ALG-9 PICK 115): Limit, 1% room, retried after 10 s once at the best price. */
+export const LIMIT_ORDERS: LiveOrdersView = {
+  order_type: 'limit',
+  limit_room_percent: '1.0',
+  retry_after_secs: 10,
+  retries_at_best: 1,
+  words: 'Limit 1% · not filled in 10 s: 1 try at the new best price, then market',
+}
+
+/** NIFTY ADC TF #2: live since 09:58 with 1 lot, holding Long at the broker, matched at 11:24:00 (brief ALG-9). */
+export const liveCard = (over: Partial<RunCard> = {}): RunCard => {
+  const base = runCard()
+  return runCard({
+    run_id: '0193f5a2-0000-7000-8000-000000000003',
+    run_number: 3,
+    label: 'NIFTY ADC TF #2',
+    mode: 'live',
+    live_orders: LIMIT_ORDERS,
+    broker_match: { outcome: 'matched', at: '2026-12-15T05:54:00Z', words: 'Matches the broker' },
+    lots: 1,
+    units: 65,
+    started_at: '2026-12-15T04:28:00Z',
+    settings: { ...base.settings, max_loss: '25000' },
+    money: { ...base.money, since_start: '932.75', booked: '0', open: '932.75', trade: '932.75', trade_number: 1, today: '932.75', max_loss: '25000', max_loss_used: '0', max_loss_percent: 0 },
+    positions: [
+      leg({ contract: 'NIFTY 22 Dec 24300 CE', instrument_id: 35021, expiry: '2026-12-22', strike: '24300', lots: 1, units: 65, average_price: '164.90', last_price: '172.05', pnl: '464.75', trade: 1, broker_units: 65 }),
+      leg({ kind: 'put_leg', contract: 'NIFTY 22 Dec 24300 PE', instrument_id: 35022, expiry: '2026-12-22', strike: '24300', option: 'PE', side: 'sold', lots: 1, units: 65, average_price: '148.20', last_price: '141.00', pnl: '468.00', trade: 1, broker_units: -65 }),
+    ],
+    positions_open: '932.75',
+    margin_blocked: '113120.00',
+    schedule: [],
+    ...over,
+  })
+}
+
 export const ledgerCard = (over: Partial<LedgerCard> = {}): LedgerCard => ({
   account_id: '0193f5a2-0000-7000-8000-0000000000c4',
   account_name: 'CLIENT-04',
@@ -138,6 +177,8 @@ export const published = (over: Partial<RunsPublished> = {}): RunsPublished => {
     schedule: card.schedule,
     market_open: true,
     last_match: { at: '2026-12-15T05:54:00Z', kind: 'minute', matched: [card.run_id], not_matched: [] },
+    live_switch: { on: false, since: null },
+    broker_matches: [],
     ...over,
   }
 }

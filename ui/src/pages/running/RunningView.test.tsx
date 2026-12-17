@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { brand } from '@/lib/brand'
 import type { RunPlan } from '@/lib/engine/types'
 import type { SetupStep } from '@/components/app/setupWords'
-import { NOW, TODAY, eventLine, leg, published, runCard } from '@/test/runs'
+import { NOW, TODAY, eventLine, leg, liveCard, published, runCard } from '@/test/runs'
 import type { RunActions } from './detail'
 import { modifySteps } from './ModifyDialog'
 import { RunningScreen, pickedRun, type RunningScreenProps } from './RunningPage'
@@ -245,14 +245,74 @@ describe('Running strategies', () => {
   })
 })
 
+describe('Running strategies: a live run (brief ALG-9 G1)', () => {
+  const liveEvents = [
+    eventLine({
+      at: '2026-12-15T04:29:02Z',
+      decision_id: 5101,
+      event: 'live.order',
+      reason: 'filled',
+      tone: 'ok',
+      words: 'Sell PE 24300 22 Dec',
+      detail: '1 lot, limit 146.75 (best bid 148.25) · broker order 2190766871 · filled at 148.20, trade 7104',
+    }),
+    eventLine({
+      at: '2026-12-15T04:29:01Z',
+      decision_id: 5101,
+      event: 'live.order',
+      reason: 'filled',
+      tone: 'ok',
+      words: 'Buy CE 24300 22 Dec',
+      detail: '1 lot, limit 166.55 (best ask 164.90) · broker order 2190766863 · filled at 164.90, trade 7103',
+    }),
+  ]
+
+  it('says LIVE and at the broker, with its orders’ way, the match with the broker, what the broker holds and its orders in the event log', () => {
+    const card = liveCard()
+    const { text } = draw({ published: published({ runs: [card, runCard()], live_switch: { on: true, since: '2026-12-15T04:20:00Z' } }), events: liveEvents })
+    expect(text).toContain('Strategy runs NIFTY ADC TF #2 1 lot LIVE Long')
+    expect(text).toContain('NIFTY ADC TF #1 77 lots PAPER Long')
+    expect(text).toContain('at the broker')
+    expect(text).toContain('Broker match Matches the broker · 11:24:00')
+    expect(text).toContain('checked every minute in market hours against CLIENT-04’s positions')
+    expect(text).toContain('Live orders Limit 1% · not filled in 10 s: 1 try at the new best price, then market')
+    expect(text).toContain('At the broker')
+    expect(text).toContain('Messages, orders at the broker, fills, hedges, matches and alerts, newest first.')
+    expect(text).toContain('Sell PE 24300 22 Dec 1 lot, limit 146.75 (best bid 148.25) · broker order 2190766871 · filled at 148.20, trade 7104')
+  })
+
+  it('a difference with the broker: needs attention, nothing new opens, Check positions shows both sides (Q-23)', () => {
+    const card = liveCard({
+      state: 'needs_attention',
+      state_words: 'Needs attention',
+      attention: { code: 'broker_differs', words: 'the run’s record and the broker differ' },
+      broker_match: { outcome: 'differs', at: '2026-12-15T05:55:02Z', words: 'NIFTY 22 Dec 24300 PE: the runs hold -65, the broker 0' },
+      schedule: [],
+    })
+    const { html, text } = draw({ published: published({ runs: [card] }), events: liveEvents })
+    expect(html).toContain('role="alert"')
+    expect(text).toContain('Needs attention: the run’s record and the broker differ')
+    expect(text).toContain('NIFTY 22 Dec 24300 PE: the runs hold −65, the broker 0 at 11:25:02. Nothing new opens on this run and its timers wait; what it holds is kept as it is.')
+    expect(text).toContain('Broker match Differs from the broker · 11:25:02')
+    expect(text).toContain('Check positions')
+  })
+
+  it('waits for the match with the broker after the login before it sends anything', () => {
+    const card = liveCard({ waiting: { code: 'waiting_for_broker_match', words: 'Waiting for the match with the broker’s positions (CLIENT-04)' }, positions: [], broker_match: null })
+    const { text } = draw({ published: published({ runs: [card] }), events: [] })
+    expect(text).toContain('Waiting for the match with the broker’s positions (CLIENT-04)')
+    expect(text).toContain('This live run sends no order until CLIENT-04’s positions at the broker are read and matched with what it holds')
+  })
+})
+
 describe('Modify’s steps (rule F2)', () => {
   const plan = (over: Partial<RunPlan> = {}): RunPlan => ({
     suggested_label: null,
     lot_size: 65,
     strategy: null,
     will_do: [
-      { key: 'expiry', label: 'Expiry', words: '22 Dec (weekly)', tone: 'ok' },
-      { key: 'at_start', label: 'At start', words: 'ADC TF holds Long: it enters Long at once', tone: 'ok' },
+      { key: 'expiry', label: 'Expiry', lead: null, words: '22 Dec (weekly)', tone: 'ok' },
+      { key: 'at_start', label: 'At start', lead: null, words: 'ADC TF holds Long: it enters Long at once', tone: 'ok' },
     ],
     waits_title: 'Nothing',
     waits: [],

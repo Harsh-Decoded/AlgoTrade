@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { AccountView, Light } from '@/lib/engine/types'
 import {
   accountBanner,
+  algoWords,
   cancelledWords,
   historyBadge,
   loginBadge,
@@ -32,6 +33,7 @@ function account(state: AccountView['state'], extra: Partial<AccountView> = {}):
     segments: [],
     cannot_trade: [],
     check_failed: null,
+    algo: { choice: 'not_set' },
     created_at: '2026-12-14T10:49:24Z',
     unlinked_at: null,
     ...extra,
@@ -165,5 +167,15 @@ describe('the account history and the session log', () => {
     expect(line('broker_session.margin_read', 'last read of the day: ₹6,12,430.25 available')).toEqual({
       text: 'CLIENT-04 margin, last read of the day: ₹6,12,430.25 available',
     })
+  })
+})
+
+describe('live trading details (brief ALG-9 D1)', () => {
+  it('says what an account’s live orders carry for the broker’s algo ID, and names the history entry', () => {
+    expect(algoWords({ choice: 'set', id: '21001', category: '211' })).toEqual({ words: 'algo ID 21001 · category 211, sent on every live order', set: true })
+    expect(algoWords({ choice: 'set', id: '21001', category: null })).toEqual({ words: 'algo ID 21001, sent on every live order', set: true })
+    expect(algoWords({ choice: 'not_needed' })).toEqual({ words: 'no algo ID: your broker needs none for these orders', set: true })
+    expect(algoWords({ choice: 'not_set' }).set).toBe(false)
+    expect(historyBadge('client_account.algo_changed')).toEqual({ tone: 'neutral', word: 'Live trading details set' })
   })
 })

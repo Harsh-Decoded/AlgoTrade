@@ -11,6 +11,7 @@ pub mod book;
 pub mod interactive;
 pub mod margin;
 pub mod master;
+pub mod orders;
 pub mod quotes;
 pub mod rest;
 pub mod socket;

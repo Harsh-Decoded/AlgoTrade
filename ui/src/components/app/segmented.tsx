@@ -1,6 +1,6 @@
 // Segmented control: a small button group that picks one of a few views. Used by the
-// Instruments list (exchange filter), the Market Data option window (picked instrument) and Add strategy (where the
-// rules run, with the later choice shown but disabled).
+// Instruments list (exchange filter), the Market Data option window (picked instrument), Add strategy (where the
+// rules run, with the later choice shown but disabled) and a run's Mode (Live pressed in the live colour).
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 
 const SEGMENTED =
@@ -14,7 +14,8 @@ export function Segmented<T extends string>({
 }: {
   label: string
   value: T
-  options: { value: T; label: string; disabled?: boolean; title?: string }[]
+  /** `className` styles one choice, such as Live in the live colour while pressed */
+  options: { value: T; label: string; disabled?: boolean; title?: string; className?: string }[]
   onChange: (v: T) => void
 }) {
   return (
@@ -26,7 +27,7 @@ export function Segmented<T extends string>({
       className={SEGMENTED}
     >
       {options.map((o) => (
-        <ToggleGroupItem key={o.value} value={o.value} disabled={o.disabled} title={o.title}>
+        <ToggleGroupItem key={o.value} value={o.value} disabled={o.disabled} title={o.title} className={o.className}>
           {o.label}
         </ToggleGroupItem>
       ))}

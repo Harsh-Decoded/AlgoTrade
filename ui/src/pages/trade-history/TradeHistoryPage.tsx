@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ModeBadge } from '@/components/app/badges'
+import { PaperOnlyNote, livePresent } from '@/components/app/paperOnly'
 import { chainHref } from '@/components/app/chainLink'
 import { PageHeader } from '@/components/app/data'
 import { DatabaseDown, LoadingCard, NEWEST_FIRST, NoAccount, dayOptions, firstDay, isBoolean, isRunId, isSortBy, useScreenPrefs, type Sorting } from '@/components/app/records'
@@ -93,17 +94,21 @@ export type TradeHistoryScreenProps = {
   onRetryRolls: () => void
   onRetryDetail: () => void
   onRunning: () => void
+  /** live trading is on or a run is live: the page says it shows paper only until part 9b (brief ALG-9 G4) */
+  paperOnly?: boolean
+  onInteractive?: () => void
 }
 
 /** The page without its data sources, so every state can be drawn from plain values (tests). */
 export function TradeHistoryScreen(props: TradeHistoryScreenProps) {
-  const { history, error, rolls, rollsError, accountName, tab, runId, range, marketClosed, dbDown, dbSince, onTab, onRun } = props
+  const { history, error, rolls, rollsError, accountName, tab, runId, range, marketClosed, dbDown, dbSince, onTab, onRun, paperOnly, onInteractive } = props
   const anyFinished = history?.results.some((r) => r.finished > 0) ?? false
   const rangeWords = range ? (range.isPeriod ? `This paper period, from ${fmtShortDate(range.from)}.` : `From ${fmtShortDate(range.from)} to ${fmtShortDate(range.to)}.`) : ''
   return (
     <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-4 p-4">
       {dbDown && history && <DatabaseDown since={dbSince} body="The last rows stay, dimmed." />}
       <PageHeader title="Trade history" description={`Finished trades of the paper runs on ${accountName}, and the roll log. P&L before charges. Times IST.`} actions={<ModeBadge mode="paper" />} />
+      {paperOnly && <PaperOnlyNote onInteractive={onInteractive} />}
       {!history && !error && (
         <>
           <LoadingCard rows={3} />
@@ -221,6 +226,7 @@ export function TradeHistoryPage() {
   const [account] = usePickedAccount()
   const accountId = account?.account_id ?? null
   const runs = useRuns((p) => p.runs).data ?? []
+  const paperOnly = useRuns(livePresent).data ?? false
   const [prefs, setPrefs] = useScreenPrefs('history', PREFS, VALID)
   const [tab, setTab] = useState<HistoryTab>('trades')
   const [from, setFrom] = useState<string | null>(null)
@@ -336,6 +342,8 @@ export function TradeHistoryPage() {
       onRetryRolls={() => void r.refetch()}
       onRetryDetail={() => void d.refetch()}
       onRunning={() => workspace.open('/running')}
+      paperOnly={paperOnly}
+      onInteractive={() => workspace.open('/interactive')}
     />
   )
 }

@@ -142,6 +142,8 @@ const order = (over: Partial<ChainOrder>): ChainOrder => ({
   cancelled_at: null,
   cancel_reason: null,
   settlement: false,
+  adjustment: false,
+  live: null,
   ...over,
 })
 

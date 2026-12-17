@@ -1,7 +1,39 @@
 import { describe, expect, it } from 'vitest'
-import { decisionLineWords, eventRef, eventTime, headWords, holdsBrief, holdsWords, lastMessageWords, lotsWords, maxLossUsedWords, nextActionWords, noHedgeWords, positionWords, quitQuestion, runBanner, runDecisionWords, runLineWords, sideSinceWords, signalLamp, signedPoints, signedRupees, squareOffWords, sumAmounts, watchWords, whenWords } from './runWords'
+import {
+  atTheBroker,
+  brokerMatchWords,
+  brokerSquareOffWords,
+  decisionLineWords,
+  eventRef,
+  eventTime,
+  headWords,
+  holdsBrief,
+  holdsWords,
+  lastMessageWords,
+  liveOrdersSentence,
+  liveOrdersShort,
+  livePositionLamp,
+  lotsWords,
+  maxLossUsedWords,
+  nextActionWords,
+  noHedgeWords,
+  positionWords,
+  quitQuestion,
+  runBanner,
+  runDecisionWords,
+  runLineWords,
+  sideSinceWords,
+  signalLamp,
+  signedPoints,
+  signedRupees,
+  signedUnits,
+  squareOffWords,
+  sumAmounts,
+  watchWords,
+  whenWords,
+} from './runWords'
 import { runLine } from '@/test/rows'
-import { eventLine, leg, NOW, runCard, TODAY } from '@/test/runs'
+import { eventLine, leg, LIMIT_ORDERS, liveCard, NOW, runCard, TODAY } from '@/test/runs'
 
 describe('amounts (addendum F.5)', () => {
   it('signs P&L with the rupee symbol and Indian grouping, and colours it by its sign', () => {
@@ -225,5 +257,59 @@ describe('the words beside the run name', () => {
     const byYou = runCard({ status: 'stopped', status_reason: 'by_owner', stopped_at: '2026-12-15T05:49:14Z' })
     expect(headWords(byYou, today)).toBe('Stopped 11:19:14 · by you')
     expect(headWords(runCard(), today)).toBe(runCard().light.words)
+  })
+})
+
+describe('a live run (brief ALG-9)', () => {
+  it('says how its orders go, in a sentence and in short (Q-22)', () => {
+    expect(liveOrdersSentence(LIMIT_ORDERS)).toBe('a limit with up to 1% room, sent again at the new best price after 10 s and then as a market order if not filled')
+    expect(liveOrdersSentence({ ...LIMIT_ORDERS, retries_at_best: 2 })).toBe('a limit with up to 1% room, sent again at the new best price after 10 s (up to 2 times) and then as a market order if not filled')
+    expect(liveOrdersSentence({ ...LIMIT_ORDERS, retries_at_best: 0, limit_room_percent: '0.5' })).toBe('a limit with up to 0.5% room, then a market order if not filled in 10 s')
+    expect(liveOrdersSentence({ ...LIMIT_ORDERS, order_type: 'market', retry_after_secs: 15 })).toBe('a market order, sent once more as market if not filled in 15 s')
+    expect(liveOrdersShort(LIMIT_ORDERS)).toBe('a limit with up to 1% room, then the retries')
+    expect(signedUnits(65)).toBe('+65')
+    expect(signedUnits(-1300)).toBe('−1,300')
+    expect(signedUnits(0)).toBe('0')
+  })
+
+  it('its Broker match line: matches, differs, not read, not yet, and sits out while its orders are out (E6)', () => {
+    expect(brokerMatchWords(runCard(), TODAY)).toBeNull()
+    expect(brokerMatchWords(liveCard(), TODAY)).toEqual({ tone: 'ok', word: 'Matches the broker · 11:24:00', more: 'checked every minute in market hours against CLIENT-04’s positions' })
+    const differs = liveCard({ broker_match: { outcome: 'differs', at: '2026-12-15T05:55:02Z', words: 'NIFTY 22 Dec 24300 PE: the runs hold -65, the broker 0' } })
+    expect(brokerMatchWords(differs, TODAY)).toEqual({ tone: 'bad', word: 'Differs from the broker · 11:25:02', more: 'NIFTY 22 Dec 24300 PE: the runs hold −65, the broker 0' })
+    expect(brokerMatchWords(liveCard({ operation: 'entering_long' }), TODAY)?.word).toBe('Sits out while orders are out')
+    expect(brokerMatchWords(liveCard({ broker_match: { outcome: 'waiting', at: null, words: 'Waiting for CLIENT-04’s login' } }), TODAY)).toEqual({ tone: 'off', word: 'Not matched yet', more: 'Waiting for CLIENT-04’s login' })
+  })
+
+  it('its position: never held while orders are out, and each leg beside what the broker holds', () => {
+    expect(livePositionLamp(runCard())).toBeNull()
+    expect(livePositionLamp(liveCard())?.word).toBe('Matches the broker')
+    expect(livePositionLamp(liveCard({ positions: [leg({ waiting: true })] }))?.word).toBe('Not held until both legs fill')
+    expect(livePositionLamp(liveCard({ positions: [] }))?.word).toBe('Holds nothing')
+    const [ce, pe] = liveCard().positions
+    expect(atTheBroker(ce!)).toEqual({ text: '+65', differs: false })
+    expect(atTheBroker({ ...pe!, broker_units: 0 })).toEqual({ text: '0', differs: true })
+    expect(atTheBroker({ ...pe!, broker_units: null })).toBeNull()
+  })
+
+  it('Check positions squares off what the broker holds for the run, bought back first, with the run’s live orders (Q-23)', () => {
+    const rows = [
+      { contract: 'NIFTY 22 Dec 24300 CE', instrument_id: 35021, run_units: 65, broker_units: 65 },
+      { contract: 'NIFTY 22 Dec 24300 PE', instrument_id: 35022, run_units: -65, broker_units: -65 },
+    ]
+    expect(brokerSquareOffWords(rows, 65, LIMIT_ORDERS)).toBe('The PE is bought back first, then the CE sold at the broker: 1 lot each, with the run’s live orders (a limit with up to 1% room, then the retries)')
+    expect(brokerSquareOffWords([{ ...rows[0]!, broker_units: 0 }, rows[1]!], 65, null)).toBe('The PE is bought back at the broker: 1 lot')
+    expect(brokerSquareOffWords([{ ...rows[0]!, broker_units: 0 }], 65, LIMIT_ORDERS)).toBeNull()
+  })
+
+  it('a live run waits for the match with the broker, and says the record and the broker differ (Q-23)', () => {
+    const waiting = liveCard({ waiting: { code: 'waiting_for_broker_match', words: 'Waiting for the match with the broker’s positions (CLIENT-04)' } })
+    expect(runBanner(waiting, [], NOW)).toMatchObject({ tone: 'warning', icon: 'hourglass', title: 'Waiting for the match with the broker’s positions (CLIENT-04)' })
+    const differs = liveCard({
+      state: 'needs_attention',
+      attention: { code: 'broker_differs', words: 'the run’s record and the broker differ' },
+      broker_match: { outcome: 'differs', at: '2026-12-15T05:55:02Z', words: 'NIFTY 22 Dec 24300 PE: the runs hold -65, the broker 0' },
+    })
+    expect(runBanner(differs, [], NOW)).toMatchObject({ tone: 'destructive', title: 'Needs attention: the run’s record and the broker differ', action: 'check_positions' })
   })
 })

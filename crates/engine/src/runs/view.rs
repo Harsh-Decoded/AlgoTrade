@@ -11,11 +11,11 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::cards::{AttentionView, PositionLine, RunCard};
-use super::store::EventLine;
+use super::store::{EventLine, LiveOrderLine};
 use super::words;
 use crate::accounts::words::rupees;
 use crate::brokers::paper::Line;
-use crate::market_data::words::{indian, ist_hour_minute};
+use crate::market_data::words::{indian, ist_hour_minute, ist_time_millis};
 
 /// One run with its newest events.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -47,10 +47,173 @@ pub struct EventView {
     pub count: u32,
 }
 
-/// The run with its event log, folding runs of "same side, nothing to do" (rule I5, PICK 33). `events` are newest
-/// first.
-pub fn detail(card: RunCard, events: &[EventLine]) -> RunDetail {
-    RunDetail { card, events: fold(events) }
+/// The run with its event log, folding runs of "same side, nothing to do" (rule I5, PICK 33), with its live orders
+/// among the events (brief ALG-9 G1). Both come newest first; the log keeps the newest `limit` lines.
+pub fn detail(card: RunCard, events: &[EventLine], orders: &[LiveOrderLine], limit: i64) -> RunDetail {
+    let mut lines = fold(events);
+    if !orders.is_empty() {
+        // Oldest first, so that lines with the same time keep the order they happened in: an order before its cancel
+        // or rejection, and the orders before the events they led to ("Held Long"). Then newest first again.
+        let mut merged: Vec<EventView> = orders.iter().rev().flat_map(live_order_views).collect();
+        merged.extend(lines.into_iter().rev());
+        merged.sort_by_key(|line| line.at);
+        merged.reverse();
+        merged.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+        lines = merged;
+    }
+    RunDetail { card, events: lines }
+}
+
+/// A live order's lines (brief ALG-9 C4 to C8, G1): what was sent, "Sell PE 24300 22 Dec: again at the new best price
+/// (try 2 of 3)" with "1 lot, limit 166.20 (best bid 167.90) · broker order 2190767215" and, on the same line, what the
+/// broker did with it ("filled at 166.20 at 09:59:14.002, trade 3309200"). A cancel or a rejection gets a line of its
+/// own at its time, as the preview shows: "PE limit not filled by its check: cancelled", "PE sale rejected by the
+/// broker".
+fn live_order_views(order: &LiveOrderLine) -> Vec<EventView> {
+    let state = order.state.as_deref().unwrap_or("sent");
+    let side = if order.side == "buy" { "Buy" } else { "Sell" };
+    let option = if order.option_type == "call" { "CE" } else { "PE" };
+    let hedge = if order.purpose == "hedge" { " hedge" } else { "" };
+    let contract = format!("{side}{hedge} {option} {} {}", order.strike.normalize(), order.expiry.strftime("%-d %b"));
+    let tries = format!("try {} of {}", order.try_number, order.tries_at_most);
+    let words = match (order.order_type.as_str(), order.try_number) {
+        (_, 1) if order.tries_at_most == 1 => contract,
+        (_, 1) => format!("{contract} ({tries})"),
+        ("market", _) => format!("{contract}: market order ({tries})"),
+        _ => format!("{contract}: again at the new best price ({tries})"),
+    };
+    let lots = super::words::lots_words(u64::try_from(order.lots).unwrap_or_default());
+    let sent = match (order.limit_price, order.best_price) {
+        (Some(limit), Some(best)) => {
+            let touch = if order.side == "buy" { "best ask" } else { "best bid" };
+            format!("{lots}, limit {:.2} ({touch} {:.2})", limit.round_dp(2), best.round_dp(2))
+        }
+        (Some(limit), None) => format!("{lots}, limit {:.2}", limit.round_dp(2)),
+        _ => format!("{lots}, market"),
+    };
+    let mut parts = vec![sent];
+    if let Some(id) = &order.broker_order_id {
+        parts.push(format!("broker order {id}"));
+    }
+    let outcome = outcome_line(order, state, option);
+    let tone = match (state, &outcome) {
+        ("cancel_sent" | "cancelled", Some(_)) => "warn",
+        (_, Some(_)) => "ok",
+        ("filled" | "found", None) => "ok",
+        ("not_sent" | "not_found", None) => "error",
+        ("open" | "part_filled" | "outcome_unknown", None) => "warn",
+        _ => "note",
+    };
+    if outcome.is_none() {
+        parts.push(live_state_words(order, state));
+    }
+    let sent_line = EventView {
+        at: order.written_at,
+        first_at: None,
+        decision_id: Some(order.decision_id),
+        first_decision_id: None,
+        trigger: order.trigger.clone(),
+        event: "live.order".to_owned(),
+        reason: Some(if outcome.is_some() { "sent" } else { state }.to_owned()),
+        tone,
+        words,
+        detail: Some(parts.join(" · ")),
+        count: 1,
+    };
+    let mut lines = vec![sent_line];
+    if let Some((tone, words, detail)) = outcome {
+        lines.push(EventView {
+            at: order.state_at.unwrap_or(order.written_at).max(order.written_at),
+            first_at: None,
+            decision_id: Some(order.decision_id),
+            first_decision_id: None,
+            trigger: order.trigger.clone(),
+            event: "live.order".to_owned(),
+            reason: Some(state.to_owned()),
+            tone,
+            words,
+            detail: Some(detail),
+            count: 1,
+        });
+    }
+    lines
+}
+
+/// A cancel or a rejection, as a line of its own: its tone, words and detail.
+fn outcome_line(order: &LiveOrderLine, state: &str, option: &str) -> Option<(&'static str, String, String)> {
+    let kind = if order.order_type == "limit" { "limit" } else { "market order" };
+    let limit = order.limit_price.map(|limit| format!("limit {:.2} · ", limit.round_dp(2))).unwrap_or_default();
+    let filled = order.fill_price.zip(order.filled_at).map(|(price, at)| {
+        let trades = order.trades.as_deref().map(|trades| format!(", trade {trades}")).unwrap_or_default();
+        format!(
+            "{} of {} filled at {:.2} at {}{trades}",
+            order.filled_lots.unwrap_or_default(),
+            super::words::lots_words(u64::try_from(order.lots).unwrap_or_default()),
+            price.round_dp(2),
+            ist_time_millis(at)
+        )
+    });
+    let reason = order.detail.as_deref().filter(|detail| !detail.is_empty());
+    match state {
+        "cancel_sent" => Some((
+            "warn",
+            format!("{option} {kind} not filled by its check: cancel sent"),
+            format!("{limit}waiting for the broker to confirm the cancel"),
+        )),
+        // The exchange's own cancel names its reason; the app's cancel at the check does not.
+        "cancelled" => Some(match reason {
+            Some(reason) => (
+                "warn",
+                format!("{option} {kind}: the exchange cancelled the rest"),
+                format!("{limit}“{reason}”{}", filled.map(|filled| format!(" · {filled}")).unwrap_or_default()),
+            ),
+            None => (
+                "warn",
+                format!("{option} {kind} not filled by its check: cancelled"),
+                format!(
+                    "{limit}the broker confirmed the cancel, {}",
+                    filled.unwrap_or_else(|| "nothing filled".to_owned())
+                ),
+            ),
+        }),
+        "rejected" => {
+            let what = if order.side == "buy" { "purchase" } else { "sale" };
+            let id = order.broker_order_id.as_deref().map(|id| format!("broker order {id}: ")).unwrap_or_default();
+            Some((
+                "error",
+                format!("{option} {what} rejected by the broker"),
+                format!("{id}{}", reason.map_or_else(|| "no reason given".to_owned(), |reason| format!("“{reason}”"))),
+            ))
+        }
+        _ => None,
+    }
+}
+
+/// What the broker did with a live order, in words, for the order's own line.
+fn live_state_words(order: &LiveOrderLine, state: &str) -> String {
+    let filled = order.fill_price.zip(order.filled_at).map(|(price, at)| {
+        let trades = order.trades.as_deref().map(|trades| format!(", trade {trades}")).unwrap_or_default();
+        format!("filled at {:.2} at {}{trades}", price.round_dp(2), ist_time_millis(at))
+    });
+    let reason = |text: &str| match order.detail.as_deref().filter(|detail| !detail.is_empty()) {
+        Some(detail) => format!("{text}: “{detail}”"),
+        None => text.to_owned(),
+    };
+    match state {
+        "filled" => filled.unwrap_or_else(|| "filled".to_owned()),
+        "part_filled" => {
+            let part = format!("{} of {} lots filled", order.filled_lots.unwrap_or_default(), order.lots);
+            filled.map_or(part.clone(), |filled| format!("{part}, {filled}"))
+        }
+        "open" => "open at the broker".to_owned(),
+        "sent" => "sent".to_owned(),
+        "answered" => "placed at the broker".to_owned(),
+        "not_sent" => reason("not sent"),
+        "outcome_unknown" => "no answer: looked up at the broker by its tag".to_owned(),
+        "found" => "found at the broker by its tag".to_owned(),
+        "not_found" => "not at the broker: never placed".to_owned(),
+        other => other.to_owned(),
+    }
 }
 
 /// The event log's lines, newest first.
@@ -239,6 +402,9 @@ pub struct PositionsCheck {
     pub can_square_off: bool,
     /// The run is stopped: it stays stopped after either action.
     pub is_stopped: bool,
+    /// A live run's contracts at the broker beside what it holds (brief ALG-9 E5); what can be taken or squared off is
+    /// then the broker's.
+    pub broker: Option<super::broker::BrokerCheck>,
 }
 
 /// What a run's open ledger lines are (rule F4).

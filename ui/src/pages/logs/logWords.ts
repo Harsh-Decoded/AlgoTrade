@@ -338,13 +338,70 @@ export function pricesAt(row: StrikeCandidate): string | null {
 /** An orders step's title: "Close the Long: 4 orders, all filled". */
 export function ordersTitle(whatFor: string, rows: ChainOrder[]): string {
   if (rows.length > 0 && rows.every((row) => row.settlement)) return `${whatFor}: settled at expiry`
+  if (rows.length > 0 && rows.every((row) => row.adjustment)) return whatFor
   const filled = rows.filter((row) => row.filled_at !== null).length
-  const cancelled = rows.filter((row) => row.filled_at === null && row.cancelled_at !== null).length
-  const open = rows.length - filled - cancelled
+  const ended = rows.filter((row) => row.filled_at === null && row.cancelled_at !== null)
+  const endedWord = (row: ChainOrder) => (row.live ? (LIVE_ENDED[row.live.state] ?? 'cancelled') : 'cancelled')
+  const endings = [...new Set(ended.map(endedWord))].map((word) => `${ended.filter((row) => endedWord(row) === word).length} ${word}`)
+  const open = rows.length - filled - ended.length
   const count = `${fmtInt(rows.length)} ${rows.length === 1 ? 'order' : 'orders'}`
   if (filled === rows.length) return `${whatFor}: ${count}, ${rows.length === 1 ? 'filled' : 'all filled'}`
-  const parts = [filled ? `${filled} filled` : '', cancelled ? `${cancelled} cancelled` : '', open ? `${open} waiting` : ''].filter(Boolean)
+  const parts = [filled ? `${filled} filled` : '', ...endings, open ? `${open} waiting` : ''].filter(Boolean)
   return `${whatFor}: ${count}, ${parts.join(', ')}`
+}
+
+/** A live order that ended without a fill, in the step's title. */
+const LIVE_ENDED: Record<string, string> = { cancelled: 'cancelled', rejected: 'rejected', not_sent: 'not sent', not_found: 'not at the broker' }
+
+/**
+ * A live order's own facts in the chain (brief ALG-9 G1): its tag and the broker's order number under the contract,
+ * its try, where it stands when it has not filled, its trades, and the price it was sent at.
+ */
+export function liveOrderWords(row: ChainOrder): { ref: string; tries: string | null; state: { text: string; tone: 'ok' | 'warn' | 'error' | 'muted'; sub: string | null } | null; trades: string | null; sent: string } | null {
+  const live = row.live
+  if (!live) return null
+  const ref = live.broker_order_id ? `${live.tag} · broker ${live.broker_order_id}` : live.tag
+  const tries = live.tries_at_most > 1 ? `try ${live.try_number} of ${live.tries_at_most}` : null
+  const best = live.best_price ? ` (best ${row.side === 'buy' ? 'ask' : 'bid'} ${fmtPrice(live.best_price)})` : ''
+  const sent = live.order_type === 'limit' && live.limit_price ? `limit ${fmtPrice(live.limit_price)}${best}` : 'market'
+  const trades =
+    live.trades.length === 0
+      ? null
+      : live.trades.length === 1
+        ? `trade ${live.trades[0]!.trade_number}`
+        : `${fmtInt(live.trades.length)} trades: ${live.trades.map((t) => `${fmtInt(t.units)} at ${fmtPrice(t.price)}`).join(', ')}`
+  return { ref, tries, state: liveStateWords(row), trades, sent }
+}
+
+/** Where a live order stands when it has not filled: the Filled column's words. */
+function liveStateWords(row: ChainOrder): { text: string; tone: 'ok' | 'warn' | 'error' | 'muted'; sub: string | null } | null {
+  const live = row.live!
+  const at = row.cancelled_at ? ` ${fmtClockMs(row.cancelled_at)}` : ''
+  const lots = row.lots ?? 0
+  switch (live.state) {
+    case 'filled':
+      return null
+    case 'cancelled':
+      return { text: `cancelled${at}`, tone: 'muted', sub: live.detail ?? (live.filled_lots > 0 ? `${live.filled_lots} of ${lots} lots filled first` : 'not filled by its check') }
+    case 'rejected':
+      return { text: `rejected${at}`, tone: 'error', sub: live.detail }
+    case 'not_sent':
+      return { text: 'not sent', tone: 'error', sub: live.detail }
+    case 'not_found':
+      return { text: 'not at the broker', tone: 'error', sub: live.detail ?? 'not in the order book after an unknown outcome' }
+    case 'part_filled':
+      return { text: `${live.filled_lots} of ${lots} lots filled`, tone: 'warn', sub: 'the rest still open' }
+    case 'cancel_sent':
+      return { text: 'cancel sent', tone: 'warn', sub: 'not filled by its check' }
+    case 'outcome_unknown':
+      return { text: 'outcome unknown', tone: 'warn', sub: 'the order book is read before anything is sent again' }
+    case 'found':
+      return { text: 'found at the broker', tone: 'warn', sub: 'after an unknown outcome' }
+    case 'sent':
+      return { text: 'sent, no answer yet', tone: 'warn', sub: null }
+    default:
+      return { text: 'open at the broker', tone: 'warn', sub: null }
+  }
 }
 
 /** "1 of 2": an order's child among the orders of its contract and side in this step. */

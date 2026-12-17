@@ -91,8 +91,12 @@ pub struct OrderRow {
     pub average_price: Option<Decimal>,
     pub status: String,
     pub reason: String,
-    /// Rule C4: placed by one of the app's strategy runs (by its tag). Always false until step 5 places orders.
+    /// Rule C4: placed by one of the app's strategy runs (by its tag, brief ALG-9 G3).
     pub from_app: bool,
+    /// The live run that placed it, from its tag "R12-48213" (brief ALG-9 C11, G3).
+    pub run_number: Option<i32>,
+    /// That tag, shown beside the run's name (E4); `None` for an order placed elsewhere.
+    pub run_tag: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -116,7 +120,8 @@ pub struct PositionRow {
     pub buy_average: Option<Decimal>,
     pub sell_average: Option<Decimal>,
     pub mtm: Option<Decimal>,
-    /// Rule C4, as for orders.
+    /// Rule C4: the broker's positions are net per contract for the whole account, so a row names no run; the screen
+    /// names the live runs holding the contract from the runs' match with the broker (brief ALG-9 E4, G3).
     pub from_app: bool,
 }
 
@@ -221,8 +226,17 @@ fn order_row(order: &BrokerOrder, contract: Option<ContractView>) -> OrderRow {
         average_price: order.average_price,
         status: order.status.clone(),
         reason: order.reason.clone(),
-        from_app: false,
+        from_app: run_of_tag(&order.tag).is_some(),
+        run_number: run_of_tag(&order.tag),
+        run_tag: run_of_tag(&order.tag).map(|_| order.tag.clone()),
     }
+}
+
+/// The run number in a live order's tag, "R12-48213" (brief ALG-9 C11); `None` for an order placed elsewhere.
+pub fn run_of_tag(tag: &str) -> Option<i32> {
+    let (run, order) = tag.strip_prefix('R')?.split_once('-')?;
+    let digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    (digits(run) && digits(order)).then(|| run.parse().ok()).flatten()
 }
 
 fn position_row(position: &BrokerPosition, contract: Option<ContractView>) -> PositionRow {
@@ -310,6 +324,7 @@ mod tests {
             status: "Filled".to_owned(),
             placed_at: Some(at(placed_at)),
             reason: String::new(),
+            tag: String::new(),
         }
     }
 
@@ -377,18 +392,27 @@ mod tests {
     }
 
     #[test]
-    fn c4_every_order_and_position_is_not_from_the_app_until_step_5() {
+    fn g3_an_order_names_the_live_run_from_its_tag_and_any_other_is_not_from_the_app() {
+        let mut tagged = order("2", 35234, "2026-12-15T04:12:03Z");
+        tagged.tag = "R12-48213".to_owned();
         let snapshot = ReadsSnapshot {
             orders: Some(Read {
                 at: at("2026-12-15T05:54:30Z"),
-                value: vec![order("1", 35234, "2026-12-15T04:11:03Z")],
+                value: vec![order("1", 35234, "2026-12-15T04:11:03Z"), tagged],
             }),
             positions: Some(Read { at: at("2026-12-15T05:54:30Z"), value: vec![position(35234, 65, None)] }),
             ..ReadsSnapshot::default()
         };
         let view = broker_view(Uuid::nil(), &snapshot, None);
-        assert!(!view.orders.unwrap().rows[0].from_app);
-        assert!(!view.positions.unwrap().rows[0].from_app);
+        let orders = view.orders.unwrap();
+        let row = |id: &str| orders.rows.iter().find(|row| row.order_id == id).unwrap();
+        assert_eq!((row("2").from_app, row("2").run_number), (true, Some(12)));
+        assert_eq!(row("2").run_tag.as_deref(), Some("R12-48213"));
+        assert_eq!((row("1").from_app, row("1").run_number, row("1").run_tag.as_deref()), (false, None, None));
+        assert!(!view.positions.unwrap().rows[0].from_app, "positions are net for the account: no run on the row");
+        for other in ["", "R12", "R-1", "X12-1", "R12-", "R1a-2", "manual"] {
+            assert_eq!(run_of_tag(other), None, "{other}");
+        }
     }
 
     #[test]

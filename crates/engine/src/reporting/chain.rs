@@ -1,8 +1,9 @@
 //! The Event log (brief ALG-8c rules C1 to C4, PICK 64 to 67; addendum D.1, D.2, D.4, D.5): one IST day's decisions,
 //! and one decision's whole chain in time order: the message as received (or the timer, or your action), each run's
-//! decision, the order plans with their strike tables and margin checks, the orders with their fills or cancels, the
-//! runs' state changes with the alerts they raised, and the audit entries that carry the number. Everything is read
-//! from what the alert intake and the runs already store; nothing is written.
+//! decision, the order plans with their strike tables and margin checks, the orders with their fills or cancels (a live
+//! order with its tag, price, tries, the broker's order number and trades: brief ALG-9 G1, G4), the runs' state changes
+//! with the alerts they raised, and the audit entries that carry the number. Everything is read from what the alert
+//! intake and the runs already store; nothing is written.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -285,7 +286,8 @@ pub struct OrdersStep {
     pub written: Timestamp,
 }
 
-/// One paper order and its fill or cancel; an expiry settlement has no order (8a D8).
+/// One order and its fill or cancel; an expiry settlement and a live record's adjustment have no order (8a D8; brief
+/// ALG-9 E5).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ChainOrder {
     pub order_id: Option<Uuid>,
@@ -303,6 +305,45 @@ pub struct ChainOrder {
     pub cancelled_at: Option<Timestamp>,
     pub cancel_reason: Option<String>,
     pub settlement: bool,
+    /// Check positions brought a live run's record to the broker's position (brief ALG-9 E5): no order.
+    pub adjustment: bool,
+    /// A live order's own facts (brief ALG-9 G1); none for a paper order.
+    pub live: Option<LiveOrderFacts>,
+}
+
+/// What a live order was and what the broker did with it (brief ALG-9 C4 to C8, C11, G1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LiveOrderFacts {
+    /// "R12-345": the order's unique identifier at the broker (C11).
+    pub tag: String,
+    /// `limit` or `market`.
+    pub order_type: String,
+    pub limit_price: Option<Decimal>,
+    /// The best ask (a buy) or bid (a sell) the limit was priced from (C4).
+    pub best_price: Option<Decimal>,
+    /// "try 2 of 3" (C6).
+    pub try_number: i32,
+    pub tries_at_most: i32,
+    pub broker_order_id: Option<String>,
+    /// The order's last state: `sent`, `answered`, `open`, `part_filled`, `filled`, `cancel_sent`, `cancelled`,
+    /// `rejected`, `not_sent`, `outcome_unknown`, `found` or `not_found`.
+    pub state: String,
+    /// The broker's reason for a rejection or cancel, or why the order was not sent.
+    pub detail: Option<String>,
+    pub filled_lots: i32,
+    /// From sending to the broker's answer.
+    pub answered_us: Option<i64>,
+    /// The broker's executions, oldest first.
+    pub trades: Vec<LiveTrade>,
+}
+
+/// One execution at the broker (C5, C9).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LiveTrade {
+    pub trade_number: String,
+    pub units: i32,
+    pub price: Decimal,
+    pub at: Timestamp,
 }
 
 /// A run's change, as its event log shows it (8a I5).
@@ -603,7 +644,8 @@ pub async fn chain(pool: &PgPool, decision_id: i64) -> Result<Option<DecisionCha
     let decided: HashMap<Uuid, (Timestamp, String)> =
         runs.iter().map(|row| (row.line.run_id, (row.decided_at, row.line.reason.clone()))).collect();
     let instruments = run_instruments(pool, decision_id).await?;
-    let orders = orders_of(pool, decision_id, &instruments).await?;
+    let mut orders = orders_of(pool, decision_id, &instruments).await?;
+    orders.extend(live_orders_of(pool, decision_id, &instruments).await?);
     for plan in plans_of(pool, decision_id, &labels, &decided).await? {
         steps.push(ChainStep::Plan(PlanStep { trace_id: plan.trace_id.and_then(own), ..plan }));
     }
@@ -699,7 +741,8 @@ async fn run_instruments(pool: &PgPool, decision_id: i64) -> Result<HashMap<Uuid
     let rows = sqlx::query(
         "SELECT DISTINCT r.run_id, r.instrument, r.label FROM strategy_run r \
          WHERE r.run_id IN (SELECT run_id FROM order_intent WHERE decision_id = $1 \
-                            UNION SELECT run_id FROM paper_fill WHERE decision_id = $1)",
+                            UNION SELECT run_id FROM paper_fill WHERE decision_id = $1 \
+                            UNION SELECT run_id FROM live_fill WHERE decision_id = $1)",
     )
     .bind(decision_id)
     .fetch_all(pool)
@@ -752,6 +795,8 @@ async fn orders_of(
             cancelled_at: row.try_get::<Option<jiff_sqlx::Timestamp>, _>("cancelled_at")?.map(|at| at.to_jiff()),
             cancel_reason: row.try_get("cancel_reason")?,
             settlement: false,
+            adjustment: false,
+            live: None,
         };
         let intent_id: Uuid = row.try_get("intent_id")?;
         let operation: String = row.try_get("operation")?;
@@ -802,6 +847,8 @@ async fn orders_of(
             cancelled_at: None,
             cancel_reason: None,
             settlement: true,
+            adjustment: false,
+            live: None,
         };
         let trace_id: Uuid = row.try_get("trace_id")?;
         steps.push(OrdersStep {
@@ -813,6 +860,203 @@ async fn orders_of(
             trace_id: Some(trace_id),
             written: row.try_get::<jiff_sqlx::Timestamp, _>("written")?.to_jiff(),
         });
+    }
+    Ok(steps)
+}
+
+/// The live orders of this number grouped by their plan, as the paper orders are (brief ALG-9 G4): each with its tag,
+/// order type and price, try, the broker's order number, its last state and its trades; then any adjustment Check
+/// positions made to a live run's record (E5).
+async fn live_orders_of(
+    pool: &PgPool,
+    decision_id: i64,
+    instruments: &HashMap<Uuid, (String, String)>,
+) -> Result<Vec<OrdersStep>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT o.order_id, o.tag, o.intent_id, o.run_id, o.child_number, o.try_number, o.tries_at_most, o.order_type, \
+                o.expiry, o.strike::text AS strike, o.option_type, o.side::text AS side, o.lots, o.lot_size, \
+                o.limit_price::text AS limit_price, o.best_price::text AS best_price, o.written_at, o.latency_us, \
+                o.trace_id, o.created_at AS written, i.operation, i.step, \
+                last.state, last.detail, last.at AS last_at, \
+                (SELECT s.broker_order_id FROM live_order_state s WHERE s.order_id = o.order_id \
+                   AND s.broker_order_id IS NOT NULL ORDER BY s.state_id DESC LIMIT 1) AS broker_order_id, \
+                (SELECT s.latency_us FROM live_order_state s WHERE s.order_id = o.order_id AND s.state = 'answered' \
+                   ORDER BY s.state_id LIMIT 1) AS answered_us \
+         FROM live_order o JOIN order_intent i ON i.intent_id = o.intent_id \
+         LEFT JOIN LATERAL (SELECT s.state, s.detail, s.at FROM live_order_state s WHERE s.order_id = o.order_id \
+                            ORDER BY s.state_id DESC LIMIT 1) last ON true \
+         WHERE o.decision_id = $1 ORDER BY o.written_at, o.created_at",
+    )
+    .bind(decision_id)
+    .fetch_all(pool)
+    .await?;
+    let ids: Vec<Uuid> = rows.iter().map(|row| row.try_get("order_id")).collect::<Result<_, _>>()?;
+    let mut trades = live_trades(pool, &ids).await?;
+    let mut steps: Vec<OrdersStep> = Vec::new();
+    let mut plan_of: HashMap<Uuid, usize> = HashMap::new();
+    for row in &rows {
+        let order_id: Uuid = row.try_get("order_id")?;
+        let run_id: Uuid = row.try_get("run_id")?;
+        let (instrument, label) = instruments.get(&run_id).cloned().unwrap_or_default();
+        let expiry = row.try_get::<jiff_sqlx::Date, _>("expiry")?.to_jiff();
+        let sent_at = row.try_get::<jiff_sqlx::Timestamp, _>("written_at")?.to_jiff();
+        let lots: i32 = row.try_get("lots")?;
+        let lot_size: i32 = row.try_get("lot_size")?;
+        let state: Option<String> = row.try_get("state")?;
+        let state = state.unwrap_or_else(|| "sent".to_owned());
+        let last_at = row.try_get::<Option<jiff_sqlx::Timestamp>, _>("last_at")?.map(|at| at.to_jiff());
+        let detail: Option<String> = row.try_get("detail")?;
+        let order_trades = trades.remove(&order_id).unwrap_or_default();
+        let filled_units: i32 = order_trades.iter().map(|trade| trade.units).sum();
+        let facts = LiveOrderFacts {
+            tag: row.try_get("tag")?,
+            order_type: row.try_get("order_type")?,
+            limit_price: optional_decimal(row, "limit_price")?,
+            best_price: optional_decimal(row, "best_price")?,
+            try_number: row.try_get("try_number")?,
+            tries_at_most: row.try_get("tries_at_most")?,
+            broker_order_id: row.try_get("broker_order_id")?,
+            filled_lots: if lot_size > 0 { filled_units / lot_size } else { 0 },
+            answered_us: row.try_get("answered_us")?,
+            trades: order_trades,
+            state,
+            detail,
+        };
+        let ended = matches!(facts.state.as_str(), "cancelled" | "rejected" | "not_sent" | "not_found");
+        let order = ChainOrder {
+            order_id: Some(order_id),
+            sent_at: Some(sent_at),
+            contract: contract(&instrument, expiry, decimal(row, "strike")?, option_of(row)?),
+            side: row.try_get("side")?,
+            units: lots * lot_size,
+            lots: Some(lots),
+            child: Some(row.try_get("child_number")?),
+            attempt: Some(facts.try_number),
+            latency_us: Some(row.try_get("latency_us")?),
+            filled_at: if facts.state == "filled" {
+                facts.trades.last().map(|trade| trade.at).or(last_at)
+            } else {
+                None
+            },
+            price: average_price(&facts.trades),
+            quote_at: None,
+            cancelled_at: if ended { last_at } else { None },
+            cancel_reason: if ended { facts.detail.clone() } else { None },
+            settlement: false,
+            adjustment: false,
+            live: Some(facts),
+        };
+        let intent_id: Uuid = row.try_get("intent_id")?;
+        let operation: String = row.try_get("operation")?;
+        let step: String = row.try_get("step")?;
+        let trace_id: Uuid = row.try_get("trace_id")?;
+        let written = row.try_get::<jiff_sqlx::Timestamp, _>("written")?.to_jiff();
+        let index = *plan_of.entry(intent_id).or_insert_with(|| {
+            steps.push(OrdersStep {
+                at: sent_at,
+                run_id,
+                label,
+                what_for: order_for(&operation, &step, None, expiry, sent_at),
+                rows: Vec::new(),
+                trace_id: Some(trace_id),
+                written,
+            });
+            steps.len() - 1
+        });
+        steps[index].rows.push(order);
+    }
+    steps.extend(live_adjustments(pool, decision_id, instruments).await?);
+    Ok(steps)
+}
+
+/// The trades of these live orders, by order, oldest first.
+async fn live_trades(pool: &PgPool, order_ids: &[Uuid]) -> Result<HashMap<Uuid, Vec<LiveTrade>>, sqlx::Error> {
+    if order_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows = sqlx::query(
+        "SELECT order_id, trade_number, units, price::text AS price, filled_at FROM live_fill \
+         WHERE kind = 'order' AND order_id = ANY($1) ORDER BY filled_at, created_at",
+    )
+    .bind(order_ids)
+    .fetch_all(pool)
+    .await?;
+    let mut trades: HashMap<Uuid, Vec<LiveTrade>> = HashMap::new();
+    for row in &rows {
+        trades.entry(row.try_get("order_id")?).or_default().push(LiveTrade {
+            trade_number: row.try_get("trade_number")?,
+            units: row.try_get("units")?,
+            price: decimal(row, "price")?,
+            at: row.try_get::<jiff_sqlx::Timestamp, _>("filled_at")?.to_jiff(),
+        });
+    }
+    Ok(trades)
+}
+
+/// The price of an order's trades together, weighted by their units; none before its first trade.
+fn average_price(trades: &[LiveTrade]) -> Option<Decimal> {
+    let units: i64 = trades.iter().map(|trade| i64::from(trade.units)).sum();
+    if units == 0 {
+        return None;
+    }
+    let value: Decimal = trades.iter().map(|trade| trade.price * Decimal::from(trade.units)).sum();
+    Some((value / Decimal::from(units)).round_dp(2))
+}
+
+/// E5: what Check positions changed in a live run's record to bring it to the broker's position, with no order.
+async fn live_adjustments(
+    pool: &PgPool,
+    decision_id: i64,
+    instruments: &HashMap<Uuid, (String, String)>,
+) -> Result<Vec<OrdersStep>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT run_id, expiry, strike::text AS strike, option_type, side::text AS side, units, lot_size, \
+                price::text AS price, filled_at, trace_id, created_at AS written \
+         FROM live_fill WHERE decision_id = $1 AND kind = 'adjustment' ORDER BY filled_at, created_at",
+    )
+    .bind(decision_id)
+    .fetch_all(pool)
+    .await?;
+    let mut steps: Vec<OrdersStep> = Vec::new();
+    for row in &rows {
+        let run_id: Uuid = row.try_get("run_id")?;
+        let (instrument, label) = instruments.get(&run_id).cloned().unwrap_or_default();
+        let filled_at = row.try_get::<jiff_sqlx::Timestamp, _>("filled_at")?.to_jiff();
+        let expiry = row.try_get::<jiff_sqlx::Date, _>("expiry")?.to_jiff();
+        let units: i32 = row.try_get("units")?;
+        let lot_size: i32 = row.try_get("lot_size")?;
+        let order = ChainOrder {
+            order_id: None,
+            sent_at: None,
+            contract: contract(&instrument, expiry, decimal(row, "strike")?, option_of(row)?),
+            side: row.try_get("side")?,
+            units,
+            lots: (lot_size > 0).then(|| units / lot_size),
+            child: None,
+            attempt: None,
+            latency_us: None,
+            filled_at: Some(filled_at),
+            price: Some(decimal(row, "price")?),
+            quote_at: None,
+            cancelled_at: None,
+            cancel_reason: None,
+            settlement: false,
+            adjustment: true,
+            live: None,
+        };
+        // One step for the adjustments of one run made at one moment.
+        match steps.last_mut() {
+            Some(step) if step.run_id == run_id && step.at == filled_at => step.rows.push(order),
+            _ => steps.push(OrdersStep {
+                at: filled_at,
+                run_id,
+                label,
+                what_for: "Check positions: record brought to the broker's position".to_owned(),
+                rows: vec![order],
+                trace_id: Some(row.try_get("trace_id")?),
+                written: row.try_get::<jiff_sqlx::Timestamp, _>("written")?.to_jiff(),
+            }),
+        }
     }
     Ok(steps)
 }

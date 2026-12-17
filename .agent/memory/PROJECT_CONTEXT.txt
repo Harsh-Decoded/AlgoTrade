@@ -47,8 +47,8 @@ domain: an HTTPS listener for TradingView's four senders only, its Let's Encrypt
 (TLS-ALPN-01, renewed by the app), the TradingView alerts screen (Setup and Received tabs, Ctrl+7)
 and the light and Dashboard signal (built 2026-12-15; committed on the owner's word). The local
 receiver stays on 127.0.0.1:8442 for "just send-alert" and the tests. The alert address still has
-to be tried on the owner's PC with his domain (K-32). Nothing in the app can place, change or
-cancel an order at the broker (rule E1; ALG-8 H1: paper orders fill in the paper ledger). ALG-8 brief and four previews approved 2026-12-15 (decision 0031:
+to be tried on the owner's PC with his domain (K-32). Until ALG-9 nothing in the app could place,
+change or cancel an order at the broker (rule E1; ALG-8 H1: paper orders fill in the paper ledger). ALG-8 brief and four previews approved 2026-12-15 (decision 0031:
 a paper order fills at the best bid or ask; a run keeps trying for fresh prices for up to 10
 seconds, then opens nothing, alerts, and the next message tries again). Part 8a built
 2026-12-15 (committed on the owner's word): strategy runs on paper (paper orders fill in a paper
@@ -77,7 +77,24 @@ again if it stops, and stops it on Quit (crates/engine/src/platform/own_database
 main 2026-12-17 on the owner's word. v0.1.0 has no release (its Windows setup could not create the
 database, K-50); v0.1.1 (2026-12-16) is the first version with installers, in a draft release that
 the owner publishes or not. GitHub's Windows checks run two Rust tests at a time (decision 0036).
-Next: live trading (ALG-9) with its own brief and thread.
+Live trading (ALG-9) started 2026-12-17 in its own thread: brief, four previews and PICK 93-117
+approved 2026-12-17 with Q-22 (each live run uses Limit or Market orders, NRML; an order not filled
+by its check is cancelled and sent again at the new best price, then as a market order) and Q-23
+(a difference with the broker stops the runs in that contract; the owner corrects it with Check
+positions); decision 0037 (also: no paper period before live, as the owner answered 2026-12-14) and
+0038 (no backward compatibility with earlier releases for now: no extra steps to keep an older
+release's data usable; database changes still go in as new migration files). Part 9a built
+2026-12-17 (committed on the owner's word): the Live switch in the header (LIVE typed, audited), a
+run's mode with 1 lot first, live orders through the broker's Place Order on the run's client account
+(written before sending, at most 10 order calls a second per account, the order and trade books read
+once a second, the fill check and the tries, an order without an answer looked up by its tag and
+never sent twice), the broker's margin before an entry, the match with the broker at start-up and
+every minute (crates/engine/src/runs/live.rs, runs/broker.rs, brokers/xts/orders.rs; migration 0010;
+rules list section T; runbook docs/runbooks/LIVE_TRADING.txt). A development build sends live orders
+only to the pretend XTS on 127.0.0.1 (rule C12). What the XTS document leaves open about orders
+(lots or units, the algo ID fields, status words) is settled on the owner's first live day with 1 lot
+(K-52, Q-24). Next: part 9b (Positions, Orders, Trades and Trade history with live rows), previews
+first.
 
 STACK (decisions 0005-0008, 0019)
 Rust engine (stable 1.100.x, edition 2024) in a Tauri 2 desktop shell; UI Vite + React 19
@@ -101,8 +118,8 @@ just setup (UI packages, .env with random dev secrets, .dev/settings.toml); just
 (dev PostgreSQL 18 in .dev/postgres, 127.0.0.1:54329); just run (desktop app, Vite on
 1420); just send-alert [--same | --wrong-secret | --side short|flat | --late | --strategy NAME --secret]
 (all options in docs/alerts/ALERT_MESSAGE.txt); just fake-xts (pretend
-XTS Market Data, Interactive login, order book, positions and the margin calculator on
-127.0.0.1:18080, made-up prices and users; --empty-book for none); just fake-acme (pretend certificate authority on
+XTS Market Data, Interactive login, order book, positions, the margin calculator and the order
+calls for live runs on 127.0.0.1:18080, made-up prices and users; --empty-book for none); just fake-acme (pretend certificate authority on
 127.0.0.1:14000 for the alert address; acme_directory in .dev/settings.toml); just
 test (needs db-up); just e2e (tauri-driver; also sets up Market Data, a client account, a
 strategy and the alert address against the pretend XTS and certificate authority); just check (all local checks before a commit, 0014); just
@@ -122,5 +139,5 @@ XTS DOCS
 Owner's folder RISHI-STE/XTS-API-Docs (Interactive v2.0, Binary Market Data v2.0).
 What the Market Data adapter relies on: docs/xts/XTS_MARKET_DATA_NOTES.txt (UNVERIFIED items
 are checked against a recording on the owner's PC in part 5c, K-18).
-What the Interactive login relies on: docs/xts/XTS_INTERACTIVE_NOTES.txt (UNVERIFIED items are
-settled by the owner's first real login, K-24).
+What the Interactive login and live orders rely on: docs/xts/XTS_INTERACTIVE_NOTES.txt (UNVERIFIED
+items are settled by the owner's first real login, K-24, and first live day, K-52).

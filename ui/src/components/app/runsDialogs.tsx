@@ -1,6 +1,7 @@
 // The app-wide strategy runs dialogs (brief ALG-8 F5, F6, E9, K1; approved previews' Dialog chips): Stop new orders,
-// Allow new orders, Square off everything, Quit, Set paper money and Start a new paper period. Mounted once in the
-// shell and opened through lib/runsDialog from the header, the tray, the Dashboard and the runs pages. Each names the
+// Allow new orders, Square off everything, Quit, Set paper money and Start a new paper period, and the Live switch's
+// Turn on and Turn off (brief ALG-9 A1 to A3, liveDialogs). Mounted once in the shell and opened through
+// lib/runsDialog from the header, the tray, the Dashboard and the runs pages. Each names the
 // runs it acts on and PAPER (addendum F.4); the ones that trade or stop are red. Quit asks only while a run is not
 // stopped, naming the runs that hold positions: nothing is watched once the app quits.
 import { useEffect, useState, type ReactNode } from 'react'
@@ -11,41 +12,25 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/in
 import { useToday } from '@/hooks/use-today'
 import { brand } from '@/lib/brand'
 import { engine } from '@/lib/engine/api'
+import { useAccounts } from '@/lib/engine/accounts'
+import { useAlertAddressStatus } from '@/lib/engine/alertAddress'
 import { useAppState } from '@/lib/engine/app'
+import { useMarketData } from '@/lib/engine/marketData'
 import { useRuns } from '@/lib/engine/runs'
 import type { LedgerCard, RunCard, RunsPublished } from '@/lib/engine/types'
 import { fmtInt, fmtShortDate, fmtTime, istDay } from '@/lib/format'
 import { runsDialog, useRunsDialog } from '@/lib/runsDialog'
 import { toast } from '@/lib/toast'
 import { AskDialog } from './ask'
-import { ModeBadge } from './badges'
 import { CheckboxLabel } from './form'
-import { heldDirection, holdsSomething, quitQuestion, runLineWords } from './runWords'
+import { TurnOffLiveDialog, TurnOnLiveDialog } from './liveDialogs'
+import { liveChecks } from './liveWords'
+import { heldDirection, holdsSomething, quitQuestion } from './runWords'
+import { RunsList } from './runsList'
 import { DangerAlert, WarningAlert } from './surfaces'
 
 /** "A, B and C". */
 const and = (names: string[]) => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`)
-
-/** The runs a confirmation acts on, each with what it holds and where. */
-export function RunsList({ runs }: { runs: RunCard[] }) {
-  return (
-    <ul className="flex max-h-48 flex-col overflow-y-auto rounded-lg border text-foreground" aria-label="Runs">
-      {runs.map((card) => {
-        const line = runLineWords(card)
-        return (
-          <li key={card.run_id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2.5 gap-y-0.5 border-t px-2.5 py-1.5 first:border-t-0">
-            <span className="flex min-w-0 items-center gap-1.5">
-              <span className="truncate font-medium">{card.label}</span>
-              <ModeBadge mode={card.mode} size="sm" />
-            </span>
-            <span className="font-mono">{line.holds}</span>
-            <span className="col-span-2 text-xs text-muted-foreground">{line.where}</span>
-          </li>
-        )
-      })}
-    </ul>
-  )
-}
 
 /** The times the runs' hedge buys or rolls happen at, for the checkboxes: "15:15". */
 const timesOf = (runs: RunCard[], pick: (card: RunCard) => string | null, plan: string) => {
@@ -271,8 +256,26 @@ export function NewPeriodDialog({ ledger, holders, onStart, onCancel }: { ledger
   )
 }
 
-/** The dialog open now, if any; mounted once in the shell. */
-export function RunsDialogs() {
+/** Turn on live trading, with every linked account's checks as they stand now. */
+function TurnOnLive({ today, onCancel }: { today: string; onCancel: () => void }) {
+  const accounts = useAccounts((s) => s.accounts).data ?? []
+  const market = useMarketData().data ?? null
+  const address = useAlertAddressStatus().data ?? null
+  return (
+    <TurnOnLiveDialog
+      checks={liveChecks(accounts, market, address, today)}
+      onTurnOn={async (typed) => {
+        await engine.turnOnLive(typed)
+        runsDialog.close()
+        toast.push({ tone: 'warn', title: 'Live trading is on', body: 'Every run stays PAPER until you choose Live for it, on New strategy run or with Modify.' })
+      }}
+      onCancel={onCancel}
+    />
+  )
+}
+
+/** The dialog open now, if any; mounted once in the shell, which opens Running strategies for it. */
+export function RunsDialogs({ onOpenRunning }: { onOpenRunning: () => void }) {
   const state = useRunsDialog()
   const running = useAppState()?.state === 'running'
   const published = useRuns().data
@@ -284,6 +287,23 @@ export function RunsDialogs() {
     return question ? <QuitDialog {...question} noTray={state.noTray} onCancel={close} /> : <QuitAtOnce />
   }
   if (!published) return null
+  if (state.kind === 'live_on') return <TurnOnLive today={today} onCancel={close} />
+  if (state.kind === 'live_off')
+    return (
+      <TurnOffLiveDialog
+        liveRuns={published.runs.filter((r) => r.status !== 'stopped' && r.mode === 'live')}
+        onTurnOff={async () => {
+          await engine.turnOffLive()
+          close()
+          toast.push({ tone: 'info', title: 'Live trading is off', body: 'The header shows PAPER and New strategy run offers Paper only.' })
+        }}
+        onOpenRuns={() => {
+          close()
+          onOpenRunning()
+        }}
+        onCancel={close}
+      />
+    )
   let dialog: ReactNode = null
   if (state.kind === 'stop_new_orders') dialog = <StopNewOrdersDialog published={published} change={state.change} today={today} onCancel={close} />
   else if (state.kind === 'allow_new_orders') dialog = <AllowNewOrdersDialog published={published} onCancel={close} />

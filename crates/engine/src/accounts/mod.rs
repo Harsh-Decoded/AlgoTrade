@@ -29,7 +29,7 @@ use url::Url;
 use uuid::Uuid;
 
 pub use reads::{CheckResult, LastCheck, ReadKind};
-pub use records::{HistoryRow, SessionLogRow};
+pub use records::{AlgoChoice, HistoryRow, SessionLogRow};
 pub use status::{
     AccountState, AccountView, AccountsStatus, CancelReason, CheckFailed, LoginOutcome, LoginResult, LoginStage,
     LoginView, Purpose,
@@ -79,9 +79,9 @@ pub struct AddAccount {
     pub return_url: String,
 }
 
-/// "Save" in the Edit dialog (rule A8). A new name or return URL is saved straight away; a new server, key or secret
-/// starts a login, and the account keeps its old keys and session until that login works. An empty key or secret
-/// keeps the saved one.
+/// "Save" in the Edit dialog (rule A8). A new name, return URL or algo ID (brief ALG-9 D1) is saved straight away; a
+/// new server, key or secret starts a login, and the account keeps its old keys and session until that login works. An
+/// empty key or secret keeps the saved one.
 #[derive(Debug, Clone)]
 pub struct EditAccount {
     pub account_id: Uuid,
@@ -90,6 +90,16 @@ pub struct EditAccount {
     pub key: Option<Secret>,
     pub secret: Option<Secret>,
     pub return_url: String,
+    /// The Live trading section's algo ID, category and "not needed" (D1); `None` keeps what is saved.
+    pub algo: Option<AlgoInput>,
+}
+
+/// The Edit dialog's Live trading section as typed (brief ALG-9 D1).
+#[derive(Debug, Clone, Default)]
+pub struct AlgoInput {
+    pub id: String,
+    pub category: String,
+    pub not_needed: bool,
 }
 
 /// "Link again" for an unlinked account (rule A9): the keys typed again and a new login.
@@ -175,8 +185,9 @@ pub struct Published {
     pub sessions: HashMap<Uuid, BrokerAccess>,
 }
 
-/// An account's session today, for the strategy runs: they ask the broker's margin calculator on it (brief ALG-8 C6,
-/// PICK 11) and nothing else. Orders are never sent from it in this version (brief ALG-8 H1).
+/// An account's session today, for the strategy runs: paper runs ask the broker's margin calculator on it (brief ALG-8
+/// C6, PICK 11) and nothing else; live runs also read its balance and books and send their orders on it (brief ALG-9
+/// C2, C3, C5).
 #[derive(Debug, Clone)]
 pub struct BrokerAccess {
     pub account_name: String,
@@ -184,6 +195,8 @@ pub struct BrokerAccess {
     pub api: ApiSession,
     pub user_id: String,
     pub logged_in_at: Timestamp,
+    /// What its live orders carry for the broker's algo ID (D1).
+    pub algo: AlgoChoice,
 }
 
 /// The handle the engine keeps. Cheap to clone; every clone talks to the same service.

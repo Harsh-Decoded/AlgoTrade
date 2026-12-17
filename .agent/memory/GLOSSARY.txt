@@ -108,11 +108,11 @@ order book (broker order book): today's orders at the broker for the account's c
 net position: bought minus sold for one contract and product, as the broker reports it;
   positive is long, negative short.
 Not from AlgoTrade: an order or position without the app's strategy tag; never counted as a
-  strategy's position (addendum C.10). Paper orders never reach the broker, so until live
-  trading every row at the broker is one.
+  strategy's position (addendum C.10). Paper orders never reach the broker, so every row at the
+  broker that no live run placed or holds is one (ALG-9 rule E4).
 position match: the minute's comparison of what each strategy run should hold with what it
-  holds (plan rule 6); on paper against the paper ledger (ALG-8 part 8a), with the broker's
-  positions when live trading comes.
+  holds (plan rule 6); on paper against the paper ledger (ALG-8 part 8a), for live runs against
+  the broker's positions (the match with the broker, ALG-9).
 session log: the account's lines of logins, reminders, session checks that failed, ended
   sessions, logouts, failed refreshes and the day's last margin, with IST times.
 
@@ -174,3 +174,28 @@ App log: the app's own log file, one per IST day, read on Logs and alerts; the L
   shows its newest lines as they are written.
 audit log: the append-only record of who did what and when (You, the app, TradingView).
 test alert: the alert "Try an alert" on Settings raises 5 seconds later, kept and marked Test.
+
+Terms added by live trading (ALG-9 part 9a, 2026-12-17):
+Live switch: the switch in the header, left of the bell: PAPER while off, LIVE (purple, a colour
+  nothing else uses) while on. It turns on only with LIVE typed and off only while no run is
+  live; by itself it sends no order.
+mode (of a strategy run): Paper or Live. A paper run's orders fill in the paper ledger; a live
+  run's orders go to the broker on its client account's session. A live run starts with 1 lot.
+live order: an order a live run sends to the broker (XTS Place Order, NRML, for the day),
+  written to the database before it is sent.
+Live orders (a run's settings): Order type Limit or Market, Limit room, Retry after and Retries
+  at the best price (Q-22).
+limit room: how far a limit may be from the best price: the best ask plus the room for a buy,
+  the best bid less it for a sell, rounded to the tick; 1% by default, 0% sends the best price.
+try (of an order): one order sent for a child: the first, each retry at the new best price,
+  then one market order for what is still missing.
+tag (order tag): R<run number>-<number>, sent with each live order as its unique identifier;
+  the app finds its orders by it and names the run that placed each.
+broker order number: the broker's number for an order (XTS AppOrderID). trade number: the
+  broker's number for one execution (ExecutionID); an execution counts once.
+algo ID, algo category: the identifiers a broker may want on algo orders (XTS algoID,
+  algoCategory), set per client account or marked not needed (Q-1).
+match with the broker (broker match): at start-up and every minute in market hours, for each
+  client account with a live run, each contract's net quantity at the broker against the sum its
+  live runs hold; a difference read twice stops the runs in that contract until the owner
+  corrects it with Check positions (Q-23).

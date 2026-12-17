@@ -111,7 +111,7 @@ function RunsSection({ runs, today, dbDown }: { runs: DashboardRuns; today: stri
         <>
           {card}
           <div className="grid items-start gap-4 lg:grid-cols-2">
-            <TodayCard runs={todayRuns(published.runs, today)} ledger={runs.ledger} />
+            <TodayCard runs={todayRuns(published.runs, today)} ledger={runs.ledger} today={today} />
             {schedule}
           </div>
         </>

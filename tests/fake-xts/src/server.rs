@@ -18,6 +18,7 @@ use tokio::sync::mpsc;
 
 use crate::dataset::{Contract, Dataset, Exchange, Spot, premium_paise, xts_seconds};
 use crate::interactive::{self, Desk};
+use crate::orders::Exchanges;
 use crate::stream;
 
 /// The pretend key, secret and user. Made up: they open nothing but this pretend server.
@@ -51,6 +52,12 @@ pub enum Call {
     Positions,
     /// Interactive: the margin calculator (brief ALG-8 C6).
     Margin,
+    /// Interactive: Place Order (brief ALG-9 C2). A delay holds the answer back after the order was taken.
+    PlaceOrder,
+    /// Interactive: Cancel Order (brief ALG-9 C6).
+    CancelOrder,
+    /// Interactive: the trade book read (brief ALG-9 C5).
+    TradeBook,
 }
 
 /// How the next answer to a call goes wrong.
@@ -118,6 +125,8 @@ pub(crate) struct World {
     random: u64,
     /// The Interactive login and sessions (brief ALG-6).
     pub(crate) interactive: Desk,
+    /// The orders placed with the pretend broker and what it filled (brief ALG-9).
+    pub(crate) exchange: Exchanges,
 }
 
 pub(crate) type Shared = Arc<Mutex<World>>;
@@ -153,6 +162,7 @@ impl World {
             sequence: 0,
             random: 0x2545_f491_4f6c_dd1d,
             interactive: Desk::new(),
+            exchange: Exchanges::new(),
         };
         world.set_dataset(dataset);
         world
@@ -180,6 +190,16 @@ impl World {
         if let Some(index) = self.dataset.underlyings.iter().position(|u| u.name == name) {
             self.spot_now[index] = paise;
         }
+    }
+
+    /// The option contract with this exchange segment and instrument ID in the day's list.
+    pub(crate) fn contract(&self, key: (u16, u64)) -> Option<Contract> {
+        self.contracts.get(&key).copied()
+    }
+
+    /// The spot of the underlying at this place in the list, now, in paise.
+    pub(crate) fn spot_now(&self, underlying: usize) -> i64 {
+        self.spot_now.get(underlying).copied().unwrap_or_default()
     }
 
     pub(crate) fn subscribed(&self) -> &BTreeSet<(u16, u64)> {

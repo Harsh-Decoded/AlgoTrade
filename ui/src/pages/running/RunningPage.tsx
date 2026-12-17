@@ -37,7 +37,7 @@ import { fmtTime } from '@/lib/format'
 import { runsDialog } from '@/lib/runsDialog'
 import { toast } from '@/lib/toast'
 import { workspace } from '@/workspace/controller'
-import { DetailHead, DetailSkeleton, EventLogCard, MoneyCard, PositionCard, RunBanner, ScheduleCard, SignalCard, type RunActions } from './detail'
+import { BrokerMatchBar, DetailHead, DetailSkeleton, EventLogCard, MoneyCard, PositionCard, RunBanner, ScheduleCard, SignalCard, type RunActions } from './detail'
 import { CheckPositionsDialog, PauseDialog, StopDialog } from './dialogs'
 import { RunList, RunListSkeleton } from './list'
 import { ModifyDialog } from './ModifyDialog'
@@ -59,13 +59,14 @@ function Detail({ card, events, eventsError, onRetryEvents, today, now, dim, act
       <DetailHead card={card} actions={actions} today={today} dim={dim} />
       <div className={dim ? 'flex flex-col gap-4 opacity-60' : 'flex flex-col gap-4'}>
         {banner && <RunBanner banner={banner} card={card} actions={actions} />}
+        <BrokerMatchBar card={card} today={today} />
         <div className="grid items-start gap-4 lg:grid-cols-3">
           <SignalCard card={card} today={today} now={now} />
-          <MoneyCard card={card} />
+          <MoneyCard card={card} today={today} />
           <ScheduleCard card={card} today={today} />
         </div>
         <PositionCard card={card} dim={dim} />
-        <EventLogCard events={events} error={eventsError} onRetry={onRetryEvents} today={today} onChain={actions.openChain} />
+        <EventLogCard events={events} error={eventsError} onRetry={onRetryEvents} today={today} onChain={actions.openChain} live={card.mode === 'live'} />
       </div>
     </div>
   )
@@ -314,7 +315,10 @@ export function RunningPage() {
           card={target}
           onConfirm={async () => {
             await engine.stopRun(target.run_id)
-            done(`Stopping ${target.label}`, 'Its legs and hedge are squared off, then it stops. Its records stay.')
+            done(
+              `Stopping ${target.label}${target.mode === 'live' ? ' (LIVE)' : ''}`,
+              target.mode === 'live' ? 'Its legs and hedge are squared off at the broker, then it stops. Its records stay.' : 'Its legs and hedge are squared off, then it stops. Its records stay.',
+            )
           }}
           onCancel={close}
         />
@@ -322,10 +326,15 @@ export function RunningPage() {
       {target && dialog?.kind === 'modify' && (
         <ModifyDialog
           card={target}
+          liveSwitchOn={published?.live_switch.on ?? false}
           options={{ accounts, strategies, instruments: picks.map((p) => ({ exchange: p.exchange, name: p.name })), lotSize: target.lot_size }}
           onSave={async (form) => {
             await engine.modifyRun(target.run_id, form)
-            done(`Modifying ${target.label}`, 'It squares off first; then the new settings are saved and it starts again.')
+            const live = form.mode === 'live'
+            done(
+              `Modifying ${target.label}${live ? ' (LIVE)' : ''}`,
+              live ? 'It squares off first; then the new settings are saved and it starts again LIVE, with real orders at the broker.' : 'It squares off first; then the new settings are saved and it starts again.',
+            )
           }}
           onCancel={close}
         />

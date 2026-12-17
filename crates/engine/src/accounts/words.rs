@@ -318,6 +318,9 @@ pub fn history_detail(event: &str, details: &Value) -> String {
         "client_account.keys_removed" => "from this computer’s key store".to_owned(),
         "client_account.unlinked" => "key, secret and session removed; the account and its records stay".to_owned(),
         "client_account.changed" => changes(details),
+        "client_account.algo_changed" => {
+            format!("{} (before: {})", algo_words(details.get("after")), algo_words(details.get("before")))
+        }
         "broker.logged_in" if text("purpose") == "log_in" => {
             format!("client {}; session for today", text("client_code"))
         }
@@ -328,6 +331,21 @@ pub fn history_detail(event: &str, details: &Value) -> String {
             other => other.replace('_', " "),
         },
         _ => String::new(),
+    }
+}
+
+/// An account's algo ID for its live orders (brief ALG-9 D1): "algo ID 21001, category 211", "no algo ID needed",
+/// "not set".
+fn algo_words(value: Option<&Value>) -> String {
+    let text = |name: &str| value.and_then(|value| value.get(name)).and_then(Value::as_str).map(str::to_owned);
+    match text("choice").as_deref() {
+        Some("set") => {
+            let id = text("id").unwrap_or_default();
+            text("category")
+                .map_or_else(|| format!("algo ID {id}"), |category| format!("algo ID {id}, category {category}"))
+        }
+        Some("not_needed") => "no algo ID needed".to_owned(),
+        _ => "not set".to_owned(),
     }
 }
 
@@ -388,6 +406,7 @@ mod tests {
             segments: Vec::new(),
             cannot_trade: Vec::new(),
             check_failed: None,
+            algo: crate::accounts::AlgoChoice::NotSet,
             created_at: Timestamp::UNIX_EPOCH,
             unlinked_at: None,
         }
@@ -546,6 +565,18 @@ mod tests {
             "name CLIENT-04 → CLIENT-05; return URL changed"
         );
         assert_eq!(history_detail("broker.logged_out", &json!({"reason": "operator"})), "you logged out");
+        let algo = json!({
+            "name": "CLIENT-04",
+            "before": {"choice": "not_set"},
+            "after": {"choice": "set", "id": "21001", "category": "211"},
+        });
+        assert_eq!(
+            history_detail("client_account.algo_changed", &algo),
+            "algo ID 21001, category 211 (before: not set)"
+        );
+        let none =
+            json!({"before": {"choice": "set", "id": "21001", "category": null}, "after": {"choice": "not_needed"}});
+        assert_eq!(history_detail("client_account.algo_changed", &none), "no algo ID needed (before: algo ID 21001)");
     }
     #[test]
     fn f5_amounts_show_in_rupees_with_indian_grouping_cut_to_two_decimals() {

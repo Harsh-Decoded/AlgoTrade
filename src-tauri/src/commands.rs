@@ -4,7 +4,7 @@
 use domain::instruments::{Exchange, InstrumentKey};
 use engine::accounts::view::BrokerView;
 use engine::accounts::{
-    AccountsStatus, AddAccount, CancelReason, EditAccount, HistoryRow, LinkAgain, LoginStart, SessionLogRow,
+    AccountsStatus, AddAccount, AlgoInput, CancelReason, EditAccount, HistoryRow, LinkAgain, LoginStart, SessionLogRow,
 };
 use engine::alert_address::view::{AlertAddressStatus, AlertAddressView};
 use engine::alert_address::{AddressForm, CertificateForm, SendersForm};
@@ -266,6 +266,15 @@ pub async fn account_link_again(
     opened(&app, &shared, start)
 }
 
+/// The Edit dialog's Live trading section (brief ALG-9 D1): the algo ID, its category and "not needed".
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlgoForm {
+    pub id: String,
+    pub category: String,
+    pub not_needed: bool,
+}
+
 /// "Save" in the Edit dialog (rule A8): a new name or return URL is saved at once; a new server, key or secret opens
 /// the login window. An empty key or secret keeps the saved one.
 #[tauri::command]
@@ -279,10 +288,12 @@ pub async fn account_edit(
     key: String,
     secret: String,
     return_url: String,
+    algo: Option<AlgoForm>,
 ) -> Result<AccountsStatus, Problem> {
     let engine = shared.engine().ok_or_else(not_running)?;
     let typed = |text: String| (!text.trim().is_empty()).then(|| Secret::new(text));
-    let request = EditAccount { account_id, name, server, key: typed(key), secret: typed(secret), return_url };
+    let algo = algo.map(|form| AlgoInput { id: form.id, category: form.category, not_needed: form.not_needed });
+    let request = EditAccount { account_id, name, server, key: typed(key), secret: typed(secret), return_url, algo };
     match engine.accounts().edit(request).await? {
         Some(start) => opened(&app, &shared, start),
         None => Ok(engine.accounts().status()),

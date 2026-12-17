@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
 import type { FieldOptions, RunValues } from '@/components/app/runFields'
 import type { RunPlan } from '@/lib/engine/types'
 import { accountView, emaBandView, strategyView, trendView } from '@/test/rows'
-import { runCard } from '@/test/runs'
+import { LIMIT_ORDERS, liveCard, runCard } from '@/test/runs'
 import { NewRunScreen, copyValues, startingValues, strategiesFor, type NewRunScreenProps } from './NewRunPage'
 
 const ENTITY: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', '#x27': "'" }
@@ -48,12 +48,12 @@ const plan = (over: Partial<RunPlan> = {}): RunPlan => ({
   lot_size: 65,
   strategy: { name: 'ADC TF', candle_minutes: 1, alert_after_secs: 90, square_off_after_secs: 300 },
   will_do: [
-    { key: 'quantity', label: 'Quantity', words: '10 lots = 650 units: one order per leg (freeze quantity 1,800 units, 27 lots)', tone: 'ok' },
-    { key: 'expiry', label: 'Expiry', words: '22 Dec: today is the 15 Dec expiry, so a new trade uses the next one', tone: 'ok' },
-    { key: 'at_start', label: 'At start', words: 'ADC TF says Long: the run enters Long at its first message (about 11:25:01)', tone: 'ok' },
-    { key: 'margin', label: 'Margin', words: '₹11,31,200.00 a trade needs now (broker’s calculator) · ₹61,74,871.50 available', tone: 'ok' },
-    { key: 'timed', label: 'Timed', words: '15:15 buy hedge, PE about 3% below spot, 22 Dec · Wed 09:16 sell it · Tue 22 Dec 13:30 roll', tone: 'ok' },
-    { key: 'prices', label: 'Prices', words: '3 more Market Data subscriptions: fits', tone: 'ok' },
+    { key: 'quantity', label: 'Quantity', lead: null, words: '10 lots = 650 units: one order per leg (freeze quantity 1,800 units, 27 lots)', tone: 'ok' },
+    { key: 'expiry', label: 'Expiry', lead: null, words: '22 Dec: today is the 15 Dec expiry, so a new trade uses the next one', tone: 'ok' },
+    { key: 'at_start', label: 'At start', lead: null, words: 'ADC TF says Long: the run enters Long at its first message (about 11:25:01)', tone: 'ok' },
+    { key: 'margin', label: 'Margin', lead: null, words: '₹11,31,200.00 a trade needs now (broker’s calculator) · ₹61,74,871.50 available', tone: 'ok' },
+    { key: 'timed', label: 'Timed', lead: null, words: '15:15 buy hedge, PE about 3% below spot, 22 Dec · Wed 09:16 sell it · Tue 22 Dec 13:30 roll', tone: 'ok' },
+    { key: 'prices', label: 'Prices', lead: null, words: '3 more Market Data subscriptions: fits', tone: 'ok' },
   ],
   waits_title: 'Nothing: it can start now',
   waits: [
@@ -80,6 +80,8 @@ function draw(over: Partial<NewRunScreenProps> = {}) {
       timesFrom="ADC TF"
       labelSuggested
       dbDown={false}
+      liveSwitchOn={false}
+      liveActions={{ onLogIn: nothing, onAccounts: nothing }}
       onCancel={nothing}
       onStart={nothing}
       {...over}
@@ -105,7 +107,7 @@ describe('New strategy run', () => {
     expect(text).toContain('NIFTY lot size today: 65')
     expect(text).toContain('If ADC TF is already Long or Short at start')
     expect(text).toContain('From ADC TF')
-    expect(text).toContain('Live comes with its own brief')
+    expect(text).toContain('Mode Paper Live Live: turn on live trading in the header first')
     expect(html).toContain('value="15:15"')
     expect(html).toContain('value="09:16"')
     expect(html).toContain('value="13:30"')
@@ -169,6 +171,52 @@ describe('New strategy run', () => {
   })
 })
 
+describe('New strategy run: Live (brief ALG-9 B1 to B3, B9)', () => {
+  /** The panel for a live run of 1 lot on CLIENT-04 at 11:24:31, its algo ID not set yet. */
+  const livePlan = (algoDone: boolean): RunPlan =>
+    plan({
+      will_do: [
+        { key: 'orders', label: 'Orders', lead: 'Real orders at the broker for CLIENT-04.', words: 'Limit 1% · not filled in 10 s: 1 try at the new best price, then market', tone: 'ok' },
+        { key: 'quantity', label: 'Quantity', lead: null, words: '1 lot = 65 units: one order per leg (freeze quantity 1,800 units, 27 lots)', tone: 'ok' },
+        { key: 'margin', label: 'Margin', lead: null, words: '₹1,13,120.00 a trade needs now (broker’s calculator) · ₹18,42,310.40 available at the broker', tone: 'ok' },
+      ],
+      waits_title: algoDone ? 'Nothing missing: it can start now' : 'It cannot start live: 1 thing missing',
+      waits: [
+        { key: 'live_switch', done: true, words: 'Live trading is on' },
+        { key: 'market_data', done: true, words: 'Market Data connected, today’s list in use' },
+        { key: 'login', done: true, words: 'CLIENT-04 logged in today at 08:52' },
+        { key: 'algo', done: algoDone, words: algoDone ? 'Algo ID for CLIENT-04’s orders: 21001 · category 211' : 'Algo ID for CLIENT-04’s orders: not set' },
+      ],
+      cannot_start: algoDone ? [] : ['CLIENT-04 has no algo ID set'],
+    })
+
+  it('with live trading on: 1 lot, the Live orders with their defaults, what goes to the broker and what it needs to go live', () => {
+    const { html, text } = draw({ liveSwitchOn: true, values: values({ mode: 'live', lots: '1' }), plan: livePlan(false) })
+    expect(text).toContain('Live: its orders go to the broker, with the client’s real money.')
+    expect(text).toContain('Real orders at the broker for this client account')
+    expect(text).toContain('Live starts with 1 lot (plan p.27); raise it with Modify once it runs')
+    expect(text).toContain('Live orders · each leg NRML, for the day')
+    expect(text).toContain('Limit room')
+    expect(text).toContain('Retry after')
+    expect(text).toContain('Retries at best price')
+    expect(html).toContain('value="1.0"')
+    expect(text).toContain('Worked out now from today’s list, prices and the broker')
+    expect(text).toContain('Orders Real orders at the broker for CLIENT-04. Limit 1% · not filled in 10 s: 1 try at the new best price, then market')
+    expect(text).toContain('What it needs to go live It cannot start live: 1 thing missing')
+    expect(text).toContain('Algo ID for CLIENT-04’s orders: not set : to do Client accounts')
+    expect(text).toContain('A live run starts only when all of these pass; it does not start and wait, as a paper run can.')
+    expect(text).toContain('Cannot start live: 1 thing missing')
+    expect(isDisabled(html, 'Start LIVE run…')).toBe(true)
+  })
+
+  it('every check passed: Start LIVE run… is on', () => {
+    const { html, text } = draw({ liveSwitchOn: true, values: values({ mode: 'live', lots: '1' }), plan: livePlan(true) })
+    expect(text).toContain('Nothing missing: it can start now')
+    expect(text).not.toContain('Cannot start live')
+    expect(isDisabled(html, 'Start LIVE run…')).toBe(false)
+  })
+})
+
 describe('the form’s values', () => {
   it('starts from the plan’s defaults, the header’s account and the first picked instrument’s first strategy', () => {
     expect(startingValues(ACCOUNT.account_id, ['NSE:NIFTY', 'NSE:BANKNIFTY'], STRATEGIES)).toEqual({
@@ -186,6 +234,11 @@ describe('the form’s values', () => {
       hedgeSellAt: '09:16',
       rollAt: '13:30',
       instrument: 'NSE:NIFTY',
+      mode: 'paper',
+      liveOrderType: 'limit',
+      liveLimitRoom: '1.0',
+      liveRetryAfter: '10',
+      liveRetriesAtBest: '1',
     })
     // BANKNIFTY first: only EMA Band has an alert row for it, with its own missing-signal times
     const bank = startingValues(ACCOUNT.account_id, ['NSE:BANKNIFTY'], STRATEGIES)
@@ -203,7 +256,7 @@ describe('the form’s values', () => {
   })
 
   it('Start a copy takes every setting of the stopped run but its label', () => {
-    const copy = copyValues(runCard())
+    const copy = copyValues(runCard(), false)
     expect(copy).toEqual({
       label: '',
       accountId: runCard().account_id,
@@ -219,6 +272,19 @@ describe('the form’s values', () => {
       hedgeSellAt: '09:16',
       rollAt: '13:30',
       instrument: 'NSE:NIFTY',
+      mode: 'paper',
+      liveOrderType: 'limit',
+      liveLimitRoom: '1.0',
+      liveRetryAfter: '10',
+      liveRetriesAtBest: '1',
     })
+  })
+
+  it('a live run’s copy is Live with 1 lot while live trading is on, otherwise Paper (brief ALG-9 B8)', () => {
+    const live = liveCard({ lots: 3, units: 195, settings: { ...liveCard().settings, live_orders: { ...LIMIT_ORDERS, retries_at_best: 2 } } })
+    const on = copyValues(live, true)
+    expect([on.label, on.mode, on.lots, on.liveOrderType, on.liveRetriesAtBest]).toEqual(['', 'live', '1', 'limit', '2'])
+    const off = copyValues(live, false)
+    expect([off.mode, off.lots, off.liveRetriesAtBest]).toEqual(['paper', '3', '2'])
   })
 })

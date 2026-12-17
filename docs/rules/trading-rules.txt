@@ -16,7 +16,10 @@ Section R: feature ALG-8 part 8b (the records: Positions, Orders, Trades, Trade 
 roll log). Brief: .agent/briefs/ALG-8b_RECORDS.txt. Decision 0032.
 Section S: feature ALG-8 part 8c (Logs and alerts with the bell and the Live log, and Settings).
 Brief: .agent/briefs/ALG-8c_LOGS_ALERTS_SETTINGS.txt. Decision 0033.
-Updated: 2026-12-16
+Section T: feature ALG-9 part 9a (live trading: live orders at the broker, the Live switch, a
+run's mode and the match with the broker). Brief: .agent/briefs/ALG-9_LIVE_TRADING.txt.
+Decisions 0037 and 0038.
+Updated: 2026-12-17
 
 How to read this file
   Each rule has its brief id, its source and where it is proven. Tests are named after the rule:
@@ -1456,6 +1459,195 @@ S. LOGS AND ALERTS, AND SETTINGS (ALG-8 part 8c; rules A-F of the brief
   F5  About this copy: the same details as the status bar's (i), with Copy details
       (components/app/about.tsx, shared with the About dialog).
 
+T. LIVE TRADING (ALG-9 part 9a; rules A-H of the brief .agent/briefs/ALG-9_LIVE_TRADING.txt;
+   decisions 0037 and 0038; addendum B.1: order building and placement, the fill check and the
+   lone leg, paper/live switching, broker reconciliation, restart recovery, the session)
+  Where the tests are: engine crates/engine/tests/live_runs.rs (live runs against the pretend XTS
+  and its faults: fills, part fills, a limit the price runs past, rejections, no answer, a cancel
+  never confirmed, a session ended, repeated rows, a manual trade at the broker; and the plan's
+  worked days once more with a live run); unit tests live::tests:: (crates/domain/src/live.rs: a
+  limit's price, the tries, B5), runs::live::tests::, runs::broker::tests::,
+  brokers::xts::orders::tests::, brokers::xts::interactive::tests::, runs::settings::tests::,
+  runs::words::tests::, accounts::view::tests::, accounts::words::tests::,
+  platform::config::tests::; UI: HeaderLights.test.tsx, liveWords.test.ts, NewRunView.test.tsx,
+  RunningView.test.tsx, runWords.test.ts, DashboardView.test.tsx, AccountsView.test.tsx,
+  accountWords.test.ts, matchWords.test.ts, InteractiveView.test.tsx, logWords.test.ts,
+  OrdersView.test.tsx, PositionsView.test.tsx, SettingsView.test.tsx.
+  Not provable here (rule C12: no test, script or development build reaches a real broker): the
+  owner's first live day with 1 lot settles what the XTS document leaves UNVERIFIED (the quantity
+  in lots, the algo ID fields, the order statuses' words; docs/xts/XTS_INTERACTIVE_NOTES.txt,
+  K-52).
+  A1  One Live switch in the header left of the bell: PAPER while off, LIVE while on; it turns on
+      only with LIVE typed; kept across restarts, off in a new installation; audited both ways,
+      the turn on with each account's checks [decided 0016; flow D1.2].
+      engine live_runs: a1_a2_a3_a5_b2_b4_the_switch_needs_live_typed_is_audited_...,
+      plan_p10_live_... (on after the restart); UI: HeaderLights ("the Live switch: says PAPER,
+      dashed, ..."), SettingsView ("says when live trading is on, since when, ...")
+  A2  Turn on live trading shows each client account's checks and turns on whatever they show
+      [PICK 93]. UI: liveWords ("names each linked account's login and algo ID, ...", "says what
+      an account still needs: ...", "leaves unlinked accounts out; ...")
+  A3  It turns off only while no run is Live; the refusal names the live runs [PICK 94].
+      engine live_runs: a1_a2_a3_a5_b2_b4_..., c1_c5_... (off once the run is stopped)
+  A4  LIVE in the info colour (purple) with the word, used for nothing else; each run, row and
+      confirmation shows its own mode [addendum F.1; decided 0020].
+      UI: HeaderLights, RunningView ("Running strategies: a live run ..."), DashboardView ("a live
+      run: its LIVE badge, ...")
+  A5  Nothing turns the switch on or makes a run live but the owner on these screens; the
+      settings file takes trading.mode "paper" only [addendum B.2; decided 0016].
+      platform::config::tests::names_every_wrong_key; engine live_runs: a1_a2_a3_a5_b2_b4_...
+      (no live run while the switch is off)
+  B1  Mode Paper (the default) or Live; Live offered only while the switch is on [plan p.23].
+      runs::settings::tests::b1_a_form_without_a_mode_is_paper_with_the_default_live_orders
+      UI: NewRunView ("ready: ...": "Live: turn on live trading in the header first")
+  B2  A run starts live only with its account logged in today, its algo ID set or marked not
+      needed, and Market Data on today's list; the panel names what is missing [PICK 95].
+      engine live_runs: a1_a2_a3_a5_b2_b4_... (refused without the algo ID); UI: NewRunView ("with
+      live trading on: 1 lot, ...", "every check passed: ...")
+  B3  A run goes live with 1 lot; Modify raises it later [plan p.27; flow D1.3].
+      engine live_runs: a1_a2_a3_a5_b2_b4_... (2 lots refused); UI: NewRunView ("with live trading
+      on: ...")
+  B4  Modify changes the mode either way: the old mode's position is squared off first, then the
+      run starts again in the new one [flow D1.3, answer 8].
+      runs::settings::tests::b4_modifys_pending_mode_and_live_orders_are_applied_after_the_...
+  B5  A change of mode starts the run's money afresh [PICK 96].
+      live::tests::b5_a_change_of_mode_starts_the_runs_money_afresh
+  B6  A live run follows the paper run's rules; only where its orders go differs [addendum C.11].
+      engine live_runs: plan_p8_live_..., plan_p10_live_..., plan_p18_live_...
+  B7  Paper and live runs side by side; a paper run never sends an order to the broker and the
+      match counts live runs only [PICK 97]. engine live_runs: a1_a2_a3_a5_b2_b4_... (a paper run
+      beside makes no order call), c1_c5_... (a live run writes no paper order); UI: matchWords
+      ("matched: ... the paper runs and the next match")
+  B8  Start a copy of a live run: Live with 1 lot while the switch is on, otherwise Paper
+      [PICK 114]. UI: NewRunView ("a live run's copy is Live with 1 lot while live trading is on,
+      otherwise Paper")
+  B9  Live orders per run: Limit (default) or Market, Limit room 1% (0 to 5%), Retry after 10 s
+      (5 to 60 s), Retries at the best price 1 (0 to 5); every order of the run follows them
+      [Q-22; PICK 115, 116]. live::tests::b9_the_defaults_are_limit_one_percent_ten_seconds_...,
+      live::tests::pick_115_the_settings_stay_within_their_limits;
+      runs::settings::tests::b9_a_live_forms_orders_are_checked_and_a_paper_forms_are_not;
+      runs::words::tests::b9_g1_a_live_runs_orders_are_worded_as_the_previews_show_them;
+      UI: runWords ("says how its orders go, in a sentence and in short (Q-22)")
+  C1  The paper order sequence: the whole Buy leg filled before the Sell leg is sent; a square-off
+      buys back first; children under the freeze quantity [plan p.15, p.19-20 rules 2, 5, 7].
+      engine live_runs: c1_c5_..., plan_p8_live_..., plan_p18_live_...
+  C2  Each child is a Place Order: segment and instrument, NRML, Limit or Market, DAY, the
+      quantity in lots (UNVERIFIED), the tag, a dealer's client code, the algo ID and category
+      [XTS; PICK 98]. brokers::xts::orders::tests::c2_a_limit_buy_goes_as_the_documents_place_...,
+      c2_a_market_sell_for_a_dealers_client_with_an_algo_id_carries_them_and_no_price; engine
+      live_runs: c1_c5_...
+  C3  Margin from the broker: the calculator's figure against the net margin available (less the
+      account's other live openings under way), both within 3 s; short or not checked: no order,
+      the run pauses [plan p.19 rule 1; PICK 99].
+      engine live_runs: c3_a_live_run_checks_the_brokers_margin_short_or_unread_it_sends_...
+  C4  A limit's price: the best ask (buy) or bid (sell) made worse by the room, rounded to the
+      tick, at least a tick unless the room is 0% [Q-22; PICK 100].
+      live::tests::c4_a_limit_is_the_best_price_made_worse_by_the_room_and_rounded_to_the_tick,
+      c4_with_any_room_a_limit_is_at_least_one_tick_from_the_best_price_and_with_none_it_is_...,
+      c4_a_sell_never_goes_below_one_tick_and_no_price_comes_from_nothing; engine live_runs:
+      c1_c5_... (each limit within the room, on the tick)
+  C5  Following an order: the order book once a second while orders are out, each execution from
+      the trade book by its trade number, written once; one reader per account [PICK 101].
+      runs::live::tests::c5_an_execution_counts_once_and_a_finished_order_never_goes_back_to_open,
+      c5_the_documents_statuses_are_followed_and_any_other_counts_as_open;
+      brokers::xts::orders::tests::c5_reads_the_documents_place_order_answer_and_trade_book,
+      c5_an_execution_without_its_numbers_is_left_out_and_counted_and_an_empty_book_is_nothing;
+      engine live_runs: c1_c5_..., repeated_and_out_of_order_rows_count_each_execution_once_...
+  C6  Fill check and tries: after Retry after, the rest is cancelled; once the cancel shows, it
+      goes again at the new best price (Limit, Retries at the best price times), then once as a
+      market order; not filled then: the leg has failed and the rules act (rule 5) [plan p.19-20
+      rules 4, 5; Q-22; PICK 115, 117]. live::tests::c6_a_limit_run_tries_at_the_new_best_price_...,
+      c6_with_no_tries_at_the_best_price_the_market_order_comes_straight_after_the_first_check,
+      c6_five_tries_at_the_best_price_make_seven_orders_at_most,
+      pick_117_a_market_run_sends_one_more_market_order_then_the_leg_has_failed; engine
+      live_runs: c6_a_limit_not_filled_by_its_check_is_cancelled_sent_again_at_the_new_best_...,
+      c6_a_market_order_the_exchange_fills_in_part_fails_the_leg_and_the_run_pauses_...
+  C7  An order the broker rejects is never sent again; the leg has failed at once, with the
+      broker's words [plan p.20 rule 3; PICK 102].
+      engine live_runs: c7_an_order_the_broker_rejects_is_never_sent_again_and_the_run_pauses_...
+  C8  No answer when sending: never sent again; looked for by its tag for 10 s; found, followed;
+      not found, the run needs attention. A cancel without an answer the same [addendum C.9;
+      PICK 103]. engine live_runs: c8_an_order_without_an_answer_is_found_by_its_tag_and_never_...,
+      c8_c13_a_cancel_the_broker_never_confirms_makes_the_run_need_attention_and_sends_...
+  C9  Held only when filled, to the unit [plan p.9, p.21 rule 13].
+      engine live_runs: c1_c5_...; UI: runWords ("its position: never held while orders are
+      out, ...")
+  C10 At most 10 order calls a second per account, in arrival order; reads once a second each
+      [XTS order throttle; PICK 104].
+      runs::live::tests::c10_an_eleventh_order_call_in_one_second_waits_its_turn
+  C11 Every live order written before it is sent, with its run, decision, leg, child, tag (as the
+      order's unique identifier), request, the broker's answers and latencies [addendum D.1, D.7;
+      PICK 105]. engine live_runs: c1_c5_..., c8_an_order_without_an_answer_... (written before
+      its answer)
+  C12 A development build sends live orders only to the pretend XTS on 127.0.0.1; any other
+      server: nothing sent, said in the run's event log [addendum B.2; PICK 106].
+      brokers::xts::interactive::tests::c12_only_the_pretend_xts_on_this_computer_takes_a_...
+  C13 The session ends while a live run's orders go out: the run needs attention, never a guess
+      [flow B2.5; PICK 107]. engine live_runs: c13_a_session_the_broker_ends_as_an_order_goes_...
+  C14 A live leg still open at 15:30 on its expiry day (only after a failed roll) is left to the
+      exchange's settlement: the run needs attention, nothing is booked [reading p.17-18; PICK
+      108]. [build] runs/timers.rs settle_expired; the paper side of the same 15:30 check is
+      section Q (D8); no live test of its own (it needs a roll that failed first).
+  D1  Client accounts' Live trading section: Algo ID and category, or "not needed"; set, they go
+      with every live order; a change is audited [Q-1; PICK 109].
+      accounts::words::tests::the_history_says_what_each_entry_was_without_any_secret; engine
+      live_runs: c1_c5_... (algoID and algoCategory in each order); UI: AccountsView, accountWords
+      ("says what an account's live orders carry ..."), InteractiveView ("d1 the session card
+      says ...")
+  E1  At start-up each live run waits for its account's match with the broker before acting on
+      anything; matched, it carries on; orders out at the stop or a difference: attention [plan
+      p.9, p.21 rule 15]. engine live_runs: plan_p10_live_a_restart_finds_both_legs_at_the_...;
+      UI: RunningView ("waits for the match with the broker after the login ...")
+  E2  Every minute in market hours, per account with a live run: per contract the broker's net
+      quantity against the sum its live runs hold; a contract with orders out sits out; a
+      difference is read again before it counts; every result is stored [plan p.20 rule 6;
+      PICK 110]. runs::broker::tests::e2_two_runs_with_opposite_legs_in_one_contract_match_...,
+      pick_110_a_contract_with_orders_out_sits_out; engine live_runs: c1_c5_..., e2_e3_e4_...
+  E3  A difference is corrected by the owner: the live runs in that contract need attention and
+      act on nothing; no order is sent for it [plan p.20 rule 6; Q-23].
+      runs::broker::tests::q23_a_leg_the_broker_shows_at_zero_differs_with_both_quantities;
+      engine live_runs: e2_e3_e4_a_difference_with_the_broker_needs_attention_and_a_position_...
+      UI: RunningView ("a difference with the broker: ..."), runWords ("a live run waits for the
+      match with the broker, and says the record and the broker differ (Q-23)")
+  E4  A broker position no live run holds is "Not from AlgoTrade", alerted once a day per
+      contract, and changes no run [plan p.9; addendum C.10; PICK 111].
+      runs::broker::tests::e4_a_position_no_live_run_holds_is_not_from_algotrade_and_closed_...;
+      engine live_runs: e2_e3_e4_...; UI: matchWords ("lists the broker's contracts no live run
+      holds, ...")
+  E5  Check positions on a live run: the broker's positions beside the run's record; a whole
+      position can be taken, anything else squared off at the broker; then Paused [PICK 112].
+      engine live_runs: e2_e3_e4_... (the broker's side, the record brought to it); UI: runWords
+      ("Check positions squares off what the broker holds for the run, ...")
+  E6  The result on Interactive API's Position match card, on each live run and in the alerts
+      [plan p.22]. UI: matchWords ("the Position match card ..."), InteractiveView ("e6 e4 ...",
+      "e6 q23 ..."), runWords ("its Broker match line: ...")
+  F1  Pause signals, Modify, Stop & square off, Stop new orders and Square off everything work
+      on live runs as on paper, LIVE in each confirmation [plan p.24; addendum C.14, F.4;
+      PICK 113]. engine live_runs: c1_c5_... (Stop & square off at the broker); UI: RunningView
+  G1  A live run's card: LIVE, its live orders, each order in the event log with its price, the
+      broker's order number, tries and fills, the Broker match line, "At the broker" beside each
+      leg [addendum F.2, F.7]. engine live_runs: c1_c5_..., c6_a_limit_..., c7_...; UI: RunningView
+      ("says LIVE and at the broker, ..."), runWords
+  G2  Alerts about a live run name LIVE and the account; rejections, unknown outcomes, a
+      difference, margin short and an ended session are Urgent [PICK 113].
+      engine live_runs: c7_... (the alert names LIVE, CLIENT-04 and the broker's words),
+      e2_e3_e4_...
+  G3  Interactive API: the Position match card; each order and position row names the run that
+      placed it from its tag, or "Not from AlgoTrade" [plan p.22].
+      accounts::view::tests::g3_an_order_names_the_live_run_from_its_tag_and_any_other_is_not_...;
+      UI: InteractiveView ("e6 e4 a live run on the account: ..."), matchWords ("Placed by: ...")
+  G4  The Event log's chain shows live orders and trades; Positions, Orders, Trades and Trade
+      history stay paper only until part 9b and say so [addendum D.1].
+      engine live_runs: c1_c5_... (the chain's live rows); UI: logWords ("a live order: ..."),
+      OrdersView ("G4 (brief ALG-9): ..."), PositionsView ("G4 (brief ALG-9): ...")
+  G5  The Dashboard's P&L of today: paper and live on lines of their own, never added together
+      [PICK 113]. UI: DashboardView ("a live run: its LIVE badge, and today's P&L ...")
+  H1  Every log line about a live run carries mode live; new events live.order.*,
+      match.broker.*, live_trading.turned_on and .turned_off [standard 8.2, 14.6].
+      [build] runs/live.rs, runs/broker.rs, runs/owner.rs; the lines are read by the Live log.
+  H2  Audit: the switch both ways, a run's mode and live orders, an account's algo ID, a position
+      taken from the broker [addendum D.3]. engine live_runs: a1_a2_a3_a5_b2_b4_... (the switch);
+      accounts::words::tests::the_history_says_... (the algo ID)
+
 FAILURE HANDLING ACROSS RULES (safety rules 1, 3-5; addendum C.9, C.13)
   Safety rule 1, margin short before an entry, a reverse, a roll or a hedge: nothing is sent,
   the run pauses and alerts. A margin report for a plain square-off is unexpected: needs
@@ -1469,12 +1661,12 @@ FAILURE HANDLING ACROSS RULES (safety rules 1, 3-5; addendum C.9, C.13)
   The way out of "needs attention" comes with the position match (reconciliation brief).
 
 SAFETY RULES 1-15 (plan p.19-20)
-  1 Margin check ............. see FAILURE HANDLING; the check on paper: Q C5, C6
+  1 Margin check ............. see FAILURE HANDLING; the check on paper: Q C5, C6; live T C3
   2 Buy leg first ............ D1-D3, D5; on paper Q C1
-  3 Margin rejection mid-trade A7
-  4 Fill check every 10-15 s . on paper Q C8 (at the real broker: the live trading brief)
+  3 Margin rejection mid-trade A7; at the broker T C7
+  4 Fill check every 10-15 s . on paper Q C8; live T C5, C6
   5 Both legs together ....... A7; the retries on paper Q C8
-  6 Position match ........... on paper Q G2 (with the broker's positions: the live trading brief)
+  6 Position match ........... on paper Q G2; with the broker's positions T E2, E3
   7 Order splitting .......... D4; on paper Q C1
   8 Maximum loss ............. G1-G3; on paper Q D6
   9 Finished candles only .... a TradingView alert setting; nothing in the app
@@ -1484,7 +1676,7 @@ SAFETY RULES 1-15 (plan p.19-20)
   12 Daily instrument list ... K (L1-L10), ALG-5 part 5b
   13 Held only when filled ... A3, A4
   14 Missing-signal watch .... F1-F5; on paper Q D5
-  15 Restart check ........... on paper Q G1 (with the broker's positions: the live trading brief)
+  15 Restart check ........... on paper Q G1; with the broker's positions T E1
 
 THE PLAN'S WORKED EXAMPLES (addendum G.2)
   "App starts after the signal: enters Long at the 10:00 close" (p.8)
@@ -1505,11 +1697,16 @@ THE PLAN'S WORKED EXAMPLES (addendum G.2)
   "Restart at 11:05 keeps Long, no trade" (p.9-10): on paper, with the paper ledger as the
       broker's positions (section Q, G1 and G2).
       paper day: plan_p10_a_restart_at_11_05_finds_both_legs_keeps_long_and_the_next_message_...
-      With the real broker's positions: the live trading brief.
+      With the broker's positions (section T, E1):
+      live: plan_p10_live_a_restart_finds_both_legs_at_the_broker_keeps_long_and_the_next_...
+  The p.8 day and the p.17-18 roll with a live run against the pretend XTS (section T, B6):
+      live: plan_p8_live_the_run_enters_long_at_10_01_reverses_at_10_41_and_squares_off_at_...
+      live: plan_p18_live_the_13_30_roll_on_expiry_day_moves_both_legs_to_the_next_expiry_at_...
 
 NOT YET COVERED (each comes with its own brief)
-  The paper-trading run of these rules on the owner's PC (addendum B.2): his first paper days
-  with part 8a; the rules above already run on paper in tests (section Q).
-  Order type, timing between legs, retries, fill check and margin check at the real broker, and
-  the position match against the broker's positions: the live trading brief (on paper: section
-  Q, C1 to C8, G1 and G2). The start setting Off is built (Q A6).
+  The paper-trading run of these rules on the owner's PC (addendum B.2): the owner's first paper
+  days with part 8a; the rules above already run on paper in tests (section Q).
+  Live orders at the real broker: built in part 9a (section T) and proven against the pretend
+  XTS; the owner's first live day with 1 lot settles what the XTS document leaves UNVERIFIED
+  (K-52). The records screens (Positions, Orders, Trades, Trade history) with live rows: part 9b
+  of the live trading brief. The start setting Off is built (Q A6).

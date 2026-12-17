@@ -6,6 +6,7 @@ import { useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Spinner } from '@/components/ui/spinner'
+import { LIVE_BUTTON } from '@/components/app/badges'
 import { RefusalAlert, refusalOf, type Refusal } from '@/components/app/refusal'
 import { cn } from '@/lib/utils'
 
@@ -22,6 +23,7 @@ export function AskDialog({
   wide = false,
   cancel = 'Cancel',
   disabled = false,
+  extra,
   onConfirm,
   onCancel,
 }: {
@@ -31,12 +33,15 @@ export function AskDialog({
   children?: ReactNode
   confirm: string
   icon?: ReactNode
-  /** red for an action that trades or stops; the primary colour for one that only starts following again */
-  tone?: 'primary' | 'destructive'
+  /** red for an action that trades or stops; the primary colour for one that only starts following again; purple for
+   * one that sends real orders or turns live trading on (brief ALG-9 A4) */
+  tone?: 'primary' | 'destructive' | 'live'
   wide?: boolean
   cancel?: string
   /** the action cannot be taken now (the body says why) */
   disabled?: boolean
+  /** a button of its own at the footer's start, such as Read again */
+  extra?: ReactNode
   onConfirm: () => Promise<void>
   onCancel: () => void
 }) {
@@ -63,12 +68,13 @@ export function AskDialog({
         {children && <div className="flex flex-col gap-3 text-muted-foreground">{children}</div>}
         {refusal && <RefusalAlert refusal={refusal} />}
         <DialogFooter>
+          {extra && <div className="sm:mr-auto">{extra}</div>}
           <Button variant="outline" disabled={busy} onClick={onCancel}>
             {cancel}
           </Button>
           <Button
-            variant={tone === 'destructive' ? 'outline' : 'default'}
-            className={cn(tone === 'destructive' && 'border-transparent bg-destructive text-card hover:bg-destructive/85 hover:text-card')}
+            variant={tone === 'primary' ? 'default' : 'outline'}
+            className={cn(tone === 'destructive' && 'border-transparent bg-destructive text-card hover:bg-destructive/85 hover:text-card', tone === 'live' && LIVE_BUTTON)}
             disabled={busy || disabled}
             onClick={() => void run()}
           >

@@ -1,7 +1,8 @@
-//! What the screens read about the runs (brief ALG-8 I1 to I4, I7, E1 to E8, D9; addendum F.2, F.5 to F.7): each run's
-//! card, the Stop new orders switch, each client account's paper ledger and the day's schedule. Worked out by the
-//! service after every change and every second, from its own state, the paper ledger and the price book; never read
-//! from the database, so the screens never wait for it.
+//! What the screens read about the runs (brief ALG-8 I1 to I4, I7, E1 to E8, D9; addendum F.2, F.5 to F.7; brief ALG-9
+//! A1, E6, G1, G5): each run's card with its mode, the Stop new orders switch, the Live switch, each client account's
+//! paper ledger and match with the broker, and the day's schedule. Worked out by the service after every change and
+//! every second, from its own state, the ledger of fills and the price book; never read from the database, so the
+//! screens never wait for it.
 
 use domain::hedge::{HedgeMode, hedge_option};
 use domain::market_time::{MARKET_CLOSE, MARKET_OPEN, MarketMoment, ist_timestamp};
@@ -16,11 +17,12 @@ use rust_decimal::Decimal;
 use serde::Serialize;
 use uuid::Uuid;
 
+use super::broker::BrokerMatchView;
 use super::opening::{OpeningKind, PRICE_WAIT};
 use super::record::{Contract, Prepared, parse_direction};
 use super::service::{Entry, Service, Trigger};
 use super::settings::minute_text;
-use super::store::MatchRow;
+use super::store::{LiveSwitch, MatchRow};
 use super::words;
 use crate::accounts::AccountState;
 use crate::brokers::paper::Line;
@@ -43,6 +45,10 @@ pub struct Published {
     /// The last match of the runs' records with the paper ledger, at start-up or each minute (rules G1, G2;
     /// Positions' "Last match", brief ALG-8b B5). The runs it found not matched need attention.
     pub last_match: Option<LastMatch>,
+    /// Whether live trading is on (brief ALG-9 A1): the header's switch.
+    pub live_switch: LiveSwitch,
+    /// Each client account's last match with the broker (E6): Interactive API's Position match card.
+    pub broker_matches: Vec<BrokerMatchView>,
 }
 
 /// One match of the runs' records with the paper ledger that checked at least one run (rules G1, G2).
@@ -77,8 +83,12 @@ pub struct RunCard {
     /// The run's tag on its orders (rule C9).
     pub run_number: i32,
     pub label: String,
-    /// Always `paper` in this step (rule A3).
+    /// `paper` or `live` (brief ALG-9 B1).
     pub mode: &'static str,
+    /// A live run's orders (B9, G1); `None` for a paper run.
+    pub live_orders: Option<LiveOrdersView>,
+    /// A live run's last match with the broker (E6): "Matches the broker · 11:24:00"; `None` for a paper run.
+    pub broker_match: Option<BrokerMatchLine>,
     pub strategy_id: Uuid,
     pub strategy_name: String,
     pub candle_minutes: i64,
@@ -135,6 +145,40 @@ pub struct RunCard {
     pub schedule: Vec<ScheduledAction>,
 }
 
+/// A run's live orders (brief ALG-9 B9), with the Signal card's words (G1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LiveOrdersView {
+    /// `limit` or `market`.
+    pub order_type: &'static str,
+    pub limit_room_percent: Decimal,
+    pub retry_after_secs: u32,
+    pub retries_at_best: u32,
+    /// "Limit 1% · not filled in 10 s: 1 try at the new best price, then market".
+    pub words: String,
+}
+
+impl LiveOrdersView {
+    pub fn of(orders: &domain::live::LiveOrders) -> Self {
+        Self {
+            order_type: orders.order_type.as_str(),
+            limit_room_percent: orders.limit_room_percent,
+            retry_after_secs: orders.retry_after_secs,
+            retries_at_best: orders.retries_at_best,
+            words: words::live_orders_short(orders),
+        }
+    }
+}
+
+/// A live run's Broker match line (E6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BrokerMatchLine {
+    /// `matched`, `differs`, `not_read` or `waiting` (no match yet since the start).
+    pub outcome: &'static str,
+    pub at: Option<Timestamp>,
+    /// "Matches the broker" and, on a difference, which contract.
+    pub words: String,
+}
+
 /// A run's settings, for Modify and Start a copy.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SettingsView {
@@ -149,6 +193,8 @@ pub struct SettingsView {
     pub hedge_buy_at: String,
     pub hedge_sell_at: String,
     pub roll_at: String,
+    /// Its live orders, or the defaults Modify to Live shows (brief ALG-9 B9).
+    pub live_orders: LiveOrdersView,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -261,6 +307,9 @@ pub struct PositionLine {
     pub waiting: bool,
     /// The run needs attention and its record says it holds this, but the paper ledger does not (brief ALG-8b B5).
     pub missing: bool,
+    /// A live run's: the units its client account holds at the broker in this contract at the last match (brief
+    /// ALG-9 G1, "At the broker").
+    pub broker_units: Option<i64>,
 }
 
 /// A timed action still to come (rule D9).
@@ -340,6 +389,8 @@ impl Service {
             schedule,
             market_open: moment.is_market_open(),
             last_match: self.last_match.clone(),
+            live_switch: self.live_switch,
+            broker_matches: self.broker.views(),
         }
     }
 
@@ -374,7 +425,9 @@ impl Service {
             run_id: entry.run_id(),
             run_number: settings.run_number,
             label: settings.label.clone(),
-            mode: "paper",
+            mode: settings.mode.as_str(),
+            live_orders: settings.mode.is_live().then(|| LiveOrdersView::of(&settings.live_orders)),
+            broker_match: settings.mode.is_live().then(|| self.broker_match_line(entry)),
             strategy_id: settings.strategy_id,
             strategy_name: settings.strategy_name.clone(),
             candle_minutes: settings.candle.minutes(),
@@ -396,6 +449,7 @@ impl Service {
                 hedge_buy_at: minute_text(settings.hedge.buy_at),
                 hedge_sell_at: minute_text(settings.hedge.sell_at),
                 roll_at: minute_text(settings.roll_at),
+                live_orders: LiveOrdersView::of(&settings.live_orders),
             },
             started_at: settings.started_at,
             stopped_at: settings.stopped_at,
@@ -499,6 +553,7 @@ impl Service {
                     trade: run_trades.and_then(|run_trades| run_trades.holder(line.instrument_id)),
                     waiting: false,
                     missing: false,
+                    broker_units: None,
                 }
             })
             .collect();
@@ -525,6 +580,7 @@ impl Service {
                         trade: None,
                         waiting: true,
                         missing: false,
+                        broker_units: None,
                     });
                 }
             }
@@ -556,6 +612,7 @@ impl Service {
                         trade: None,
                         waiting: false,
                         missing: true,
+                        broker_units: None,
                     });
                 }
             }
@@ -568,7 +625,54 @@ impl Service {
             _ => 3,
         };
         rows.sort_by_key(|row| rank(row.kind));
+        // Brief ALG-9 G1: a live run's lines show what its account holds at the broker in each contract.
+        if entry.settings.mode.is_live()
+            && let Some(view) = self.broker.view_of(entry.settings.account_id)
+        {
+            for row in &mut rows {
+                row.broker_units = view
+                    .contracts
+                    .iter()
+                    .find(|contract| contract.instrument_id == row.instrument_id)
+                    .map_or(Some(0), |contract| Some(contract.broker_units));
+            }
+        }
         (rows, open)
+    }
+
+    /// E6: "Matches the broker · 11:24:00", or what differs.
+    fn broker_match_line(&self, entry: &Entry) -> BrokerMatchLine {
+        let Some(view) = self.broker.view_of(entry.settings.account_id) else {
+            return BrokerMatchLine {
+                outcome: "waiting",
+                at: None,
+                words: "Not matched with the broker yet: it is matched once the client account is logged in".to_owned(),
+            };
+        };
+        let run_number = entry.settings.run_number;
+        let differing: Vec<&super::broker::ContractMatch> = view
+            .contracts
+            .iter()
+            .filter(|contract| contract.state == "differs" && contract.runs.contains(&run_number))
+            .collect();
+        let (outcome, words) = match view.outcome {
+            "not_read" => ("not_read", "The broker’s positions could not be read".to_owned()),
+            _ if !differing.is_empty() => (
+                "differs",
+                differing
+                    .iter()
+                    .map(|contract| {
+                        format!(
+                            "{}: the runs hold {}, the broker {}",
+                            contract.contract, contract.runs_units, contract.broker_units
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" · "),
+            ),
+            _ => ("matched", "Matches the broker".to_owned()),
+        };
+        BrokerMatchLine { outcome, at: Some(view.at), words }
     }
 
     /// The money card (rules E1 to E6).
@@ -578,7 +682,7 @@ impl Service {
         let extras = entry.extras();
         let lines = self.ledger.open_lines_of(run_id);
         let open = ledger::open_profit_loss_of(&lines, self.deps.market_data.prices(), self.market.data_down);
-        let booked = self.ledger.booked_of_run(run_id);
+        let booked = self.booked_since_start(entry);
         let open_known = match open {
             OpenProfitLoss::Known(open) => Some(open),
             OpenProfitLoss::Unknown => None,
@@ -628,9 +732,15 @@ impl Service {
         }
     }
 
-    /// E4 (PICK 20): today's P&L against the last close's snapshot; a run started since that close counts all of it.
+    /// E4 (PICK 20): today's P&L against the last close's snapshot; a run started since that close counts all of it,
+    /// also one whose mode changed since (brief ALG-9 B5: its money starts afresh).
     fn today_of(&self, entry: &Entry, since_start: Decimal, moment: &MarketMoment) -> Option<Decimal> {
-        match self.snapshots.get(&entry.run_id()).and_then(|snapshots| snapshots.last_close) {
+        let last_close = self
+            .snapshots
+            .get(&entry.run_id())
+            .and_then(|snapshots| snapshots.last_close)
+            .filter(|snapshot| ist_timestamp(snapshot.trading_day, MARKET_CLOSE) >= entry.settings.started_at);
+        match last_close {
             Some(snapshot) => snapshot.since_start.map(|at_close| todays_profit_loss(since_start, Some(at_close))),
             None => {
                 let calendar = &self.deps.calendar.trading;
@@ -774,7 +884,19 @@ impl Service {
 
     fn ledger_card(&self, account_id: Uuid, name: &str) -> LedgerCard {
         let period = self.periods.get(&account_id);
-        let lines = self.ledger.open_lines_of_account(account_id);
+        // Brief ALG-9 B7: the paper ledger counts the account's paper runs only; live money is the broker's.
+        let paper_runs: std::collections::BTreeSet<Uuid> = self
+            .runs
+            .iter()
+            .filter(|entry| entry.settings.account_id == account_id && !entry.settings.mode.is_live())
+            .map(Entry::run_id)
+            .collect();
+        let lines: Vec<&Line> = self
+            .ledger
+            .open_lines_of_account(account_id)
+            .into_iter()
+            .filter(|line| paper_runs.contains(&line.run_id))
+            .collect();
         let open = match ledger::open_profit_loss_of(&lines, self.deps.market_data.prices(), self.market.data_down) {
             OpenProfitLoss::Known(open) => Some(open),
             OpenProfitLoss::Unknown => None,
@@ -782,7 +904,7 @@ impl Service {
         let blocked: Decimal = self
             .runs
             .iter()
-            .filter(|entry| entry.settings.account_id == account_id)
+            .filter(|entry| paper_runs.contains(&entry.run_id()))
             .map(|entry| entry.extras().margin_blocked())
             .sum();
         let booked = period.map_or(Decimal::ZERO, |period| self.ledger.booked_of_period(period.period_id));
@@ -791,10 +913,10 @@ impl Service {
             .runs
             .iter()
             .filter(|entry| {
-                entry.settings.account_id == account_id && !matches!(entry.record.run.status(), RunStatus::Stopped(_))
+                paper_runs.contains(&entry.run_id()) && !matches!(entry.record.run.status(), RunStatus::Stopped(_))
             })
             .count();
-        let busy = self.runs.iter().any(|entry| entry.settings.account_id == account_id && entry.is_busy());
+        let busy = self.runs.iter().any(|entry| paper_runs.contains(&entry.run_id()) && entry.is_busy());
         LedgerCard {
             account_id,
             account_name: name.to_owned(),

@@ -40,10 +40,17 @@ function draw(over: Partial<SettingsScreenProps> = {}) {
 }
 
 describe('Settings', () => {
+  it('says when live trading is on, since when, and that the header’s switch turns it off (brief ALG-9 A1)', () => {
+    const { text } = draw({ liveSwitch: { on: true, since: '2026-12-15T04:28:00Z' } })
+    expect(text).toContain('and where the logs and records are. LIVE')
+    expect(text).toContain('Trading mode Live trading is on since 09:58:00 LIVE Runs you made Live send real orders to the broker, each with its account’s algo ID')
+  })
+
   it('the trading mode, how alerts reach you, the defaults new runs start from, and where the logs are (rules F1 to F4)', () => {
     const { text } = draw()
     expect(text).toContain('Settings How this copy works: the trading mode, what new runs start from, how alerts reach you, and where the logs and records are. PAPER')
-    expect(text).toContain('Trading mode This version trades on paper only PAPER Every order is simulated in the paper ledger on live prices; none goes to the broker.')
+    expect(text).toContain('Trading mode Paper only: live trading is off PAPER Every order is simulated in the paper ledger on live prices; none goes to the broker.')
+    expect(text).toContain('The Live switch in the header, left of the bell, turns live trading on and off.')
     expect(text).toContain('Paper trading')
     expect(text).toContain('In the app: a pop-up, and the bell keeps them (Logs and alerts) Always')
     expect(text).toContain('On the desktop, while this window is not in front On · can be turned off for the app in this computer’s notification settings')

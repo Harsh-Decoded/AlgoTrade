@@ -12,7 +12,7 @@ use uuid::Uuid;
 use domain::accounts::AccountName;
 
 use super::reads::ReadKind;
-use super::records::{self, AccountRow, Audit, Change};
+use super::records::{self, AccountRow, AlgoChoice, Audit, Change};
 use super::service::{Account, Service, Session};
 use super::session::{keys_entry, not_found, saved_session_text, session_entry};
 use super::status::{CancelReason, LoginOutcome, LoginResult, LoginStage, LoginView, Purpose};
@@ -52,6 +52,13 @@ pub(super) struct Login {
     pub deadline: Timestamp,
     pub stage: Stage,
     pub page_opened: bool,
+}
+
+/// What the Edit dialog saves straight away (rule A8; brief ALG-9 D1).
+struct Details {
+    name: AccountName,
+    return_url: Url,
+    algo: AlgoChoice,
 }
 
 /// The account a login is for, with the details it will have once the login works.
@@ -279,7 +286,12 @@ impl Service {
         } else {
             None
         };
-        let renamed = self.save_name_and_return_url(index, name, return_url, trace_id).await?;
+        let algo = match &request.algo {
+            Some(input) => AlgoChoice::parse(&input.id, &input.category, input.not_needed)
+                .map_err(|words| bad(trace_id, "accounts.invalid_algo", words))?,
+            None => self.accounts[index].row.algo.clone(),
+        };
+        let renamed = self.save_details(index, Details { name, return_url, algo }, trace_id).await?;
         let Some(keys) = login_keys else { return Ok(None) };
         let mut draft = Draft::of(&self.accounts[index].row);
         draft.server = server;
@@ -287,36 +299,48 @@ impl Service {
             Ok(start) => Ok(Some(start)),
             Err(mut problem) => {
                 if renamed {
-                    problem.detail.push_str(" The new name and return URL were saved.");
+                    problem.detail.push_str(" The other changes were saved.");
                 }
                 Err(problem)
             }
         }
     }
 
-    /// Rule A8: a new name or return URL is saved at once, with its audit entry. Whether anything changed.
-    async fn save_name_and_return_url(
-        &mut self,
-        index: usize,
-        name: AccountName,
-        return_url: Url,
-        trace_id: Uuid,
-    ) -> Result<bool, Problem> {
+    /// Rule A8: a new name or return URL is saved at once, with its audit entry; so is a new algo ID choice, with its
+    /// own (brief ALG-9 D1, H2). Whether anything changed.
+    async fn save_details(&mut self, index: usize, details: Details, trace_id: Uuid) -> Result<bool, Problem> {
         let before = self.accounts[index].row.clone();
-        if before.name == name && before.return_url == return_url {
+        let Details { name, return_url, algo } = details;
+        let renamed = before.name != name || before.return_url != return_url;
+        let algo_changed = before.algo != algo;
+        if !renamed && !algo_changed {
             return Ok(false);
         }
         let mut after = before.clone();
         after.name = name;
         after.return_url = return_url;
-        let details = json!({
-            "account_id": after.account_id,
-            "name": after.name.as_str(),
-            "before": before.describe(),
-            "after": after.describe(),
-        });
+        after.algo = algo;
+        let mut audits = Vec::new();
+        if renamed {
+            let details = json!({
+                "account_id": after.account_id,
+                "name": after.name.as_str(),
+                "before": before.describe(),
+                "after": after.describe(),
+            });
+            audits.push(("client_account.changed", details));
+        }
+        if algo_changed {
+            let details = json!({
+                "account_id": after.account_id,
+                "name": after.name.as_str(),
+                "before": before.algo.describe(),
+                "after": after.algo.describe(),
+            });
+            audits.push(("client_account.algo_changed", details));
+        }
         let change = Change { at: self.now(), actor: Actor::Operator, mode: self.deps.mode, trace_id };
-        records::update_account(&self.deps.pool, &after, change, &[("client_account.changed", details)]).await.map_err(
+        records::update_account(&self.deps.pool, &after, change, &audits).await.map_err(
             |e| {
                 tracing::error!(event = "client_account.save_failed", trace_id = %trace_id.simple(), account_id = %after.account_id, error = %e, "Could not save the account's new name or return URL");
                 Problem::new(
@@ -327,9 +351,9 @@ impl Service {
                 )
             },
         )?;
-        tracing::info!(event = "client_account.changed", trace_id = %trace_id.simple(), account_id = %after.account_id, "Client account name or return URL changed");
+        tracing::info!(event = "client_account.changed", trace_id = %trace_id.simple(), account_id = %after.account_id, renamed, algo_changed, "Client account changed");
         self.accounts[index].row = after;
-        Ok(true)
+        Ok(renamed || algo_changed)
     }
 
     /// Asks the broker where its login page is (the host lookup) and starts the login.
@@ -596,6 +620,7 @@ impl Service {
             return_url: draft.return_url.clone(),
             client_code: client_code.clone(),
             key_kind: kind,
+            algo: before.as_ref().map(|before| before.algo.clone()).unwrap_or_default(),
             unlinked_at: None,
             created_at: before.as_ref().map_or(now, |before| before.created_at),
         };

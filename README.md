@@ -10,10 +10,14 @@ alert address on your domain (ALG-7), and strategy runs on paper (ALG-8 part 8a)
 follows one strategy's TradingView alerts on one instrument for one client account, and its
 orders fill in that account's paper ledger at live prices. Their records (part 8b) are on
 Positions, Orders, Trades and Trade history with the roll log; Logs and alerts (part 8c) keeps
-every alert, shows each decision's whole chain and reads the app and audit logs. Nothing in the
-app sends, changes or cancels an order at the broker: live trading comes with its own brief.
-GitHub builds installers for Windows and Ubuntu from a version tag (ALG-10, decision 0034); an
-installed copy runs its own PostgreSQL, which it starts when it opens and stops on Quit.
+every alert, shows each decision's whole chain and reads the app and audit logs. Live trading
+(ALG-9 part 9a, decision 0037) sends a run's orders to the broker only after you turn on the
+Live switch in the header and start or modify that run as Live, with 1 lot first; the app
+matches each account's positions at the broker every minute and stops a run that differs.
+Runbook: `docs/runbooks/LIVE_TRADING.txt`. A development build sends live orders only to the
+pretend XTS on this computer. GitHub builds installers for Windows and Ubuntu from a version tag
+(ALG-10, decision 0034); an installed copy runs its own PostgreSQL, which it starts when it opens
+and stops on Quit.
 
 Project rules and memory: `.agent/README.txt`. Decisions: `docs/decisions/`.
 
@@ -76,7 +80,7 @@ end-to-end test on Windows needs Microsoft Edge Driver of the same version as Ed
     just db-up      # dev PostgreSQL 18 in .dev/postgres on 127.0.0.1:54329
     just run        # the desktop app; UI changes reload at once
     just send-alert # in a second terminal: a DEMO NIFTY Long alert for the last minute
-    just fake-xts   # a pretend XTS (Market Data, client account login and book) on 127.0.0.1:18080
+    just fake-xts   # a pretend XTS (Market Data, client account login, books and orders) on 127.0.0.1:18080
     just fake-acme  # a pretend certificate authority (made-up certificates) on 127.0.0.1:14000
 
 `just send-alert --same` repeats the last alert (ignored as a duplicate), `--wrong-secret`
@@ -107,6 +111,13 @@ the app log and the audit log; the Live log button at the left of the status bar
 log's newest lines as they are written. Settings shows how this copy works, with "Try an alert".
 Closing the window keeps the app running in the tray; Quit there asks first while a run is not
 stopped.
+
+To try a live run in development, run it against `just fake-xts`: turn on live trading with the
+PAPER switch in the header (type LIVE), set the client account's algo ID under Connections >
+Client accounts (any made-up value, or "not needed"), and choose Mode Live on New strategy run.
+Its orders go to the pretend XTS, which fills them at its made-up prices; Connections >
+Interactive API shows them in its order book and the Position match card. A development build
+sends nothing to any other server (the run's event log says so).
 
 The alert receiver on this PC listens on 127.0.0.1:8442 (`just send-alert` sends there).
 TradingView itself sends to the alert address on your own domain, set up under Connections >
@@ -160,8 +171,10 @@ Tags are never moved: a fix gets the next version. Details: `docs/runbooks/INSTA
                      certificate), strategies and their alert rows, decisions, audit, Market
                      Data, daily instrument list, trading calendar (calendar/<year>.toml),
                      client accounts, the daily broker login and the broker's margin, order
-                     book and positions (read-only), strategy runs on paper (runs/: the runs
-                     service, timers, cards; brokers/paper.rs: the paper ledger's fills)
+                     book and positions, strategy runs on paper and live (runs/: the runs
+                     service, timers, cards, live.rs the live orders, broker.rs the match with
+                     the broker; brokers/paper.rs: the paper ledger's fills; brokers/xts/
+                     orders.rs: the broker's order calls)
     src-tauri        desktop shell: window, tray, start-up checks, the broker's login window,
                      commands for the UI; tauri.release.conf.json and windows/hooks.nsh make
                      the installers
@@ -174,8 +187,8 @@ Tags are never moved: a fix gets the next version. Details: `docs/runbooks/INSTA
     scripts/smoke    the installers' smoke tests (Ubuntu, Windows)
     .github          the Checks and Installers workflows and their two actions
     tests/scenarios  whole trading days replayed through the rules (scenario suite)
-    tests/fake-xts   pretend XTS (Market Data, Interactive login and book, the margin calculator;
-                     no order calls) for development and tests
+    tests/fake-xts   pretend XTS (Market Data, Interactive login and books, the margin calculator,
+                     the order calls with faults) for development and tests
     tests/fake-acme  pretend certificate authority (ACME with the TLS-ALPN-01 check) for
                      development and tests
     brand            product name and logo: the only place the visible brand lives

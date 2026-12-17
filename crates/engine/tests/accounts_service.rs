@@ -640,6 +640,7 @@ async fn a8_a_new_name_is_saved_at_once_and_a_new_secret_needs_a_login_that_keep
         key: None,
         secret: secret.map(Secret::new),
         return_url: RETURN_URL.to_owned(),
+        algo: None,
     };
     let renamed = h.accounts.edit(edit("CLIENT-05", None)).await.unwrap();
     assert!(renamed.is_none(), "a new name needs no login");
@@ -890,25 +891,29 @@ async fn c6_the_days_last_session_check_writes_the_margin_to_the_session_log() {
     h.stop().await;
 }
 
+/// Since part 9a the pretend broker takes orders for the live runs' tests (brief ALG-9), but only within a session:
+/// a call without one is refused, the routes the app never uses (modify, bracket and cover orders, cancel all,
+/// position conversion) do not exist, and every try is counted, so a paper trading test can check that none came
+/// (brief ALG-8 H1).
 #[tokio::test]
-async fn e1_the_pretend_broker_has_no_order_calls() {
+async fn e1_the_pretend_broker_counts_every_order_call_and_takes_none_without_a_session() {
     let h = Harness::start(ist(tuesday(), 10, 0)).await;
     let tls = tls::client_config().unwrap();
     let client = reqwest::Client::builder().tls_backend_preconfigured((*tls).clone()).build().unwrap();
     let base = h.fake.server_address();
-    for (method, path) in [
-        (reqwest::Method::POST, "/interactive/orders"),
-        (reqwest::Method::PUT, "/interactive/orders"),
-        (reqwest::Method::DELETE, "/interactive/orders"),
-        (reqwest::Method::POST, "/interactive/orders/bracket"),
-        (reqwest::Method::POST, "/interactive/orders/cover"),
-        (reqwest::Method::DELETE, "/interactive/orders/cancelall"),
-        (reqwest::Method::POST, "/interactive/portfolio/positions/convert"),
+    for (method, path, refused) in [
+        (reqwest::Method::POST, "/interactive/orders", 400),
+        (reqwest::Method::PUT, "/interactive/orders", 405),
+        (reqwest::Method::DELETE, "/interactive/orders", 400),
+        (reqwest::Method::POST, "/interactive/orders/bracket", 404),
+        (reqwest::Method::POST, "/interactive/orders/cover", 404),
+        (reqwest::Method::DELETE, "/interactive/orders/cancelall", 404),
+        (reqwest::Method::POST, "/interactive/portfolio/positions/convert", 404),
     ] {
         let answer = client.request(method.clone(), format!("{base}{path}")).send().await.unwrap();
-        assert!([404, 405].contains(&answer.status().as_u16()), "{method} {path} must not exist: {}", answer.status());
+        assert_eq!(answer.status().as_u16(), refused, "{method} {path}");
     }
-    // Each try is counted, so a paper trading test can check that none came (brief ALG-8 H1).
     assert_eq!(h.fake.interactive_stats().order_calls, 7);
+    assert!(h.fake.placed_orders().is_empty(), "no order is taken without a session");
     h.stop().await;
 }

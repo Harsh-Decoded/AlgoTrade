@@ -11,7 +11,8 @@
 //! The document's order puts the host lookup after the login page; the app also makes one before it, only to learn
 //! the page's address (the API's path differs between brokers, such as `/interactive` or `/1interactive`). With the
 //! session, the balance, the order book and the positions are read (the last two in `book`). What the document leaves
-//! unclear is marked UNVERIFIED and is checked at the owner's first login. No order call exists here (rule E1).
+//! unclear is marked UNVERIFIED and is checked at the owner's first login. The order calls of live runs are in
+//! `orders` (brief ALG-9); every read of an account, whoever asks for it, goes at most once a second per kind (C10).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -20,6 +21,8 @@ use reqwest::Method;
 use rust_decimal::Decimal;
 use rustls::ClientConfig;
 use serde_json::{Value, json};
+use tokio::sync::Mutex;
+use tokio::time::Instant;
 use url::Url;
 
 use super::book::{BrokerOrder, BrokerPosition, NET_POSITIONS, read_order_book, read_positions};
@@ -37,6 +40,8 @@ const HOST_LOOKUP_VERSION: &str = "interactive_1.0.2";
 pub const CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 /// The longest broker message kept from a return address that carries an error instead of a token.
 const MAX_BROKER_WORDS: usize = 200;
+/// Brief ALG-9 C10 (PICK 104): the broker's limit on each kind of read, per account.
+pub const READ_GAP: Duration = Duration::from_secs(1);
 
 /// The Interactive API's address on the broker's servers, from the host lookup, such as
 /// `https://xts.example.com/interactive`. Encrypted always, except plain http on this computer when the server typed
@@ -81,6 +86,16 @@ impl ApiAddress {
         let mut url = self.join("/thirdparty");
         url.query_pairs_mut().append_pair("appKey", key.expose()).append_pair("returnURL", return_url.as_str());
         url
+    }
+
+    /// Whether the API is on this computer itself (127.0.0.1 or ::1): the pretend XTS. A development build sends live
+    /// orders only there (brief ALG-9 C12).
+    pub fn is_this_computer(&self) -> bool {
+        match self.url.host() {
+            Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+            Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+            _ => false,
+        }
     }
 
     /// Host and path, such as `xts.example.com/interactive`: safe to log and show.
@@ -161,20 +176,53 @@ pub struct ApiSession {
     pub dealer_client: Option<String>,
 }
 
-/// The XTS Interactive client for one server.
+/// The kinds of read the broker limits to one a second each (brief ALG-9 C10).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ReadKind {
+    Balance = 0,
+    OrderBook = 1,
+    TradeBook = 2,
+    Positions = 3,
+}
+
+/// When each kind of read last went out. Shared by every clone of an account's client, so the Interactive API screen,
+/// the session check and the live runs' following of their orders all count against the same limit; a read waits its
+/// turn, oldest first.
+#[derive(Debug, Default)]
+struct ReadPacer {
+    last: [Mutex<Option<Instant>>; 4],
+}
+
+impl ReadPacer {
+    async fn wait_turn(&self, kind: ReadKind) {
+        let mut last = self.last[kind as usize].lock().await;
+        if let Some(at) = *last {
+            tokio::time::sleep_until(at + READ_GAP).await;
+        }
+        *last = Some(Instant::now());
+    }
+}
+
+/// The XTS Interactive client for one account's server.
 #[derive(Debug, Clone)]
 pub struct InteractiveClient {
     http: reqwest::Client,
     server: ServerAddress,
+    pacer: Arc<ReadPacer>,
 }
 
 impl InteractiveClient {
     pub fn new(server: ServerAddress, tls: &Arc<ClientConfig>) -> Result<Self, XtsError> {
-        Ok(Self { http: http_client(&server, tls)?, server })
+        Ok(Self { http: http_client(&server, tls)?, server, pacer: Arc::default() })
     }
 
     pub fn server(&self) -> &ServerAddress {
         &self.server
+    }
+
+    /// The HTTP client, for the order calls in `orders`.
+    pub(super) fn http(&self) -> &reqwest::Client {
+        &self.http
     }
 
     /// The host lookup (rule B1): the API's address and a unique key for the session login.
@@ -235,20 +283,21 @@ impl InteractiveClient {
     /// The account's balance (rules B6 and C2): read with every session check, so a refusal that names the session
     /// or token means the broker ended it. One try: the caller checks or reads again later.
     pub async fn balance(&self, session: &ApiSession) -> Result<Balance, XtsError> {
-        let result = self.read(session, "/user/balance", &[]).await?;
+        let result = self.read(session, ReadKind::Balance, "/user/balance", &[]).await?;
         read_balance(&result)
     }
 
     /// The account's order book at the broker (rule C3): today's orders, read-only, with how many could not be read.
     /// One try: the screen reads it again 10 s later.
     pub async fn order_book(&self, session: &ApiSession) -> Result<(Vec<BrokerOrder>, usize), XtsError> {
-        let result = self.read(session, "/orders", &[]).await?;
+        let result = self.read(session, ReadKind::OrderBook, "/orders", &[]).await?;
         read_order_book(&result)
     }
 
     /// The account's net positions at the broker (rule C3), read-only, with how many could not be read.
     pub async fn positions(&self, session: &ApiSession) -> Result<(Vec<BrokerPosition>, usize), XtsError> {
-        let result = self.read(session, "/portfolio/positions", &[("dayOrNet", NET_POSITIONS)]).await?;
+        let result =
+            self.read(session, ReadKind::Positions, "/portfolio/positions", &[("dayOrNet", NET_POSITIONS)]).await?;
         read_positions(&result)
     }
 
@@ -272,9 +321,16 @@ impl InteractiveClient {
         read_margin(&result)
     }
 
-    /// A read with the session's token; a dealer key's read names its client (`clientID`). A refusal that names the
-    /// session or token means the broker ended it.
-    async fn read(&self, session: &ApiSession, path: &str, pairs: &[(&str, &str)]) -> Result<Value, XtsError> {
+    /// A read with the session's token, in its turn (brief ALG-9 C10); a dealer key's read names its client
+    /// (`clientID`). A refusal that names the session or token means the broker ended it.
+    pub(super) async fn read(
+        &self,
+        session: &ApiSession,
+        kind: ReadKind,
+        path: &str,
+        pairs: &[(&str, &str)],
+    ) -> Result<Value, XtsError> {
+        self.pacer.wait_turn(kind).await;
         let mut url = session.api.join(path);
         let client = session.dealer_client.as_deref().map(|client| ("clientID", client));
         let pairs: Vec<(&str, &str)> = pairs.iter().copied().chain(client).collect();
@@ -487,6 +543,15 @@ mod tests {
         assert!(ApiAddress::parse("http://127.0.0.1:18080/interactive", &here).is_ok());
         assert!(ApiAddress::parse("http://10.0.0.5/interactive", &here).is_err(), "only this computer");
         assert!(ApiAddress::parse("http://127.0.0.1:18080/interactive", &server()).is_err(), "only for a local server");
+    }
+
+    #[test]
+    fn c12_only_the_pretend_xts_on_this_computer_takes_a_development_builds_live_orders() {
+        let here = ServerAddress::parse("http://127.0.0.1:18080").unwrap();
+        assert!(ApiAddress::parse("http://127.0.0.1:18080/interactive", &here).unwrap().is_this_computer());
+        for real in ["https://xts.example.com/interactive", "https://203.0.113.7/interactive"] {
+            assert!(!ApiAddress::parse(real, &server()).unwrap().is_this_computer(), "{real}");
+        }
     }
 
     #[test]

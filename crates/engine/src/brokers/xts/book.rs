@@ -46,6 +46,9 @@ pub struct BrokerOrder {
     pub placed_at: Option<Timestamp>,
     /// The broker's reason for a cancel or rejection; empty when none.
     pub reason: String,
+    /// The order's unique identifier as it was sent (`OrderUniqueIdentifier`): a live run's tag, such as R12-48213
+    /// (brief ALG-9 C11), or empty for an order placed elsewhere.
+    pub tag: String,
 }
 
 /// One net position, as the broker reports it.
@@ -106,6 +109,7 @@ fn read_order(row: &Value) -> Option<BrokerOrder> {
         status: text(row, "OrderStatus").unwrap_or_default(),
         placed_at: text(row, "OrderGeneratedDateTime").as_deref().and_then(broker_time),
         reason: text(row, "CancelRejectReason").unwrap_or_default(),
+        tag: text(row, "OrderUniqueIdentifier").unwrap_or_default(),
     })
 }
 

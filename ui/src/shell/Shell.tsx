@@ -93,7 +93,7 @@ function ShellBody() {
       <ShortcutsSheet commands={commands} />
       <AppearanceSheet />
       <AccountDialogs />
-      <RunsDialogs />
+      <RunsDialogs onOpenRunning={() => workspace.open('/running')} />
       {!statusBar && <AboutDialog />}
     </>
   )

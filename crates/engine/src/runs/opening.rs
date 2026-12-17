@@ -1,7 +1,8 @@
 //! Preparing an opening before any order of it goes out (brief ALG-8 C2 to C6, D3, D4; Q-17): the expiry, the strike
 //! from live prices (checked again on every price update for up to 10 seconds), the contracts and child orders, and
-//! the broker's margin calculator. The runs service then measures the margin against the paper ledger (it alone
-//! knows what every run blocks) and starts the operation, or does not.
+//! the broker's margin calculator; for a live run also the broker's net margin available, both within 3 seconds
+//! (brief ALG-9 C3, PICK 99). The runs service then measures the margin against the paper ledger or the broker's figure
+//! and starts the operation, or does not.
 
 use std::sync::Arc;
 
@@ -33,6 +34,8 @@ use crate::market_data::prices::PriceBook;
 
 /// Q-17 (brief ALG-8 C4): how long an opening keeps checking for a strike on every price update.
 pub const PRICE_WAIT: SignedDuration = SignedDuration::from_secs(10);
+/// Brief ALG-9 C3 (PICK 99): a live opening's margin calculator and balance answer together within this long.
+const LIVE_MARGIN_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// What the preparation needs from the rest of the engine.
 #[derive(Debug, Clone)]
@@ -58,6 +61,8 @@ pub struct OpeningRequest {
     pub account_id: Uuid,
     pub lots: u32,
     pub hedge_distance: Decimal,
+    /// A live run's opening also reads the broker's net margin available (brief ALG-9 C3).
+    pub live: bool,
 }
 
 /// What the order intent records (addendum D.1, D.4), whatever the outcome.
@@ -76,8 +81,9 @@ pub struct IntentDraft {
 /// How the preparation ended.
 #[derive(Debug, Clone)]
 pub enum Opening {
-    /// Contracts chosen and priced by the broker's calculator; the margin is checked against the ledger next.
-    Priced { prepared: Box<Prepared>, required: Decimal, intent: IntentDraft },
+    /// Contracts chosen and priced by the broker's calculator; the margin is checked against the ledger (paper) or the
+    /// broker's net margin available read with it (live, brief ALG-9 C3) next.
+    Priced { prepared: Box<Prepared>, required: Decimal, broker_available: Option<Decimal>, intent: IntentDraft },
     /// Nothing can be sent (Q-17, addendum C.13): the run keeps what it holds.
     NotPlaced { reason: NotPlacedReason, detail: String, intent: IntentDraft },
     /// The calculator did not answer in 3 seconds, refused, or answered something not understood (rule C6).
@@ -113,15 +119,51 @@ pub async fn prepare(markets: &Markets, request: &OpeningRequest) -> Opening {
         Ok(planned) => planned,
         Err(detail) => return Opening::NotPlaced { reason: NotPlacedReason::ContractsMissing, detail, intent },
     };
-    match ask_margin(markets, request.account_id, &lines).await {
-        Ok(required) => {
+    let margin = if request.live {
+        ask_live_margin(markets, request.account_id, &lines).await
+    } else {
+        ask_margin(markets, request.account_id, &lines).await.map(|required| (required, None))
+    };
+    match margin {
+        Ok((required, broker_available)) => {
             intent.margin_required = Some(required);
             let prepared = with_margin(prepared, required, intent.intent_id);
-            Opening::Priced { prepared: Box::new(prepared), required, intent }
+            Opening::Priced { prepared: Box::new(prepared), required, broker_available, intent }
         }
         Err(detail) => {
             intent.margin_detail = Some(detail.clone());
             Opening::MarginNotChecked { detail, intent }
+        }
+    }
+}
+
+/// Brief ALG-9 C3 (PICK 99): the calculator's margin and the broker's net margin available, asked together; both must
+/// answer within 3 seconds.
+async fn ask_live_margin(
+    markets: &Markets,
+    account_id: Uuid,
+    lines: &[MarginLine],
+) -> Result<(Decimal, Option<Decimal>), String> {
+    let sessions = markets.accounts.watch().borrow().sessions.clone();
+    let access = sessions.get(&account_id).ok_or("the account has no broker session today")?;
+    let both = async { tokio::join!(ask_margin(markets, account_id, lines), access.client.balance(&access.api)) };
+    let Ok((required, balance)) = tokio::time::timeout(LIVE_MARGIN_WITHIN, both).await else {
+        tracing::warn!(
+            event = "margin.not_checked",
+            mode = "live",
+            "The broker's margin figures did not come within 3 seconds"
+        );
+        return Err("the broker’s margin figures did not come within 3 seconds".to_owned());
+    };
+    let required = required?;
+    match balance {
+        Ok(balance) => {
+            tracing::info!(event = "margin.balance_read", mode = "live", available = %balance.net_margin_available, "The broker's net margin available");
+            Ok((required, Some(balance.net_margin_available)))
+        }
+        Err(error) => {
+            tracing::warn!(event = "margin.not_checked", mode = "live", error = %error, "The broker's balance could not be read");
+            Err(format!("the broker’s net margin available could not be read: {error}"))
         }
     }
 }
@@ -133,6 +175,8 @@ pub enum MarginNow {
         required: Decimal,
         strike: Decimal,
         expiry: ExpiryChoice,
+        /// A live run's: the broker's net margin available, read with the calculator (brief ALG-9 C3).
+        broker_available: Option<Decimal>,
     },
     /// No strike qualifies on the prices of this moment (rule C3).
     NoStrike,
@@ -156,8 +200,13 @@ pub async fn margin_now(markets: &Markets, request: &OpeningRequest) -> MarginNo
     let (Some(strike), Some(expiry)) = (intent.strike, intent.expiry) else {
         return MarginNow::Unknown("no strike was chosen".to_owned());
     };
-    match ask_margin(markets, request.account_id, &lines).await {
-        Ok(required) => MarginNow::Needs { required, strike, expiry },
+    let asked = if request.live {
+        ask_live_margin(markets, request.account_id, &lines).await
+    } else {
+        ask_margin(markets, request.account_id, &lines).await.map(|required| (required, None))
+    };
+    match asked {
+        Ok((required, broker_available)) => MarginNow::Needs { required, strike, expiry, broker_available },
         Err(detail) => MarginNow::Unknown(detail),
     }
 }

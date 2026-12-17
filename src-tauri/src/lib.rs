@@ -129,6 +129,8 @@ pub fn run() {
             runs::run_check_positions,
             runs::run_take_position,
             runs::run_square_off_leftovers,
+            runs::live_turn_on,
+            runs::live_turn_off,
             runs::new_orders_stop,
             runs::new_orders_allow,
             runs::square_off_everything,

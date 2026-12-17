@@ -25,8 +25,9 @@ use super::record::Extras;
 use super::service::{Service, Trigger, Why};
 use super::store::{self, DecisionRow, MatchRow};
 use super::trades;
-use crate::brokers::paper::{self, Fill, FillFilter, Line};
+use crate::brokers::paper::{self, Fill, Line};
 use crate::events::EngineEvent;
+use crate::platform::config::TradingMode;
 
 impl Service {
     /// Every second (PICK 16), at `moment`.
@@ -43,6 +44,7 @@ impl Service {
             self.tick_run(index, moment).await;
         }
         self.minute_match(moment).await;
+        self.match_with_broker(moment);
         self.close_day(moment).await;
         self.take_missed_snapshots(moment).await;
     }
@@ -123,7 +125,7 @@ impl Service {
     /// D6: max loss, every second on the latest prices; never on a guess. Returns whether the run is now squaring off.
     async fn check_max_loss(&mut self, index: usize, open: OpenProfitLoss) -> bool {
         let entry = &self.runs[index];
-        let booked = self.ledger.booked_of_run(entry.run_id());
+        let booked = self.booked_since_start(entry);
         if check_max_loss(entry.settings.max_loss, booked, open) != MaxLossCheck::Reached {
             return false;
         }
@@ -229,9 +231,10 @@ impl Service {
             reason: decision.reason(),
             decided_at: self.now(),
             latency_us: None,
+            mode: entry.settings.mode,
             trace_id: why.trace_id,
         };
-        tracing::info!(event = "run.decided", run_id = %row.run_id, decision_id, kept_decision_id = kept.decision_id, action = row.action, reason = row.reason, "The kept message matched at the open");
+        tracing::info!(event = "run.decided", run_id = %row.run_id, decision_id, kept_decision_id = kept.decision_id, action = row.action, reason = row.reason, mode = row.mode.as_str(), "The kept message matched at the open");
         self.write_decision(&row).await;
         self.save(index, None, false, None).await;
     }
@@ -365,10 +368,10 @@ impl Service {
             return;
         }
         let run_ids: Vec<Uuid> = checked.iter().map(|index| self.runs[*index].run_id()).collect();
-        let fills = match paper::read_fills(&self.deps.pool, FillFilter::Runs(&run_ids)).await {
+        let fills = match super::service::read_all_fills(&self.deps.pool, &run_ids).await {
             Ok(fills) => fills,
             Err(e) => {
-                tracing::warn!(event = "match.not_done", error = %e, "The minute match could not read the paper ledger");
+                tracing::warn!(event = "match.not_done", error = %e, "The minute match could not read the runs' fills");
                 return;
             }
         };
@@ -380,7 +383,7 @@ impl Service {
             let entry = &self.runs[index];
             let run_id = entry.run_id();
             let actual = held_units(lines.iter().filter(|line| line.run_id == run_id));
-            let row = match_row(moment.at, "minute", run_id, &entry.record, &actual, trace_id);
+            let row = match_row(moment.at, "minute", run_id, &entry.record, &actual, entry.settings.mode, trace_id);
             if !row.matched {
                 tracing::warn!(event = "match.mismatch", run_id = %run_id, detail = %row.detail.clone().unwrap_or(serde_json::Value::Null), "The run's record and the paper ledger differ");
                 mismatched.push((index, row.detail.clone().unwrap_or(Value::Null)));
@@ -406,7 +409,13 @@ impl Service {
     }
 
     /// The run cannot tell what it holds (G1, G2, D8): it needs attention and alerts, never a guess.
-    async fn cannot_tell(&mut self, index: usize, attention: Attention, trigger: &'static str, detail: Value) {
+    pub(super) async fn cannot_tell(
+        &mut self,
+        index: usize,
+        attention: Attention,
+        trigger: &'static str,
+        detail: Value,
+    ) {
         if self.runs[index].preparing.is_some() {
             self.cancel_preparation(index, attention.as_str()).await;
         }
@@ -425,6 +434,15 @@ impl Service {
         let trace_id = Uuid::new_v4();
         let mut rows = Vec::new();
         let mut attention = Vec::new();
+        // Brief ALG-9 E1: a live order written but never finished (filled, cancelled, rejected, not sent, not found)
+        // was out when the app stopped. If they cannot be read, every live run is treated as having one: never a guess.
+        let live_orders_out = match super::live::runs_with_orders_out(&self.deps.pool).await {
+            Ok(runs) => Some(runs),
+            Err(e) => {
+                tracing::error!(event = "match.not_done", mode = "live", error = %e, "Could not read which live runs had orders out at the stop");
+                None
+            }
+        };
         for index in 0..self.runs.len() {
             let entry = &self.runs[index];
             if entry.record.run.attention().is_some() {
@@ -432,8 +450,16 @@ impl Service {
             }
             let run_id = entry.run_id();
             let actual = held_units(self.ledger.open_lines_of(run_id).into_iter());
-            let mut row = match_row(now, "start_up", run_id, &entry.record, &actual, trace_id);
-            if let Some(operation) = entry.record.run.operation() {
+            let mut row = match_row(now, "start_up", run_id, &entry.record, &actual, entry.settings.mode, trace_id);
+            let live_order_out = entry.settings.mode.is_live()
+                && !matches!(entry.record.run.status(), RunStatus::Stopped(_))
+                && live_orders_out.as_ref().is_none_or(|runs| runs.contains(&run_id));
+            if live_order_out && entry.record.run.operation().is_none() {
+                row.matched = false;
+                let detail = json!({ "orders_out": "live_order", "known": live_orders_out.is_some() });
+                row.detail = Some(detail.clone());
+                attention.push((index, Attention::OrdersOutAtRestart, detail));
+            } else if let Some(operation) = entry.record.run.operation() {
                 row.matched = false;
                 let detail = json!({ "orders_out": operation.as_str(), "step": entry.record.run.current_step().map(Step::as_str) });
                 row.detail = Some(detail.clone());
@@ -496,6 +522,23 @@ impl Service {
         let lines: Vec<Line> =
             self.ledger.open_lines_of(run_id).into_iter().filter(|line| line.expiry == moment.date).cloned().collect();
         if lines.is_empty() {
+            return;
+        }
+        if self.runs[index].settings.mode.is_live() {
+            // Brief ALG-9 C14 (PICK 108): the exchange settles a live leg; the app books nothing and never guesses.
+            let names: Vec<String> = lines
+                .iter()
+                .map(|line| super::cards::line_name(&self.runs[index].settings.instrument.name, line))
+                .collect();
+            let text = format!(
+                "{} still open at 15:30 on its expiry day is left to the exchange’s settlement. Check positions puts the record right afterwards.",
+                names.join(" and ")
+            );
+            tracing::warn!(event = "live.left_to_settlement", mode = "live", run_id = %run_id, lines = lines.len(), "A live leg was open at 15:30 on its expiry day");
+            self.notify(index, "left_to_settlement", "left to the exchange’s settlement", text);
+            let detail =
+                json!({ "expired_lines": names, "settled": false, "why": "left to the exchange's settlement" });
+            self.cannot_tell(index, Attention::LeftToSettlement, "timer", detail).await;
             return;
         }
         let account_id = self.runs[index].settings.account_id;
@@ -600,7 +643,7 @@ impl Service {
             let OpenProfitLoss::Known(open) = self.open_profit_loss(index) else {
                 continue;
             };
-            let since_start = self.ledger.booked_of_run(run_id) + open;
+            let since_start = self.booked_since_start(&self.runs[index]) + open;
             let result = match self.deps.pool.acquire().await {
                 Ok(mut conn) => {
                     store::write_snapshot(&mut conn, run_id, close_day, Some(since_start), kind, moment.at).await
@@ -672,6 +715,7 @@ fn match_row(
     run_id: Uuid,
     record: &super::record::RunRecord,
     actual: &BTreeMap<u64, i64>,
+    mode: TradingMode,
     trace_id: Uuid,
 ) -> MatchRow {
     let expected = expected_units(record);
@@ -694,6 +738,7 @@ fn match_row(
         record_lines: count(expected.as_ref().map_or(0, BTreeMap::len)),
         ledger_lines: count(actual.len()),
         detail,
+        mode,
         trace_id,
     }
 }
@@ -706,6 +751,8 @@ mod tests {
 
     use super::super::record::{Contract, HeldHedge, HeldLegs, RunRecord};
     use super::*;
+
+    const PAPER: TradingMode = TradingMode::Paper;
 
     fn contract(instrument_id: u64, option: &str) -> Contract {
         Contract {
@@ -754,7 +801,8 @@ mod tests {
     #[test]
     fn g2_a_long_with_its_hedge_matches_a_bought_call_a_sold_put_and_a_bought_put() {
         let actual = BTreeMap::from([(1, 5005), (2, -5005), (3, 5005)]);
-        let row = match_row(Timestamp::UNIX_EPOCH, "minute", Uuid::nil(), &long_record(true), &actual, Uuid::nil());
+        let row =
+            match_row(Timestamp::UNIX_EPOCH, "minute", Uuid::nil(), &long_record(true), &actual, PAPER, Uuid::nil());
         assert!(row.matched);
         assert_eq!((row.record_lines, row.ledger_lines), (3, 3));
         assert_eq!(row.detail, None);
@@ -763,7 +811,8 @@ mod tests {
     #[test]
     fn g2_a_hedge_the_record_does_not_hold_is_a_mismatch_with_detail() {
         let actual = BTreeMap::from([(1, 5005), (2, -5005), (3, 5005)]);
-        let row = match_row(Timestamp::UNIX_EPOCH, "minute", Uuid::nil(), &long_record(false), &actual, Uuid::nil());
+        let row =
+            match_row(Timestamp::UNIX_EPOCH, "minute", Uuid::nil(), &long_record(false), &actual, PAPER, Uuid::nil());
         assert!(!row.matched);
         assert_eq!((row.record_lines, row.ledger_lines), (2, 3));
         assert!(row.detail.is_some());
@@ -773,7 +822,8 @@ mod tests {
     fn g1_contracts_missing_beside_held_legs_never_match() {
         let mut record = long_record(false);
         record.extras.legs = None;
-        let row = match_row(Timestamp::UNIX_EPOCH, "start_up", Uuid::nil(), &record, &BTreeMap::new(), Uuid::nil());
+        let row =
+            match_row(Timestamp::UNIX_EPOCH, "start_up", Uuid::nil(), &record, &BTreeMap::new(), PAPER, Uuid::nil());
         assert!(!row.matched);
     }
 }

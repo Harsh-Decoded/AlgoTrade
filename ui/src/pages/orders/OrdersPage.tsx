@@ -10,6 +10,7 @@ import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/ca
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ModeBadge, StatusBadge } from '@/components/app/badges'
+import { PaperOnlyNote, livePresent } from '@/components/app/paperOnly'
 import { WholeChainButton, chainHref } from '@/components/app/chainLink'
 import { PageHeader } from '@/components/app/data'
 import {
@@ -217,16 +218,20 @@ export type OrdersScreenProps = {
   /** the picked decision's whole chain on Logs and alerts (brief ALG-8c C4) */
   onChain: (decisionId: number) => void
   onRetry: () => void
+  /** live trading is on or a run is live: the page says it shows paper only until part 9b (brief ALG-9 G4) */
+  paperOnly?: boolean
+  onInteractive?: () => void
 }
 
 /** The page without its data sources, so every state can be drawn from plain values (tests). */
 export function OrdersScreen(props: OrdersScreenProps) {
-  const { page, error, accountName, days, day, today, runId, status, sorting, dbDown, dbSince, onDay, onRun, onStatus, onDecision, onPage, onSort, onOpenRun, onChain, onRetry } = props
+  const { page, error, accountName, days, day, today, runId, status, sorting, dbDown, dbSince, onDay, onRun, onStatus, onDecision, onPage, onSort, onOpenRun, onChain, onRetry, paperOnly, onInteractive } = props
   const picked = page?.decision ?? null
   return (
     <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-4 p-4">
       {dbDown && page && <DatabaseDown since={dbSince} body="The last rows stay, dimmed. No order is sent while it is down (every order is written before it goes)." />}
       <PageHeader title="Orders" description={`Every paper order sent for ${accountName}, with its status, child number and latency (from the message or timer to sending). Times IST.`} actions={<ModeBadge mode="paper" />} />
+      {paperOnly && <PaperOnlyNote onInteractive={onInteractive} />}
       {!page && !error && <LoadingCard rows={8} />}
       {!page && error !== null && error !== undefined && <ErrorState error={error} what="Could not read the orders" onRetry={onRetry} className="w-auto" />}
       {page && (
@@ -330,6 +335,7 @@ export function OrdersPage() {
   const [account] = usePickedAccount()
   const accountId = account?.account_id ?? null
   const runs = useRuns((p) => p.runs).data ?? []
+  const paperOnly = useRuns(livePresent).data ?? false
   const [prefs, setPrefs] = useScreenPrefs('orders', PREFS, VALID)
   const [day, setDay] = useState<string | null>(null)
   const [decisionId, setDecisionId] = useState<number | null>(null)
@@ -397,6 +403,8 @@ export function OrdersPage() {
       onOpenRun={(runId) => workspace.openLink(`/running?run=${runId}`)}
       onChain={(decisionId) => workspace.openLink(chainHref(decisionId))}
       onRetry={() => void q.refetch()}
+      paperOnly={paperOnly}
+      onInteractive={() => workspace.open('/interactive')}
     />
   )
 }

@@ -2,7 +2,8 @@
 // is snake_case everywhere, like the alert receiver's. Instants are RFC 3339 strings in UTC (read them with
 // lib/format toMs); ids that also appear in the log are 32 hex digits.
 
-export type TradingMode = 'paper'
+/** Paper fills in the paper ledger; Live sends real orders to the broker (brief ALG-9 B1). */
+export type TradingMode = 'paper' | 'live'
 
 export type DatabaseHealth = { state: 'up'; since: string; server: string } | { state: 'down'; since: string; problem: string }
 
@@ -448,9 +449,14 @@ export type AccountView = {
   cannot_trade: string[]
   /** the latest session check, if it failed without ending the session */
   check_failed: { at: string; reason: string } | null
+  /** what its live orders carry for the broker's algo ID (brief ALG-9 D1) */
+  algo: AlgoChoice
   created_at: string
   unlinked_at: string | null
 }
+
+/** An account's algo ID for its live orders: not set yet, marked not needed, or the ID and category the broker gave. */
+export type AlgoChoice = { choice: 'not_set' } | { choice: 'not_needed' } | { choice: 'set'; id: string; category: string | null }
 
 export type Purpose = 'add' | 'log_in' | 'link_again' | 'change_keys'
 
@@ -568,8 +574,12 @@ export type OrderRow = {
   status: string
   /** why the broker cancelled or rejected it */
   reason: string
-  /** placed by a strategy run (by its tag; rule C4): always false until live trading places orders */
+  /** placed by a strategy run (by its tag; rule C4, brief ALG-9 G3) */
   from_app: boolean
+  /** the live run that placed it, from its tag "R12-48213" (brief ALG-9 C11, G3) */
+  run_number: number | null
+  /** that tag, shown beside the run's name (E4) */
+  run_tag: string | null
 }
 
 /** One net position at the broker. */
@@ -939,7 +949,52 @@ export type RunsPublished = {
   market_open: boolean
   /** the last match of the runs' records with the paper ledger, at start-up or each minute (brief ALG-8b B5) */
   last_match: LastMatch | null
+  /** the header's Live switch (brief ALG-9 A1) */
+  live_switch: { on: boolean; since: string | null }
+  /** each client account's last match with the broker (E6): Interactive API's Position match card */
+  broker_matches: BrokerMatchView[]
 }
+
+/** An account's last match of its live runs with the broker's positions (brief ALG-9 E1 to E4, E6). */
+export type BrokerMatchView = {
+  account_id: string
+  account_name: string
+  at: string
+  kind: 'start_up' | 'minute'
+  outcome: 'matched' | 'differs' | 'not_read'
+  /** the contracts the account's live runs hold or the broker shows: the runs' first */
+  contracts: ContractMatch[]
+  /** why the positions could not be read */
+  detail: string | null
+}
+
+export type ContractMatch = {
+  segment: string
+  instrument_id: number
+  /** "NIFTY 22 Dec 24300 PE", or the broker's symbol for a contract no run holds */
+  contract: string
+  /** the broker's net quantity, in units */
+  broker_units: number
+  /** what the account's live runs hold, summed, in units */
+  runs_units: number
+  /** the live runs holding it, by number */
+  runs: number[]
+  /** `sat_out`: a live run's orders were out in it, so it was not compared this time (PICK 110) */
+  state: 'matches' | 'differs' | 'not_from_app' | 'sat_out'
+}
+
+/** How a live run's orders go to the broker (brief ALG-9 B9, Q-22). */
+export type LiveOrdersView = {
+  order_type: 'limit' | 'market'
+  limit_room_percent: DecimalText
+  retry_after_secs: number
+  retries_at_best: number
+  /** "Limit 1% · not filled in 10 s: 1 try at the new best price, then market" */
+  words: string
+}
+
+/** A live run's Broker match line (E6). */
+export type BrokerMatchLine = { outcome: 'matched' | 'differs' | 'not_read' | 'waiting'; at: string | null; words: string }
 
 /** One match of the runs' records with the paper ledger (rules G1, G2); each run it did not match needs attention. */
 export type LastMatch = { at: string; kind: 'start_up' | 'minute'; matched: string[]; not_matched: string[] }
@@ -954,6 +1009,10 @@ export type RunCard = {
   run_number: number
   label: string
   mode: TradingMode
+  /** a live run's orders (brief ALG-9 B9); `null` for a paper run */
+  live_orders: LiveOrdersView | null
+  /** a live run's last match with the broker (E6); `null` for a paper run */
+  broker_match: BrokerMatchLine | null
   strategy_id: string
   strategy_name: string
   candle_minutes: number
@@ -1011,6 +1070,8 @@ export type RunSettingsView = {
   hedge_buy_at: string
   hedge_sell_at: string
   roll_at: string
+  /** a paper run keeps the defaults, which Modify to Live shows (brief ALG-9 B9) */
+  live_orders: LiveOrdersView
 }
 
 /** The signal card (addendum F.2). */
@@ -1077,6 +1138,9 @@ export type PositionLine = {
   waiting: boolean
   /** the run needs attention and its record says it holds this, but the paper ledger does not (brief ALG-8b B5) */
   missing: boolean
+  /** a live run's contract: what the broker held at the last match for the account's live runs, in units, signed
+   * (bought +, sold -); `null` for a paper run or before a match (brief ALG-9 E6) */
+  broker_units: number | null
 }
 
 /** A timed action still to come (rule D9). */
@@ -1152,6 +1216,14 @@ export type RunForm = {
   hedge_buy_at: string
   hedge_sell_at: string
   roll_at: string
+  /** `paper` or `live` (brief ALG-9 B1) */
+  mode: TradingMode
+  /** Live orders (B9), read only for a live run: `limit` or `market`, the room in % as typed, the retry wait in
+   * seconds and the tries at the best price */
+  live_order_type: 'limit' | 'market'
+  live_limit_room: string
+  live_retry_after_secs: number
+  live_retries_at_best: number
 }
 
 /** The panel beside the New strategy run form. */
@@ -1167,8 +1239,17 @@ export type RunPlan = {
   worked_out_at: string
 }
 
-export type PlanLine = { key: 'quantity' | 'expiry' | 'at_start' | 'margin' | 'timed' | 'prices'; label: string; words: string; tone: 'ok' | 'note' | 'warn' | 'error' }
-export type WaitLine = { key: 'market_data' | 'login' | 'paper_money'; done: boolean; words: string }
+export type PlanLine = {
+  /** `orders` for a live run only, first */
+  key: 'orders' | 'quantity' | 'expiry' | 'at_start' | 'margin' | 'timed' | 'prices'
+  label: string
+  /** said first, in the live colour: "Real orders at the broker for CLIENT-04." (brief ALG-9 B9) */
+  lead: string | null
+  words: string
+  tone: 'ok' | 'note' | 'warn' | 'error'
+}
+/** One line of "What it waits for" (paper), or of "What it needs to go live" (brief ALG-9 B2). */
+export type WaitLine = { key: 'market_data' | 'login' | 'paper_money' | 'live_switch' | 'algo'; done: boolean; words: string }
 
 /** What Check positions shows (rule F4). */
 export type PositionsCheck = {
@@ -1188,6 +1269,27 @@ export type PositionsCheck = {
   can_take: boolean
   can_square_off: boolean
   is_stopped: boolean
+  /** a live run's contracts at the broker beside what it holds (brief ALG-9 E5); what can be taken or squared off is
+   * then the broker's */
+  broker: BrokerCheck | null
+}
+
+/** The broker's side of a live run's Check positions (E5). */
+export type BrokerCheck = {
+  read_at: string
+  rows: BrokerShare[]
+  /** the account's other live runs holding these contracts, by label: the broker's figures here are less what they hold */
+  others: string[]
+}
+
+export type BrokerShare = {
+  /** "NIFTY 22 Dec 24300 PE" */
+  contract: string
+  instrument_id: number
+  /** what the run's fills hold, in units, signed */
+  run_units: number
+  /** the broker's net quantity less what the account's other live runs hold in it, in units, signed */
+  broker_units: number
 }
 
 /** Paper trading's simulated fills of the account's paper period in use, newest first. */
@@ -1712,7 +1814,50 @@ export type ChainOrder = {
   cancel_reason: string | null
   /** an expiry settlement: no order */
   settlement: boolean
+  /** Check positions brought a live run's record to the broker's position (brief ALG-9 E5): no order */
+  adjustment: boolean
+  /** a live order's own facts (brief ALG-9 G1); `null` for a paper order */
+  live: LiveOrderFacts | null
 }
+
+/** What a live order was and what the broker did with it (brief ALG-9 C4 to C8, C11, G1). */
+export type LiveOrderFacts = {
+  /** "R12-345": the order's unique identifier at the broker */
+  tag: string
+  order_type: 'limit' | 'market'
+  limit_price: DecimalText | null
+  /** the best ask (a buy) or bid (a sell) the limit was priced from */
+  best_price: DecimalText | null
+  /** "try 2 of 3" */
+  try_number: number
+  tries_at_most: number
+  broker_order_id: string | null
+  /** the order's last state */
+  state: LiveOrderState
+  /** the broker's reason for a rejection or cancel, or why the order was not sent */
+  detail: string | null
+  filled_lots: number
+  /** from sending to the broker's answer */
+  answered_us: number | null
+  trades: LiveTrade[]
+}
+
+export type LiveOrderState =
+  | 'sent'
+  | 'answered'
+  | 'open'
+  | 'part_filled'
+  | 'filled'
+  | 'cancel_sent'
+  | 'cancelled'
+  | 'rejected'
+  | 'not_sent'
+  | 'outcome_unknown'
+  | 'found'
+  | 'not_found'
+
+/** One of the broker's trades (fills) of a live order. */
+export type LiveTrade = { trade_number: string; units: number; price: DecimalText; at: string }
 
 export type OrdersStep = { at: string; run_id: string; label: string; what_for: string; rows: ChainOrder[]; trace_id: string | null }
 

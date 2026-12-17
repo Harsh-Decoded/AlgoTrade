@@ -1,10 +1,11 @@
-//! A strategy run's settings (plan p.23; brief ALG-8 A2 to A10, PICKs 1 to 6): what the New strategy run and Modify
-//! forms send, how each field is checked, and the settings a run keeps.
+//! A strategy run's settings (plan p.23; brief ALG-8 A2 to A10, PICKs 1 to 6; brief ALG-9 B1, B3, B9): what the New
+//! strategy run and Modify forms send, how each field is checked, and the settings a run keeps.
 
 use std::collections::BTreeMap;
 
 use domain::hedge::{HedgeMode, HedgeSettings};
 use domain::instruments::{Exchange, InstrumentKey};
+use domain::live::{LiveOrderType, LiveOrders, check_limit_room, check_retries_at_best, check_retry_after};
 use domain::risk::MaxLoss;
 use domain::run_settings::{
     RunLabel, SettingError, check_hedge_distance, check_hedge_times, check_lots, check_max_loss, check_timed_action,
@@ -17,6 +18,8 @@ use jiff::{SignedDuration, Timestamp};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+use crate::platform::config::TradingMode;
 
 /// The settings a run keeps (strategy_run), with the names of what it refers to for the screens.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,6 +40,11 @@ pub struct RunSettings {
     pub watch: WatchSettings,
     pub hedge: HedgeSettings,
     pub roll_at: Time,
+    /// Paper or Live (brief ALG-9 B1); changed only by Modify, which squares off first (B4).
+    pub mode: TradingMode,
+    /// How a live run's orders go to the broker (B9); a paper run keeps the defaults, which Modify to Live shows.
+    pub live_orders: LiveOrders,
+    /// When the run started in its mode: a change of mode starts it again (B5).
     pub started_at: Timestamp,
     pub stopped_at: Option<Timestamp>,
 }
@@ -65,6 +73,39 @@ pub struct RunForm {
     pub hedge_buy_at: String,
     pub hedge_sell_at: String,
     pub roll_at: String,
+    /// `paper` (the default) or `live` (brief ALG-9 B1).
+    #[serde(default = "paper_text")]
+    pub mode: String,
+    /// Live orders (B9), read only for a live run: `limit` or `market`, the room in % as typed, the retry wait in
+    /// seconds and the tries at the best price.
+    #[serde(default = "limit_text")]
+    pub live_order_type: String,
+    #[serde(default = "one_text")]
+    pub live_limit_room: String,
+    #[serde(default = "default_retry_after")]
+    pub live_retry_after_secs: i64,
+    #[serde(default = "default_retries_at_best")]
+    pub live_retries_at_best: i64,
+}
+
+fn paper_text() -> String {
+    TradingMode::Paper.as_str().to_owned()
+}
+
+fn limit_text() -> String {
+    LiveOrderType::Limit.as_str().to_owned()
+}
+
+fn one_text() -> String {
+    "1".to_owned()
+}
+
+fn default_retry_after() -> i64 {
+    LiveOrders::default().retry_after_secs.into()
+}
+
+fn default_retries_at_best() -> i64 {
+    LiveOrders::default().retries_at_best.into()
 }
 
 /// The checked settings of a form.
@@ -80,6 +121,8 @@ pub struct CheckedForm {
     pub watch: WatchSettings,
     pub hedge: HedgeSettings,
     pub roll_at: Time,
+    pub mode: TradingMode,
+    pub live_orders: LiveOrders,
 }
 
 /// What is wrong with a form, field by field, in the words shown next to each field.
@@ -141,8 +184,17 @@ pub fn check_form(form: &RunForm, candle: CandleLength) -> Result<CheckedForm, F
     if let Err(e) = check_watch_times(candle, &watch) {
         errors.add("alert_after_secs", e.to_string());
     }
+    let mode = TradingMode::parse(&form.mode);
+    if mode.is_none() {
+        errors.add("mode", "Choose Paper or Live.");
+    }
+    let live_orders = match mode {
+        Some(TradingMode::Live) => check_live_orders(form, &mut errors),
+        _ => Some(LiveOrders::default()),
+    };
     let chosen = form.strategy_id.zip(form.account_id);
-    match (label, lots, max_loss, distance, buy_at, sell_at, roll_at, start, instrument, chosen) {
+    let modes = mode.zip(live_orders);
+    match (label, lots, max_loss, distance, buy_at, sell_at, roll_at, start, instrument, chosen, modes) {
         (
             Some(label),
             Some(lots),
@@ -154,6 +206,7 @@ pub fn check_form(form: &RunForm, candle: CandleLength) -> Result<CheckedForm, F
             Some(start),
             Some(instrument),
             Some((strategy_id, account_id)),
+            Some((mode, live_orders)),
         ) if errors.is_empty() => Ok(CheckedForm {
             label,
             strategy_id,
@@ -170,9 +223,46 @@ pub fn check_form(form: &RunForm, candle: CandleLength) -> Result<CheckedForm, F
                 sell_at,
             },
             roll_at,
+            mode,
+            live_orders,
         }),
         _ => Err(errors),
     }
+}
+
+/// The form's live orders when every field is right (the New strategy run panel's words).
+pub fn form_live_orders(form: &RunForm) -> Option<LiveOrders> {
+    check_live_orders(form, &mut FieldErrors::default())
+}
+
+/// B9 (PICK 115): a live run's order settings, each wrong one answered next to its field.
+fn check_live_orders(form: &RunForm, errors: &mut FieldErrors) -> Option<LiveOrders> {
+    let order_type = LiveOrderType::parse(&form.live_order_type);
+    if order_type.is_none() {
+        errors.add("live_order_type", "Choose Limit or Market.");
+    }
+    let room = form
+        .live_limit_room
+        .trim()
+        .trim_end_matches('%')
+        .trim()
+        .parse::<Decimal>()
+        .map_err(|_| domain::live::LiveSettingError::LimitRoom)
+        .and_then(check_limit_room)
+        .map_err(|e| errors.add("live_limit_room", e.to_string()))
+        .ok();
+    let retry_after = check_retry_after(form.live_retry_after_secs)
+        .map_err(|e| errors.add("live_retry_after_secs", e.to_string()))
+        .ok();
+    let retries = check_retries_at_best(form.live_retries_at_best)
+        .map_err(|e| errors.add("live_retries_at_best", e.to_string()))
+        .ok();
+    Some(LiveOrders {
+        order_type: order_type?,
+        limit_room_percent: room?,
+        retry_after_secs: retry_after?,
+        retries_at_best: retries?,
+    })
 }
 
 /// The quantity as typed: whole lots, "1,000" allowed (rule A4).
@@ -216,6 +306,17 @@ pub struct PendingSettings {
     pub hedge_buy_at: String,
     pub hedge_sell_at: String,
     pub roll_at: String,
+    /// Brief ALG-9 B4, B9: the mode and live orders after the square-off.
+    #[serde(default = "paper_text")]
+    pub mode: String,
+    #[serde(default = "limit_text")]
+    pub live_order_type: String,
+    #[serde(default = "Decimal::default")]
+    pub live_limit_room_pct: Decimal,
+    #[serde(default)]
+    pub live_retry_after_secs: u32,
+    #[serde(default)]
+    pub live_retries_at_best: u32,
 }
 
 impl PendingSettings {
@@ -232,7 +333,17 @@ impl PendingSettings {
             hedge_buy_at: minute_text(checked.hedge.buy_at),
             hedge_sell_at: minute_text(checked.hedge.sell_at),
             roll_at: minute_text(checked.roll_at),
+            mode: checked.mode.as_str().to_owned(),
+            live_order_type: checked.live_orders.order_type.as_str().to_owned(),
+            live_limit_room_pct: checked.live_orders.limit_room_percent,
+            live_retry_after_secs: checked.live_orders.retry_after_secs,
+            live_retries_at_best: checked.live_orders.retries_at_best,
         }
+    }
+
+    /// The mode after the square-off; `None` if it cannot be read back.
+    pub fn mode(&self) -> Option<TradingMode> {
+        TradingMode::parse(&self.mode)
     }
 
     /// The run's settings with these applied and the new start; `None` if a saved value cannot be read back.
@@ -240,6 +351,16 @@ impl PendingSettings {
         let max_loss = match self.max_loss {
             None => None,
             Some(rupees) => Some(MaxLoss::new(rupees).ok()?),
+        };
+        let mode = self.mode()?;
+        let live_orders = match mode {
+            TradingMode::Paper => LiveOrders::default(),
+            TradingMode::Live => LiveOrders {
+                order_type: LiveOrderType::parse(&self.live_order_type)?,
+                limit_room_percent: check_limit_room(self.live_limit_room_pct).ok()?,
+                retry_after_secs: check_retry_after(self.live_retry_after_secs.into()).ok()?,
+                retries_at_best: check_retries_at_best(self.live_retries_at_best.into()).ok()?,
+            },
         };
         Some(RunSettings {
             label: self.label.clone(),
@@ -257,6 +378,8 @@ impl PendingSettings {
                 sell_at: parse_minute(&self.hedge_sell_at)?,
             },
             roll_at: parse_minute(&self.roll_at)?,
+            mode,
+            live_orders,
             started_at,
             ..settings.clone()
         })
@@ -309,6 +432,11 @@ mod tests {
             hedge_buy_at: "15:15".to_owned(),
             hedge_sell_at: "09:16".to_owned(),
             roll_at: "13:30".to_owned(),
+            mode: "paper".to_owned(),
+            live_order_type: "limit".to_owned(),
+            live_limit_room: "1".to_owned(),
+            live_retry_after_secs: 10,
+            live_retries_at_best: 1,
         }
     }
 
@@ -382,6 +510,79 @@ mod tests {
         for field in ["label", "lots", "max_loss", "hedge_distance", "hedge_buy_at", "roll_at", "alert_after_secs"] {
             assert!(errors.contains_key(field), "{field}: {errors:?}");
         }
+    }
+
+    #[test]
+    fn b1_a_form_without_a_mode_is_paper_with_the_default_live_orders() {
+        let form: RunForm = serde_json::from_value(plan_form_json()).unwrap();
+        let checked = check_form(&form, CandleLength::One).unwrap();
+        assert_eq!((checked.mode, checked.live_orders), (TradingMode::Paper, LiveOrders::default()));
+    }
+
+    #[test]
+    fn b9_a_live_forms_orders_are_checked_and_a_paper_forms_are_not() {
+        let mut form = plan_form();
+        form.mode = "live".to_owned();
+        form.live_order_type = "market".to_owned();
+        form.live_limit_room = "2.5 %".to_owned();
+        form.live_retry_after_secs = 15;
+        form.live_retries_at_best = 0;
+        let checked = check_form(&form, CandleLength::One).unwrap();
+        assert_eq!(checked.mode, TradingMode::Live);
+        let expected = LiveOrders {
+            order_type: LiveOrderType::Market,
+            limit_room_percent: dec!(2.5),
+            retry_after_secs: 15,
+            retries_at_best: 0,
+        };
+        assert_eq!(checked.live_orders, expected);
+        form.live_order_type = "stop".to_owned();
+        form.live_limit_room = "5.05".to_owned();
+        form.live_retry_after_secs = 4;
+        form.live_retries_at_best = 6;
+        let errors = check_form(&form, CandleLength::One).unwrap_err().0;
+        for field in ["live_order_type", "live_limit_room", "live_retry_after_secs", "live_retries_at_best"] {
+            assert!(errors.contains_key(field), "{field}: {errors:?}");
+        }
+        form.mode = "paper".to_owned();
+        assert_eq!(check_form(&form, CandleLength::One).unwrap().live_orders, LiveOrders::default());
+        form.mode = "real".to_owned();
+        assert!(check_form(&form, CandleLength::One).unwrap_err().0.contains_key("mode"));
+    }
+
+    #[test]
+    fn b4_modifys_pending_mode_and_live_orders_are_applied_after_the_square_off() {
+        let mut form = plan_form();
+        form.mode = "live".to_owned();
+        form.live_retries_at_best = 3;
+        let checked = check_form(&form, CandleLength::One).unwrap();
+        let pending = PendingSettings::of(&checked);
+        let saved: PendingSettings = serde_json::from_value(serde_json::to_value(&pending).unwrap()).unwrap();
+        let settings = RunSettings {
+            run_id: Uuid::nil(),
+            run_number: 12,
+            label: "NIFTY ADC TF #1".to_owned(),
+            strategy_id: Uuid::nil(),
+            strategy_name: "ADC TF".to_owned(),
+            candle: CandleLength::One,
+            alert_row_id: Uuid::nil(),
+            instrument: InstrumentKey::new(Exchange::Nse, "NIFTY"),
+            account_id: Uuid::nil(),
+            account_name: "CLIENT-04".to_owned(),
+            lots: 77,
+            max_loss: None,
+            start: StartSetting::EnterAtOnce,
+            watch: checked.watch,
+            hedge: checked.hedge,
+            roll_at: checked.roll_at,
+            mode: TradingMode::Paper,
+            live_orders: LiveOrders::default(),
+            started_at: Timestamp::UNIX_EPOCH,
+            stopped_at: None,
+        };
+        let after = saved.applied_to(&settings, Timestamp::UNIX_EPOCH).unwrap();
+        assert_eq!(after.mode, TradingMode::Live);
+        assert_eq!(after.live_orders.retries_at_best, 3);
     }
 
     #[test]

@@ -108,9 +108,9 @@ export const engine = {
   logInAccount: (accountId: string) => call<AccountsStatus>('account_log_in', { accountId }),
   linkAccountAgain: (accountId: string, v: AccountForm) =>
     call<AccountsStatus>('account_link_again', { accountId, server: v.server, key: v.key, secret: v.secret, returnUrl: v.returnUrl }),
-  /** An empty key or secret keeps the saved one. */
-  editAccount: (accountId: string, v: AccountForm) =>
-    call<AccountsStatus>('account_edit', { accountId, name: v.name, server: v.server, key: v.key, secret: v.secret, returnUrl: v.returnUrl }),
+  /** An empty key or secret keeps the saved one; `algo` is the Live trading section (brief ALG-9 D1). */
+  editAccount: (accountId: string, v: AccountForm, algo?: AlgoForm) =>
+    call<AccountsStatus>('account_edit', { accountId, name: v.name, server: v.server, key: v.key, secret: v.secret, returnUrl: v.returnUrl, algo: algo ?? null }),
   cancelLogin: (loginId: string) => call<AccountsStatus>('account_cancel_login', { loginId }),
   showLoginWindow: (loginId: string) => call<null>('account_show_login_window', { loginId }),
   pickClient: (loginId: string, clientCode: string) => call<AccountsStatus>('account_pick_client', { loginId, clientCode }),
@@ -182,10 +182,13 @@ export const engine = {
   resumeRun: (runId: string) => call<null>('run_resume', { runId }),
   /** Stop & square off (rule F3), after the window has asked. */
   stopRun: (runId: string) => call<null>('run_stop', { runId }),
-  /** Check positions (rule F4): what the paper ledger holds for the run. */
+  /** Check positions (rule F4): what the paper ledger holds for the run; for a live run, the broker too (brief ALG-9 E5). */
   checkPositions: (runId: string) => call<PositionsCheck>('run_check_positions', { runId }),
   takePosition: (runId: string) => call<null>('run_take_position', { runId }),
   squareOffLeftovers: (runId: string) => call<null>('run_square_off_leftovers', { runId }),
+  /** The header's Live switch (brief ALG-9 A1 to A3): on only once LIVE is typed; off only while no run is Live. */
+  turnOnLive: (typed: string) => call<null>('live_turn_on', { typed }),
+  turnOffLive: () => call<null>('live_turn_off'),
   /** Stop new orders (rule F5), with the choice for the hedge buys and the rolls. */
   stopNewOrders: (hedgeBuysRun: boolean, rollsRun: boolean) => call<null>('new_orders_stop', { hedgeBuysRun, rollsRun }),
   allowNewOrders: () => call<null>('new_orders_allow'),
@@ -220,6 +223,9 @@ export const engine = {
 
 /** The Add, Edit and Link again dialogs' fields. */
 export type AccountForm = { provider: string; name: string; server: string; key: string; secret: string; returnUrl: string }
+
+/** Edit's Live trading section (brief ALG-9 D1): the algo ID and category the broker gave, or "not needed". */
+export type AlgoForm = { id: string; category: string; notNeeded: boolean }
 
 /** Edit's fields (rules A7-A9), as the engine reads them. */
 export type StrategySettings = {

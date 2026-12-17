@@ -1,7 +1,9 @@
 // The picked run on Running strategies (brief ALG-8 I1-I5; approved preview docs/design/screens/running-strategies):
 // its head with the actions, the banner when something needs saying, the Signal, Money and Scheduled cards, the
 // position from the paper ledger and the event log with decision numbers. A position is never shown as held while its
-// orders are out (addendum F.7); an unknown P&L says "unknown", never a guess (rule E6).
+// orders are out (addendum F.7); an unknown P&L says "unknown", never a guess (rule E6). A live run (brief ALG-9 G1,
+// approved preview live-trading/running strategies) adds its Broker match line, its live orders in the Signal card,
+// what the broker holds beside each line and every order at the broker in its event log.
 import type { ReactNode } from 'react'
 import {
   ArrowLeftRightIcon,
@@ -10,6 +12,7 @@ import {
   CalendarClockIcon,
   CircleCheckIcon,
   CircleDotIcon,
+  CircleXIcon,
   CopyPlusIcon,
   HourglassIcon,
   ListChecksIcon,
@@ -20,6 +23,8 @@ import {
   PlayIcon,
   PowerIcon,
   RadioIcon,
+  RefreshCwIcon,
+  ScaleIcon,
   ShieldIcon,
   TriangleAlertIcon,
   WalletIcon,
@@ -38,6 +43,8 @@ import { ModeBadge } from '@/components/app/badges'
 import { KeyValues } from '@/components/app/data'
 import { Lamp } from '@/components/app/lights'
 import {
+  atTheBroker,
+  brokerMatchWords,
   eventTrigger,
   foldedFrom,
   eventTime,
@@ -46,6 +53,7 @@ import {
   lastMessageWords,
   legWords,
   lightTone,
+  livePositionLamp,
   lotsWords,
   maxLossUsedWords,
   noHedgeWords,
@@ -62,7 +70,7 @@ import {
 import { ErrorState } from '@/components/app/states'
 import { DangerAlert, WarningAlert } from '@/components/app/surfaces'
 import type { EventView, PositionLine, RunCard } from '@/lib/engine/types'
-import { fmtDayTime, fmtPrice } from '@/lib/format'
+import { fmtDayTime, fmtPrice, istDay } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 /** What can be done to the picked run; each opens a dialog or acts at once. */
@@ -92,7 +100,8 @@ export function DetailHead({ card, actions, today, dim = false }: { card: RunCar
           <Lamp tone={lightTone(card.light.tone)} word={headWords(card, today)} title={card.state_words} />
         </div>
         <p className="mt-1 text-muted-foreground">
-          {card.strategy_name} on {card.instrument} · {card.account_name} · {lotsWords(card.lots, card.units)} · started {fmtDayTime(card.started_at)}
+          {card.strategy_name} on {card.instrument} · {card.account_name}
+          {card.mode === 'live' ? ' at the broker' : ''} · {lotsWords(card.lots, card.units)} · started {fmtDayTime(card.started_at)}
         </p>
       </div>
       {!dim && (
@@ -176,6 +185,20 @@ export function RunBanner({ banner, card, actions }: { banner: Banner; card: Run
   )
 }
 
+/** A live run's match with its client account's positions at the broker (E2, E6), over its cards. */
+export function BrokerMatchBar({ card, today }: { card: RunCard; today: string }) {
+  const words = brokerMatchWords(card, today)
+  if (!words) return null
+  return (
+    <div role="status" aria-label="Broker match" className="flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-lg bg-card px-3 py-2 ring-1 ring-foreground/10">
+      <ScaleIcon aria-hidden="true" className="size-4 text-muted-foreground" />
+      <span>Broker match</span>
+      <Lamp tone={words.tone} word={words.word} title={`The run’s record against ${card.account_name}’s positions at the broker`} />
+      <span className="text-xs text-muted-foreground">{words.more}</span>
+    </div>
+  )
+}
+
 /** One card of the three across: title, a line under it, its light on the right. */
 function SmallCard({ title, description, aside, children }: { title: string; description?: string; aside?: ReactNode; children: ReactNode }) {
   return (
@@ -207,6 +230,7 @@ export function SignalCard({ card, today, now }: { card: RunCard; today: string;
           { name: card.status === 'stopped' ? 'Held' : 'Holds', value: holdsWords(card, today) },
           { name: 'Missing-signal', value: watching || card.status === 'stopped' ? watchWords(card.settings) : card.status === 'paused' ? 'Off while paused' : 'Off' },
           ...(card.status === 'stopped' ? [] : [{ name: 'Start setting', value: startSettingWords(card.settings.start_setting) }]),
+          ...(card.live_orders ? [{ name: 'Live orders', value: card.live_orders.words }] : []),
         ]}
       />
     </SmallCard>
@@ -222,13 +246,20 @@ function MoneyRow({ name, children }: { name: string; children: ReactNode }) {
   )
 }
 
-export function MoneyCard({ card }: { card: RunCard }) {
+/** "Before charges", and for a live run since when it is live: "Before charges · live since 09:58 today". */
+function moneyDescription(card: RunCard, today: string): string {
+  if (card.mode !== 'live') return 'Before charges'
+  const when = whenWords(card.started_at, today)
+  return `Before charges · live since ${when}${istDay(card.started_at) === today ? ' today' : ''}`
+}
+
+export function MoneyCard({ card, today }: { card: RunCard; today: string }) {
   const m = card.money
   const max = m.max_loss
   const percent = Math.min(100, m.max_loss_percent ?? 0)
   const points = m.points_since_entry === null ? null : signedPoints(m.points_since_entry)
   return (
-    <SmallCard title="Money" description="Before charges">
+    <SmallCard title="Money" description={moneyDescription(card, today)}>
       <div className="flex flex-col gap-0.5">
         <span className="text-muted-foreground">P&amp;L since start</span>
         <Pl value={m.unknown ? null : m.since_start} className="text-[26px] leading-tight font-semibold" />
@@ -293,7 +324,8 @@ export function ScheduleCard({ card, today }: { card: RunCard; today: string }) 
 
 const NUMBER = 'text-right font-mono tabular-nums'
 
-function PositionRow({ line }: { line: PositionLine }) {
+function PositionRow({ line, live }: { line: PositionLine; live: boolean }) {
+  const broker = live ? atTheBroker(line) : null
   return (
     <TableRow className={cn(line.waiting && 'bg-warning/5')}>
       <TableCell>{legWords(line.kind)}</TableCell>
@@ -306,6 +338,12 @@ function PositionRow({ line }: { line: PositionLine }) {
         <LastPrice line={line} />
       </TableCell>
       <TableCell className="text-right">{line.waiting ? <span className="text-muted-foreground">no fill yet</span> : <Pl value={line.pnl} />}</TableCell>
+      {live && (
+        <TableCell className={cn(NUMBER, broker?.differs && 'font-medium text-destructive')}>
+          {broker?.text ?? ''}
+          {broker?.differs && <span className="sr-only"> (differs from the run)</span>}
+        </TableCell>
+      )}
     </TableRow>
   )
 }
@@ -314,11 +352,20 @@ export function PositionCard({ card, dim = false }: { card: RunCard; dim?: boole
   const lines = card.positions
   const hasHedge = lines.some((p) => p.kind === 'hedge')
   const holdsLegs = lines.some((p) => p.kind === 'call_leg' || p.kind === 'put_leg')
+  const live = card.mode === 'live'
+  const lamp = livePositionLamp(card)
+  const columns = live ? 9 : 8
+  const from = live ? `Both legs and the hedge, from the broker’s fills; units the broker holds on ${card.account_name} beside them` : 'Both legs and the hedge, from the paper ledger'
   return (
     <Card className="gap-3">
       <CardHeader>
         <CardTitle>Position</CardTitle>
-        <CardDescription>{card.money.unknown ? 'LTP as last seen: P&L unknown' : 'Both legs and the hedge, from the paper ledger'}</CardDescription>
+        <CardDescription>{card.money.unknown ? 'LTP as last seen: P&L unknown' : from}</CardDescription>
+        {lamp && (
+          <CardAction>
+            <Lamp {...lamp} />
+          </CardAction>
+        )}
       </CardHeader>
       {lines.length === 0 ? (
         <CardContent className="text-muted-foreground">{card.status === 'stopped' ? 'Holds nothing. Its records stay here; Start a copy opens New strategy run filled from it.' : 'Holds nothing.'}</CardContent>
@@ -333,17 +380,18 @@ export function PositionCard({ card, dim = false }: { card: RunCard; dim?: boole
               <TableHead className="text-right">Units</TableHead>
               <TableHead className="text-right">Avg price</TableHead>
               <TableHead className="text-right">LTP</TableHead>
-              <TableHead className="pr-4 text-right">P&amp;L</TableHead>
+              <TableHead className={cn('text-right', !live && 'pr-4')}>P&amp;L</TableHead>
+              {live && <TableHead className="pr-4 text-right">At the broker</TableHead>}
             </TableRow>
           </TableHeader>
           <TableBody className="[&_td:first-child]:pl-4 [&_td:last-child]:pr-4">
             {lines.map((line) => (
-              <PositionRow key={`${line.kind}:${line.instrument_id}`} line={line} />
+              <PositionRow key={`${line.kind}:${line.instrument_id}`} line={line} live={live} />
             ))}
             {holdsLegs && !hasHedge && (
               <TableRow>
                 <TableCell>Hedge</TableCell>
-                <TableCell colSpan={7} className="font-mono text-muted-foreground">
+                <TableCell colSpan={columns - 1} className="font-mono text-muted-foreground">
                   {noHedgeWords(card)}
                 </TableCell>
               </TableRow>
@@ -353,6 +401,7 @@ export function PositionCard({ card, dim = false }: { card: RunCard; dim?: boole
               <TableCell className="text-right">
                 <Pl value={card.money.unknown ? null : card.positions_open} />
               </TableCell>
+              {live && <TableCell />}
             </TableRow>
           </TableBody>
         </Table>
@@ -416,8 +465,23 @@ function EventRef({ event, onChain }: { event: EventView; onChain: (decisionId: 
   )
 }
 
+/** A live order's line: sent (an arrow), cancelled (sent again or not) or rejected by the broker; a difference with the broker. */
+const LIVE_ICON: Record<string, LucideIcon> = {
+  'live.order': ArrowRightIcon,
+  'live.order:cancel_sent': RefreshCwIcon,
+  'live.order:cancelled': RefreshCwIcon,
+  'live.order:rejected': CircleXIcon,
+  'run.needs_attention:broker_differs': ScaleIcon,
+}
+
+/** The key of an event line's icon among the live ones: "live.order:rejected", "live.order". */
+function liveIconKey(event: EventView): string {
+  const own = `${event.event}:${event.reason ?? ''}`
+  return own in LIVE_ICON ? own : event.event
+}
+
 function EventRow({ event, today, onChain }: { event: EventView; today: string; onChain: (decisionId: number) => void }) {
-  const Icon = EVENT_ICON[event.event] ?? (event.tone === 'error' ? TriangleAlertIcon : CircleDotIcon)
+  const Icon = LIVE_ICON[liveIconKey(event)] ?? EVENT_ICON[event.event] ?? (event.tone === 'error' ? TriangleAlertIcon : CircleDotIcon)
   return (
     <li className="grid grid-cols-[9.5rem_1rem_minmax(0,1fr)_auto] items-start gap-x-2.5 border-b border-border/60 py-1.5 last:border-b-0">
       <span className="font-mono text-muted-foreground tabular-nums">{eventTime(event.at, today)}</span>
@@ -431,12 +495,31 @@ function EventRow({ event, today, onChain }: { event: EventView; today: string; 
   )
 }
 
-export function EventLogCard({ events, error, onRetry, today, onChain }: { events: EventView[] | undefined; error: unknown; onRetry: () => void; today: string; onChain: (decisionId: number) => void }) {
+export function EventLogCard({
+  events,
+  error,
+  onRetry,
+  today,
+  onChain,
+  live = false,
+}: {
+  events: EventView[] | undefined
+  error: unknown
+  onRetry: () => void
+  today: string
+  onChain: (decisionId: number) => void
+  /** a live run's log also holds its orders at the broker */
+  live?: boolean
+}) {
   return (
     <Card className="gap-3">
       <CardHeader>
         <CardTitle>Event log</CardTitle>
-        <CardDescription>Messages, orders, fills, rolls, hedges and alerts, newest first. The decision number links each chain; repeated messages are folded into one line.</CardDescription>
+        <CardDescription>
+          {live
+            ? 'Messages, orders at the broker, fills, hedges, matches and alerts, newest first. The decision number links each chain; repeated messages are folded into one line.'
+            : 'Messages, orders, fills, rolls, hedges and alerts, newest first. The decision number links each chain; repeated messages are folded into one line.'}
+        </CardDescription>
       </CardHeader>
       <CardContent>
         {error ? (

@@ -1,11 +1,13 @@
-//! The runs' records in the database (migration 0007): the settings, the saved state, each run's decisions and
-//! events, the order intents, the minute match, the daily profit/loss snapshot and the Stop new orders switch. Every
-//! change of a run's settings writes its audit entry in the same transaction (addendum D.3).
+//! The runs' records in the database (migrations 0007 and 0010): the settings, the saved state, each run's decisions and
+//! events, the order intents, the minute match, the daily profit/loss snapshot, the Stop new orders switch and the Live
+//! switch. Every row about a run carries its mode (brief ALG-9 H1). Every change of a run's settings writes its audit
+//! entry in the same transaction (addendum D.3).
 
 use std::collections::HashMap;
 
 use domain::hedge::{HedgeMode, HedgeSettings};
 use domain::instruments::{Exchange, InstrumentKey};
+use domain::live::{LiveOrderType, LiveOrders};
 use domain::risk::MaxLoss;
 use domain::run::{OrderGate, TimedAction};
 use domain::side::Side;
@@ -60,7 +62,9 @@ const SETTINGS_SELECT: &str = "SELECT r.run_id, r.run_number, r.label, r.strateg
     s.candle_minutes, r.alert_row_id, r.exchange, r.instrument, r.account_id, a.name AS account_name, r.lots, \
     r.max_loss::text AS max_loss, r.start_setting::text AS start_setting, r.alert_after_secs, \
     r.square_off_after_secs, r.hedge_on, r.hedge_distance_pct::text AS hedge_distance_pct, r.hedge_buy_at, \
-    r.hedge_sell_at, r.roll_at, r.started_at, r.stopped_at, rr.state, rr.revision \
+    r.hedge_sell_at, r.roll_at, r.started_at, r.stopped_at, r.mode::text AS mode, r.live_order_type, \
+    r.live_limit_room_pct::text AS live_limit_room_pct, r.live_retry_after_secs, r.live_retries_at_best, rr.state, \
+    rr.revision \
     FROM strategy_run r JOIN strategy s ON s.strategy_id = r.strategy_id \
     JOIN client_account a ON a.account_id = r.account_id LEFT JOIN run_record rr ON rr.run_id = r.run_id";
 
@@ -95,6 +99,20 @@ fn settings_of(row: &PgRow) -> Result<Option<RunSettings>, sqlx::Error> {
         return Ok(None);
     };
     let time = |name: &str| row.try_get::<jiff_sqlx::Time, _>(name).map(jiff_sqlx::Time::to_jiff);
+    let Some(mode) = TradingMode::parse(&text("mode")?) else {
+        return Ok(None);
+    };
+    let (Some(order_type), Ok(limit_room_percent)) =
+        (LiveOrderType::parse(&text("live_order_type")?), text("live_limit_room_pct")?.parse::<Decimal>())
+    else {
+        return Ok(None);
+    };
+    let live_orders = LiveOrders {
+        order_type,
+        limit_room_percent: limit_room_percent.normalize(),
+        retry_after_secs: u32::try_from(row.try_get::<i32, _>("live_retry_after_secs")?).unwrap_or(10),
+        retries_at_best: u32::try_from(row.try_get::<i32, _>("live_retries_at_best")?).unwrap_or(0),
+    };
     Ok(Some(RunSettings {
         run_id: row.try_get("run_id")?,
         run_number: row.try_get("run_number")?,
@@ -120,6 +138,8 @@ fn settings_of(row: &PgRow) -> Result<Option<RunSettings>, sqlx::Error> {
             sell_at: time("hedge_sell_at")?,
         },
         roll_at: time("roll_at")?,
+        mode,
+        live_orders,
         started_at: row.try_get::<jiff_sqlx::Timestamp, _>("started_at")?.to_jiff(),
         stopped_at: row.try_get::<Option<jiff_sqlx::Timestamp>, _>("stopped_at")?.map(jiff_sqlx::Timestamp::to_jiff),
     }))
@@ -136,7 +156,8 @@ pub fn settings_json(settings: &RunSettings) -> Value {
         "instrument": settings.instrument.to_string(),
         "account": settings.account_name,
         "account_id": settings.account_id,
-        "mode": "paper",
+        "mode": settings.mode.as_str(),
+        "live_orders": settings.mode.is_live().then(|| live_orders_json(&settings.live_orders)),
         "lots": settings.lots,
         "max_loss": settings.max_loss.map(MaxLoss::rupees),
         "start_setting": settings.start.as_str(),
@@ -147,6 +168,16 @@ pub fn settings_json(settings: &RunSettings) -> Value {
         "hedge_buy_at": minute_text(settings.hedge.buy_at),
         "hedge_sell_at": minute_text(settings.hedge.sell_at),
         "roll_at": minute_text(settings.roll_at),
+    })
+}
+
+/// A live run's order settings as the audit log and the event log record them (brief ALG-9 B9).
+pub fn live_orders_json(orders: &LiveOrders) -> Value {
+    json!({
+        "order_type": orders.order_type.as_str(),
+        "limit_room_pct": orders.limit_room_percent,
+        "retry_after_secs": orders.retry_after_secs,
+        "retries_at_best": orders.retries_at_best,
     })
 }
 
@@ -191,8 +222,10 @@ pub async fn insert_run(conn: &mut PgConnection, settings: &RunSettings) -> Resu
     sqlx::query(
         "INSERT INTO strategy_run (run_id, run_number, label, strategy_id, alert_row_id, exchange, instrument, \
          account_id, mode, lots, max_loss, start_setting, alert_after_secs, square_off_after_secs, hedge_on, \
-         hedge_distance_pct, hedge_buy_at, hedge_sell_at, roll_at, started_at) VALUES ($1, $2, $3, $4, $5, $6, $7, \
-         $8, 'paper', $9, $10::numeric, $11::run_start_setting, $12, $13, $14, $15::numeric, $16, $17, $18, $19)",
+         hedge_distance_pct, hedge_buy_at, hedge_sell_at, roll_at, started_at, live_order_type, live_limit_room_pct, \
+         live_retry_after_secs, live_retries_at_best) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $20::trading_mode, $9, \
+         $10::numeric, $11::run_start_setting, $12, $13, $14, $15::numeric, $16, $17, $18, $19, $21, $22::numeric, $23, \
+         $24)",
     )
     .bind(settings.run_id)
     .bind(settings.run_number)
@@ -213,17 +246,25 @@ pub async fn insert_run(conn: &mut PgConnection, settings: &RunSettings) -> Resu
     .bind(jiff_sqlx::Time::from(settings.hedge.sell_at))
     .bind(jiff_sqlx::Time::from(settings.roll_at))
     .bind(jiff_sqlx::Timestamp::from(settings.started_at))
+    .bind(settings.mode.as_str())
+    .bind(settings.live_orders.order_type.as_str())
+    .bind(settings.live_orders.limit_room_percent.to_string())
+    .bind(i32::try_from(settings.live_orders.retry_after_secs).unwrap_or(i32::MAX))
+    .bind(i32::try_from(settings.live_orders.retries_at_best).unwrap_or(i32::MAX))
     .execute(conn)
     .await?;
     Ok(())
 }
 
-/// Saves Modify's settings (rule F2: the account, strategy and instrument never change) and the new start.
+/// Saves Modify's settings (rule F2: the account, strategy and instrument never change), the mode and live orders
+/// (brief ALG-9 B4) and the start.
 pub async fn update_settings(conn: &mut PgConnection, settings: &RunSettings) -> Result<(), sqlx::Error> {
     sqlx::query(
         "UPDATE strategy_run SET label = $2, lots = $3, max_loss = $4::numeric, start_setting = $5::run_start_setting, \
          alert_after_secs = $6, square_off_after_secs = $7, hedge_on = $8, hedge_distance_pct = $9::numeric, \
-         hedge_buy_at = $10, hedge_sell_at = $11, roll_at = $12, started_at = $13, updated_at = now() WHERE run_id = $1",
+         hedge_buy_at = $10, hedge_sell_at = $11, roll_at = $12, started_at = $13, mode = $14::trading_mode, \
+         live_order_type = $15, live_limit_room_pct = $16::numeric, live_retry_after_secs = $17, \
+         live_retries_at_best = $18, updated_at = now() WHERE run_id = $1",
     )
     .bind(settings.run_id)
     .bind(&settings.label)
@@ -238,6 +279,11 @@ pub async fn update_settings(conn: &mut PgConnection, settings: &RunSettings) ->
     .bind(jiff_sqlx::Time::from(settings.hedge.sell_at))
     .bind(jiff_sqlx::Time::from(settings.roll_at))
     .bind(jiff_sqlx::Timestamp::from(settings.started_at))
+    .bind(settings.mode.as_str())
+    .bind(settings.live_orders.order_type.as_str())
+    .bind(settings.live_orders.limit_room_percent.to_string())
+    .bind(i32::try_from(settings.live_orders.retry_after_secs).unwrap_or(i32::MAX))
+    .bind(i32::try_from(settings.live_orders.retries_at_best).unwrap_or(i32::MAX))
     .execute(conn)
     .await?;
     Ok(())
@@ -301,13 +347,15 @@ pub struct DecisionRow {
     pub reason: &'static str,
     pub decided_at: Timestamp,
     pub latency_us: Option<i64>,
+    pub mode: TradingMode,
     pub trace_id: Uuid,
 }
 
 pub async fn write_decision(conn: &mut PgConnection, row: &DecisionRow) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO run_decision (decision_id, run_id, trigger, alert_id, held, asked, action, reason, decided_at, \
-         latency_us, mode, trace_id) VALUES ($1, $2, $3::run_trigger, $4, $5, $6, $7, $8, $9, $10, 'paper', $11)",
+         latency_us, mode, trace_id) VALUES ($1, $2, $3::run_trigger, $4, $5, $6, $7, $8, $9, $10, $12::trading_mode, \
+         $11)",
     )
     .bind(row.decision_id)
     .bind(row.run_id)
@@ -320,6 +368,7 @@ pub async fn write_decision(conn: &mut PgConnection, row: &DecisionRow) -> Resul
     .bind(jiff_sqlx::Timestamp::from(row.decided_at))
     .bind(row.latency_us)
     .bind(row.trace_id)
+    .bind(row.mode.as_str())
     .execute(conn)
     .await?;
     Ok(())
@@ -337,13 +386,14 @@ pub struct EventRow {
     pub state_after: &'static str,
     pub status_after: String,
     pub details: Value,
+    pub mode: TradingMode,
     pub trace_id: Uuid,
 }
 
 pub async fn write_event(conn: &mut PgConnection, row: &EventRow) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO run_event (run_id, decision_id, at, event, reason, state_before, state_after, status_after, \
-         details, mode, trace_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'paper', $10)",
+         details, mode, trace_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $11::trading_mode, $10)",
     )
     .bind(row.run_id)
     .bind(row.decision_id)
@@ -355,6 +405,7 @@ pub async fn write_event(conn: &mut PgConnection, row: &EventRow) -> Result<(), 
     .bind(&row.status_after)
     .bind(&row.details)
     .bind(row.trace_id)
+    .bind(row.mode.as_str())
     .execute(conn)
     .await?;
     Ok(())
@@ -381,6 +432,7 @@ pub struct IntentRow {
     pub margin_detail: Option<String>,
     pub planned_orders: Value,
     pub created_at: Option<Timestamp>,
+    pub mode: TradingMode,
     pub trace_id: Uuid,
 }
 
@@ -390,7 +442,7 @@ pub async fn write_intent(conn: &mut PgConnection, row: &IntentRow) -> Result<()
         "INSERT INTO order_intent (intent_id, run_id, decision_id, operation, step, outcome, expiry, expiry_reason, \
          spot, strike, strike_table, margin_required, margin_available, margin_freed, margin_detail, planned_orders, \
          created_at, mode, trace_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, round($9::numeric, 2), $10::numeric, $11, \
-         round($12::numeric, 2), round($13::numeric, 2), round($14::numeric, 2), $15, $16, $17, 'paper', $18)",
+         round($12::numeric, 2), round($13::numeric, 2), round($14::numeric, 2), $15, $16, $17, $19::trading_mode, $18)",
     )
     .bind(row.intent_id)
     .bind(row.run_id)
@@ -410,6 +462,7 @@ pub async fn write_intent(conn: &mut PgConnection, row: &IntentRow) -> Result<()
     .bind(&row.planned_orders)
     .bind(jiff_sqlx::Timestamp::from(row.created_at.unwrap_or_else(Timestamp::now)))
     .bind(row.trace_id)
+    .bind(row.mode.as_str())
     .execute(conn)
     .await?;
     Ok(())
@@ -474,6 +527,7 @@ pub struct MatchRow {
     pub record_lines: i32,
     pub ledger_lines: i32,
     pub detail: Option<Value>,
+    pub mode: TradingMode,
     pub trace_id: Uuid,
 }
 
@@ -481,7 +535,7 @@ pub async fn write_matches(conn: &mut PgConnection, rows: &[MatchRow]) -> Result
     for row in rows {
         sqlx::query(
             "INSERT INTO match_result (at, kind, run_id, matched, record_lines, ledger_lines, detail, mode, trace_id) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, 'paper', $8)",
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $9::trading_mode, $8)",
         )
         .bind(jiff_sqlx::Timestamp::from(row.at))
         .bind(row.kind)
@@ -491,6 +545,7 @@ pub async fn write_matches(conn: &mut PgConnection, rows: &[MatchRow]) -> Result
         .bind(row.ledger_lines)
         .bind(&row.detail)
         .bind(row.trace_id)
+        .bind(row.mode.as_str())
         .execute(&mut *conn)
         .await?;
     }
@@ -763,13 +818,113 @@ pub async fn read_events(pool: &PgPool, run_id: Uuid, limit: i64) -> Result<Vec<
         .collect()
 }
 
+/// A live order of a run as its event log shows it (brief ALG-9 C4 to C8, G1): what was sent, its last state and its
+/// fills.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveOrderLine {
+    pub written_at: Timestamp,
+    pub decision_id: i64,
+    /// What decided it (the run's decision with that number).
+    pub trigger: Option<String>,
+    /// `leg`, `hedge` or `leftover`.
+    pub purpose: String,
+    /// `call` or `put`.
+    pub option_type: String,
+    /// `buy` or `sell`.
+    pub side: String,
+    pub expiry: Date,
+    pub strike: Decimal,
+    pub lots: i32,
+    /// `limit` or `market`.
+    pub order_type: String,
+    pub limit_price: Option<Decimal>,
+    pub best_price: Option<Decimal>,
+    pub try_number: i32,
+    pub tries_at_most: i32,
+    /// The last state and when it came; `None` only if the order was never written past its row.
+    pub state_at: Option<Timestamp>,
+    pub state: Option<String>,
+    pub detail: Option<String>,
+    pub filled_lots: Option<i32>,
+    pub broker_order_id: Option<String>,
+    /// The fills' average price, the last fill's time and the broker's trade numbers.
+    pub fill_price: Option<Decimal>,
+    pub filled_at: Option<Timestamp>,
+    pub trades: Option<String>,
+}
+
+/// A run's newest live orders, newest first (brief ALG-9 G1: its event log shows each with the broker's order number).
+pub async fn read_live_order_lines(pool: &PgPool, run_id: Uuid, limit: i64) -> Result<Vec<LiveOrderLine>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT o.written_at, o.decision_id, o.purpose, o.option_type, o.side::text AS side, o.expiry, \
+                o.strike::text AS strike, o.lots, o.order_type, o.limit_price::text AS limit_price, \
+                o.best_price::text AS best_price, o.try_number, o.tries_at_most, s.at AS state_at, s.state, s.detail, \
+                s.filled_lots, \
+                (SELECT b.broker_order_id FROM live_order_state b WHERE b.order_id = o.order_id \
+                    AND b.broker_order_id IS NOT NULL ORDER BY b.state_id DESC LIMIT 1) AS broker_order_id, \
+                f.price::text AS fill_price, f.filled_at, f.trades, \
+                (SELECT d.trigger::text FROM run_decision d WHERE d.decision_id = o.decision_id AND d.run_id = o.run_id \
+                    ORDER BY d.run_decision_id LIMIT 1) AS trigger \
+           FROM live_order o \
+           LEFT JOIN LATERAL (SELECT at, state, detail, filled_lots FROM live_order_state \
+                               WHERE order_id = o.order_id ORDER BY state_id DESC LIMIT 1) s ON true \
+           LEFT JOIN LATERAL (SELECT round(sum(price * units) / NULLIF(sum(units), 0), 2) AS price, \
+                                     max(filled_at) AS filled_at, \
+                                     string_agg(trade_number, ', ' ORDER BY filled_at, trade_number) AS trades \
+                                FROM live_fill WHERE order_id = o.order_id AND kind = 'order') f ON true \
+          WHERE o.run_id = $1 ORDER BY o.written_at DESC, o.created_at DESC LIMIT $2",
+    )
+    .bind(run_id)
+    .bind(limit)
+    .fetch_all(pool)
+    .await?;
+    let decimal = |row: &PgRow, name: &str| -> Result<Option<Decimal>, sqlx::Error> {
+        Ok(row.try_get::<Option<String>, _>(name)?.and_then(|text| text.parse().ok()))
+    };
+    let instant = |row: &PgRow, name: &str| -> Result<Option<Timestamp>, sqlx::Error> {
+        Ok(row.try_get::<Option<jiff_sqlx::Timestamp>, _>(name)?.map(|at| at.to_jiff()))
+    };
+    rows.iter()
+        .map(|row| {
+            Ok(LiveOrderLine {
+                written_at: row.try_get::<jiff_sqlx::Timestamp, _>("written_at")?.to_jiff(),
+                decision_id: row.try_get("decision_id")?,
+                trigger: row.try_get("trigger")?,
+                purpose: row.try_get("purpose")?,
+                option_type: row.try_get("option_type")?,
+                side: row.try_get("side")?,
+                expiry: row.try_get::<jiff_sqlx::Date, _>("expiry")?.to_jiff(),
+                strike: decimal(row, "strike")?.unwrap_or_default(),
+                lots: row.try_get("lots")?,
+                order_type: row.try_get("order_type")?,
+                limit_price: decimal(row, "limit_price")?,
+                best_price: decimal(row, "best_price")?,
+                try_number: row.try_get("try_number")?,
+                tries_at_most: row.try_get("tries_at_most")?,
+                state_at: instant(row, "state_at")?,
+                state: row.try_get("state")?,
+                detail: row.try_get("detail")?,
+                filled_lots: row.try_get("filled_lots")?,
+                broker_order_id: row.try_get("broker_order_id")?,
+                fill_price: decimal(row, "fill_price")?,
+                filled_at: instant(row, "filled_at")?,
+                trades: row.try_get("trades")?,
+            })
+        })
+        .collect()
+}
+
 /// The margin the broker's calculator gave for the intent whose orders filled a contract last (Check positions takes
 /// a position as the record with it, rule E8).
 pub async fn margin_of_line(pool: &PgPool, run_id: Uuid, instrument_id: u64) -> Result<Option<Decimal>, sqlx::Error> {
     let text: Option<String> = sqlx::query_scalar(
-        "SELECT i.margin_required::text FROM paper_fill f JOIN paper_order o ON o.order_id = f.order_id \
-         JOIN order_intent i ON i.intent_id = o.intent_id WHERE f.run_id = $1 AND f.instrument_id = $2 \
-         ORDER BY f.filled_at DESC LIMIT 1",
+        "SELECT i.margin_required::text FROM ( \
+           SELECT f.filled_at, o.intent_id FROM paper_fill f JOIN paper_order o ON o.order_id = f.order_id \
+            WHERE f.run_id = $1 AND f.instrument_id = $2 \
+           UNION ALL \
+           SELECT f.filled_at, o.intent_id FROM live_fill f JOIN live_order o ON o.order_id = f.order_id \
+            WHERE f.run_id = $1 AND f.instrument_id = $2) x \
+         JOIN order_intent i ON i.intent_id = x.intent_id ORDER BY x.filled_at DESC LIMIT 1",
     )
     .bind(run_id)
     .bind(i64::try_from(instrument_id).unwrap_or(i64::MAX))
@@ -858,23 +1013,61 @@ pub async fn runs_using(pool: &PgPool, using: Using<'_>) -> Result<Vec<String>, 
 
 /// When the run's newest fill of a contract was made (Check positions takes a hedge with the day it was bought).
 pub async fn last_fill_at(pool: &PgPool, run_id: Uuid, instrument_id: u64) -> Result<Option<Timestamp>, sqlx::Error> {
-    let at: Option<jiff_sqlx::Timestamp> =
-        sqlx::query_scalar("SELECT max(filled_at) FROM paper_fill WHERE run_id = $1 AND instrument_id = $2")
-            .bind(run_id)
-            .bind(i64::try_from(instrument_id).unwrap_or(i64::MAX))
-            .fetch_one(pool)
-            .await?;
+    let at: Option<jiff_sqlx::Timestamp> = sqlx::query_scalar(
+        "SELECT max(filled_at) FROM (SELECT filled_at FROM paper_fill WHERE run_id = $1 AND instrument_id = $2 \
+             UNION ALL SELECT filled_at FROM live_fill WHERE run_id = $1 AND instrument_id = $2 AND kind = 'order') x",
+    )
+    .bind(run_id)
+    .bind(i64::try_from(instrument_id).unwrap_or(i64::MAX))
+    .fetch_one(pool)
+    .await?;
     Ok(at.map(jiff_sqlx::Timestamp::to_jiff))
 }
 
-/// The audit entry of a change made by the owner or by the engine for a run.
+/// The audit entry of a change made by the owner or by the engine for a run, in the run's mode (brief ALG-9 H1):
+/// the owner's actions on several runs, and the Live switch, are written in the mode they concern.
 pub fn run_audit(
     at: Timestamp,
     actor: audit::Actor,
     event: &'static str,
+    mode: TradingMode,
     decision_id: Option<i64>,
     trace_id: Uuid,
     details: Value,
 ) -> AuditEntry {
-    AuditEntry { at, actor, event, mode: TradingMode::Paper, alert_id: None, decision_id, trace_id, details }
+    AuditEntry { at, actor, event, mode, alert_id: None, decision_id, trace_id, details }
+}
+
+/// Whether live trading is on (brief ALG-9 A1): the newest Live switch row, or off when there is none (a new
+/// installation starts with it off).
+pub async fn read_live_switch(pool: &PgPool) -> Result<LiveSwitch, sqlx::Error> {
+    let row =
+        sqlx::query("SELECT at, live FROM live_switch ORDER BY switch_id DESC LIMIT 1").fetch_optional(pool).await?;
+    let Some(row) = row else {
+        return Ok(LiveSwitch::default());
+    };
+    Ok(LiveSwitch { on: row.try_get("live")?, since: Some(row.try_get::<jiff_sqlx::Timestamp, _>("at")?.to_jiff()) })
+}
+
+/// The Live switch and since when it stands.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct LiveSwitch {
+    pub on: bool,
+    pub since: Option<Timestamp>,
+}
+
+/// Writes a change of the Live switch with its audit entry, in one transaction (A1).
+pub async fn write_live_switch(
+    conn: &mut PgConnection,
+    switch: LiveSwitch,
+    entry: &AuditEntry,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO live_switch (at, live, trace_id) VALUES ($1, $2, $3)")
+        .bind(jiff_sqlx::Timestamp::from(switch.since.unwrap_or(entry.at)))
+        .bind(switch.on)
+        .bind(entry.trace_id)
+        .execute(&mut *conn)
+        .await?;
+    audit::record(conn, entry).await?;
+    Ok(())
 }

@@ -1,7 +1,8 @@
 //! The runs service: one task that owns every strategy run (standard 5.24). It decides each run's answer to a message,
-//! prepares openings, sends each step's paper orders through the executor, applies what the broker (here the paper
-//! adapter) reports back, and saves every change with its event (rule G3; addendum D.1). Timers live in `timers.rs`,
-//! the owner's actions in `owner.rs`, what the screens read in `cards.rs`.
+//! prepares openings, sends each step's orders through the executor on the run's route (the paper ledger, or the broker
+//! for a live run, brief ALG-9 B6), applies what the route reports back, and saves every change with its event (rule
+//! G3; addendum D.1). Timers live in `timers.rs`, the match with the broker in `broker.rs`, the owner's actions in
+//! `owner.rs`, what the screens read in `cards.rs`.
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
@@ -26,8 +27,9 @@ use tokio::task::AbortHandle;
 use uuid::Uuid;
 
 use super::cards::{LastMatch, Published};
-use super::executor::{self, Paper, PlannedOrder, StepJob, StepReport};
+use super::executor::{self, Paper, PlannedOrder, Route, StepJob, StepReport};
 use super::ledger::{self, Ledger};
+use super::live::{self, Live};
 use super::opening::{self, IntentDraft, Markets, Opening, OpeningKind, OpeningRequest};
 use super::record::{Contract, Extras, HeldHedge, HeldLegs, KeptMessage, LastMessage, OpenTrade, Prepared, RunRecord};
 use super::settings::RunSettings;
@@ -43,6 +45,7 @@ use crate::events::{EngineEvent, NoticeLink};
 use crate::instruments::daily::DayList;
 use crate::market_data::LightLevel;
 use crate::market_data::status::Connection;
+use crate::platform::config::TradingMode;
 
 /// I6 (PICK 34): each reason alerts once per run in this long.
 const NOTICE_GAP: jiff::SignedDuration = jiff::SignedDuration::from_mins(10);
@@ -70,6 +73,8 @@ pub(super) struct Entry {
     pub late: bool,
     /// Its open P&L is unknown (rule E6); alerted once when it turns unknown.
     pub pnl_unknown: bool,
+    /// Why the step that just failed failed, in the broker's words, for its alert (brief ALG-9 C7).
+    pub failure_words: Option<String>,
 }
 
 impl Entry {
@@ -115,9 +120,17 @@ pub(super) enum Trigger {
 
 /// A finished task.
 #[derive(Debug)]
-enum Done {
-    Prepared { run_id: Uuid, id: u64, opening: Box<Opening> },
-    Step { report: StepReport },
+pub(super) enum Done {
+    Prepared {
+        run_id: Uuid,
+        id: u64,
+        opening: Box<Opening>,
+    },
+    Step {
+        report: StepReport,
+    },
+    /// A client account's net positions read from the broker for the match (brief ALG-9 E1, E2).
+    Broker(Box<super::broker::PositionsRead>),
 }
 
 /// Work that follows a change, handled after it in the same turn of the loop.
@@ -177,7 +190,7 @@ pub(super) struct MarketNow {
 pub(super) struct Service {
     pub deps: RunsDeps,
     commands: mpsc::Receiver<Command>,
-    done_tx: mpsc::UnboundedSender<Done>,
+    pub(super) done_tx: mpsc::UnboundedSender<Done>,
     done_rx: mpsc::UnboundedReceiver<Done>,
     pub runs: Vec<Entry>,
     /// Each account's paper period in use (rule E9).
@@ -194,6 +207,12 @@ pub(super) struct Service {
     published: watch::Sender<Published>,
     pub markets: Markets,
     paper: Paper,
+    /// The live order route (brief ALG-9 C1 to C13), shared by every live step.
+    pub live: Live,
+    /// Whether live trading is on (brief ALG-9 A1).
+    pub live_switch: store::LiveSwitch,
+    /// The match of each client account's live runs with the broker (brief ALG-9 E1 to E6).
+    pub broker: super::broker::BrokerMatches,
     next_preparation: u64,
     pub market: MarketNow,
     /// The minute whose match is done (rule G2).
@@ -233,6 +252,13 @@ impl Service {
             prices: deps.market_data.shared_prices(),
             bus: deps.bus.clone(),
         };
+        let live = Live::new(
+            deps.pool.clone(),
+            Arc::clone(&deps.clock),
+            deps.market_data.shared_prices(),
+            deps.bus.clone(),
+            deps.accounts.clone(),
+        );
         let mut service = Self {
             market: MarketNow { list: None, connected: false, data_down: true },
             deps,
@@ -250,6 +276,9 @@ impl Service {
             published,
             markets,
             paper,
+            live,
+            live_switch: store::LiveSwitch::default(),
+            broker: super::broker::BrokerMatches::default(),
             next_preparation: 0,
             matched_minute: None,
             last_match: None,
@@ -296,6 +325,7 @@ impl Service {
             }
         }
         self.switch = store::read_switch(&pool).await?;
+        self.live_switch = store::read_live_switch(&pool).await?;
         self.periods = paper::current_periods(&pool).await?;
         let today = self.moment().date;
         self.snapshots = store::snapshots(&pool, today).await?;
@@ -322,15 +352,17 @@ impl Service {
                 notices: HashMap::new(),
                 late: false,
                 pnl_unknown: false,
+                failure_words: None,
             };
             // PICK 16: after a restart the watch counts from the start-up.
             entry.record.extras.watching_since = Some(now);
             self.runs.push(entry);
         }
         let run_ids: Vec<Uuid> = self.runs.iter().map(Entry::run_id).collect();
-        let fills = paper::read_fills(&pool, paper::FillFilter::Runs(&run_ids)).await?;
+        let fills = read_all_fills(&pool, &run_ids).await?;
         self.ledger = Ledger::from_fills(&fills);
-        let roles = trades::read_roles(&pool, &run_ids).await?;
+        let mut roles = trades::read_roles(&pool, &run_ids).await?;
+        roles.extend(live::read_roles(&pool, &run_ids).await?);
         let marks = trades::read_marks(&pool, &run_ids).await?;
         self.trades = trades::replay(&fills, &roles, &marks).trades;
         tracing::info!(event = "run.loaded", runs = self.runs.len(), fills = fills.len(), "Strategy runs read");
@@ -403,6 +435,10 @@ impl Service {
         }
         if !self.deps.accounts.watch().borrow().sessions.contains_key(&settings.account_id) {
             return Some(Wait::BrokerLogin);
+        }
+        if settings.mode.is_live() {
+            // Brief ALG-9 E1: a live run acts once its account's start-up match with the broker is done.
+            return (!self.broker.started(settings.account_id)).then_some(Wait::BrokerMatch);
         }
         if !self.periods.contains_key(&settings.account_id) {
             return Some(Wait::PaperMoney);
@@ -486,6 +522,7 @@ impl Service {
             reason: decision.reason(),
             decided_at: now,
             latency_us: Some(latency_us),
+            mode: entry.settings.mode,
             trace_id: message.trace_id,
         };
         tracing::info!(
@@ -585,6 +622,7 @@ impl Service {
             account_id: entry.settings.account_id,
             lots: entry.settings.lots,
             hedge_distance: entry.settings.hedge.distance_percent,
+            live: entry.settings.mode.is_live(),
         };
         self.next_preparation += 1;
         let id = self.next_preparation;
@@ -626,6 +664,7 @@ impl Service {
         match done {
             Done::Prepared { run_id, id, opening } => self.on_prepared(run_id, id, *opening).await,
             Done::Step { report } => self.on_step_done(report).await,
+            Done::Broker(read) => self.on_broker_read(*read).await,
         }
     }
 
@@ -674,17 +713,22 @@ impl Service {
             self.apply(index, t, why).await;
             return;
         }
-        let account_id = self.runs[index].settings.account_id;
+        let mode = self.runs[index].settings.mode;
         match opening {
-            Opening::Priced { prepared, required, intent } => {
+            Opening::Priced { prepared, required, broker_available, intent } => {
                 let freed = match operation {
                     Some(Operation::Reverse(_) | Operation::Roll(_)) => {
                         self.runs[index].extras().legs.as_ref().map_or(Decimal::ZERO, |legs| legs.margin)
                     }
                     _ => Decimal::ZERO,
                 };
-                let Some(available) = self.available_of(account_id) else {
-                    let detail = "the paper ledger’s open P&L is unknown, so its available money is too".to_owned();
+                let Some(available) = self.available_for(index, broker_available) else {
+                    let detail = match mode {
+                        TradingMode::Live => "the broker’s net margin available was not read".to_owned(),
+                        TradingMode::Paper => {
+                            "the paper ledger’s open P&L is unknown, so its available money is too".to_owned()
+                        }
+                    };
                     self.write_intent(
                         index,
                         preparing,
@@ -701,7 +745,7 @@ impl Service {
                     Ok(()) => {
                         self.write_intent(index, preparing, intent, "placed", None, (Some(available), Some(freed)))
                             .await;
-                        tracing::info!(event = "margin.checked", decision_id = preparing.decision_id, required = %required, available = %available, freed = %freed, "The margin fits the paper money");
+                        tracing::info!(event = "margin.checked", mode = mode.as_str(), decision_id = preparing.decision_id, required = %required, available = %available, freed = %freed, "The margin fits");
                         self.runs[index].record.extras.prepared.push(*prepared);
                         let details = json!({ "margin_required": required, "margin_available": available, "margin_freed": freed });
                         self.apply(index, t, why.with(details)).await;
@@ -716,7 +760,7 @@ impl Service {
                             (Some(available), Some(freed)),
                         )
                         .await;
-                        tracing::warn!(event = "margin.short", decision_id = preparing.decision_id, required = %required, available = %available, missing = %missing, "Margin short on the paper ledger");
+                        tracing::warn!(event = "margin.short", mode = mode.as_str(), decision_id = preparing.decision_id, required = %required, available = %available, missing = %missing, "Margin short");
                         self.after_timer_refusal(index, preparing);
                         let t = self.runs[index].record.run.on_margin_refused(MarginRefusal::Short);
                         let details = json!({ "margin_required": required, "margin_available": available, "margin_freed": freed, "missing": missing });
@@ -781,13 +825,14 @@ impl Service {
 
     /// The hedge buy after filled legs (rule E4), prepared once the legs were filled.
     async fn finish_mid_operation(&mut self, index: usize, preparing: &Preparing, opening: Opening) {
-        let account_id = self.runs[index].settings.account_id;
         let run_id = self.runs[index].run_id();
         let Some(step) = self.runs[index].record.run.current_step() else {
             return;
         };
         match opening {
-            Opening::Priced { prepared, required, intent } => match self.available_of(account_id) {
+            Opening::Priced { prepared, required, broker_available, intent } => match self
+                .available_for(index, broker_available)
+            {
                 Some(available) => match check_paper_margin(required, available, Decimal::ZERO) {
                     Ok(()) => {
                         self.write_intent(index, preparing, intent, "placed", None, (Some(available), None)).await;
@@ -816,7 +861,10 @@ impl Service {
                     }
                 },
                 None => {
-                    let detail = "the paper ledger’s open P&L is unknown".to_owned();
+                    let detail = match self.runs[index].settings.mode {
+                        TradingMode::Live => "the broker’s net margin available was not read".to_owned(),
+                        TradingMode::Paper => "the paper ledger’s open P&L is unknown".to_owned(),
+                    };
                     self.write_intent(index, preparing, intent, "not_placed", Some(detail.clone()), (None, None)).await;
                     let failure = StepFailure::NotFilled(domain::run::Leftover::Nothing);
                     self.followups.push_back(FollowUp::Fail { run_id, step, failure, detail });
@@ -831,11 +879,57 @@ impl Service {
         }
     }
 
-    /// The paper ledger's available money on an account (rule E7): money + booked + open - blocked; `None` without a
-    /// period or while open P&L is unknown.
+    /// What an opening of the run may use: the paper ledger's available money (paper), or the broker's net margin
+    /// available read with the calculator less what the account's other live openings under way will use (live, brief
+    /// ALG-9 C3: the broker does not count an order before it fills).
+    fn available_for(&self, index: usize, broker_available: Option<Decimal>) -> Option<Decimal> {
+        let entry = &self.runs[index];
+        let account_id = entry.settings.account_id;
+        match entry.settings.mode {
+            TradingMode::Paper => self.available_of(account_id),
+            TradingMode::Live => {
+                let pending: Decimal = self
+                    .runs
+                    .iter()
+                    .filter(|other| {
+                        other.run_id() != entry.run_id()
+                            && other.settings.account_id == account_id
+                            && other.settings.mode.is_live()
+                    })
+                    .flat_map(|other| other.extras().prepared.iter())
+                    .map(|prepared| match prepared {
+                        Prepared::Legs { margin, .. } | Prepared::Hedge { margin, .. } => *margin,
+                    })
+                    .sum();
+                broker_available.map(|available| available - pending)
+            }
+        }
+    }
+
+    /// What the run booked since it started in its mode (brief ALG-9 B5): a change of mode starts its money afresh, so
+    /// paper and real money never add up.
+    pub fn booked_since_start(&self, entry: &Entry) -> Decimal {
+        let booked_before = entry.extras().booked_before.unwrap_or_default();
+        domain::live::booked_since_start(self.ledger.booked_of_run(entry.run_id()), booked_before)
+    }
+
+    /// The paper ledger's available money on an account (rule E7): money + booked + open - blocked, counting the
+    /// account's paper runs only (brief ALG-9 B7: live money is the broker's); `None` without a period or while open
+    /// P&L is unknown.
     pub fn available_of(&self, account_id: Uuid) -> Option<Decimal> {
         let period = self.periods.get(&account_id)?;
-        let lines = self.ledger.open_lines_of_account(account_id);
+        let paper_runs: BTreeSet<Uuid> = self
+            .runs
+            .iter()
+            .filter(|entry| entry.settings.account_id == account_id && !entry.settings.mode.is_live())
+            .map(Entry::run_id)
+            .collect();
+        let lines: Vec<&paper::Line> = self
+            .ledger
+            .open_lines_of_account(account_id)
+            .into_iter()
+            .filter(|line| paper_runs.contains(&line.run_id))
+            .collect();
         let open = match ledger::open_profit_loss_of(&lines, self.deps.market_data.prices(), self.market.data_down) {
             domain::risk::OpenProfitLoss::Known(open) => open,
             domain::risk::OpenProfitLoss::Unknown => return None,
@@ -843,7 +937,7 @@ impl Service {
         let blocked: Decimal = self
             .runs
             .iter()
-            .filter(|entry| entry.settings.account_id == account_id)
+            .filter(|entry| paper_runs.contains(&entry.run_id()))
             .map(|entry| entry.extras().margin_blocked())
             .sum();
         Some(period.money + self.ledger.booked_of_period(period.period_id) + open - blocked)
@@ -907,10 +1001,12 @@ impl Service {
             state_after: run.state().as_str(),
             status_after: super::record::status_text(run.status()),
             details: why.details.clone(),
+            mode: entry.settings.mode,
             trace_id: why.trace_id,
         };
         tracing::info!(
             event = t.event.name(),
+            mode = entry.settings.mode.as_str(),
             run_id = %event.run_id,
             run_number = entry.settings.run_number,
             decision_id = why.decision_id,
@@ -944,9 +1040,10 @@ impl Service {
             state_after: state,
             status_after: super::record::status_text(self.runs[index].record.run.status()),
             details: why.details,
+            mode: self.runs[index].settings.mode,
             trace_id: why.trace_id,
         };
-        tracing::info!(event, run_id = %row.run_id, decision_id = row.decision_id, reason, "Run noted");
+        tracing::info!(event, mode = row.mode.as_str(), run_id = %row.run_id, decision_id = row.decision_id, reason, "Run noted");
         self.save(index, Some(&row), false, None).await;
         self.changed = true;
     }
@@ -1039,9 +1136,10 @@ impl Service {
             reason,
             decided_at: self.now(),
             latency_us: None,
+            mode: entry.settings.mode,
             trace_id,
         };
-        tracing::info!(event = "run.decided", run_id = %row.run_id, run_number = entry.settings.run_number, decision_id, trigger, asked, action, reason, "Run decided");
+        tracing::info!(event = "run.decided", mode = row.mode.as_str(), run_id = %row.run_id, run_number = entry.settings.run_number, decision_id, trigger, asked, action, reason, "Run decided");
         self.write_decision(&row).await;
         Some(Why::new(Some(decision_id), trace_id))
     }
@@ -1091,6 +1189,7 @@ impl Service {
             margin_detail: detail.or(intent.margin_detail),
             planned_orders: Value::Array(intent.planned_orders),
             created_at: Some(self.now()),
+            mode: entry.settings.mode,
             trace_id: preparing.trace_id,
         };
         self.insert_intent(&row).await;
@@ -1101,7 +1200,7 @@ impl Service {
             Ok(mut conn) => store::write_intent(&mut conn, row).await,
             Err(e) => Err(e),
         };
-        tracing::info!(event = "order.intent", run_id = %row.run_id, decision_id = row.decision_id, intent_id = %row.intent_id, outcome = row.outcome, step = row.step, "Order intent");
+        tracing::info!(event = "order.intent", mode = row.mode.as_str(), run_id = %row.run_id, decision_id = row.decision_id, intent_id = %row.intent_id, outcome = row.outcome, step = row.step, "Order intent");
         match result {
             Ok(()) => {
                 self.deps.bus.publish(EngineEvent::Records);
@@ -1215,10 +1314,16 @@ impl Service {
             return;
         }
         let entry = &self.runs[index];
-        let Some(period) = self.periods.get(&entry.settings.account_id).cloned() else {
-            return;
+        let mode = entry.settings.mode;
+        // A live run's fills belong to no paper period (brief ALG-9 B7).
+        let period_id = match mode {
+            TradingMode::Live => Uuid::nil(),
+            TradingMode::Paper => match self.periods.get(&entry.settings.account_id) {
+                Some(period) => period.period_id,
+                None => return,
+            },
         };
-        let (orders, intent_id) = match self.plan_step(index, step) {
+        let (mut orders, intent_id) = match self.plan_step(index, step) {
             Ok(planned) => planned,
             Err(detail) => {
                 tracing::error!(event = "order.not_planned", run_id = %run_id, step = step.as_str(), detail = %detail, "The step's orders cannot be planned");
@@ -1227,6 +1332,9 @@ impl Service {
                 return;
             }
         };
+        for order in &mut orders {
+            order.tick = self.tick_of(&entry.settings.instrument, &order.contract);
+        }
         let intent_id = match intent_id {
             Some(intent_id) => intent_id,
             None => {
@@ -1239,6 +1347,7 @@ impl Service {
                     outcome: "placed",
                     planned_orders: Value::Array(orders.iter().map(planned_json).collect()),
                     created_at: Some(self.now()),
+                    mode,
                     trace_id,
                     ..IntentRow::default()
                 };
@@ -1254,21 +1363,35 @@ impl Service {
             run_id,
             run_number: entry.settings.run_number,
             account_id: entry.settings.account_id,
-            period_id: period.period_id,
+            period_id,
             decision_id,
             intent_id,
             trace_id,
             step,
             started: entry.op_started.unwrap_or_else(Instant::now),
             orders,
+            live_orders: entry.settings.live_orders,
         };
         entry.stepping = true;
-        let paper = self.paper.clone();
+        // Brief ALG-9 B6: only where the orders go differs; a paper run's route never reaches the broker.
+        let route = match mode {
+            TradingMode::Live => Route::Live(self.live.clone()),
+            TradingMode::Paper => Route::Paper(self.paper.clone()),
+        };
         let done = self.done_tx.clone();
         tokio::spawn(async move {
-            let report = executor::execute(&paper, &job).await;
+            let report = executor::execute(&route, &job).await;
             let _ = done.send(Done::Step { report });
         });
+    }
+
+    /// The contract's tick size from today's list, for a live limit's price (brief ALG-9 C4).
+    fn tick_of(&self, instrument: &InstrumentKey, contract: &Contract) -> Option<Decimal> {
+        let listed = self.market.list.as_ref()?.list.get(instrument)?;
+        let pair = listed.expiries.get(&contract.expiry)?.strikes.get(&contract.strike)?;
+        let listed_contract =
+            if contract.option_type() == OptionType::Call { pair.call.as_ref() } else { pair.put.as_ref() };
+        listed_contract.filter(|listed| listed.instrument_id == contract.instrument_id).map(|listed| listed.tick_size)
     }
 
     /// The step's child orders in the plan's order (rule C1) and, for an opening, its intent.
@@ -1393,6 +1516,21 @@ impl Service {
             self.apply(index, t, why).await;
             return;
         }
+        if let Some(attention) = report.cannot_tell {
+            // Brief ALG-9 C8, C13: what the live orders did is not known; what filled is in the run's lines, and the
+            // owner settles the rest in Check positions. Never a guess.
+            tracing::warn!(event = "live.step_unclear", mode = "live", run_id = %report.run_id, step = report.step.as_str(), attention = attention.as_str(), detail = report.failure_detail.as_deref().unwrap_or_default(), "What a live step's orders did is not known");
+            let detail = report.failure_detail.clone().unwrap_or_default();
+            self.notify(
+                index,
+                attention.as_str(),
+                "orders not known",
+                format!("{detail}. The run acts on nothing until you open Check positions."),
+            );
+            let t = self.runs[index].record.run.on_cannot_tell(attention);
+            self.apply(index, t, why).await;
+            return;
+        }
         let Some(leftover) = report.failed else {
             let filled = self.record_fill(index, report.step, now, spot);
             let gate = self.switch.gate;
@@ -1410,8 +1548,12 @@ impl Service {
             _ => {}
         }
         tracing::warn!(event = "order.not_filled", run_id = %report.run_id, step = report.step.as_str(), detail = report.failure_detail.as_deref().unwrap_or_default(), "A step did not fill in full");
+        if self.runs[index].settings.mode.is_live() {
+            self.runs[index].failure_words.clone_from(&report.failure_detail);
+        }
         let t = self.runs[index].record.run.on_step_failed(StepFailure::NotFilled(leftover));
         self.apply(index, t, why).await;
+        self.runs[index].failure_words = None;
     }
 
     /// What a filled step changes in the record beside the rules' state (rules E2, E3, E8).
@@ -1514,20 +1656,38 @@ impl Service {
             return;
         }
         entry.notices.insert(reason, now);
-        let title = format!("{} on {} (PAPER): {what}", entry.settings.label, entry.settings.instrument.name);
+        // Brief ALG-9 G2: an alert about a live run names LIVE and its client account.
+        let title = match entry.settings.mode {
+            TradingMode::Paper => {
+                format!("{} on {} (PAPER): {what}", entry.settings.label, entry.settings.instrument.name)
+            }
+            TradingMode::Live => format!(
+                "{} on {} (LIVE, {}): {what}",
+                entry.settings.label, entry.settings.instrument.name, entry.settings.account_name
+            ),
+        };
         let link = NoticeLink { label: "Open the run".to_owned(), href: format!("/running?run={}", entry.run_id()) };
         self.deps.bus.publish(EngineEvent::Notice { level: "error", title, text, at: now, link: Some(link) });
     }
 
     fn notify_event(&mut self, index: usize, event: RunEvent) {
+        // Brief ALG-9 C7: a live order's failure says what the broker said.
+        let broker_said = self.runs[index]
+            .failure_words
+            .as_ref()
+            .map_or_else(String::new, |words| format!(" {}.", capitalised(words)));
         let (reason, what, text): (&'static str, &str, String) = match event {
-            RunEvent::StepFailed(reason) => {
-                (reason.as_str(), "an order failed", format!("The run is paused: {}.", words::pause_words(reason)))
-            }
+            RunEvent::StepFailed(reason) => (
+                reason.as_str(),
+                "an order failed",
+                format!("The run is paused: {}.{broker_said}", words::pause_words(reason)),
+            ),
             RunEvent::ClosingLoneLeg => (
                 "order_failed",
                 "entry failed",
-                "The Sell leg did not fill: the bought leg is being squared off and the run is paused.".to_owned(),
+                format!(
+                    "The Sell leg did not fill: the bought leg is being squared off and the run is paused.{broker_said}"
+                ),
             ),
             RunEvent::Paused(reason) => (
                 reason.as_str(),
@@ -1561,6 +1721,8 @@ impl Service {
                 || current.switch != next.switch
                 || current.market_open != next.market_open
                 || current.last_match != next.last_match
+                || current.live_switch != next.live_switch
+                || current.broker_matches != next.broker_matches
         };
         if differs || self.changed {
             self.changed = false;
@@ -1588,7 +1750,7 @@ impl Service {
             }
             match tokio::time::timeout(left, self.done_rx.recv()).await {
                 Ok(Some(Done::Step { report })) => self.on_step_done(report).await,
-                Ok(Some(Done::Prepared { .. })) => {}
+                Ok(Some(Done::Prepared { .. } | Done::Broker(_))) => {}
                 Ok(None) | Err(_) => break,
             }
             // Only what is already under way finishes: no new step goes out after a stop.
@@ -1705,6 +1867,7 @@ fn legs_orders(legs: [Leg; 2], call: &Contract, put: &Contract, lots: u32) -> Re
             units: child.units,
             child_number: child.number,
             purpose: Purpose::Leg,
+            tick: None,
         })
         .collect())
 }
@@ -1719,6 +1882,7 @@ pub(super) fn children_for(contract: &Contract, side: OrderSide, units: u32, pur
         units,
         child_number: number,
         purpose,
+        tick: None,
     };
     if !units.is_multiple_of(lot_size) {
         return vec![order(1, units)];
@@ -1767,9 +1931,24 @@ fn planned_json(order: &PlannedOrder) -> Value {
     })
 }
 
+/// The runs' paper and live fills, oldest first, as the ledger and the trades read them (brief ALG-9: a live run's lines
+/// come from its live fills as a paper run's do from its paper fills).
+pub(super) async fn read_all_fills(pool: &sqlx::PgPool, run_ids: &[Uuid]) -> Result<Vec<paper::Fill>, sqlx::Error> {
+    let mut fills = paper::read_fills(pool, paper::FillFilter::Runs(run_ids)).await?;
+    fills.extend(live::read_fills(pool, run_ids).await?);
+    fills.sort_by_key(|fill| fill.filled_at);
+    Ok(fills)
+}
+
 /// The reply a closed channel cannot take is dropped: the asker has gone.
 pub(super) fn answer<T>(reply: oneshot::Sender<T>, value: T) {
     let _ = reply.send(value);
+}
+
+/// "The broker rejected ...": a sentence's first letter in capitals.
+fn capitalised(words: &str) -> String {
+    let mut chars = words.chars();
+    chars.next().map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
 }
 
 /// When the next tick is due after the tick worked out at `ticked_at`, which ended at `now`. Timers, the watch and max

@@ -1,9 +1,10 @@
 // "Add a client account", "Edit CLIENT-04" and "Link CLIENT-04 again" (approved preview, states Add account, Login
-// refused, Login cancelled and Edit; rules A3, A6-A9, B2 and B7). The engine checks the details, then the login window
+// refused, Login cancelled and Edit; rules A3, A6-A9, B2 and B7). Edit also holds the account's live trading details:
+// the algo ID and category its live orders carry, or that the broker needs none (brief ALG-9 D1; live preview, Edit). The engine checks the details, then the login window
 // opens on the broker's page; the key and secret are kept only once that login works. A refusal of a field shows under
 // it; the broker's refusal, or a cancelled login, shows under the form with the details still typed.
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { CheckIcon, CircleXIcon, EyeIcon, EyeOffIcon, GlobeIcon, KeyRoundIcon, LockIcon, LogInIcon, ServerIcon, ShieldCheckIcon, TriangleAlertIcon } from 'lucide-react'
+import { CheckIcon, CircleXIcon, EyeIcon, EyeOffIcon, GlobeIcon, InfoIcon, KeyRoundIcon, LockIcon, LogInIcon, ServerIcon, ShieldCheckIcon, TriangleAlertIcon } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -13,9 +14,10 @@ import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Spinner } from '@/components/ui/spinner'
 import { cancelledWords, sentence } from '@/components/app/accountWords'
+import { CheckboxLabel } from '@/components/app/form'
 import { DangerAlert, WarningAlert } from '@/components/app/surfaces'
 import { brand } from '@/lib/brand'
-import type { AccountForm } from '@/lib/engine/api'
+import type { AccountForm, AlgoForm } from '@/lib/engine/api'
 import type { AccountsStatus, LoginOutcome } from '@/lib/engine/types'
 import type { FormError, FormField, FormMode } from '@/lib/accountDialog'
 
@@ -133,6 +135,9 @@ export type AccountFormProps = {
   accountName: string
   clientCode: string
   values: AccountForm
+  /** Edit's live trading details; `null` while adding or linking again */
+  algo?: AlgoForm | null
+  onAlgoChange?: (algo: AlgoForm) => void
   keyStore: AccountsStatus['key_store']
   /** the refusal of the details before any login started */
   error: FormError | null
@@ -143,7 +148,31 @@ export type AccountFormProps = {
   onCancel: () => void
 }
 
-export function AccountFormDialog({ mode, accountName, clientCode, values, keyStore, error, outcome, onChange, onSubmit, onCancel }: AccountFormProps) {
+/** Edit's Live trading section (brief ALG-9 D1): the algo ID and category from the broker, or the box when it needs none. */
+function LiveTradingFields({ accountName, algo, onChange, error, disabled }: { accountName: string; algo: AlgoForm; onChange: (algo: AlgoForm) => void; error?: string; disabled: boolean }) {
+  return (
+    <div className="flex flex-col gap-3">
+      <span className="text-sm font-medium">Live trading</span>
+      <div className="grid gap-3.5 sm:grid-cols-2">
+        <TextField id="account-algo-id" label="Algo ID" value={algo.id} onChange={(id) => onChange({ ...algo, id })} disabled={disabled || algo.notNeeded} error={error} help="From your broker" />
+        <TextField id="account-algo-category" label="Algo category" value={algo.category} onChange={(category) => onChange({ ...algo, category })} disabled={disabled || algo.notNeeded} help="From your broker" />
+      </div>
+      <div>
+        <CheckboxLabel checked={algo.notNeeded} disabled={disabled} onChange={(notNeeded) => onChange(notNeeded ? { id: '', category: '', notNeeded } : { ...algo, notNeeded })}>
+          My broker needs no algo ID for these orders
+        </CheckboxLabel>
+      </div>
+      <Alert>
+        <InfoIcon />
+        <AlertDescription>
+          Sent with every live order of {accountName}, as your broker gave them (Q-1). Paper orders never use them. A run can go live on {accountName} once these are set or the box is ticked.
+        </AlertDescription>
+      </Alert>
+    </div>
+  )
+}
+
+export function AccountFormDialog({ mode, accountName, clientCode, values, algo = null, onAlgoChange, keyStore, error, outcome, onChange, onSubmit, onCancel }: AccountFormProps) {
   const [busy, setBusy] = useState(false)
   const [missing, setMissing] = useState<Partial<Record<FormField, string>>>({})
   const editing = mode === 'edit'
@@ -160,7 +189,7 @@ export function AccountFormDialog({ mode, accountName, clientCode, values, keySt
     e.preventDefault()
     if (busy) return
     const trimmed: AccountForm = { ...values, name: values.name.trim(), server: values.server.trim(), key: values.key.trim(), returnUrl: values.returnUrl.trim() }
-    const needed: FormField[] = editing ? ['name', 'server', 'returnUrl'] : mode === 'link_again' ? ['server', 'key', 'secret', 'returnUrl'] : ['name', 'server', 'key', 'secret', 'returnUrl']
+    const needed: (keyof AccountForm & FormField)[] = editing ? ['name', 'server', 'returnUrl'] : mode === 'link_again' ? ['server', 'key', 'secret', 'returnUrl'] : ['name', 'server', 'key', 'secret', 'returnUrl']
     const empty: Partial<Record<FormField, string>> = {}
     for (const field of needed) if (!trimmed[field]) empty[field] = EMPTY[field]
     setMissing(empty)
@@ -174,7 +203,7 @@ export function AccountFormDialog({ mode, accountName, clientCode, values, keySt
   }
 
   const description = editing
-    ? `A new name or return URL is saved straight away. A new server, key or secret needs a new login; until it works, ${accountName} keeps its current keys and session.`
+    ? `A new name, return URL or live trading detail is saved straight away. A new server, key or secret needs a new login; until it works, ${accountName} keeps its current keys and session.`
     : 'Enter the Interactive API details your broker gave you (not the Market Data ones). Logging in opens the broker’s own page, where you type your user ID, password and TOTP.'
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onCancel()}>
@@ -263,6 +292,7 @@ export function AccountFormDialog({ mode, accountName, clientCode, values, keySt
                   : undefined
               }
             />
+            {editing && algo && onAlgoChange && <LiveTradingFields accountName={accountName} algo={algo} onChange={onAlgoChange} error={fieldError('algo')} disabled={busy} />}
           </FieldGroup>
           {outcome ? (
             <OutcomeMessage outcome={outcome} />

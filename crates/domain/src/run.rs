@@ -141,6 +141,14 @@ pub enum Attention {
     RecordNotMatched,
     /// A paper line still open at 15:30 on its expiry day was settled at its intrinsic value (brief ALG-8 D8, PICK 17).
     SettledAtExpiry,
+    /// A live leg still open at 15:30 on its expiry day is left to the exchange's settlement (brief ALG-9 C14, PICK 108).
+    LeftToSettlement,
+    /// The broker's net position in a contract the run holds differs from what the account's live runs hold (brief
+    /// ALG-9 E1 to E3; Q-23: the owner corrects it in Check positions, never an automatic trade).
+    BrokerDiffers,
+    /// The broker session ended while the run's live orders were out, so what they did is not known (brief ALG-9 C13,
+    /// PICK 107).
+    SessionEnded,
 }
 
 impl Attention {
@@ -154,6 +162,9 @@ impl Attention {
             Attention::OrdersOutAtRestart => "orders_out_at_restart",
             Attention::RecordNotMatched => "record_not_matched",
             Attention::SettledAtExpiry => "settled_at_expiry",
+            Attention::LeftToSettlement => "left_to_settlement",
+            Attention::BrokerDiffers => "broker_differs",
+            Attention::SessionEnded => "session_ended",
         }
     }
 }

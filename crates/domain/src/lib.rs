@@ -11,6 +11,7 @@ pub mod decision;
 pub mod expiry;
 pub mod hedge;
 pub mod instruments;
+pub mod live;
 pub mod market_data;
 pub mod market_time;
 pub mod orders;

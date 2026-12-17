@@ -24,6 +24,7 @@ const FIELD_OF: Record<string, FormField> = {
   'accounts.key_in_use': 'key',
   'accounts.invalid_secret': 'secret',
   'accounts.invalid_return_url': 'returnUrl',
+  'accounts.invalid_algo': 'algo',
 }
 
 function formError(error: unknown): FormError {
@@ -141,7 +142,7 @@ export function AccountDialogs() {
           ? await engine.addAccount(values)
           : state.mode === 'link_again'
             ? await engine.linkAccountAgain(state.accountId ?? '', values)
-            : await engine.editAccount(state.accountId ?? '', values)
+            : await engine.editAccount(state.accountId ?? '', values, state.algo ?? undefined)
       accept(started)
       const loginId = started.login && (state.mode === 'add' || started.login.account_id === state.accountId) ? started.login.login_id : null
       if (loginId) accountDialog.update({ loginId, error: null })
@@ -159,10 +160,12 @@ export function AccountDialogs() {
       accountName={state.accountName}
       clientCode={state.clientCode}
       values={state.values}
+      algo={state.algo}
       keyStore={status.key_store}
       error={state.error}
       outcome={outcome}
       onChange={(values) => accountDialog.update({ values })}
+      onAlgoChange={(algo) => accountDialog.update({ algo })}
       onSubmit={submit}
       onCancel={accountDialog.close}
     />

@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { brand } from '@/lib/brand'
 import type { PaperOrderRow, RunCard, RunsPublished } from '@/lib/engine/types'
-import { TODAY, leg, ledgerCard, published, runCard } from '@/test/runs'
+import { TODAY, leg, ledgerCard, liveCard, published, runCard } from '@/test/runs'
 import { PositionsScreen, type PositionsScreenProps } from './PositionsPage'
 
 const ENTITY: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', '#x27': "'" }
@@ -180,6 +180,16 @@ describe('Positions', () => {
     expect(text).toContain(`The broker’s own positions for CLIENT-04 (placed outside ${brand.product}) are on Interactive API.`)
     const stopped = draw({ published: story([ADC, bank({ status: 'stopped', label: 'SENSEX ADC TF #1' })]) }).text
     expect(stopped).not.toContain('SENSEX ADC TF #1')
+  })
+
+  it('G4 (brief ALG-9): paper runs only until part 9b, and says so while a run is live or live trading is on', () => {
+    const live = liveCard({ account_id: ADC.account_id })
+    const { text } = draw({ published: published({ runs: [ADC, live] }) })
+    expect(text).toContain('Paper runs only Live orders and fills come here with part 9b; the broker’s own view is on Interactive API.')
+    expect(text).toContain('NIFTY ADC TF #1 PAPER')
+    expect(text).not.toContain('NIFTY ADC TF #2')
+    expect(draw().text).not.toContain('Paper runs only')
+    expect(draw({ published: published({ live_switch: { on: true, since: null } }) }).text).toContain('Paper runs only')
   })
 
   it('the summary: open P&L, open lines, the last match and the prices', () => {

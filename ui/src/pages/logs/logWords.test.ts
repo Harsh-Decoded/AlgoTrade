@@ -17,6 +17,7 @@ import {
   decisionOutcome,
   decisionWhat,
   fieldValue,
+  liveOrderWords,
   hiddenNote,
   lineLevel,
   logPagerWords,
@@ -197,6 +198,45 @@ describe('the chain (rules C2, C3)', () => {
     expect(quoteUsed(close.rows[2]!)).toBe('bid at 09:15:04.140')
     const waiting: ChainOrder = { ...close.rows[0]!, filled_at: null }
     expect(ordersTitle('Enter Long', [waiting, close.rows[1]!])).toBe('Enter Long: 2 orders, 1 filled, 1 waiting')
+  })
+
+  it('a live order: its tag and the broker’s number, its try, its trades, the price it was sent at, and how it ended (brief ALG-9 G1)', () => {
+    const base = reverseChain().steps.find((s) => s.kind === 'orders') as Extract<ReturnType<typeof step>, { kind: 'orders' }>
+    const live = (over: Partial<NonNullable<ChainOrder['live']>>, row: Partial<ChainOrder> = {}): ChainOrder => ({
+      ...base.rows[0]!,
+      lots: 1,
+      units: 65,
+      child: 1,
+      ...row,
+      live: {
+        tag: 'R3-48213',
+        order_type: 'limit',
+        limit_price: '166.55',
+        best_price: '164.90',
+        try_number: 1,
+        tries_at_most: 3,
+        broker_order_id: '2190766863',
+        state: 'filled',
+        detail: null,
+        filled_lots: 1,
+        answered_us: 41_000,
+        trades: [{ trade_number: '7103', units: 65, price: '164.90', at: '2026-12-15T04:29:01.400Z' }],
+        ...over,
+      },
+    })
+    expect(liveOrderWords(live({}))).toEqual({ ref: 'R3-48213 · broker 2190766863', tries: 'try 1 of 3', state: null, trades: 'trade 7103', sent: 'limit 166.55 (best ask 164.90)' })
+    expect(liveOrderWords(base.rows[0]!)).toBeNull()
+    const market = liveOrderWords(live({ order_type: 'market', limit_price: null, best_price: null, try_number: 3, broker_order_id: null }))!
+    expect([market.ref, market.tries, market.sent]).toEqual(['R3-48213', 'try 3 of 3', 'market'])
+    const cancelled = live({ state: 'cancelled', filled_lots: 0, trades: [] }, { filled_at: null, cancelled_at: '2026-12-15T04:29:11.402Z' })
+    expect(liveOrderWords(cancelled)!.state).toEqual({ text: 'cancelled 09:59:11.402', tone: 'muted', sub: 'not filled by its check' })
+    const rejected = live({ state: 'rejected', detail: 'RMS: Margin Exceeds', trades: [] }, { filled_at: null, cancelled_at: '2026-12-15T04:29:01.090Z' })
+    expect(liveOrderWords(rejected)!.state).toEqual({ text: 'rejected 09:59:01.090', tone: 'error', sub: 'RMS: Margin Exceeds' })
+    expect(liveOrderWords(live({ state: 'part_filled', filled_lots: 1 }, { lots: 2, filled_at: null }))!.state).toMatchObject({ text: '1 of 2 lots filled', tone: 'warn' })
+    expect(ordersTitle('Enter Long', [live({}), rejected])).toBe('Enter Long: 2 orders, 1 filled, 1 rejected')
+    expect(ordersTitle('Enter Long', [cancelled, live({})])).toBe('Enter Long: 2 orders, 1 filled, 1 cancelled')
+    const adjustment: ChainOrder = { ...base.rows[0]!, order_id: null, sent_at: null, adjustment: true }
+    expect(ordersTitle('Check positions: record brought to the broker’s position', [adjustment])).toBe('Check positions: record brought to the broker’s position')
   })
 
   it('a run’s change: its state, or its status with the alert sent', () => {

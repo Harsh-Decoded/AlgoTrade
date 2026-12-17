@@ -1,6 +1,7 @@
 // Badges with the app's tones, wrapped over the stock shadcn Badge (components/ui stays as shadcn ships it): a state in
-// words, the count over an icon button, and the trading mode.
-import type { ComponentProps } from 'react'
+// words, the count over an icon button, and the trading mode. LIVE takes the info colour (purple), which the app uses
+// for nothing else (decision 0020; brief ALG-9 A4): its buttons and words share it.
+import type { ComponentProps, ReactNode } from 'react'
 import { Badge } from '@/components/ui/badge'
 import type { TradingMode } from '@/lib/engine/types'
 import { cn } from '@/lib/utils'
@@ -36,18 +37,39 @@ export function CountBadge({ count, tone }: { count: number; tone: 'destructive'
   )
 }
 
-const MODE_WORD: Record<TradingMode, string> = { paper: 'PAPER' }
+const MODE_WORD: Record<TradingMode, string> = { paper: 'PAPER', live: 'LIVE' }
+const MODE_TITLE: Record<TradingMode, string> = {
+  paper: 'Paper: orders are simulated in the paper ledger; none goes to the broker',
+  live: 'Live: real orders at the broker',
+}
+
+/** A button for an action that sends real orders, or turns live trading on: solid purple (brief ALG-9 A4). */
+export const LIVE_BUTTON = 'border-transparent bg-info text-info-foreground hover:bg-info/85 hover:text-info-foreground'
+/** Words about live orders, in the live colour: "Real orders at the broker for CLIENT-04." */
+export const LIVE_TEXT = 'font-medium text-info'
+
+/** The purple bar at the top of a confirmation that sends real orders: LIVE and to whom (addendum F.4). */
+export function LiveBar({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex items-center gap-2 rounded-lg border border-info/40 bg-info/10 px-2.5 py-2 text-foreground">
+      <ModeBadge mode="live" size="sm" />
+      <span>{children}</span>
+    </div>
+  )
+}
 
 /**
  * The trading mode in words (addendum F.1), always in the header: PAPER on the muted ground with a dashed edge
- * (decision 0020). LIVE, when it exists, takes the info colour that nothing else uses.
+ * (decision 0020); LIVE solid in the info colour that nothing else uses.
  */
 export function ModeBadge({ mode, size = 'default', className, ...props }: { mode: TradingMode; size?: 'default' | 'sm' } & ComponentProps<typeof Badge>) {
   return (
     <Badge
       variant="outline"
+      title={MODE_TITLE[mode]}
       className={cn(
-        'rounded-md border-[1.5px] border-dashed border-foreground/45 bg-muted font-semibold tracking-[0.08em] text-foreground',
+        'rounded-md font-semibold tracking-[0.08em]',
+        mode === 'live' ? 'border-[1.5px] border-info bg-info text-info-foreground' : 'border-[1.5px] border-dashed border-foreground/45 bg-muted text-foreground',
         size === 'sm' ? 'h-5 px-2' : 'h-6 px-3',
         className,
       )}

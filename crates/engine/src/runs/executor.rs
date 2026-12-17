@@ -1,16 +1,18 @@
-//! Carrying out one step's paper orders (brief ALG-8 C1, C7 to C10; PICKs 12 to 14): every child order in the plan's
-//! order (the whole Buy leg before the Sell leg), each written to the database before it "goes out", filled at once
-//! at the best ask (a buy) or bid (a sell) when the quote is fresh, otherwise at the first quote update with a price on
-//! its side; 10 seconds after it is sent the fill check cancels an unfilled order and sends it once more, and a second
-//! miss fails the step. A write the database does not take is tried again for up to 10 seconds (Q-20). Nothing here
-//! reaches the broker (rule H1).
+//! Carrying out one step's orders through the run's order route (brief ALG-9 B6: one small port at the broker boundary,
+//! standard 3.3): paper (here) or live (`live.rs`). Paper orders (brief ALG-8 C1, C7 to C10; PICKs 12 to 14): every
+//! child order in the plan's order (the whole Buy leg before the Sell leg), each written to the database before it
+//! "goes out", filled at once at the best ask (a buy) or bid (a sell) when the quote is fresh, otherwise at the first
+//! quote update with a price on its side; 10 seconds after it is sent the fill check cancels an unfilled order and
+//! sends it once more, and a second miss fails the step. A write the database does not take is tried again for up to
+//! 10 seconds (Q-20). Nothing on the paper route reaches the broker (rule H1).
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use domain::live::LiveOrders;
 use domain::orders::OrderSide;
 use domain::paper::{BestPrices, paper_fill_price};
-use domain::run::{Leftover, Step};
+use domain::run::{Attention, Leftover, Step};
 use jiff::{SignedDuration, Timestamp};
 use rust_decimal::Decimal;
 use sqlx::PgPool;
@@ -43,6 +45,8 @@ pub struct PlannedOrder {
     pub units: u32,
     pub child_number: u32,
     pub purpose: Purpose,
+    /// The contract's tick size from today's list, for a live limit's price (brief ALG-9 C4); unused on paper.
+    pub tick: Option<Decimal>,
 }
 
 /// A step's orders and what they belong to.
@@ -59,6 +63,8 @@ pub struct StepJob {
     /// When the message or timer that started the operation came, for each order's latency (rule C10).
     pub started: Instant,
     pub orders: Vec<PlannedOrder>,
+    /// A live run's order settings (brief ALG-9 B9); unused on paper.
+    pub live_orders: LiveOrders,
 }
 
 /// What the step did.
@@ -73,6 +79,38 @@ pub struct StepReport {
     /// Why it failed, in words for the event log.
     pub failure_detail: Option<String>,
     pub orders_sent: u32,
+    /// What the orders did is not known (a live order's unknown outcome, a session that ended with orders out, brief
+    /// ALG-9 C8, C13): the run needs attention for this reason, whatever filled.
+    pub cannot_tell: Option<Attention>,
+}
+
+impl StepReport {
+    pub fn new(job: &StepJob) -> Self {
+        Self {
+            run_id: job.run_id,
+            step: job.step,
+            fills: Vec::new(),
+            failed: None,
+            failure_detail: None,
+            orders_sent: 0,
+            cannot_tell: None,
+        }
+    }
+}
+
+/// Where a run's orders go (brief ALG-9 B6): the paper ledger or the broker, by the run's mode.
+#[derive(Debug, Clone)]
+pub enum Route {
+    Paper(Paper),
+    Live(super::live::Live),
+}
+
+/// Sends every order of the step through its route and reports.
+pub async fn execute(route: &Route, job: &StepJob) -> StepReport {
+    match route {
+        Route::Paper(paper) => execute_paper(paper, job).await,
+        Route::Live(live) => super::live::execute(live, job).await,
+    }
 }
 
 /// The tools the executor uses.
@@ -85,16 +123,9 @@ pub struct Paper {
     pub bus: EventBus,
 }
 
-/// Sends every order of the step, one at a time, and reports.
-pub async fn execute(paper: &Paper, job: &StepJob) -> StepReport {
-    let mut report = StepReport {
-        run_id: job.run_id,
-        step: job.step,
-        fills: Vec::new(),
-        failed: None,
-        failure_detail: None,
-        orders_sent: 0,
-    };
+/// Sends every paper order of the step, one at a time, and reports.
+async fn execute_paper(paper: &Paper, job: &StepJob) -> StepReport {
+    let mut report = StepReport::new(job);
     for (index, planned) in job.orders.iter().enumerate() {
         match send_with_retry(paper, job, planned, &mut report).await {
             Ok(fill) => report.fills.push(fill),
@@ -109,7 +140,7 @@ pub async fn execute(paper: &Paper, job: &StepJob) -> StepReport {
 }
 
 /// What a failure at order `index` leaves: an opening's Buy leg alone, nothing, or something unclear.
-fn leftover(job: &StepJob, index: usize, fills: &[Fill]) -> Leftover {
+pub(super) fn leftover(job: &StepJob, index: usize, fills: &[Fill]) -> Leftover {
     if fills.is_empty() {
         return Leftover::Nothing;
     }
@@ -153,7 +184,7 @@ async fn send_with_retry(
         };
         // Rule C9: written before it goes out; a database that does not take it within the tries (Q-20) means the
         // order is not sent. It goes out when it is written, so each try stamps its own moment.
-        write_trying_again(job, "order", || {
+        write_trying_again(job, PAPER_WRITE_RETRIED, "order", || {
             order.sent_at = paper.clock.now();
             order.latency_us = i64::try_from(job.started.elapsed().as_micros()).unwrap_or(i64::MAX);
             let (pool, order) = (paper.pool.clone(), order.clone());
@@ -177,7 +208,7 @@ async fn send_with_retry(
             "Paper order sent"
         );
         let deadline = order.sent_at + FILL_CHECK;
-        match wait_for_price(paper, instrument, planned.side, deadline).await {
+        match wait_for_price(&paper.prices, &paper.clock, instrument, planned.side, deadline).await {
             Some((price, quote_at)) => {
                 let fill = Fill {
                     fill_id: Uuid::new_v4(),
@@ -201,7 +232,7 @@ async fn send_with_retry(
                     spot: None,
                     filled_at: paper.clock.now(),
                 };
-                write_trying_again(job, "fill", || {
+                write_trying_again(job, PAPER_WRITE_RETRIED, "fill", || {
                     let (pool, fill, trace_id) = (paper.pool.clone(), fill.clone(), job.trace_id);
                     async move { paper::write_fill(&mut *pool.acquire().await?, &fill, trace_id).await }
                 })
@@ -219,7 +250,7 @@ async fn send_with_retry(
                         paper::write_cancel(&mut *pool.acquire().await?, order_id, at, "not_filled_at_check").await
                     }
                 };
-                match write_trying_again(job, "cancel", cancel).await {
+                match write_trying_again(job, PAPER_WRITE_RETRIED, "cancel", cancel).await {
                     Ok(()) => paper.bus.publish(EngineEvent::Records),
                     Err(e) => {
                         tracing::error!(event = "order.cancel_not_written", order_id = %order.order_id, error = %e, "Could not write the cancel");
@@ -245,29 +276,34 @@ async fn send_with_retry(
     ))
 }
 
-/// Writes one paper record (Q-20): `write` makes one try, on a connection of its own from the pool; a try the database
-/// does not take is logged and made again after a pause, until it is written or [`WRITE_TRIES_FOR`] has passed. `what`
-/// names the record in the log.
-async fn write_trying_again<Try>(
+/// The event of a paper record's write that is tried again.
+const PAPER_WRITE_RETRIED: &str = "paper.write_retried";
+
+/// Writes one order record (Q-20): `write` makes one try, on a connection of its own from the pool; a try the database
+/// does not take is logged as `event` and made again after a pause, until it is written or [`WRITE_TRIES_FOR`] has
+/// passed. `what` names the record in the log.
+pub(super) async fn write_trying_again<Try, T>(
     job: &StepJob,
+    event: &'static str,
     what: &'static str,
     mut write: impl FnMut() -> Try,
-) -> Result<(), sqlx::Error>
+) -> Result<T, sqlx::Error>
 where
-    Try: Future<Output = Result<(), sqlx::Error>>,
+    Try: Future<Output = Result<T, sqlx::Error>>,
 {
     let deadline = Instant::now() + WRITE_TRIES_FOR;
     let mut pause = FIRST_WRITE_PAUSE;
     let mut tries: u32 = 1;
     loop {
-        let Err(error) = write().await else {
-            return Ok(());
+        let error = match write().await {
+            Ok(written) => return Ok(written),
+            Err(error) => error,
         };
         let now = Instant::now();
         if now >= deadline {
             return Err(error);
         }
-        tracing::warn!(event = "paper.write_retried", what, decision_id = job.decision_id, run_number = job.run_number, tries, error = %error, "Could not write the paper {what}; trying again");
+        tracing::warn!(event, what, decision_id = job.decision_id, run_number = job.run_number, tries, error = %error, "Could not write the {what}; trying again");
         tokio::time::sleep(with_jitter(pause).min(deadline.saturating_duration_since(now))).await;
         pause = (pause * 2).min(LONGEST_WRITE_PAUSE);
         tries += 1;
@@ -285,23 +321,24 @@ fn not_written(what: &str, error: &sqlx::Error) -> String {
     format!("the {what} could not be written (tried for {} s): {}", WRITE_TRIES_FOR.as_secs(), db::describe(error))
 }
 
-/// Q-16 (rule C7, PICK 12): the best ask for a buy or the best bid for a sell, from a quote changed in the last 60
-/// seconds; otherwise the first quote update with a price on that side, until `deadline`.
-async fn wait_for_price(
-    paper: &Paper,
+/// Q-16 (rule C7, PICK 12; brief ALG-9 C4): the best ask for a buy or the best bid for a sell, from a quote changed in
+/// the last 60 seconds; otherwise the first quote update with a price on that side, until `deadline`.
+pub(super) async fn wait_for_price(
+    prices: &PriceBook,
+    clock: &Arc<dyn Clock>,
     instrument: crate::brokers::xts::InstrumentRef,
     side: OrderSide,
     deadline: Timestamp,
 ) -> Option<(Decimal, Option<Timestamp>)> {
-    let mut changes = paper.prices.changes();
+    let mut changes = prices.changes();
     loop {
-        if let Some(touchline) = paper.prices.get(&instrument) {
+        if let Some(touchline) = prices.get(&instrument) {
             let quote = BestPrices { bid: touchline.bid, ask: touchline.ask, updated_at: touchline.updated_at };
-            if let Some(price) = paper_fill_price(side, &quote, paper.clock.now()) {
+            if let Some(price) = paper_fill_price(side, &quote, clock.now()) {
                 return Some((price, touchline.updated_at));
             }
         }
-        if paper.clock.now() >= deadline {
+        if clock.now() >= deadline {
             return None;
         }
         tokio::select! {
@@ -310,7 +347,7 @@ async fn wait_for_price(
                     return None;
                 }
             }
-            () = paper.clock.sleep_until(deadline) => {}
+            () = clock.sleep_until(deadline) => {}
         }
     }
 }

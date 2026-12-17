@@ -12,6 +12,7 @@ import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle }
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ModeBadge } from '@/components/app/badges'
+import { PaperOnlyNote, livePresent } from '@/components/app/paperOnly'
 import { PageHeader } from '@/components/app/data'
 import { Lamp, type LightTone } from '@/components/app/lights'
 import { DatabaseDown, LoadingCard, NUMBER, RunLink } from '@/components/app/records'
@@ -204,13 +205,15 @@ export type PositionsScreenProps = {
   onRunning: () => void
   onNewRun: () => void
   onAccounts: () => void
+  onInteractive?: () => void
 }
 
 /** The page without its data sources, so every state can be drawn from plain values (tests). */
-export function PositionsScreen({ published, error, accountId, openOrders, prices, dbDown, today, onRetry, onOpenRun, onRunning, onNewRun, onAccounts }: PositionsScreenProps) {
+export function PositionsScreen({ published, error, accountId, openOrders, prices, dbDown, today, onRetry, onOpenRun, onRunning, onNewRun, onAccounts, onInteractive }: PositionsScreenProps) {
   const ledger = published?.ledgers.find((l) => l.account_id === accountId) ?? null
   const accountName = ledger?.account_name ?? 'the client account'
-  const runs = published?.runs.filter((r) => r.account_id === accountId && r.status !== 'stopped') ?? []
+  // paper runs only until part 9b (brief ALG-9 G4): a live run's legs are on Running strategies and Interactive API
+  const runs = published?.runs.filter((r) => r.account_id === accountId && r.status !== 'stopped' && r.mode === 'paper') ?? []
   const holders = runs.filter((r) => r.positions.length > 0)
   const unknown = holders.some((r) => r.money.unknown)
   const attention = runs.filter((r) => r.state === 'needs_attention')
@@ -221,6 +224,7 @@ export function PositionsScreen({ published, error, accountId, openOrders, price
     <div className="mx-auto flex w-full max-w-[1280px] flex-col gap-4 p-4">
       {dbDown && published && <DatabaseDown since={published.at} body="The last figures stay, dimmed. No order is sent while it is down." />}
       <PageHeader title="Positions" description={`Open legs and hedges of the paper runs on ${accountName}, from the paper ledger. P&L before charges. Times IST.`} actions={<ModeBadge mode="paper" />} />
+      {livePresent(published) && <PaperOnlyNote onInteractive={onInteractive} />}
       {published && unknown && (
         <DangerAlert>
           <WifiOffIcon />
@@ -374,6 +378,7 @@ export function PositionsPage() {
       onRunning={() => workspace.open('/running')}
       onNewRun={() => workspace.open('/new-run')}
       onAccounts={() => workspace.open('/accounts')}
+      onInteractive={() => workspace.open('/interactive')}
     />
   )
 }

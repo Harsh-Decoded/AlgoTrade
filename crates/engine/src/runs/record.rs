@@ -174,6 +174,10 @@ pub struct Extras {
     /// The instrument's lot size in the last list the run saw: a change alerts (rule A4).
     #[serde(default)]
     pub lot_size_seen: Option<u32>,
+    /// What the run had booked, every mode counted, when its mode last changed (brief ALG-9 B5): its money since start
+    /// counts from there.
+    #[serde(default)]
+    pub booked_before: Option<rust_decimal::Decimal>,
 }
 
 impl Extras {
@@ -366,7 +370,7 @@ const SQUARE_OFF_REASONS: [SquareOffReason; 8] = [
     SquareOffReason::Modify,
 ];
 
-const ATTENTIONS: [Attention; 8] = [
+const ATTENTIONS: [Attention; 11] = [
     Attention::SquareOffNotConfirmed,
     Attention::LoneLegNotClosed,
     Attention::HedgeNotConfirmed,
@@ -375,6 +379,9 @@ const ATTENTIONS: [Attention; 8] = [
     Attention::OrdersOutAtRestart,
     Attention::RecordNotMatched,
     Attention::SettledAtExpiry,
+    Attention::LeftToSettlement,
+    Attention::BrokerDiffers,
+    Attention::SessionEnded,
 ];
 
 /// A square-off reason as stored ([`SquareOffReason::as_str`]).

@@ -56,6 +56,8 @@ pub enum Wait {
     InstrumentList,
     BrokerLogin,
     PaperMoney,
+    /// A live run waits for its client account's start-up match with the broker's positions (brief ALG-9 E1).
+    BrokerMatch,
 }
 
 impl Wait {
@@ -65,6 +67,7 @@ impl Wait {
             Wait::InstrumentList => "waiting_for_instrument_list",
             Wait::BrokerLogin => "waiting_for_broker_login",
             Wait::PaperMoney => "waiting_for_paper_money",
+            Wait::BrokerMatch => "waiting_for_broker_match",
         }
     }
 }

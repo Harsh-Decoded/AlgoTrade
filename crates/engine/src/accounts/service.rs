@@ -455,6 +455,7 @@ impl Service {
                     api: session.api,
                     user_id: session.user_id,
                     logged_in_at: session.logged_in_at,
+                    algo: account.row.algo.clone(),
                 },
             );
         }
@@ -519,6 +520,7 @@ impl Service {
             segments: segments.iter().map(|segment| words::segment_name(segment)).collect(),
             cannot_trade: words::cannot_trade(&segments),
             check_failed: counting.and(account.check_failed.clone()),
+            algo: row.algo.clone(),
             created_at: row.created_at,
             unlinked_at: row.unlinked_at,
         }

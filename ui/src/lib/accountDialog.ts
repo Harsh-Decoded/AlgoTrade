@@ -6,7 +6,7 @@
 // dialog closes.
 import type { QueryClient } from '@tanstack/react-query'
 import { acceptAccounts } from '@/lib/engine/accounts'
-import { EngineError, engine, type AccountForm } from '@/lib/engine/api'
+import { EngineError, engine, type AccountForm, type AlgoForm } from '@/lib/engine/api'
 import type { AccountView } from '@/lib/engine/types'
 import { createStore, useStore } from '@/lib/store'
 import { toast } from '@/lib/toast'
@@ -15,12 +15,22 @@ export type FormMode = 'add' | 'edit' | 'link_again'
 
 /** A refusal of the form's details before any login started: under its field, or under the form. */
 export type FormError = { field: FormField | null; detail: string; code: string; traceId: string | null }
-export type FormField = 'name' | 'server' | 'key' | 'secret' | 'returnUrl'
+export type FormField = 'name' | 'server' | 'key' | 'secret' | 'returnUrl' | 'algo'
 
 export type DialogState =
   | { kind: 'closed' }
-  /** Add, Edit or Link again; `loginId` is the latest login started from it. */
-  | { kind: 'form'; mode: FormMode; accountId: string | null; accountName: string; clientCode: string; values: AccountForm; loginId: string | null; error: FormError | null }
+  /** Add, Edit or Link again; `loginId` is the latest login started from it; `algo`, Edit's live trading details. */
+  | {
+      kind: 'form'
+      mode: FormMode
+      accountId: string | null
+      accountName: string
+      clientCode: string
+      values: AccountForm
+      algo: AlgoForm | null
+      loginId: string | null
+      error: FormError | null
+    }
   /** "Log in" with the saved keys. */
   | { kind: 'log_in'; accountId: string; accountName: string; loginId: string }
   /** "Log out" asks first, from Client accounts and from Interactive API alike. */
@@ -34,10 +44,16 @@ const store = createStore<DialogState>({ kind: 'closed' })
 
 const blank = (): AccountForm => ({ provider: 'xts', name: '', server: '', key: '', secret: '', returnUrl: SUGGESTED_RETURN_URL })
 
+/** An account's algo ID choice as Edit's fields (brief ALG-9 D1). */
+export function algoFormOf(a: AccountView): AlgoForm {
+  if (a.algo.choice === 'set') return { id: a.algo.id, category: a.algo.category ?? '', notNeeded: false }
+  return { id: '', category: '', notNeeded: a.algo.choice === 'not_needed' }
+}
+
 export const accountDialog = {
   get: store.get,
   subscribe: store.subscribe,
-  add: () => store.set({ kind: 'form', mode: 'add', accountId: null, accountName: '', clientCode: '', values: blank(), loginId: null, error: null }),
+  add: () => store.set({ kind: 'form', mode: 'add', accountId: null, accountName: '', clientCode: '', values: blank(), algo: null, loginId: null, error: null }),
   edit: (a: AccountView) =>
     store.set({
       kind: 'form',
@@ -46,6 +62,7 @@ export const accountDialog = {
       accountName: a.name,
       clientCode: a.client_code,
       values: { provider: a.provider, name: a.name, server: a.server, key: '', secret: '', returnUrl: a.return_url },
+      algo: algoFormOf(a),
       loginId: null,
       error: null,
     }),
@@ -57,6 +74,7 @@ export const accountDialog = {
       accountName: a.name,
       clientCode: a.client_code,
       values: { provider: a.provider, name: a.name, server: a.server, key: '', secret: '', returnUrl: a.return_url },
+      algo: null,
       loginId: null,
       error: null,
     }),

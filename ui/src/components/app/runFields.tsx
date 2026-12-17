@@ -2,8 +2,10 @@
 // New strategy run and Modify): label, client account, mode, quantity, max loss, the start setting, the missing-signal
 // times, strategy, overnight hedge, roll time, instrument. New strategy run and Modify share these fields; Modify locks
 // the client account, the strategy and the instrument (rule F2). Each field is checked when it is left and again on
-// Start run; the engine checks everything again and answers next to the field.
-import type { ReactNode } from 'react'
+// Start run; the engine checks everything again and answers next to the field. Mode Live (brief ALG-9 B1, B3, B9;
+// approved preview docs/design/screens/live-trading/2026-12-17_v2_switch_and_new_strategy_run_preview.html) is offered
+// once live trading is on: a run going live starts with 1 lot, and its Live orders section says how its orders go.
+import { useRef, type ReactNode } from 'react'
 import { ClockIcon, LockIcon, UsersIcon } from 'lucide-react'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
@@ -11,7 +13,7 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Segmented } from '@/components/app/segmented'
 import { lotsWords } from '@/components/app/runWords'
 import { MAX_WATCH_SECS, durationWords, parseDuration } from '@/components/app/strategyWords'
-import type { AccountView, Exchange, RunCard, RunForm, StartSetting, StrategyView } from '@/lib/engine/types'
+import type { AccountView, Exchange, LiveOrdersView, RunCard, RunForm, StartSetting, StrategyView, TradingMode } from '@/lib/engine/types'
 import { fmtInt } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
@@ -31,6 +33,12 @@ export type RunValues = {
   hedgeSellAt: string
   rollAt: string
   instrument: string
+  mode: TradingMode
+  /** Live orders (brief ALG-9 B9): read for a live run only */
+  liveOrderType: 'limit' | 'market'
+  liveLimitRoom: string
+  liveRetryAfter: string
+  liveRetriesAtBest: string
 }
 
 export type RunField =
@@ -47,11 +55,29 @@ export type RunField =
   | 'hedge_sell_at'
   | 'roll_at'
   | 'instrument'
+  | 'mode'
+  | 'live_order_type'
+  | 'live_limit_room'
+  | 'live_retry_after_secs'
+  | 'live_retries_at_best'
 
 export type RunErrors = Partial<Record<RunField, string>>
 
 /** The plan's defaults (p.23): hedge on, 3% from spot, bought 15:15, sold 09:16; roll 13:30; enter at once. */
 export const PLAN_DEFAULTS = { startSetting: 'enter_at_once', hedgeOn: true, hedgeDistance: '3.0', hedgeBuyAt: '15:15', hedgeSellAt: '09:16', rollAt: '13:30' } as const
+
+/** The live orders' defaults (brief ALG-9 PICK 115): Limit with 1% room, retried after 10 s once at the best price. */
+export const LIVE_DEFAULTS = { liveOrderType: 'limit', liveLimitRoom: '1.0', liveRetryAfter: '10', liveRetriesAtBest: '1' } as const
+
+/** A run's live orders as the form shows them: the room with one decimal place, like the hedge distance. */
+export function liveValuesOf(orders: LiveOrdersView): Pick<RunValues, 'liveOrderType' | 'liveLimitRoom' | 'liveRetryAfter' | 'liveRetriesAtBest'> {
+  return {
+    liveOrderType: orders.order_type,
+    liveLimitRoom: Number(orders.limit_room_percent).toFixed(1),
+    liveRetryAfter: String(orders.retry_after_secs),
+    liveRetriesAtBest: String(orders.retries_at_best),
+  }
+}
 
 export const instrumentKey = (exchange: string, name: string) => `${exchange}:${name}`
 
@@ -79,8 +105,13 @@ export function valuesOf(card: RunCard): RunValues {
     hedgeSellAt: s.hedge_sell_at,
     rollAt: s.roll_at,
     instrument: instrumentKey(card.exchange, card.instrument),
+    mode: card.mode,
+    ...liveValuesOf(s.live_orders),
   }
 }
+
+/** A whole number as typed, or -1, which the engine refuses next to its field. */
+const wholeOr = (text: string) => (/^\d+$/.test(text.trim()) ? Number(text.trim()) : -1)
 
 /**
  * What the engine is sent: the numbers as typed (it answers a wrong one next to its field); -1 for a time it cannot read;
@@ -104,6 +135,11 @@ export function toForm(v: RunValues): RunForm {
     hedge_buy_at: v.hedgeBuyAt.trim(),
     hedge_sell_at: v.hedgeSellAt.trim(),
     roll_at: v.rollAt.trim(),
+    mode: v.mode,
+    live_order_type: v.liveOrderType,
+    live_limit_room: v.liveLimitRoom.trim().replace(/\s*%$/, ''),
+    live_retry_after_secs: wholeOr(v.liveRetryAfter),
+    live_retries_at_best: wholeOr(v.liveRetriesAtBest),
   }
 }
 
@@ -157,11 +193,53 @@ export function checkValues(v: RunValues, candle: number | null): RunErrors {
   if (sell === null) errors.hedge_sell_at = TIMED
   if (minute(v.rollAt) === null) errors.roll_at = TIMED
   if (buy !== null && sell !== null && buy <= sell) errors.hedge_buy_at = 'The hedge buy time must be later than its sell time.'
+  if (v.mode === 'live') Object.assign(errors, checkLiveOrders(v))
   return errors
 }
 
-/** One setting Modify changes, in words: "Quantity: 77 lots (5,005 units) → 60 lots (3,900 units)". */
-export type SettingChange = { name: string; before: string; after: string }
+/** Brief ALG-9 B9 (PICK 115), in the engine's words: the room 0% to 5%, the wait 5 to 60 s, 0 to 5 tries at the best. */
+function checkLiveOrders(v: RunValues): RunErrors {
+  const errors: RunErrors = {}
+  const room = v.liveLimitRoom.trim().replace(/\s*%$/, '')
+  if (!/^\d+(\.\d)?0*$/.test(room) || Number(room) > 5) errors.live_limit_room = 'Use 0% to 5%, with at most one decimal place.'
+  const wait = wholeOr(v.liveRetryAfter)
+  if (wait < 5 || wait > 60) errors.live_retry_after_secs = 'Use a whole number of seconds from 5 to 60.'
+  const tries = wholeOr(v.liveRetriesAtBest)
+  if (tries < 0 || tries > 5) errors.live_retries_at_best = 'Use a whole number from 0 to 5.'
+  return errors
+}
+
+const roomOf = (v: RunValues) => Number(v.liveLimitRoom.trim().replace(/\s*%$/, ''))
+const timesWord = (n: number) => (n === 1 ? 'once' : `${n} times`)
+
+/**
+ * How a run's live orders go, for Start LIVE run's Orders row (brief ALG-9 B9): "Limit, up to 1% from the best price ·
+ * not filled in 10 s: again at the new best price (1 time), then a market order · NRML, for the day".
+ */
+export function liveOrdersStartWords(v: RunValues): string {
+  const wait = `not filled in ${wholeOr(v.liveRetryAfter)} s`
+  if (v.liveOrderType === 'market') return `Market · ${wait}: once more as a market order · NRML, for the day`
+  const room = roomOf(v)
+  const limit = room === 0 ? 'Limit at the best price' : `Limit, up to ${room}% from the best price`
+  const tries = wholeOr(v.liveRetriesAtBest)
+  const then = tries === 0 ? 'a market order' : `again at the new best price (${tries} ${tries === 1 ? 'time' : 'times'}), then a market order`
+  return `${limit} · ${wait}: ${then} · NRML, for the day`
+}
+
+/** The same in Modify's save step: "Limit, 1% room · not filled in 10 s: again at the new best price once, then a market order". */
+export function liveOrdersChangeWords(v: RunValues): string {
+  const wait = `not filled in ${wholeOr(v.liveRetryAfter)} s`
+  if (v.liveOrderType === 'market') return `Market · ${wait}: once more as a market order`
+  const room = roomOf(v)
+  const limit = room === 0 ? 'Limit at the best price' : `Limit, ${room}% room`
+  const tries = wholeOr(v.liveRetriesAtBest)
+  const then = tries === 0 ? 'a market order' : `again at the new best price ${timesWord(tries)}, then a market order`
+  return `${limit} · ${wait}: ${then}`
+}
+
+/** One setting Modify changes, in words: "Quantity: 77 lots (5,005 units) → 60 lots (3,900 units)"; `before` is null for
+ * one the run did not have (its live orders, going Live). */
+export type SettingChange = { name: string; before: string | null; after: string }
 
 const digits = (text: string) => text.trim().replaceAll(',', '').replace(/^₹/, '')
 const rupeesWords = (text: string) => (digits(text) ? `₹${fmtInt(Number(digits(text)))}` : 'no limit')
@@ -180,7 +258,9 @@ export function changesOf(before: RunValues, after: RunValues, lotSize: number |
     return `${fmtInt(n)} ${n === 1 ? 'lot' : 'lots'}${lotSize ? ` (${fmtInt(n * lotSize)} units)` : ''}`
   }
   const duration = (text: string) => durationWords(parseDuration(text) ?? 0)
+  const modeWord = (m: TradingMode) => (m === 'live' ? 'Live' : 'Paper')
   add('Label', before.label.trim(), after.label.trim())
+  add('Mode', modeWord(before.mode), modeWord(after.mode))
   add('Quantity', lots(before), lots(after))
   add('Max loss', rupeesWords(before.maxLoss), rupeesWords(after.maxLoss))
   const start = (s: StartSetting) => (s === 'enter_at_once' ? 'On: enter at once' : 'Off')
@@ -194,6 +274,11 @@ export function changesOf(before: RunValues, after: RunValues, lotSize: number |
     add('Hedge sold at', before.hedgeSellAt.trim(), after.hedgeSellAt.trim())
   }
   add('Roll time on expiry day', before.rollAt.trim(), after.rollAt.trim())
+  if (after.mode === 'live') {
+    const next = liveOrdersChangeWords(after)
+    if (before.mode !== 'live') out.push({ name: 'Live orders', before: null, after: next })
+    else add('Live orders', liveOrdersChangeWords(before), next)
+  }
   return out
 }
 
@@ -267,7 +352,7 @@ function TextField({
   )
 }
 
-function Locked({ id, label, value, hint }: { id: string; label: string; value: string; hint?: string }) {
+function Locked({ id, label, value, hint, end, mono = false }: { id: string; label: string; value: string; hint?: string; end?: ReactNode; mono?: boolean }) {
   return (
     <Field>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
@@ -275,10 +360,74 @@ function Locked({ id, label, value, hint }: { id: string; label: string; value: 
         <InputGroupAddon>
           <LockIcon />
         </InputGroupAddon>
-        <InputGroupInput id={id} value={value} disabled readOnly />
+        <InputGroupInput id={id} className={cn(mono && 'font-mono')} value={value} disabled readOnly />
+        {end && <InputGroupAddon align="inline-end">{end}</InputGroupAddon>}
       </InputGroup>
       {hint && <FieldDescription>{hint}</FieldDescription>}
     </Field>
+  )
+}
+
+/** Live pressed in the live colour (brief ALG-9 A4): purple stays for Live only. */
+const LIVE_PRESSED = 'aria-pressed:bg-info! aria-pressed:text-info-foreground!'
+
+/** Live orders (brief ALG-9 B9, C4, C6; the owner's Q-22 answer): shown for a live run, with the defaults of PICK 115. */
+function LiveOrdersFields({ values, set, errors, onLeave, busy }: { values: RunValues; set: (change: Partial<RunValues>) => void; errors: RunErrors; onLeave: (field: RunField) => void; busy: boolean }) {
+  const market = values.liveOrderType === 'market'
+  return (
+    <section aria-label="Live orders" className="flex flex-col gap-2.5 rounded-lg border px-3 pt-2.5 pb-3">
+      <h3 className="font-medium">Live orders · each leg NRML, for the day</h3>
+      <div className="grid gap-x-4 gap-y-3.5 md:grid-cols-4">
+        <Field>
+          <FieldLabel>Order type</FieldLabel>
+          <Segmented<'limit' | 'market'>
+            label="Order type"
+            value={values.liveOrderType}
+            options={[
+              { value: 'limit', label: 'Limit' },
+              { value: 'market', label: 'Market' },
+            ]}
+            onChange={(liveOrderType) => set({ liveOrderType })}
+          />
+          <FieldDescription>{market ? 'No price: the best there is' : 'Capped at the best price plus the room'}</FieldDescription>
+        </Field>
+        <TextField
+          id="run-live-room"
+          label="Limit room"
+          value={values.liveLimitRoom}
+          mono
+          disabled={busy || market}
+          error={errors.live_limit_room}
+          end={<span className="text-muted-foreground">%</span>}
+          hint={market ? 'Limit only' : '0 to 5%; 0% = the best price'}
+          onChange={(liveLimitRoom) => set({ liveLimitRoom })}
+          onBlur={() => onLeave('live_limit_room')}
+        />
+        <TextField
+          id="run-live-retry-after"
+          label="Retry after"
+          value={values.liveRetryAfter}
+          mono
+          disabled={busy}
+          error={errors.live_retry_after_secs}
+          end={<span className="text-muted-foreground">s</span>}
+          hint="Not filled by then: cancelled and sent again (5 to 60 s)"
+          onChange={(liveRetryAfter) => set({ liveRetryAfter })}
+          onBlur={() => onLeave('live_retry_after_secs')}
+        />
+        <TextField
+          id="run-live-retries"
+          label="Retries at best price"
+          value={values.liveRetriesAtBest}
+          mono
+          disabled={busy || market}
+          error={errors.live_retries_at_best}
+          hint={market ? 'Limit only: a Market run sends one more market order' : 'Then one market order for what is missing (0 to 5)'}
+          onChange={(liveRetriesAtBest) => set({ liveRetriesAtBest })}
+          onBlur={() => onLeave('live_retries_at_best')}
+        />
+      </div>
+    </section>
   )
 }
 
@@ -294,6 +443,7 @@ export function RunFields({
   busy = false,
   labelHint,
   timesFrom,
+  liveSwitchOn = false,
 }: {
   values: RunValues
   set: (change: Partial<RunValues>) => void
@@ -309,8 +459,38 @@ export function RunFields({
   labelHint?: string
   /** "From ADC TF": the missing-signal times came from the strategy */
   timesFrom?: string | null
+  /** live trading is on in the header: Mode offers Live (brief ALG-9 B1) */
+  liveSwitchOn?: boolean
 }) {
   const [exchange, name] = splitInstrument(values.instrument)
+  // B3: a run going live starts with 1 lot; going back to paper gives the quantity typed before
+  const lotsBeforeLive = useRef<string | null>(null)
+  const goingLive = values.mode === 'live' && (!was || was.mode === 'paper')
+  const accountName = locked?.account ?? options.accounts.find((a) => a.account_id === values.accountId)?.name ?? 'this client account'
+  const setMode = (mode: TradingMode) => {
+    if (mode === values.mode) return
+    if (mode === 'live' && (!was || was.mode === 'paper')) {
+      lotsBeforeLive.current = values.lots
+      set({ mode, lots: '1' })
+    } else if (mode === 'paper' && lotsBeforeLive.current !== null) {
+      set({ mode, lots: lotsBeforeLive.current })
+      lotsBeforeLive.current = null
+    } else set({ mode })
+  }
+  const modeHint =
+    values.mode === 'live'
+      ? was?.mode === 'paper'
+        ? `Was Paper. Real orders at the broker for ${accountName}`
+        : was
+          ? `Real orders at the broker for ${accountName}`
+          : 'Real orders at the broker for this client account'
+      : was?.mode === 'live'
+        ? 'Was Live. Orders then fill in the paper ledger'
+        : liveSwitchOn
+          ? undefined
+          : 'Live: turn on live trading in the header first'
+  // Live can be picked while the switch is on; a run already live (Modify) keeps it
+  const liveOffered = liveSwitchOn || values.mode === 'live'
   const lots = Number(values.lots.trim().replaceAll(',', ''))
   const units = options.lotSize && Number.isInteger(lots) && lots > 0 ? lots * options.lotSize : null
   const strategy = options.strategies.find((s) => s.strategy_id === values.strategyId) ?? null
@@ -342,10 +522,18 @@ export function RunFields({
             {errors.account_id && <FieldError>{errors.account_id}</FieldError>}
           </Field>
         )}
-        <Field>
+        <Field data-invalid={!!errors.mode}>
           <FieldLabel>Mode</FieldLabel>
-          <Segmented label="Mode" value="paper" options={[{ value: 'paper', label: 'Paper' }, { value: 'live', label: 'Live', disabled: true, title: 'Live trading comes with its own brief' }]} onChange={() => {}} />
-          <FieldDescription>Live comes with its own brief</FieldDescription>
+          <Segmented<TradingMode>
+            label="Mode"
+            value={values.mode}
+            options={[
+              { value: 'paper', label: 'Paper' },
+              { value: 'live', label: 'Live', disabled: busy || !liveOffered, title: liveOffered ? undefined : 'Turn on live trading in the header first', className: LIVE_PRESSED },
+            ]}
+            onChange={setMode}
+          />
+          {errors.mode ? <FieldError>{errors.mode}</FieldError> : modeHint && <FieldDescription>{modeHint}</FieldDescription>}
         </Field>
       </div>
       {locked && (
@@ -356,18 +544,29 @@ export function RunFields({
         </div>
       )}
       <div className="grid gap-x-4 gap-y-3.5 md:grid-cols-3">
-        <TextField
-          id="run-lots"
-          label="Quantity"
-          value={values.lots}
-          mono
-          disabled={busy}
-          error={errors.lots}
-          end={<span className="text-muted-foreground">{units === null ? 'lots' : `lots = ${fmtInt(units)} units`}</span>}
-          hint={was ? `Was ${lotsWords(was.lots, was.units)}` : options.lotSize ? `${name} lot size today: ${options.lotSize}` : 'Whole lots from 1 to 1,000'}
-          onChange={(lots) => set({ lots })}
-          onBlur={() => onLeave('lots')}
-        />
+        {goingLive ? (
+          <Locked
+            id="run-lots"
+            label="Quantity"
+            value="1"
+            mono
+            end={<span className="text-muted-foreground">{options.lotSize ? `lot = ${fmtInt(options.lotSize)} units` : 'lot'}</span>}
+            hint={was ? `Was ${lotsWords(was.lots, was.units)}. Live starts with 1 lot` : 'Live starts with 1 lot (plan p.27); raise it with Modify once it runs'}
+          />
+        ) : (
+          <TextField
+            id="run-lots"
+            label="Quantity"
+            value={values.lots}
+            mono
+            disabled={busy}
+            error={errors.lots}
+            end={<span className="text-muted-foreground">{units === null ? 'lots' : `lots = ${fmtInt(units)} units`}</span>}
+            hint={was ? `Was ${lotsWords(was.lots, was.units)}` : options.lotSize ? `${name} lot size today: ${options.lotSize}` : 'Whole lots from 1 to 1,000'}
+            onChange={(lots) => set({ lots })}
+            onBlur={() => onLeave('lots')}
+          />
+        )}
         <TextField
           id="run-max-loss"
           label="Max loss"
@@ -394,6 +593,7 @@ export function RunFields({
           {values.startSetting === 'wait_for_new_side' && <FieldDescription>Waits for a side that begins after the start</FieldDescription>}
         </Field>
       </div>
+      {values.mode === 'live' && <LiveOrdersFields values={values} set={set} errors={errors} onLeave={onLeave} busy={busy} />}
       <div className="grid gap-x-4 gap-y-3.5 md:grid-cols-3">
         <TextField
           id="run-alert-after"

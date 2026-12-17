@@ -184,6 +184,15 @@ function Notes({ account }: { account: AccountView }) {
   )
 }
 
+/** What the account's live orders carry for the broker's algo ID (brief ALG-9 D1, PICK 109), or that it is not set. */
+function AlgoCell({ account }: { account: AccountView }) {
+  const algo = account.algo
+  if (algo.choice === 'set') return <span className="font-mono">{algo.category ? `${algo.id} · ${algo.category}` : algo.id}</span>
+  if (algo.choice === 'not_needed') return <span className="text-muted-foreground">Not needed</span>
+  if (account.state.state === 'unlinked') return <span className="text-muted-foreground">—</span>
+  return <StatusBadge tone="warning">Not set</StatusBadge>
+}
+
 export function AccountsCard({ status, today, actions }: { status: AccountsStatus; today: string; actions: RowActions }) {
   const where = status.key_store.kind === 'memory' ? 'only in memory (development setting)' : 'only in this computer’s key store'
   return (
@@ -191,7 +200,7 @@ export function AccountsCard({ status, today, actions }: { status: AccountsStatu
       <CardHeader>
         <CardTitle className="text-sm">Accounts</CardTitle>
         <CardDescription>
-          Every account, whichever one the header picks. Name, provider, server and client code are kept in the database; the key and secret {where}.
+          Every account, whichever one the header picks. Name, provider, server, client code and the live trading details are kept in the database; the key and secret {where}.
         </CardDescription>
       </CardHeader>
       <CardContent className="px-0">
@@ -204,6 +213,7 @@ export function AccountsCard({ status, today, actions }: { status: AccountsStatu
               <TableHead>Key</TableHead>
               <TableHead>Login</TableHead>
               <TableHead>Session</TableHead>
+              <TableHead>Algo ID · category</TableHead>
               <TableHead>Server</TableHead>
               <TableHead className="pr-4 text-right">
                 <span className="sr-only">Actions</span>
@@ -235,6 +245,9 @@ export function AccountsCard({ status, today, actions }: { status: AccountsStatu
                   </TableCell>
                   <TableCell className="max-w-64 align-top whitespace-normal">
                     <span className={a.state.state === 'logged_in' ? undefined : 'text-muted-foreground'}>{sessionWords(a, today)}</span>
+                  </TableCell>
+                  <TableCell className="align-top">
+                    <AlgoCell account={a} />
                   </TableCell>
                   <TableCell className="align-top font-mono text-muted-foreground">{a.server}</TableCell>
                   <TableCell className="pr-4 text-right align-top">

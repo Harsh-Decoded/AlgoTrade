@@ -1,6 +1,40 @@
 CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Security)
 
 ## Unreleased
+### Added
+- Live trading, part 9a (ALG-9, decisions 0037 and 0038). Live orders go to the broker only after
+  the owner turns live trading on and starts or modifies a run as Live; every run is still Paper
+  until then. Development builds send live orders only to the pretend XTS on this computer.
+  - The Live switch in the header, left of the bell: PAPER while off, LIVE in purple (a colour
+    nothing else uses) while on. Turning it on shows each client account's checks and needs LIVE
+    typed; it turns off only while no run is live. Both are in the audit log.
+  - A strategy run's Mode, Paper or Live, on New strategy run and Modify. Live is offered only
+    while the switch is on, starts with 1 lot (plan p.27) and needs the client account logged in
+    with its algo ID set or marked not needed. Modify changes the mode either way: the old mode's
+    position is squared off first, and the run's P&L since start, max loss used and today's P&L
+    count from the change.
+  - Live orders through the broker (XTS Place Order, NRML, for the day), in the paper run's
+    order: the Buy leg filled before the Sell leg goes. Each live run chooses Limit (the best
+    price plus a room, 1% by default) or Market; an order not filled by its check (10 s by
+    default) is cancelled and sent again at the new best price as many times as the run says
+    (once by default), then as a market order; then the safety rules act (Q-22). Every order is
+    written before it is sent, at most 10 order calls a second per account. An order the broker
+    rejects is never sent again, and one without an answer is looked for in the order book by
+    its tag, never sent twice. The broker's margin is checked before an entry.
+  - The match with the broker: at start-up and every minute in market hours, each client
+    account's positions are compared with what its live runs hold. A difference stops the runs
+    in that contract and alerts; Check positions squares off what is left or takes the broker's
+    whole position, then the run is paused (Q-23). Positions the app did not place show as "Not
+    from AlgoTrade" and change no run.
+  - Client accounts: the algo ID and algo category that live orders carry. Interactive API: the
+    Position match card, and the run behind each order book and position row.
+  - Running strategies, the Dashboard, Logs and alerts and Settings show live runs, their orders
+    at the broker and the match; the Dashboard keeps today's paper and live P&L on lines of their
+    own. Positions, Orders, Trades and Trade history stay paper only until part 9b and say so.
+  - Database migration 0010 adds the live tables and columns; nothing is changed or dropped.
+  - Runbook docs/runbooks/LIVE_TRADING.txt; the rules list's section T; the XTS notes' live
+    orders, with what the owner's first live day settles (K-52).
+
 ### Fixed
 - New strategy run: before a strategy or a client account is chosen, the panel beside the form
   says to choose each one. It showed "Could not work out what the run will do" with a UUID

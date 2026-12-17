@@ -63,6 +63,12 @@ describe('Orders', () => {
     expect(text).toContain('2 of 2')
   })
 
+  it('G4 (brief ALG-9): says it shows paper only while live trading is on, with the way to the broker’s own view', () => {
+    const { text } = draw({ paperOnly: true, onInteractive: () => undefined })
+    expect(text).toContain('Paper runs only Live orders and fills come here with part 9b; the broker’s own view is on Interactive API. Interactive API')
+    expect(draw().text).not.toContain('Paper runs only')
+  })
+
   it('an opening that sent no order is listed with why (rule C4)', () => {
     const { text } = draw()
     expect(text).toContain('Openings that sent no order')

@@ -7,7 +7,7 @@ import { brand } from '@/lib/brand'
 import { EngineError } from '@/lib/engine/api'
 import type { AccountsStatus, AlertAddressStatus, DashboardSnapshot, Health, MarketDataStatus } from '@/lib/engine/types'
 import { accepted, accountView, accountsStatus, addressStatus, connected, databaseLost, healthy, marketData, receipt, runLine, snapshot, traded } from '@/test/rows'
-import { ledgerCard, published, runCard } from '@/test/runs'
+import { ledgerCard, liveCard, published, runCard } from '@/test/runs'
 import { DashboardView, type DashboardRuns } from './DashboardPage'
 
 const ENTITY: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', '#x27': "'" }
@@ -190,7 +190,8 @@ describe('Dashboard: strategy runs (brief ALG-8 rule I7, approved preview)', () 
     expect(text).toContain('BANKNIFTY EMA Band #1 PAPER Paused · margin short : Paused · margin short Nothing ₹0.00 −₹8,475.00 Resume or Modify')
     expect(text).toContain('1 stopped run: see Running strategies')
     expect(text).not.toContain('NIFTY ADC TF old PAPER')
-    expect(text).toContain('Today’s P&L All runs, before charges +₹5,57,631.75 NIFTY ADC TF #1 +₹4,82,732.25 NIFTY EMA Band #1 +₹74,899.50 BANKNIFTY EMA Band #1 ₹0.00')
+    expect(text).toContain('Today’s P&L Before charges. Paper and live are never added together. PAPER 3 runs +₹5,57,631.75')
+    expect(text).not.toContain('LIVE 1 run')
     expect(text).toContain('Since start now, minus at the last market close. On paper, CLIENT-04: ₹61,74,871.50 available.')
     expect(text).toContain('Today’s schedule Every run, IST 13:30 NIFTY ADC TF #1: Roll to 22 Dec: square off 15 Dec 24250')
     expect(text).toContain('15:15 NIFTY ADC TF #1: Buy hedge: PE about 3% below spot, 22 Dec, 77 lots 15:15 NIFTY EMA Band #1: Buy hedge: CE about 3% above spot, 22 Dec, 46 lots 15:30 Market closes: today’s P&L kept')
@@ -200,6 +201,14 @@ describe('Dashboard: strategy runs (brief ALG-8 rule I7, approved preview)', () 
     expect(text).toContain('10:45:01.877 EMA Band BANKNIFTY Long 11:23 Margin short BANKNIFTY EMA Band #1: enter Long; paused, short by ₹8,45,433.25 D-5196')
     expect(text).toContain('10:44:01.310 ADC TF NIFTY Long 11:23 Traded NIFTY ADC TF #1: enter Long D-5194')
     expect(text).not.toContain(`Set up ${brand.product}`)
+  })
+
+  it('a live run: its LIVE badge, and today’s P&L of paper and live runs on lines of their own, never added together (brief ALG-9 G5)', () => {
+    const live = liveCard({ started_at: '2026-12-15T04:28:00Z' })
+    const { text } = draw(healthy, snapshot([]), null, marketData(), noAccounts, null, dashRuns({ published: published({ runs: [runCard(), live], live_switch: { on: true, since: '2026-12-15T04:20:00Z' } }) }))
+    expect(text).toContain('NIFTY ADC TF #2 LIVE Long')
+    expect(text).toContain('Today’s P&L Before charges. Paper and live are never added together. PAPER 1 run +₹4,82,732.25 LIVE 1 run · CLIENT-04 at the broker +₹932.75')
+    expect(text).toContain('Since start now, minus at the last market close. NIFTY ADC TF #2 went live at 09:58 today, so its day starts there.')
   })
 
   it('the setup checklist until all six steps are done, the empty runs card beside an empty schedule', () => {

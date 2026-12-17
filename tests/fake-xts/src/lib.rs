@@ -1,13 +1,15 @@
 //! A pretend XTS server (addendum G.3): the Market Data REST calls and the Socket.IO price stream the app uses (brief
 //! ALG-5), and the Interactive login with a pretend login page, the session, and the balance, order book and positions
-//! reads (brief ALG-6), and the margin calculator (brief ALG-8), in the shapes of the XTS documents, with made-up
-//! instruments, prices, users and orders only. It takes no orders: every order call is refused and counted (ALG-6 rule
-//! E1, ALG-8 rule H1).
+//! reads (brief ALG-6), the margin calculator (brief ALG-8), and Place Order, Cancel Order and the trade book on a
+//! pretend exchange that fills as a test says (brief ALG-9), in the shapes of the XTS documents, with made-up
+//! instruments, prices, users and orders only. Every order call is counted, so a paper trading test can check that
+//! none came (ALG-8 rule H1).
 //! Tests start it on a free port of 127.0.0.1 and steer it through [`FakeXts`]; `just fake-xts` runs it for
 //! development. It listens on 127.0.0.1 only and never connects anywhere.
 
 mod dataset;
 mod interactive;
+mod orders;
 mod server;
 mod stream;
 
@@ -25,6 +27,7 @@ pub use dataset::{Contract, Dataset, Exchange, Spot, Underlying, premium_paise, 
 pub use interactive::{
     Book, DEALER, INVESTOR, InteractiveStats, MarginAnswer, PASSWORD, PretendKey, ReturnForm, pretend_margin_paise,
 };
+pub use orders::{Fills, NO_ANSWER, PlacedOrder, Status as OrderStatus};
 pub use server::{Call, Failure, KEY, SECRET, Stats, TOUCHLINE_EVENT, USER_ID, touchline_json};
 
 use server::{Shared, StreamCommand, World, lock};
@@ -205,6 +208,47 @@ impl FakeXts {
     /// Interactive: how the margin calculator answers from now on (brief ALG-8 C6).
     pub fn set_margin_answer(&self, answer: MarginAnswer) {
         lock(&self.shared).interactive.margin = answer;
+    }
+
+    /// Interactive: the balance's net margin available from now on, such as "50000.00", in place of the book's; `None`
+    /// for the book's own (brief ALG-9 C3).
+    pub fn set_net_margin_available(&self, rupees: Option<&str>) {
+        lock(&self.shared).interactive.net_margin_available = rupees.map(str::to_owned);
+    }
+
+    /// Interactive: how the pretend exchange fills the orders placed from now on (brief ALG-9).
+    pub fn set_fills(&self, fills: Fills) {
+        lock(&self.shared).exchange.fills = fills;
+    }
+
+    /// Interactive: whether a cancel takes effect; when it does not, the order stays open after the cancel is answered
+    /// (a slow cancel the app never sees confirmed).
+    pub fn set_cancels_confirm(&self, confirm: bool) {
+        lock(&self.shared).exchange.cancels_confirm = confirm;
+    }
+
+    /// Interactive: an order still open when its cancel comes fills in full just before it (the cancel is refused).
+    pub fn set_fill_before_cancel(&self, fill: bool) {
+        lock(&self.shared).exchange.fill_before_cancel = fill;
+    }
+
+    /// Interactive: the order book and trade book show each row twice, the order book's second an older copy.
+    pub fn set_repeat_rows(&self, repeat: bool) {
+        lock(&self.shared).exchange.repeat_rows = repeat;
+    }
+
+    /// Interactive: a position in `client`'s account that the app did not place (a manual trade, another program), in
+    /// units: positive bought, negative sold.
+    pub fn trade_elsewhere(&self, client: &str, segment: u16, instrument_id: u64, net_units: i64) {
+        let mut world = lock(&self.shared);
+        if let Some(contract) = world.contract((segment, instrument_id)) {
+            world.exchange.trade_elsewhere(client, contract, net_units);
+        }
+    }
+
+    /// Interactive: every order the pretend broker took, oldest first.
+    pub fn placed_orders(&self) -> Vec<PlacedOrder> {
+        lock(&self.shared).exchange.orders()
     }
 
     /// Interactive: ends every API session, as the broker's daily end of sessions or a login elsewhere does.

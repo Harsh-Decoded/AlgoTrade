@@ -1,5 +1,5 @@
 //! The commands of the strategy runs screens (brief ALG-8 part 8a): Running strategies, New strategy run, Paper
-//! trading, the header's Stop new orders and the tray's dialogs. Every action goes to the engine's runs service, which
+//! trading, the header's Stop new orders and Live switch (brief ALG-9 A1 to A5) and the tray's dialogs. Every action goes to the engine's runs service, which
 //! checks it, saves it with its audit entry and answers with the engine's Problem shape on a refusal (standard 12.3).
 //! The screens then follow the `runs` engine event.
 
@@ -62,7 +62,8 @@ pub async fn run_stop(shared: State<'_, Shared>, run_id: Uuid) -> Result<(), Pro
     shared.engine().ok_or_else(not_running)?.runs().stop_run(run_id).await
 }
 
-/// "Check positions" (rule F4): what the paper ledger holds for the run.
+/// "Check positions" (rule F4): what the paper ledger holds for the run; for a live run, what the broker holds too
+/// (brief ALG-9 E5).
 #[tauri::command]
 pub async fn run_check_positions(shared: State<'_, Shared>, run_id: Uuid) -> Result<PositionsCheck, Problem> {
     shared.engine().ok_or_else(not_running)?.runs().check_positions(run_id).await
@@ -74,10 +75,22 @@ pub async fn run_take_position(shared: State<'_, Shared>, run_id: Uuid) -> Resul
     shared.engine().ok_or_else(not_running)?.runs().take_position(run_id).await
 }
 
-/// Check positions: "Square off what the ledger holds" (rule F4).
+/// Check positions: "Square off what the ledger holds" (rule F4); for a live run, what the broker still holds for it.
 #[tauri::command]
 pub async fn run_square_off_leftovers(shared: State<'_, Shared>, run_id: Uuid) -> Result<(), Problem> {
     shared.engine().ok_or_else(not_running)?.runs().square_off_leftovers(run_id).await
+}
+
+/// The header's Live switch: "Turn on live trading" after the owner typed LIVE in its dialog (brief ALG-9 A2).
+#[tauri::command]
+pub async fn live_turn_on(shared: State<'_, Shared>, typed: String) -> Result<(), Problem> {
+    shared.engine().ok_or_else(not_running)?.runs().turn_on_live(typed).await
+}
+
+/// The header's Live switch: "Turn off live trading", refused while a live run is not stopped (brief ALG-9 A3).
+#[tauri::command]
+pub async fn live_turn_off(shared: State<'_, Shared>) -> Result<(), Problem> {
+    shared.engine().ok_or_else(not_running)?.runs().turn_off_live().await
 }
 
 /// "Stop new orders" (rule F5), with the owner's choice for the hedge buys and the rolls.

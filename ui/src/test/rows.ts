@@ -444,6 +444,7 @@ export function accountView(over: Partial<AccountView> = {}): AccountView {
     segments: ['NSE cash', 'NSE F&O', 'BSE cash', 'BSE F&O'],
     cannot_trade: [],
     check_failed: null,
+    algo: { choice: 'set', id: '21001', category: '211' },
     created_at: '2026-12-14T10:49:24Z',
     unlinked_at: null,
     ...over,
@@ -504,6 +505,8 @@ export function orderRow(over: Partial<OrderRow> = {}): OrderRow {
     status: 'Filled',
     reason: '',
     from_app: false,
+    run_number: null,
+    run_tag: null,
     ...over,
   }
 }

@@ -1,5 +1,6 @@
 // Settings (brief ALG-8c F1 to F5; approved preview docs/design/screens/settings): how this copy works, read-only, with
-// where each thing is changed. The trading mode (paper only in this version, F1); the defaults new runs start from, the
+// where each thing is changed. The trading mode (F1; brief ALG-9: whether live trading is on, and that the header's
+// Live switch turns it on and off); the defaults new runs start from, the
 // plan's values (F2); how alerts reach you, with "Try an alert" (F3, K-21); where the logs and records are and the log
 // level from the settings file (F4); and About this copy (F5).
 import { useState } from 'react'
@@ -16,8 +17,10 @@ import { copyText } from '@/lib/clipboard'
 import { engine } from '@/lib/engine/api'
 import { useAppState } from '@/lib/engine/app'
 import { useBell, useSeenThrough } from '@/lib/engine/logs'
+import { useRuns } from '@/lib/engine/runs'
 import { useStrategies } from '@/lib/engine/strategies'
 import type { About, StrategyView } from '@/lib/engine/types'
+import { fmtShortDate, fmtTime, istDay } from '@/lib/format'
 import { toast } from '@/lib/toast'
 import { workspace } from '@/workspace/controller'
 import { missingSignalWords, testAlertState, testNote, waitingWords, type TestAlertState } from './settingsWords'
@@ -71,32 +74,46 @@ export type SettingsScreenProps = {
   onTry: () => void
   onOpen: (path: string) => void
   onOpenFolder: () => void
+  /** the header's Live switch (brief ALG-9 A1); off until the runs are read */
+  liveSwitch?: { on: boolean; since: string | null }
+}
+
+/** "Live trading is on since 09:58" today, "… since Wed 16 Dec 09:58:00" another day. */
+function sinceWords(since: string | null, today: string): string {
+  if (!since) return ''
+  return istDay(since) === today ? ` since ${fmtTime(since)}` : ` since ${fmtShortDate(istDay(since))} ${fmtTime(since)}`
 }
 
 /** The page without its data sources, so every state can be drawn from plain values (tests). */
-export function SettingsScreen({ about, strategies, today, test, onTry, onOpen, onOpenFolder }: SettingsScreenProps) {
+export function SettingsScreen({ about, strategies, today, test, onTry, onOpen, onOpenFolder, liveSwitch }: SettingsScreenProps) {
   const d = PLAN_DEFAULTS
+  const live = liveSwitch?.on ?? false
   return (
     <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-4 p-4">
       <PageHeader
         title="Settings"
         description="How this copy works: the trading mode, what new runs start from, how alerts reach you, and where the logs and records are."
-        actions={<ModeBadge mode="paper" />}
+        actions={<ModeBadge mode={live ? 'live' : 'paper'} />}
       />
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-4">
           <Card className="gap-3">
             <CardHeader>
               <CardTitle>Trading mode</CardTitle>
-              <CardDescription>This version trades on paper only</CardDescription>
+              <CardDescription>{live ? `Live trading is on${sinceWords(liveSwitch?.since ?? null, today)}` : 'Paper only: live trading is off'}</CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
               <div className="flex items-center gap-3.5">
-                <ModeBadge mode="paper" className="h-8.5 px-4 text-sm" />
-                <div>Every order is simulated in the paper ledger on live prices; none goes to the broker.</div>
+                <ModeBadge mode={live ? 'live' : 'paper'} className="h-8.5 px-4 text-sm" />
+                <div>
+                  {live
+                    ? 'Runs you made Live send real orders to the broker, each with its account’s algo ID; paper runs keep trading in the paper ledger.'
+                    : 'Every order is simulated in the paper ledger on live prices; none goes to the broker.'}
+                </div>
               </div>
               <p className="text-muted-foreground">
-                Live trading comes next, with its own brief: its Live switch will sit in the header, left of the bell, and every live action will say LIVE in its confirmation.
+                The Live switch in the header, left of the bell, turns live trading on and off. With it on, a run goes live from New strategy run or Modify, and every live action
+                says LIVE in its confirmation.
               </p>
             </CardContent>
             <CardFooter className="gap-2">
@@ -244,6 +261,7 @@ export function SettingsPage() {
   const strategies = useStrategies().data?.strategies
   const [seen] = useSeenThrough()
   const bell = useBell(seen)
+  const liveSwitch = useRuns((p) => p.live_switch).data
   const [asked, setAsked] = useState<Asked | null>(null)
   const came = asked ? (bell.data?.newest.find((a) => a.test && a.notice_id > asked.afterId) ?? null) : null
   const now = useNow(asked && !came ? 250 : 60_000)
@@ -263,6 +281,7 @@ export function SettingsPage() {
       test={test}
       onTry={tryAlert}
       onOpen={(path) => workspace.open(path)}
+      liveSwitch={liveSwitch}
       onOpenFolder={() =>
         void engine.openLogFolder().catch((e: unknown) => toast.push({ tone: 'bad', title: 'Could not open the log folder', body: e instanceof Error ? e.message : String(e) }))
       }

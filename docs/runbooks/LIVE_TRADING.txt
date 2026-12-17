@@ -1,0 +1,96 @@
+RUNBOOK: GOING LIVE, WATCHING LIVE RUNS AND GOING BACK TO PAPER
+Decision 0037; brief .agent/briefs/ALG-9_LIVE_TRADING.txt (part 9a); rules list section T.
+Written 2026-12-17.
+
+A live run sends real orders to the broker on its client account: real money. Nothing turns live
+trading on or makes a run live but you, on the app's screens (rule A5). A development build (just
+run) sends live orders only to the pretend XTS on this computer and refuses any other server (rule
+C12): trade live only from an installed copy.
+
+------------------------------------------------------------------------------------------------
+1. BEFORE THE FIRST LIVE RUN (each day: the login)
+------------------------------------------------------------------------------------------------
+  - Client accounts: log the account in today (the broker's login page, as for paper).
+  - Client accounts > Edit > Live trading: the algo ID and category your broker gave you, or tick
+    that your broker needs none for these orders (rule D1). A run cannot go live without it.
+  - Market Data connected, with today's instrument list in use (Dashboard checklist).
+  - TradingView alerts arriving (the TradingView light green; Received on TradingView alerts).
+  - Decision 0037 records that live trading may start without the plan's two expiries of paper;
+    the plan's first step stays: 1 lot per strategy (p.27).
+
+------------------------------------------------------------------------------------------------
+2. GOING LIVE
+------------------------------------------------------------------------------------------------
+  1. Press PAPER in the header, left of the bell. "Turn on live trading" shows each client
+     account's checks. Type LIVE (capitals) and press Turn on live trading. The header shows LIVE
+     in purple; every run is still PAPER. The audit log records it with the checks.
+  2. New strategy run: Mode Live. The quantity is 1 lot. Live orders: Limit (default) with its
+     room (1%), Retry after (10 s) and Retries at the best price (1), or Market. The panel lists
+     what the run needs to go live; Start LIVE run… is on once all pass. The confirmation shows
+     LIVE, the client account, the instrument, 1 lot and how its orders go.
+     Or switch a running paper run: Modify, Mode Live, Save. It squares off its paper position in
+     the paper ledger, then starts again live with 1 lot.
+  3. The live run waits for its account's match with the broker (a few seconds after the login,
+     and after every start of the app) before it acts on anything (rule E1).
+
+------------------------------------------------------------------------------------------------
+3. WATCHING A LIVE RUN
+------------------------------------------------------------------------------------------------
+  - Running strategies: LIVE on the run, "Entering Long (waiting for fills)" until the broker has
+    filled both legs, the Broker match line ("Matches the broker · 11:24:00"), "At the broker"
+    beside each leg, and each order in the event log with its limit or "market", the broker's
+    order number, its tries and its trades.
+  - Interactive API: the Position match card (every minute in market hours) and the broker's order
+    book and positions, each row naming the live run that placed it or "Not from AlgoTrade".
+  - Logs and alerts: each decision's chain with the live orders and the broker's numbers.
+  - Positions, Orders, Trades and Trade history show paper runs only until part 9b; they say so.
+  - The broker's own terminal always shows the truth: each app order carries the run's tag
+    ("R12-48213": run 12) as its unique identifier.
+
+------------------------------------------------------------------------------------------------
+4. WHEN A LIVE RUN STOPS ITSELF
+------------------------------------------------------------------------------------------------
+  Paused, Margin short: the broker's net margin available is less than the margin the trade
+    needs (both read together). Nothing was sent. Add funds or lower the quantity, then Resume.
+  Paused, Margin could not be checked: the broker's calculator or balance did not answer in 3 s,
+    or refused. Nothing was sent. Resume once the broker answers (Interactive API: Try now).
+  Paused, Order failed: the broker rejected an order (the alert quotes its words), or an order
+    was still not filled in full after its market order. What the Buy leg filled alone was sold
+    back. Read the broker's words, check the account at the broker, then Resume or Stop.
+  Needs attention, Differs from the broker: the minute's match found a contract where the broker
+    holds something else than the live runs (a manual trade, the broker's own square-off). The
+    runs in that contract act on nothing and nothing is sent for the difference (Q-23). Open Check
+    positions on the run: take the broker's whole position as the run's, or square off what the
+    broker holds for it (LIVE in the confirmation). The run is then Paused: Resume or Stop.
+  Needs attention, an order's outcome is not known (no answer, or a cancel never confirmed): the
+    app never sends it again. Look for the order at the broker by its tag, then Check positions.
+  Needs attention, the session ended (another login with the same key, the day's end): log the
+    account in again on Client accounts, then Check positions.
+  Needs attention, left to the exchange's settlement: a leg was still open at 15:30 on its expiry
+    day (after a failed roll). The exchange settles it; Check positions afterwards.
+  The app was stopped with orders out: at the next start the run needs attention; check the
+    broker, then Check positions.
+  In a hurry: Stop new orders (header or tray) stops every new order at once; Square off
+  everything closes every run's position; the broker's own terminal for anything else.
+
+------------------------------------------------------------------------------------------------
+5. RAISING THE QUANTITY
+------------------------------------------------------------------------------------------------
+  Once a live run has traded as expected with 1 lot: Modify, Quantity, Save. Modify squares off
+  first, then starts again with the new quantity (your answer 8 of 14 Dec).
+
+------------------------------------------------------------------------------------------------
+6. GOING BACK TO PAPER
+------------------------------------------------------------------------------------------------
+  1. Each live run: Stop & square off (LIVE in the confirmation), or Modify, Mode Paper, Save (it
+     squares off at the broker first, then starts again on paper; its money starts afresh).
+  2. Press LIVE in the header: Turn off live trading. It is refused while a run is Live and lists
+     those runs. The header shows PAPER again; the audit log records it.
+
+------------------------------------------------------------------------------------------------
+7. THE FIRST LIVE DAY (what tests here cannot show, known issue K-52)
+------------------------------------------------------------------------------------------------
+  With 1 lot, at the first live order, check it at the broker's terminal: 1 lot (65 units for
+  NIFTY), NRML, LIMIT at about the price the event log shows, the run's tag, the algo ID. If the
+  broker rejects it with a field error, the run pauses with the broker's words and sends nothing
+  more: turn the run to Paper (or Stop) and report the words, so the order call can be adjusted.

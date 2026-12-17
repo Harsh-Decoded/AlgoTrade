@@ -1,7 +1,8 @@
 // The Dashboard's strategy runs (brief ALG-8 rule I7, PICK 35; approved preview docs/design/screens/dashboard): the
 // setup checklist of flow A3 until all six steps are done, every run that is not stopped with its light, position, P&L
-// today and since start and its next step; today's P&L of all runs; today's schedule; and the banner of a client account
-// whose runs wait for today's login. P&L is before charges. Drawn from plain values, so every state can be tested.
+// today and since start and its next step; today's P&L, paper and live apart (brief ALG-9 G5); today's schedule; and
+// the banner of a client account whose runs wait for today's login. P&L is before charges. Drawn from plain values,
+// so every state can be tested.
 import { ChartCandlestickIcon, ChartLineIcon, CirclePlusIcon, ListIcon, LogInIcon, WebhookIcon, WorkflowIcon } from 'lucide-react'
 import { AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -18,6 +19,7 @@ import { setupProgressWords, type SetupKey, type SetupStep } from '@/components/
 import { WarningAlert } from '@/components/app/surfaces'
 import { brand } from '@/lib/brand'
 import type { LedgerCard, RunCard } from '@/lib/engine/types'
+import { fmtHm, fmtInt, istDay } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 const STEP_BUTTON: Record<SetupKey, { label: string; icon: typeof ListIcon } | undefined> = {
@@ -165,38 +167,53 @@ export function RunsCard({ runs, today, rollsStopped, onOpen, onNew }: RunsCardP
   )
 }
 
-/** "Today's P&L": all runs, before charges, with the paper money still available on the account. */
-export function TodayCard({ runs, ledger }: { runs: RunCard[]; ledger: LedgerCard | null }) {
-  const total = todayTotal(runs)
+/**
+ * "Today's P&L" (brief ALG-9 G5; approved live preview): paper runs and live runs on lines of their own, never added
+ * together, before charges, with the paper money still available on the account. A run that went live today counts
+ * from then.
+ */
+export function TodayCard({ runs, ledger, today }: { runs: RunCard[]; ledger: LedgerCard | null; today: string }) {
+  const paper = runs.filter((r) => r.mode === 'paper')
+  const live = runs.filter((r) => r.mode === 'live')
+  const liveAccounts = [...new Set(live.map((r) => r.account_name))].join(', ')
+  const wentLive = live.filter((r) => istDay(r.started_at) === today)
   return (
     <Card className="gap-3">
       <CardHeader>
         <CardTitle className="text-sm">Today’s P&amp;L</CardTitle>
-        <CardDescription>All runs, before charges</CardDescription>
+        <CardDescription>Before charges. Paper and live are never added together.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-2">
-        <Pl value={runs.length ? total : '0'} className="text-2xl font-semibold" />
-        {runs.length > 0 && (
-          <ul className="flex flex-col">
-            {runs.map((run) => (
-              <li key={run.run_id} className="flex items-center justify-between gap-3 border-t py-1.5">
-                <span className={cn(run.status === 'stopped' && 'text-muted-foreground')}>
-                  {run.label}
-                  {run.status === 'stopped' && ' (stopped)'}
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-1.5">
+          <span className="flex items-center gap-1.5">
+            <ModeBadge mode="paper" size="sm" />
+            <span className="text-muted-foreground">{runsCount(paper.length)}</span>
+          </span>
+          <Pl value={paper.length ? todayTotal(paper) : '0'} className="text-xl font-semibold" />
+          {live.length > 0 && (
+            <>
+              <span className="flex items-center gap-1.5">
+                <ModeBadge mode="live" size="sm" />
+                <span className="text-muted-foreground">
+                  {runsCount(live.length)} · {liveAccounts} at the broker
                 </span>
-                <Pl value={run.money.unknown ? null : run.money.today} />
-              </li>
-            ))}
-          </ul>
-        )}
+              </span>
+              <Pl value={todayTotal(live)} className="text-xl font-semibold" />
+            </>
+          )}
+        </div>
         <p className="text-muted-foreground">
           Since start now, minus at the last market close.
+          {wentLive.map((r) => ` ${r.label} went live at ${fmtHm(r.started_at)} today, so its day starts there.`).join('')}
           {ledger?.period && ledger.available !== null && ` On paper, ${ledger.account_name}: ${rupees(ledger.available)} available.`}
         </p>
       </CardContent>
     </Card>
   )
 }
+
+/** "1 run", "2 runs". */
+const runsCount = (n: number) => `${fmtInt(n)} ${n === 1 ? 'run' : 'runs'}`
 
 /** "Today's schedule": every run's timed actions still to come, IST. */
 export function ScheduleCard({ rows, hasRuns }: { rows: ScheduleRow[]; hasRuns: boolean }) {

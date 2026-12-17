@@ -6,6 +6,8 @@
 // Each test file is its own crate and uses part of these helpers, so the rest is unused there.
 #![allow(dead_code)]
 
+pub mod days;
+pub mod live;
 pub mod paper;
 
 use std::net::{IpAddr, Ipv4Addr};

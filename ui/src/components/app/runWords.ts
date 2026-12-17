@@ -4,7 +4,7 @@
 import type { LightTone } from './lights'
 import { rupees } from './brokerWords'
 import { durationWords } from './strategyWords'
-import type { EventView, PositionLine, RunCard, RunDecisionLine, RunSettingsView, ScheduledAction, StartSetting } from '@/lib/engine/types'
+import type { BrokerShare, EventView, LiveOrdersView, PositionLine, RunCard, RunDecisionLine, RunSettingsView, ScheduledAction, StartSetting } from '@/lib/engine/types'
 import { decisionRef } from '@/lib/engine/words'
 import { fmtClock, fmtHm, fmtInt, fmtPrice, fmtShortDate, fmtStrike, fmtTime, istDay, istParts, toMs } from '@/lib/format'
 
@@ -223,6 +223,14 @@ function pausedTitle(card: RunCard, events: EventView[], now: number): string {
  */
 export function runBanner(card: RunCard, events: EventView[], now: number): Banner | null {
   if (card.status === 'stopped') return null
+  if (card.state === 'needs_attention' && card.attention?.code === 'broker_differs')
+    return {
+      tone: 'destructive',
+      icon: 'attention',
+      title: 'Needs attention: the run’s record and the broker differ',
+      body: `${card.broker_match?.outcome === 'differs' ? `${card.broker_match.words.replaceAll('-', '−')}${card.broker_match.at ? ` at ${fmtTime(card.broker_match.at)}` : ''}. ` : ''}Nothing new opens on this run and its timers wait; what it holds is kept as it is. Check positions shows both sides and what you can do.`,
+      action: 'check_positions',
+    }
   if (card.state === 'needs_attention')
     return {
       tone: 'destructive',
@@ -264,9 +272,12 @@ export function runBanner(card: RunCard, events: EventView[], now: number): Bann
     const code = card.waiting.code
     return {
       tone: 'warning',
-      icon: code === 'waiting_for_paper_money' ? 'wallet' : 'login',
+      icon: code === 'waiting_for_paper_money' ? 'wallet' : code === 'waiting_for_broker_match' ? 'hourglass' : 'login',
       title: card.waiting.words,
-      body: 'Until then this run sends no order, not even the 09:16 hedge sale; an action that falls due runs as soon as it can, until the close.',
+      body:
+        code === 'waiting_for_broker_match'
+          ? `This live run sends no order until ${card.account_name}’s positions at the broker are read and matched with what it holds, a few seconds after the login; an action that falls due runs once they match.`
+          : 'Until then this run sends no order, not even the 09:16 hedge sale; an action that falls due runs as soon as it can, until the close.',
       action:
         code === 'waiting_for_broker_login'
           ? 'log_in'
@@ -467,6 +478,7 @@ const NOT_FOLLOWED: Record<string, string> = {
   waiting_for_instrument_list: 'waits for today’s instrument list',
   waiting_for_broker_login: 'waits for the broker login',
   waiting_for_paper_money: 'waits for paper money',
+  waiting_for_broker_match: 'waits for the match with the broker',
 }
 
 const SQUARE_OFF: Record<string, string> = {
@@ -498,4 +510,103 @@ export function rollTo(action: Pick<ScheduledAction, 'kind' | 'what'>): string {
 export function nextActionWords(action: ScheduledAction, today: string): string {
   const what = ACTION_SHORT[action.kind] ?? action.what.charAt(0).toLowerCase() + action.what.slice(1)
   return `${action.waits ? 'waiting: ' : `${whenWords(action.at, today)} `}${what} ${action.label}${rollTo(action)}`
+}
+
+// ---- Live runs (brief ALG-9 part 9a; approved preview live-trading/running strategies)
+
+/** Units the broker or a run holds, signed: "+65", "−65", "0". */
+export function signedUnits(units: number): string {
+  if (units === 0) return '0'
+  return units > 0 ? `+${fmtInt(units)}` : `−${fmtInt(-units)}`
+}
+
+/** A percent as typed: "1", "1.5" (the engine sends "1.0"). */
+const percentWords = (value: string) => String(Number(value))
+
+/**
+ * How a live run's orders go, in a sentence (Q-22): "a limit with up to 1% room, sent again at the new best price after
+ * 10 s and then as a market order if not filled".
+ */
+export function liveOrdersSentence(live: LiveOrdersView): string {
+  const wait = `${live.retry_after_secs} s`
+  if (live.order_type === 'market') return `a market order, sent once more as market if not filled in ${wait}`
+  const room = `a limit with up to ${percentWords(live.limit_room_percent)}% room`
+  if (live.retries_at_best === 0) return `${room}, then a market order if not filled in ${wait}`
+  const times = live.retries_at_best === 1 ? '' : ` (up to ${live.retries_at_best} times)`
+  return `${room}, sent again at the new best price after ${wait}${times} and then as a market order if not filled`
+}
+
+/** The same, short, for Check positions: "a limit with up to 1% room, then the retries". */
+export function liveOrdersShort(live: LiveOrdersView): string {
+  return live.order_type === 'market' ? 'a market order, then once more as market' : `a limit with up to ${percentWords(live.limit_room_percent)}% room, then the retries`
+}
+
+/** A live run's Broker match line (E6), as the line over its cards shows it. */
+export function brokerMatchWords(card: RunCard, today: string): { tone: LightTone; word: string; more: string } | null {
+  const line = card.broker_match
+  if (card.mode !== 'live' || !line) return null
+  if (card.operation)
+    return { tone: 'off', word: 'Sits out while orders are out', more: 'the match leaves contracts with orders out at the broker until they finish' }
+  const at = line.at ? ` · ${momentWords(line.at, today)}` : ''
+  switch (line.outcome) {
+    case 'matched':
+      return { tone: 'ok', word: `Matches the broker${at}`, more: `checked every minute in market hours against ${card.account_name}’s positions` }
+    case 'differs':
+      return { tone: 'bad', word: `Differs from the broker${at}`, more: line.words.replaceAll('-', '−') }
+    case 'not_read':
+      return { tone: 'warn', word: `Not read${at}`, more: `${line.words}; it is read again next minute` }
+    case 'waiting':
+      return { tone: 'off', word: 'Not matched yet', more: line.words }
+  }
+}
+
+/** The position card's light for a live run: held, waiting for fills, matching the broker or not. */
+export function livePositionLamp(card: RunCard): { tone: LightTone; word: string; title: string } | null {
+  if (card.mode !== 'live') return null
+  if (card.positions.some((p) => p.waiting)) return { tone: 'warn', word: 'Not held until both legs fill', title: 'A position is never shown as held while its orders are out' }
+  if (card.broker_match?.outcome === 'differs') return { tone: 'bad', word: 'Differs from the broker', title: card.broker_match.words }
+  if (card.positions.length === 0) return { tone: 'ok', word: 'Holds nothing', title: 'No leg or hedge at the broker for this run' }
+  if (card.broker_match?.outcome === 'matched') return { tone: 'ok', word: 'Matches the broker', title: 'What the broker holds matches what the run holds' }
+  return { tone: 'ok', word: 'Held: both legs filled', title: 'The broker confirmed both fills' }
+}
+
+/** What a line holds, signed, in units: bought +, sold −. */
+export const lineUnits = (line: Pick<PositionLine, 'side' | 'units'>) => (line.side === 'bought' ? line.units : -line.units)
+
+/** A live line's "At the broker" figure and whether it differs from what the line holds. */
+export function atTheBroker(line: PositionLine): { text: string; differs: boolean } | null {
+  if (line.waiting || line.broker_units === null) return null
+  return { text: signedUnits(line.broker_units), differs: line.broker_units !== lineUnits(line) }
+}
+
+/** "CE", "PE", or the contract without its instrument when two rows share an option: Check positions' square-off. */
+function shareName(row: BrokerShare, rows: BrokerShare[]): string {
+  const option = row.contract.split(' ').at(-1) ?? row.contract
+  const twin = rows.some((o) => o !== row && o.contract.split(' ').at(-1) === option)
+  return twin ? `the ${row.contract.split(' ').slice(1).join(' ')}` : `the ${option}`
+}
+
+/**
+ * Check positions on a live run (E5): what squaring off sends to the broker for what it still holds for the run,
+ * buy orders first: "The CE is sold at the broker: 1 lot, with the run’s live orders (a limit with up to 1% room, then
+ * the retries)". `null` when the broker holds nothing for it.
+ */
+export function brokerSquareOffWords(rows: BrokerShare[], lotSize: number | null, live: LiveOrdersView | null): string | null {
+  const held = rows.filter((r) => r.broker_units !== 0)
+  if (held.length === 0) return null
+  const buyBack = held.filter((r) => r.broker_units < 0)
+  const sell = held.filter((r) => r.broker_units > 0)
+  const names = (list: BrokerShare[]) => list.map((r) => shareName(r, held))
+  const and = (list: string[]) => (list.length <= 1 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`)
+  const verb = (list: string[]) => (list.length > 1 ? 'are' : 'is')
+  const b = names(buyBack)
+  const s = names(sell)
+  const what =
+    b.length && s.length ? `${and(b)} ${verb(b)} bought back first, then ${and(s)} sold` : b.length ? `${and(b)} ${verb(b)} bought back` : `${and(s)} ${verb(s)} sold`
+  const lots = [...new Set(held.map((r) => Math.abs(r.broker_units)))].map((units) =>
+    lotSize ? `${fmtInt(units / lotSize)} ${units / lotSize === 1 ? 'lot' : 'lots'}` : `${fmtInt(units)} units`,
+  )
+  const size = lots.length === 1 ? `${lots[0]}${held.length > 1 ? ' each' : ''}` : and(lots)
+  const orders = live ? `, with the run’s live orders (${liveOrdersShort(live)})` : ''
+  return `${what.charAt(0).toUpperCase()}${what.slice(1)} at the broker: ${size}${orders}`
 }

@@ -28,7 +28,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { StatusBadge } from '@/components/app/badges'
+import { ModeBadge, StatusBadge } from '@/components/app/badges'
 import { NUMBER, TwoLine } from '@/components/app/records'
 import { latencyWords } from '@/components/app/recordWords'
 import type { ChainOrder, ChainStep, DecisionChain, OrdersStep, PlanStep, StrikeCandidate } from '@/lib/engine/types'
@@ -39,6 +39,7 @@ import {
   changedWords,
   childOf,
   decidedWords,
+  liveOrderWords,
   decisionOutcome,
   decisionWhat,
   marginWords,
@@ -198,25 +199,37 @@ function OrdersTable({ rows }: { rows: ChainOrder[] }) {
           const child = childOf(row, rows)
           const waited = waitedWords(row)
           const quote = quoteUsed(row)
+          const live = liveOrderWords(row)
+          const lotsSub = live?.tries ?? (child ? `child ${child}` : `${fmtInt(row.units)} units`)
           return (
             <TableRow key={row.order_id ?? `settlement-${i}`} className="align-top [&>td]:py-1">
               <TableCell>
                 <TwoLine sub={row.latency_us !== null ? <span className="text-warning">latency {latencyWords(row.latency_us)}</span> : null}>
-                  <span className="font-mono">{row.settlement ? 'settlement' : fmtClockMs(row.sent_at)}</span>
+                  <span className="font-mono">{row.settlement ? 'settlement' : row.adjustment ? 'no order' : fmtClockMs(row.sent_at)}</span>
                 </TwoLine>
               </TableCell>
-              <TableCell className="font-mono">{row.contract}</TableCell>
+              <TableCell>
+                <TwoLine sub={live ? <span className="font-mono">{live.ref}</span> : null}>
+                  <span className="font-mono">{row.contract}</span>
+                </TwoLine>
+              </TableCell>
               <TableCell>
                 <span className={cn('font-medium', row.side === 'buy' ? 'text-success' : 'text-destructive')}>{row.side === 'buy' ? 'Buy' : 'Sell'}</span>
               </TableCell>
               <TableCell className="text-right">
-                <TwoLine sub={child ? `child ${child}` : `${fmtInt(row.units)} units`}>
+                <TwoLine sub={lotsSub}>
                   <span className="font-mono">{row.lots !== null ? fmtInt(row.lots) : fmtInt(row.units)}</span>
                 </TwoLine>
               </TableCell>
               <TableCell>
-                {row.filled_at ? (
-                  <TwoLine sub={waited}>
+                {live?.state ? (
+                  <TwoLine sub={live.state.sub}>
+                    <span className={cn(live.state.tone === 'error' && 'text-destructive', live.state.tone === 'warn' && 'text-warning', live.state.tone === 'muted' && 'text-muted-foreground')}>
+                      {live.state.text}
+                    </span>
+                  </TwoLine>
+                ) : row.filled_at ? (
+                  <TwoLine sub={live?.trades ?? (row.adjustment ? 'the broker’s position, taken by Check positions' : waited)}>
                     <span className="font-mono">{fmtClockMs(row.filled_at)}</span>
                   </TwoLine>
                 ) : row.cancelled_at ? (
@@ -228,7 +241,7 @@ function OrdersTable({ rows }: { rows: ChainOrder[] }) {
                 )}
               </TableCell>
               <TableCell className="text-right">
-                <TwoLine sub={quote}>
+                <TwoLine sub={live?.sent ?? quote}>
                   <span className="font-mono">{row.price !== null ? fmtPrice(row.price) : '—'}</span>
                 </TwoLine>
               </TableCell>
@@ -332,8 +345,24 @@ function ChainStepRows({ step, chain, onPick, onLink }: { step: ChainStep; chain
 
 function OrdersRows({ step, day }: { step: OrdersStep; day: string | null }) {
   const allFilled = step.rows.every((row) => row.filled_at !== null)
+  const live = step.rows.some((row) => row.live !== null || row.adjustment)
+  const title = ordersTitle(step.what_for, step.rows)
   return (
-    <Step time={stepTime(step.at, day)} icon={ArrowLeftRightIcon} tone={allFilled ? 'ok' : 'warn'} title={ordersTitle(step.what_for, step.rows)}>
+    <Step
+      time={stepTime(step.at, day)}
+      icon={ArrowLeftRightIcon}
+      tone={allFilled ? 'ok' : 'warn'}
+      title={
+        live ? (
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            <ModeBadge mode="live" size="sm" />
+            {title}
+          </span>
+        ) : (
+          title
+        )
+      }
+    >
       {ownTrace(step.trace_id)}
       <OrdersTable rows={step.rows} />
     </Step>
@@ -379,8 +408,9 @@ export function ChainCard({ chain, onPick, onLink, onOrders }: ChainCardProps) {
   const folded = foldedPlans(chain.steps)
   const runs = [...new Map(line.runs.map((run) => [run.run_id, run])).values()]
   const orders = chain.steps.filter((s): s is Extract<ChainStep, { kind: 'orders' }> => s.kind === 'orders')
-  const orderCount = orders.reduce((n, s) => n + s.rows.filter((row) => !row.settlement).length, 0)
-  const filled = orders.reduce((n, s) => n + s.rows.filter((row) => !row.settlement && row.filled_at !== null).length, 0)
+  const placed = (row: ChainOrder) => !row.settlement && !row.adjustment
+  const orderCount = orders.reduce((n, s) => n + s.rows.filter(placed).length, 0)
+  const filled = orders.reduce((n, s) => n + s.rows.filter((row) => placed(row) && row.filled_at !== null).length, 0)
   const day = istDay(line.at) ?? ''
   const oneRun = runs.length === 1 ? runs[0]! : null
   return (

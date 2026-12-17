@@ -71,7 +71,8 @@ describe('Client accounts page', () => {
 
   it('a4 b2 logged in: the account’s row, where its keys are, how the login works and the history from the audit log', () => {
     const { text } = draw()
-    expect(text).toContain('CLIENT-04 XTS DEMO412 Investor Logged in today 08:52:14 for today, Tue 15 Dec https://xts.examplebroker.in')
+    expect(text).toContain('Login Session Algo ID · category Server Actions')
+    expect(text).toContain('CLIENT-04 XTS DEMO412 Investor Logged in today 08:52:14 for today, Tue 15 Dec 21001 · 211 https://xts.examplebroker.in')
     expect(text).toContain('the key and secret only in this computer’s key store')
     expect(text).toContain('You type your user ID, password and TOTP there.')
     expect(text).toContain('A restart during the day needs no new login.')
@@ -123,7 +124,7 @@ describe('Client accounts page', () => {
     const { text } = draw({ status })
     expect(text).toContain('Cannot trade BSE F&O')
     expect(text).toContain('Last check failed at 11:03:00')
-    expect(text).toContain('CLIENT-07 XTS DEMO412 Investor Unlinked since Tue 15 Dec — https://xts.examplebroker.in Link again')
+    expect(text).toContain('CLIENT-07 XTS DEMO412 Investor Unlinked since Tue 15 Dec — 21001 · 211 https://xts.examplebroker.in Link again')
   })
 
   it('b7 a login under way: no second login or new account can start', () => {

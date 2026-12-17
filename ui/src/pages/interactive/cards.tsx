@@ -1,18 +1,21 @@
 // The Interactive API page's cards (brief ALG-6 part 6b, approved preview docs/design/screens/interactive-api): the
 // banner, the session, margin and position-match cards, the broker's order book and positions (read-only), the
-// session log, and the card shown before any client account exists.
+// session log, and the card shown before any client account exists. Brief ALG-9 (approved preview
+// docs/design/screens/live-trading/2026-12-17_v1_accounts_and_interactive_api_preview.html) adds the session's live
+// trading row, the Position match card for the account's live runs (E6) and names the live run behind each order and
+// position (E4).
 import type { ReactNode } from 'react'
-import { ArrowRightIcon, CircleXIcon, GitCompareArrowsIcon, LayersIcon, ListIcon, LockIcon, LogInIcon, RefreshCwIcon, ScrollTextIcon, TriangleAlertIcon, UsersIcon, WalletIcon } from 'lucide-react'
+import { ArrowRightIcon, ArrowUpRightIcon, CircleXIcon, GitCompareArrowsIcon, LayersIcon, ListIcon, LockIcon, LogInIcon, RefreshCwIcon, ScrollTextIcon, TriangleAlertIcon, UsersIcon, WalletIcon } from 'lucide-react'
 import { AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { providerWord, segmentsText } from '@/components/app/accountWords'
-import { StatusBadge } from '@/components/app/badges'
+import { algoWords, providerWord, segmentsText } from '@/components/app/accountWords'
+import { ModeBadge, StatusBadge } from '@/components/app/badges'
 import {
   instrumentWords,
   keyWords,
@@ -31,10 +34,12 @@ import {
   type Banner,
 } from '@/components/app/brokerWords'
 import { KeyValues } from '@/components/app/data'
+import { Lamp } from '@/components/app/lights'
+import { attentionWords, placedByRun, positionRuns, type PositionMatchWords } from '@/components/app/matchWords'
 import { ErrorState, LoadingRows } from '@/components/app/states'
 import { DangerAlert, WarningAlert } from '@/components/app/surfaces'
 import { brand } from '@/lib/brand'
-import type { AccountView, BrokerView, OrderRow, PositionRow, SessionLogRow } from '@/lib/engine/types'
+import type { AccountView, BrokerMatchView, BrokerView, OrderRow, PositionRow, RunCard, SessionLogRow } from '@/lib/engine/types'
 import { fmtClock, fmtPrice, fmtTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
@@ -64,9 +69,8 @@ function Signed({ value }: { value: string | null }) {
 /** The muted "none" of an empty price cell. */
 const none = <span className="text-muted-foreground">none</span>
 
-/** Placed by: never one of the app's strategy runs until live trading places orders; paper orders stay in the paper ledger (rule C4). */
-function PlacedBy({ fromApp }: { fromApp: boolean }) {
-  if (fromApp) return <StatusBadge tone="accent">{brand.product}</StatusBadge>
+/** Not placed by a strategy run: no run's tag on it (rule C4; paper orders stay in the paper ledger). */
+function NotFromApp() {
   return (
     <Tooltip>
       <TooltipTrigger render={<span />}>
@@ -75,6 +79,40 @@ function PlacedBy({ fromApp }: { fromApp: boolean }) {
       <TooltipContent>No {brand.product} strategy tag: never counted as a strategy’s position (addendum C.10)</TooltipContent>
     </Tooltip>
   )
+}
+
+/** Placed by (E4): the LIVE badge and the live run's name, with the order's tag when there is one. */
+function LiveRun({ label, tag }: { label: string; tag?: string | null }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+      <ModeBadge mode="live" size="sm" />
+      <span>{label}</span>
+      {tag && <span className="font-mono text-muted-foreground">{tag}</span>}
+    </span>
+  )
+}
+
+/** An order's Placed by: the live run behind its tag, the run's number when the run is gone, or not from the app. */
+function OrderPlacedBy({ row, runs }: { row: OrderRow; runs: RunCard[] }) {
+  const run = placedByRun(row.run_number, runs)
+  if (run) return <LiveRun label={run.label} tag={row.run_tag} />
+  if (row.from_app) return <LiveRun label={`Run ${row.run_number ?? ''}`.trim()} tag={row.run_tag} />
+  return <NotFromApp />
+}
+
+/** A position's Placed by: the live runs holding the contract at the last match, Differs when it differed, or not from the app. */
+function PositionPlacedBy({ row, match, runs }: { row: PositionRow; match?: BrokerMatchView; runs: RunCard[] }) {
+  const held = positionRuns(row, match, runs)
+  if (held.differs) return <Lamp tone="bad" word="Differs" title={`${held.runs.map((r) => r.label).join(', ')}: what the run holds differs from the broker`} />
+  if (held.runs.length > 0)
+    return (
+      <span className="flex flex-col gap-1">
+        {held.runs.map((r) => (
+          <LiveRun key={r.run_id} label={r.label} />
+        ))}
+      </span>
+    )
+  return <NotFromApp />
 }
 
 /** The banner over the page: today's login needed, a session the broker ended, or a refresh that failed. */
@@ -108,6 +146,7 @@ export function SessionCard({ account, view, today, keyStore }: { account: Accou
   const status = sessionStatus(account, today)
   const check = lastCheckWords(view?.last_check ?? null)
   const loggedIn = account.state.state === 'logged_in'
+  const algo = algoWords(account.algo)
   return (
     <Card className="gap-3">
       <CardHeader>
@@ -149,6 +188,7 @@ export function SessionCard({ account, view, today, keyStore }: { account: Accou
             name: 'Segments',
             value: account.segments.length ? segmentsText(account.segments) : <span className="text-muted-foreground">known after the next login</span>,
           },
+          { name: 'Live trading', value: <span className={algo.set ? undefined : 'text-warning'}>{algo.words}</span> },
           {
             name: 'Key and secret',
             value: (
@@ -209,24 +249,110 @@ export function MarginCard({ account, view, today }: { account: AccountView; vie
               },
             ]}
           />
-          <p className="px-4 pb-1 text-xs text-muted-foreground">The margin each order needs is checked against this before every order, from step 5 (safety rule 1).</p>
+          <p className="px-4 pb-1 text-xs text-muted-foreground">
+            A live run checks the margin a trade needs against this, plus what its own close frees, before it sends an order (safety rule 1).
+          </p>
         </>
       )}
     </Card>
   )
 }
 
-/** Rule C5 (brief ALG-8): paper runs are matched with the paper ledger; live runs, later, with these positions. */
-export function MatchCard() {
+const NUMBER = 'text-right font-mono tabular-nums'
+
+/** Rule C5 (brief ALG-8): paper runs are matched with the paper ledger; the account's live runs, with these positions (ALG-9 E6). */
+export function MatchCard({ account, words, onOpenRun }: { account: AccountView; words: PositionMatchWords | null; onOpenRun: (runId: string) => void }) {
+  if (!words)
+    return (
+      <Card className="gap-3">
+        <CardHeader>
+          <CardTitle className="text-sm">Position match</CardTitle>
+        </CardHeader>
+        <SmallEmpty icon={<GitCompareArrowsIcon />} title="Paper runs are matched with the paper ledger">
+          Every minute in market hours each paper run’s record is matched with the paper ledger (safety rule 6), not with these positions: paper orders never reach the broker.
+          A live run on {account.name} is matched here with the broker’s positions.
+        </SmallEmpty>
+      </Card>
+    )
+  const attention = words.attention.length ? attentionWords(words.attention.map((r) => r.label)) : null
   return (
     <Card className="gap-3">
       <CardHeader>
         <CardTitle className="text-sm">Position match</CardTitle>
+        <CardDescription>Every minute in market hours (safety rule 6)</CardDescription>
+        <CardAction>
+          <Lamp tone={words.lamp.tone} word={words.lamp.word} title={words.lamp.title} />
+        </CardAction>
       </CardHeader>
-      <SmallEmpty icon={<GitCompareArrowsIcon />} title="Paper runs are matched with the paper ledger">
-        Every minute in market hours each paper run’s record is matched with the paper ledger (safety rule 6), not with these positions: paper orders never reach the broker.
-        Live runs, later, are matched here.
-      </SmallEmpty>
+      {words.rows.length > 0 && (
+        <Table aria-label="Live runs against the broker">
+          <TableHeader>
+            <TableRow>
+              <TableHead className="pl-4">Contract</TableHead>
+              <TableHead className="text-right">Live runs</TableHead>
+              <TableHead className="text-right">Broker</TableHead>
+              <TableHead className="pr-4 text-right">Difference</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {words.rows.map((row) => (
+              <TableRow key={row.key}>
+                <TableCell className="pl-4 font-mono">{row.contract}</TableCell>
+                <TableCell className={NUMBER}>{row.runs}</TableCell>
+                <TableCell className={NUMBER}>{row.broker}</TableCell>
+                <TableCell className={cn(NUMBER, 'pr-4', row.state === 'differs' && row.difference && 'font-medium text-destructive', row.state === 'sat_out' && 'font-sans text-muted-foreground')}>
+                  {row.state === 'sat_out' ? 'orders out' : (row.difference ?? 'none')}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+      {words.notRead && (
+        <p className="px-4 text-warning">
+          The broker’s positions could not be read: {words.notRead}. They are read again next minute; the figures above are from the match before.
+        </p>
+      )}
+      {attention ? (
+        <div className="flex flex-col gap-2 px-4 pb-1">
+          <WarningAlert role="alert">
+            <TriangleAlertIcon />
+            <AlertDescription>
+              <span>
+                <b className="font-semibold">{attention.title}</b> Nothing new opens on {attention.it}. Check positions on {attention.it === 'it' ? 'its run' : 'each run'} squares off
+                what the broker holds for it or takes the broker’s position (Q-23).
+              </span>
+            </AlertDescription>
+          </WarningAlert>
+          <div>
+            <Button size="sm" variant="outline" onClick={() => onOpenRun(words.attention[0]!.run_id)}>
+              Running strategies
+              <ArrowUpRightIcon data-icon="inline-end" />
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <KeyValues
+          className="pb-1"
+          rows={[
+            {
+              name: 'Live runs',
+              value: (
+                <span className="flex flex-col gap-1">
+                  {words.liveRuns.map((r) => (
+                    <span key={r.run_id} className="inline-flex flex-wrap items-center gap-1.5">
+                      {r.label} <ModeBadge mode="live" size="sm" /> · {r.lots}
+                    </span>
+                  ))}
+                </span>
+              ),
+            },
+            ...(words.notFromApp ? [{ name: `Not from ${brand.product}`, value: `${words.notFromApp}: listed below, never counted for a run` }] : []),
+            { name: 'Paper runs', value: words.paperRuns },
+            { name: 'Next', value: <span className={/^\d/.test(words.next) ? 'font-mono' : undefined}>{words.next}</span> },
+          ]}
+        />
+      )}
     </Card>
   )
 }
@@ -252,7 +378,7 @@ function Quantity({ units, lotSize, signed = false }: { units: number; lotSize?:
   )
 }
 
-function OrderRows({ rows, named }: { rows: OrderRow[]; named: boolean }) {
+function OrderRows({ rows, named, runs }: { rows: OrderRow[]; named: boolean; runs: RunCard[] }) {
   return (
     <Table aria-label="Broker order book">
       <TableHeader>
@@ -294,7 +420,7 @@ function OrderRows({ rows, named }: { rows: OrderRow[]; named: boolean }) {
                 </span>
               </TableCell>
               <TableCell className="pr-4">
-                <PlacedBy fromApp={o.from_app} />
+                <OrderPlacedBy row={o} runs={runs} />
               </TableCell>
             </TableRow>
           )
@@ -305,7 +431,7 @@ function OrderRows({ rows, named }: { rows: OrderRow[]; named: boolean }) {
 }
 
 /** Rule C3: today's orders at the broker for the client, newest first, read-only. */
-export function OrdersCard({ account, view, viewError, onRetry }: { account: AccountView; view?: BrokerView; viewError: unknown; onRetry: () => void }) {
+export function OrdersCard({ account, view, viewError, runs, onRetry }: { account: AccountView; view?: BrokerView; viewError: unknown; runs: RunCard[]; onRetry: () => void }) {
   const loggedIn = account.state.state === 'logged_in'
   const orders = view?.orders ?? null
   const client = account.client_code
@@ -313,7 +439,7 @@ export function OrdersCard({ account, view, viewError, onRetry }: { account: Acc
     ? 'Log in to see today’s orders.'
     : view?.refresh_failed && orders
       ? staleNote(orders.read_at)
-      : `Today’s orders at the broker for ${client}, newest first. Refreshed every 10 s on this page.`
+      : `Today’s orders at the broker for ${client}, newest first. Refreshed every 10 s on this page; a live run reads it every second while its orders are out.`
   return (
     <Card className="gap-3">
       <CardHeader>
@@ -330,17 +456,17 @@ export function OrdersCard({ account, view, viewError, onRetry }: { account: Acc
         {loggedIn && !view && <ErrorState error={viewError} what="Could not read the account at the broker" onRetry={onRetry} className="mx-4 w-auto" />}
         {loggedIn && orders && orders.rows.length === 0 && (
           <SmallEmpty icon={<ListIcon />} title="No orders today">
-            Orders placed for {client} show here, from any app or terminal; {brand.product}’s paper runs place none.
+            Orders placed for {client} show here, from any app or terminal; {brand.product}’s live runs place theirs here, its paper runs none.
           </SmallEmpty>
         )}
-        {loggedIn && orders && orders.rows.length > 0 && <OrderRows rows={orders.rows} named={view?.contracts_named ?? false} />}
+        {loggedIn && orders && orders.rows.length > 0 && <OrderRows rows={orders.rows} named={view?.contracts_named ?? false} runs={runs} />}
       </CardContent>
     </Card>
   )
 }
 
 /** Rule C3: the client's net positions at the broker, as the broker reports them, read-only. */
-export function PositionsCard({ account, view }: { account: AccountView; view?: BrokerView }) {
+export function PositionsCard({ account, view, match, runs }: { account: AccountView; view?: BrokerView; match?: BrokerMatchView; runs: RunCard[] }) {
   const loggedIn = account.state.state === 'logged_in'
   const positions = view?.positions ?? null
   const client = account.client_code
@@ -397,7 +523,7 @@ export function PositionsCard({ account, view }: { account: AccountView; view?: 
                     <Signed value={p.mtm} />
                   </TableCell>
                   <TableCell className="pr-4">
-                    <PlacedBy fromApp={p.from_app} />
+                    <PositionPlacedBy row={p} match={match} runs={runs} />
                   </TableCell>
                 </TableRow>
               ))}

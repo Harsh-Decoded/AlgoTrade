@@ -16,19 +16,24 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::Command;
+use super::broker::{BrokerCheck, BrokerView};
 use super::record::{Extras, HeldHedge, HeldLegs, KeptMessage, LastMessage, OpenTrade, RunRecord};
 use super::service::{Entry, Service, Trigger, Why, answer};
 use super::settings::{FieldErrors, PendingSettings, RunForm, RunSettings, check_form, form_instrument};
-use super::store::{self, EventRow, RecordRow, Switch};
+use super::store::{self, EventRow, LiveSwitch, RecordRow, Switch};
 use super::view::{Holding, PositionsCheck, classify};
 use super::words;
-use crate::accounts::AccountState;
+use crate::accounts::{AccountState, AccountView};
 use crate::audit::{self, Actor, AuditEntry};
+use crate::brokers::paper::Line;
+use crate::platform::config::TradingMode;
 use crate::platform::db;
 use crate::problem::Problem;
 
 /// E9: paper money is whole rupees above zero, at most ₹10,000 crore (a sanity limit, far above any account).
 const MAX_PAPER_MONEY: Decimal = Decimal::from_parts(1_215_752_192, 23, 0, false, 0);
+/// Brief ALG-9 A1: what has to be typed to turn live trading on.
+const LIVE_WORD: &str = "LIVE";
 
 impl Service {
     /// Every action but a message and the stop, which the loop handles itself.
@@ -41,12 +46,14 @@ impl Service {
             Command::Pause { run_id, trace_id, reply } => answer(reply, self.pause_run(run_id, trace_id).await),
             Command::Resume { run_id, trace_id, reply } => answer(reply, self.resume_run(run_id, trace_id).await),
             Command::StopRun { run_id, trace_id, reply } => answer(reply, self.stop_run(run_id, trace_id).await),
-            Command::CheckPositions { run_id, reply } => answer(reply, self.check_positions(run_id).await),
-            Command::TakePosition { run_id, trace_id, reply } => {
-                answer(reply, self.take_position(run_id, trace_id).await)
+            Command::CheckPositions { run_id, broker, reply } => {
+                answer(reply, self.check_positions(run_id, broker.as_ref()).await)
             }
-            Command::SquareOffLeftovers { run_id, trace_id, reply } => {
-                answer(reply, self.square_off_leftovers(run_id, trace_id).await);
+            Command::TakePosition { run_id, broker, trace_id, reply } => {
+                answer(reply, self.take_position(run_id, broker.as_ref(), trace_id).await)
+            }
+            Command::SquareOffLeftovers { run_id, broker, trace_id, reply } => {
+                answer(reply, self.square_off_leftovers(run_id, broker.as_ref(), trace_id).await);
             }
             Command::StopNewOrders { hedge_buys_run, rolls_run, trace_id, reply } => {
                 answer(reply, self.stop_new_orders(hedge_buys_run, rolls_run, trace_id).await);
@@ -61,6 +68,8 @@ impl Service {
             Command::NewPeriod { account_id, money, trace_id, reply } => {
                 answer(reply, self.new_period(account_id, &money, trace_id).await);
             }
+            Command::TurnOnLive { typed, trace_id, reply } => answer(reply, self.turn_on_live(&typed, trace_id).await),
+            Command::TurnOffLive { trace_id, reply } => answer(reply, self.turn_off_live(trace_id).await),
             Command::Message { reply, .. } => answer(reply, Vec::new()),
             Command::Stop { reply } => answer(reply, ()),
         }
@@ -110,11 +119,16 @@ impl Service {
             .accounts
             .into_iter()
             .find(|account| Some(account.account_id) == form.account_id);
+        let live = checked.as_ref().is_ok_and(|checked| checked.mode.is_live());
         match &account {
             None => errors.add("account_id", "Choose a client account."),
             Some(account) if account.state == AccountState::Unlinked => {
                 errors
                     .add("account_id", format!("{} is unlinked. Link it again on Client account first.", account.name));
+            }
+            Some(account) if live => {
+                let lots = checked.as_ref().ok().map(|checked| checked.lots);
+                self.check_live_start(account, lots, &mut errors);
             }
             Some(account) if !self.periods.contains_key(&account.account_id) => {
                 errors.add("account_id", format!("Set paper money for {} first, on Paper trading.", account.name));
@@ -160,6 +174,8 @@ impl Service {
             watch: checked.watch,
             hedge: checked.hedge,
             roll_at: checked.roll_at,
+            mode: checked.mode,
+            live_orders: checked.live_orders,
             started_at: now,
             stopped_at: None,
         };
@@ -169,7 +185,7 @@ impl Service {
         let record = RunRecord { run: Run::new(), extras };
         settings.run_number = self.insert_run(&mut settings, &record, trace_id).await?;
         let run_id = settings.run_id;
-        tracing::info!(event = "run.started", run_id = %run_id, run_number = settings.run_number, label = %settings.label, mode = "paper", "Strategy run started");
+        tracing::info!(event = "run.started", run_id = %run_id, run_number = settings.run_number, label = %settings.label, mode = settings.mode.as_str(), "Strategy run started");
         self.runs.push(Entry {
             settings,
             record,
@@ -181,6 +197,7 @@ impl Service {
             notices: std::collections::HashMap::new(),
             late: false,
             pnl_unknown: false,
+            failure_words: None,
         });
         self.changed = true;
         Ok(run_id)
@@ -212,11 +229,12 @@ impl Service {
                 state_after: record.run.state().as_str(),
                 status_after: super::record::status_text(record.run.status()),
                 details: store::settings_json(settings),
+                mode: settings.mode,
                 trace_id,
             };
             store::write_event(&mut tx, &event).await?;
-            let entry =
-                store::run_audit(now, Actor::Operator, "run.started", None, trace_id, store::settings_json(settings));
+            let details = store::settings_json(settings);
+            let entry = store::run_audit(now, Actor::Operator, "run.started", settings.mode, None, trace_id, details);
             audit::record(&mut tx, &entry).await?;
             tx.commit().await?;
             Ok(settings.run_number)
@@ -306,6 +324,17 @@ impl Service {
             ..form.clone()
         };
         let checked = check_form(&form, settings.candle).map_err(|errors| invalid(errors, trace_id))?;
+        if checked.mode.is_live() && !settings.mode.is_live() {
+            // B4: Paper to Live needs B2's checks and starts with 1 lot (B3).
+            let mut errors = FieldErrors::default();
+            match self.account_view(settings.account_id) {
+                Some(account) => self.check_live_start(&account, Some(checked.lots), &mut errors),
+                None => errors.add("account_id", "The run's client account is not known any more."),
+            }
+            if !errors.is_empty() {
+                return Err(invalid(errors, trace_id));
+            }
+        }
         let taken = store::label_taken(&self.deps.pool, checked.label.as_str(), Some(run_id))
             .await
             .map_err(|e| unsaved(&e, trace_id, "Could not check the label"))?;
@@ -346,8 +375,12 @@ impl Service {
         }
         let before = entry.settings.clone();
         let trace_id = Uuid::new_v4();
-        // The run keeps its start: its P&L since start keeps counting (F2); the start setting counts from now.
-        let Some(after) = pending.applied_to(&before, before.started_at) else {
+        let now = self.now();
+        // The run keeps its start: its P&L since start keeps counting (F2); the start setting counts from now. A change
+        // of mode starts its money afresh (brief ALG-9 B5): it starts again now.
+        let mode_changed = pending.mode() != Some(before.mode);
+        let started_at = if mode_changed { now } else { before.started_at };
+        let Some(after) = pending.applied_to(&before, started_at) else {
             tracing::error!(event = "run.modify_unreadable", run_id = %run_id, "Modify's saved settings cannot be read back; the run stays paused");
             self.runs[index].record.extras.pending_settings = None;
             let why = Why::new(None, trace_id).with(json!({ "detail": "the new settings could not be read back" }));
@@ -356,11 +389,12 @@ impl Service {
             self.notify(index, "modify_failed", "Modify failed", text.to_owned());
             return;
         };
-        let now = self.now();
+        let mode = if before.mode.is_live() || after.mode.is_live() { TradingMode::Live } else { TradingMode::Paper };
         let audit_entry = store::run_audit(
             now,
             Actor::Operator,
             "run.modified",
+            mode,
             None,
             trace_id,
             json!({ "before": store::settings_json(&before), "after": store::settings_json(&after) }),
@@ -376,10 +410,17 @@ impl Service {
             tracing::error!(event = "run.modify_not_saved", run_id = %run_id, error = %e, "Could not save Modify's settings; trying again at the next tick");
             return;
         }
+        if mode_changed {
+            tracing::warn!(event = "run.mode_changed", run_id = %run_id, before = before.mode.as_str(), after = after.mode.as_str(), mode = after.mode.as_str(), "The run starts again in its new mode, its money afresh");
+        }
+        let booked_in_all = self.ledger.booked_of_run(run_id);
         let entry = &mut self.runs[index];
         entry.settings = after;
         entry.late = false;
         let extras = &mut entry.record.extras;
+        if mode_changed {
+            extras.booked_before = Some(booked_in_all);
+        }
         extras.pending_settings = None;
         extras.watching_since = Some(now);
         extras.not_placed_at = None;
@@ -468,16 +509,22 @@ impl Service {
     }
 
     /// Check positions (rule F4): what the paper ledger holds for the run, and what can be done with it.
-    async fn check_positions(&mut self, run_id: Uuid) -> Result<PositionsCheck, Problem> {
+    async fn check_positions(&mut self, run_id: Uuid, broker: Option<&BrokerView>) -> Result<PositionsCheck, Problem> {
         let trace_id = Uuid::new_v4();
         let index = self.index_of(run_id).ok_or_else(|| not_found(run_id, trace_id))?;
+        // Brief ALG-9 E5: a live run is checked against the broker's positions, read just before.
+        let broker_side = self.broker_side(index, broker, trace_id)?;
         let entry = &self.runs[index];
         let (lines, _) = self.positions_of(entry);
         let ledger_lines = self.ledger.open_lines_of(run_id);
-        let holding = classify(&ledger_lines);
+        let checked: Vec<&Line> = match &broker_side {
+            Some((_, broker_lines)) => broker_lines.iter().filter(|line| line.units != 0).collect(),
+            None => ledger_lines,
+        };
+        let holding = classify(&checked);
         let is_stopped = matches!(entry.record.run.status(), RunStatus::Stopped(_));
         let needs_attention = entry.record.run.attention().is_some();
-        let take = if needs_attention { Some(self.take_plan(index).await) } else { None };
+        let take = if needs_attention { Some(self.take_plan(index, &checked).await) } else { None };
         let (take_words, cannot_take) = match (&take, needs_attention) {
             (_, false) => (None, Some("The run does not need attention: its record matches.".to_owned())),
             (Some(Ok(plan)), true) if is_stopped && plan.legs != Legs::None => {
@@ -491,7 +538,7 @@ impl Service {
         Ok(PositionsCheck {
             run_id,
             label: settings.label.clone(),
-            mode: "paper",
+            mode: settings.mode.as_str(),
             strategy_name: settings.strategy_name.clone(),
             instrument: settings.instrument.name.clone(),
             account_name: settings.account_name.clone(),
@@ -506,14 +553,42 @@ impl Service {
             can_take: take_words.is_some(),
             take_words,
             cannot_take,
-            can_square_off: needs_attention && !ledger_lines.is_empty(),
+            can_square_off: needs_attention && !checked.is_empty(),
             is_stopped,
+            broker: broker_side.map(|(check, _)| check),
         })
     }
 
+    /// A live run's broker side for Check positions (E5): `None` for a paper run; refused when the broker's positions
+    /// were not read (the run's mode changed in between).
+    fn broker_side(
+        &self,
+        index: usize,
+        broker: Option<&BrokerView>,
+        trace_id: Uuid,
+    ) -> Result<Option<(BrokerCheck, Vec<Line>)>, Problem> {
+        if !self.runs[index].settings.mode.is_live() {
+            return Ok(None);
+        }
+        let view = broker.ok_or_else(|| {
+            conflict(
+                "runs.broker_not_read",
+                "The broker’s positions were not read for this live run: try again.",
+                trace_id,
+            )
+        })?;
+        Ok(Some(self.broker_check(index, view)))
+    }
+
     /// Check positions, "Take it as the run's position" (rule F4): a whole position or nothing becomes the record; the
-    /// run is then paused (a stopped run stays stopped) and its timers work again.
-    async fn take_position(&mut self, run_id: Uuid, trace_id: Uuid) -> Result<(), Problem> {
+    /// run is then paused (a stopped run stays stopped) and its timers work again. A live run takes the broker's
+    /// position for it (brief ALG-9 E5): its fills are first brought to the broker's.
+    async fn take_position(
+        &mut self,
+        run_id: Uuid,
+        broker: Option<&BrokerView>,
+        trace_id: Uuid,
+    ) -> Result<(), Problem> {
         let index = self.index_of(run_id).ok_or_else(|| not_found(run_id, trace_id))?;
         if self.runs[index].record.run.attention().is_none() {
             return Err(conflict(
@@ -522,10 +597,21 @@ impl Service {
                 trace_id,
             ));
         }
-        let plan = self.take_plan(index).await.map_err(|why| conflict("runs.cannot_take", why, trace_id))?;
+        let broker_side = self.broker_side(index, broker, trace_id)?;
+        let checked: Vec<&Line> = match &broker_side {
+            Some((_, broker_lines)) => broker_lines.iter().filter(|line| line.units != 0).collect(),
+            None => self.ledger.open_lines_of(run_id),
+        };
+        let plan = self.take_plan(index, &checked).await.map_err(|why| conflict("runs.cannot_take", why, trace_id))?;
         let t = self.runs[index].record.run.take_position(plan.legs, plan.hedge);
         if matches!(t.event, RunEvent::NothingToDo(_)) {
             return Err(conflict("runs.cannot_take", "A stopped run can only square off what it holds.", trace_id));
+        }
+        let why = self.owner_decision(index, "take_position", ("take_position", "positions_checked"), trace_id).await;
+        if let Some((_, broker_lines)) = &broker_side {
+            self.adjust_to_broker(index, broker_lines, why.decision_id.unwrap_or_default(), trace_id)
+                .await
+                .map_err(|why| conflict("runs.cannot_take", why, trace_id))?;
         }
         let now = self.now();
         let extras = &mut self.runs[index].record.extras;
@@ -537,22 +623,27 @@ impl Service {
             entered_at: now,
             entry_spot: None,
         });
-        let why = self.owner_decision(index, "take_position", ("take_position", "positions_checked"), trace_id).await;
         // The trade not yet ended ends here, and a whole position becomes a new trade (brief ALG-8b E1).
         self.trades.entry(run_id).or_default().take_position(now, why.decision_id.unwrap_or_default());
         let audit_entry = self.owner_audit(
             index,
             "run.positions_checked",
             trace_id,
-            json!({ "taken": plan.words, "action": "take_position" }),
+            json!({ "taken": plan.words, "action": "take_position", "broker": broker_side.as_ref().map(|(check, _)| check) }),
         );
         self.apply_audited(index, t, why.with(json!({ "taken": plan.words })), Some(audit_entry)).await;
         Ok(())
     }
 
     /// Check positions, "Square off what it holds" (rule F4): every open line of the run is closed; the run is then
-    /// paused holding nothing (a stopped run stays stopped).
-    async fn square_off_leftovers(&mut self, run_id: Uuid, trace_id: Uuid) -> Result<(), Problem> {
+    /// paused holding nothing (a stopped run stays stopped). A live run squares off what the broker still holds for it
+    /// (brief ALG-9 E5): its fills are first brought to the broker's, then its live orders close them.
+    async fn square_off_leftovers(
+        &mut self,
+        run_id: Uuid,
+        broker: Option<&BrokerView>,
+        trace_id: Uuid,
+    ) -> Result<(), Problem> {
         let index = self.index_of(run_id).ok_or_else(|| not_found(run_id, trace_id))?;
         if self.runs[index].record.run.attention().is_none() {
             return Err(conflict(
@@ -561,19 +652,29 @@ impl Service {
                 trace_id,
             ));
         }
-        if self.ledger.open_lines_of(run_id).is_empty() {
+        let broker_side = self.broker_side(index, broker, trace_id)?;
+        let has_lines = match &broker_side {
+            Some((_, broker_lines)) => broker_lines.iter().any(|line| line.units != 0),
+            None => !self.ledger.open_lines_of(run_id).is_empty(),
+        };
+        if !has_lines {
             // Nothing to square off: the run takes nothing as its record.
-            return self.take_position(run_id, trace_id).await;
+            return self.take_position(run_id, broker, trace_id).await;
+        }
+        let why =
+            self.owner_decision(index, "square_off_leftovers", ("square_off", "positions_checked"), trace_id).await;
+        if let Some((_, broker_lines)) = &broker_side {
+            self.adjust_to_broker(index, broker_lines, why.decision_id.unwrap_or_default(), trace_id)
+                .await
+                .map_err(|why| conflict("runs.cannot_square_off", why, trace_id))?;
         }
         let holds = self.holds_json(index);
         let t = self.runs[index].record.run.square_off_leftovers();
-        let why =
-            self.owner_decision(index, "square_off_leftovers", ("square_off", "positions_checked"), trace_id).await;
         let audit_entry = self.owner_audit(
             index,
             "run.positions_checked",
             trace_id,
-            json!({ "action": "square_off", "ledger_holds": holds }),
+            json!({ "action": "square_off", "ledger_holds": holds, "broker": broker_side.as_ref().map(|(check, _)| check) }),
         );
         self.apply_audited(index, t, why, Some(audit_entry)).await;
         Ok(())
@@ -590,6 +691,7 @@ impl Service {
             now,
             Actor::Operator,
             "new_orders.stopped",
+            self.mode_of_runs(),
             None,
             trace_id,
             json!({ "hedge_buys_run": hedge_buys_run, "rolls_run": rolls_run, "runs": self.runs_not_stopped_json() }),
@@ -669,6 +771,7 @@ impl Service {
             now,
             Actor::Operator,
             "new_orders.allowed",
+            self.mode_of_runs(),
             None,
             trace_id,
             json!({ "stopped_since": self.switch.since }),
@@ -694,8 +797,16 @@ impl Service {
         }
         let now = self.now();
         let runs = self.runs_not_stopped_json();
-        let audit_entry =
-            store::run_audit(now, Actor::Operator, "everything.squared_off", None, trace_id, json!({ "runs": runs }));
+        let mode = self.mode_of_runs();
+        let audit_entry = store::run_audit(
+            now,
+            Actor::Operator,
+            "everything.squared_off",
+            mode,
+            None,
+            trace_id,
+            json!({ "runs": runs }),
+        );
         let written = match self.deps.pool.acquire().await {
             Ok(mut conn) => audit::record(&mut conn, &audit_entry).await,
             Err(e) => Err(e),
@@ -778,7 +889,7 @@ impl Service {
                 "money": money,
                 "previous_period": previous.map(|(number, money)| json!({ "period": number, "money": money })),
             });
-            let entry = store::run_audit(now, Actor::Operator, event, None, trace_id, details);
+            let entry = store::run_audit(now, Actor::Operator, event, TradingMode::Paper, None, trace_id, details);
             audit::record(&mut tx, &entry).await?;
             tx.commit().await?;
             Ok(period)
@@ -806,6 +917,167 @@ impl Service {
         let mut tx = self.deps.pool.begin().await?;
         store::write_switch(&mut tx, switch, entry).await?;
         tx.commit().await
+    }
+
+    /// Turn on live trading (brief ALG-9 A1, A2, A5): only once LIVE is typed, and only if it can be saved with its
+    /// audit entry, which keeps each client account's checks as they stood. No run changes: each stays in its mode.
+    async fn turn_on_live(&mut self, typed: &str, trace_id: Uuid) -> Result<(), Problem> {
+        if typed != LIVE_WORD {
+            let mut errors = FieldErrors::default();
+            errors.add("typed", "Type LIVE, in capitals, to turn live trading on.");
+            return Err(invalid(errors, trace_id));
+        }
+        if self.live_switch.on {
+            return Ok(());
+        }
+        let now = self.now();
+        let switch = LiveSwitch { on: true, since: Some(now) };
+        let details = json!({ "accounts": self.live_checks_json() });
+        let entry = store::run_audit(
+            now,
+            Actor::Operator,
+            "live_trading.turned_on",
+            TradingMode::Live,
+            None,
+            trace_id,
+            details,
+        );
+        self.write_live_switch(switch, &entry)
+            .await
+            .map_err(|e| unsaved(&e, trace_id, "Could not turn live trading on; it stays off"))?;
+        tracing::warn!(event = "live_trading.turned_on", mode = "live", trace_id = %trace_id.simple(), "Live trading turned on: runs made Live send real orders to the broker");
+        self.live_switch = switch;
+        self.changed = true;
+        Ok(())
+    }
+
+    /// Turn off live trading (A3, PICK 94): only while no run is Live, nor being switched to Live by Modify, so a live
+    /// run never exists with the switch off. The refusal lists the live runs.
+    async fn turn_off_live(&mut self, trace_id: Uuid) -> Result<(), Problem> {
+        if !self.live_switch.on {
+            return Ok(());
+        }
+        // The screen lists them with what each holds; the refusal names them.
+        let live: Vec<&str> = self
+            .runs
+            .iter()
+            .filter(|entry| {
+                let pending = entry.extras().pending_settings.as_ref();
+                let pending_live = pending.is_some_and(|pending| pending.mode() == Some(TradingMode::Live));
+                let stopped = matches!(entry.record.run.status(), RunStatus::Stopped(_));
+                !stopped && (entry.settings.mode.is_live() || pending_live)
+            })
+            .map(|entry| entry.settings.label.as_str())
+            .collect();
+        if !live.is_empty() {
+            return Err(Problem::new(
+                409,
+                "runs.live_runs_remain",
+                format!(
+                    "Live trading stays on while a run is Live: stop {}, or Modify it to Paper, first.",
+                    live.join(", ")
+                ),
+                trace_id,
+            ));
+        }
+        let now = self.now();
+        let switch = LiveSwitch { on: false, since: Some(now) };
+        let entry = store::run_audit(
+            now,
+            Actor::Operator,
+            "live_trading.turned_off",
+            TradingMode::Live,
+            None,
+            trace_id,
+            json!({ "on_since": self.live_switch.since }),
+        );
+        // Off is the safe side: it acts at once, even if it cannot be saved; the answer then says it will not last.
+        self.live_switch = switch;
+        self.changed = true;
+        let saved = self.write_live_switch(switch, &entry).await;
+        tracing::warn!(event = "live_trading.turned_off", mode = "live", saved = saved.is_ok(), trace_id = %trace_id.simple(), "Live trading turned off");
+        saved.map_err(|e| {
+            Problem::new(
+                503,
+                "runs.live_switch_not_saved",
+                format!(
+                    "Live trading is off now, but this could not be saved ({}): it will be on again after a restart.",
+                    db::describe(&e)
+                ),
+                trace_id,
+            )
+        })
+    }
+
+    async fn write_live_switch(&self, switch: LiveSwitch, entry: &AuditEntry) -> Result<(), sqlx::Error> {
+        let mut tx = self.deps.pool.begin().await?;
+        store::write_live_switch(&mut tx, switch, entry).await?;
+        tx.commit().await
+    }
+
+    /// A2: each client account's checks for a run to go live, as they stand (for the audit entry).
+    fn live_checks_json(&self) -> Value {
+        let moment = self.moment();
+        let market = self.market_ready_for_live(&moment);
+        let sessions = self.deps.accounts.watch().borrow().sessions.clone();
+        let accounts: Vec<Value> = self
+            .deps
+            .accounts
+            .status()
+            .accounts
+            .iter()
+            .filter(|account| account.state != AccountState::Unlinked)
+            .map(|account| {
+                json!({
+                    "account_id": account.account_id,
+                    "account": account.name,
+                    "logged_in_today": sessions.contains_key(&account.account_id),
+                    "market_data_with_todays_list": market,
+                    "algo": account.algo.describe(),
+                })
+            })
+            .collect();
+        Value::Array(accounts)
+    }
+
+    /// B2 (PICK 95): Market Data connected with today's list (on a day without trading, the last one).
+    fn market_ready_for_live(&self, moment: &domain::market_time::MarketMoment) -> bool {
+        self.market.connected
+            && self.market.list.as_ref().is_some_and(|list| list.trading_day == moment.date || !moment.is_trading_day)
+    }
+
+    /// B1 to B3 (PICK 95): what a run needs to start live, or to be switched to Live in Modify: the switch on, 1 lot,
+    /// its client account logged in today with its algo ID set or marked not needed, and Market Data connected with
+    /// today's list. Each missing one is answered next to its field; a live run never starts and waits.
+    fn check_live_start(&self, account: &AccountView, lots: Option<u32>, errors: &mut FieldErrors) {
+        if !self.live_switch.on {
+            errors.add("mode", words::LIVE_SWITCH_OFF);
+        }
+        if !self.market_ready_for_live(&self.moment()) {
+            errors.add("mode", words::LIVE_NEEDS_MARKET_DATA);
+        }
+        if lots.is_some_and(|lots| lots != 1) {
+            errors.add("lots", words::LIVE_STARTS_WITH_ONE_LOT);
+        }
+        if !self.deps.accounts.watch().borrow().sessions.contains_key(&account.account_id) {
+            errors.add("account_id", words::live_needs_login(&account.name));
+        }
+        if !account.algo.is_ready() {
+            errors.add("account_id", words::live_needs_algo(&account.name));
+        }
+    }
+
+    fn account_view(&self, account_id: Uuid) -> Option<AccountView> {
+        self.deps.accounts.status().accounts.into_iter().find(|account| account.account_id == account_id)
+    }
+
+    /// The mode an action on every run concerns (H1): Live as soon as one run that is not stopped is live.
+    fn mode_of_runs(&self) -> TradingMode {
+        let any_live = self
+            .runs
+            .iter()
+            .any(|entry| entry.settings.mode.is_live() && !matches!(entry.record.run.status(), RunStatus::Stopped(_)));
+        if any_live { TradingMode::Live } else { TradingMode::Paper }
     }
 
     /// An owner's action as a decision of the run (addendum D.2): its own number, so its orders can be traced. Without
@@ -838,10 +1110,10 @@ impl Service {
             map.insert("label".to_owned(), json!(entry.settings.label));
             map.insert("instrument".to_owned(), json!(entry.settings.instrument.to_string()));
             map.insert("account".to_owned(), json!(entry.settings.account_name));
-            map.insert("mode".to_owned(), json!("paper"));
+            map.insert("mode".to_owned(), json!(entry.settings.mode.as_str()));
             map.insert("state".to_owned(), json!(entry.record.run.state().as_str()));
         }
-        store::run_audit(self.now(), Actor::Operator, event, None, trace_id, details)
+        store::run_audit(self.now(), Actor::Operator, event, entry.settings.mode, None, trace_id, details)
     }
 
     /// What the run's ledger lines hold, for an audit entry.
@@ -862,18 +1134,17 @@ impl Service {
             .iter()
             .enumerate()
             .filter(|(_, entry)| !matches!(entry.record.run.status(), RunStatus::Stopped(_)))
-            .map(|(index, entry)| json!({ "label": entry.settings.label, "state": entry.record.run.state().as_str(), "holds": self.holds_json(index) }))
+            .map(|(index, entry)| json!({ "label": entry.settings.label, "mode": entry.settings.mode.as_str(), "state": entry.record.run.state().as_str(), "holds": self.holds_json(index) }))
             .collect();
         Value::Array(runs)
     }
 
     /// What taking the ledger's lines as the record gives (rule F4): the rules' legs and hedge, the contracts and the
     /// margin kept beside them. `Err` says why it cannot be taken.
-    async fn take_plan(&self, index: usize) -> Result<TakePlan, String> {
+    async fn take_plan(&self, index: usize, lines: &[&Line]) -> Result<TakePlan, String> {
         let entry = &self.runs[index];
         let run_id = entry.run_id();
-        let lines = self.ledger.open_lines_of(run_id);
-        let (direction, call, put, hedge) = match classify(&lines) {
+        let (direction, call, put, hedge) = match classify(lines) {
             Holding::Nothing => return Ok(TakePlan::nothing()),
             Holding::Other => {
                 return Err("Only a whole position can be taken: both legs with the same strike, expiry and quantity, with or without its hedge.".to_owned());

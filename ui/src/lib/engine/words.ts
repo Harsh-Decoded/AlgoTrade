@@ -44,6 +44,7 @@ const NO_ACTION_WHY: Record<string, string> = {
   waiting_for_instrument_list: 'waits for today’s instrument list',
   waiting_for_broker_login: 'waits for the broker login',
   waiting_for_paper_money: 'waits for paper money',
+  waiting_for_broker_match: 'waits for the match with the broker',
 }
 
 /** Why a request was ignored or rejected, as a short phrase. */

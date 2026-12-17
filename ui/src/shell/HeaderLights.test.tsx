@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { AlertAddressStatus, Health, MarketDataStatus } from '@/lib/engine/types'
 import { accountView, addressStatus, databaseLost, healthy, notSetStatus } from '@/test/rows'
-import { AccountPickerView, HeaderLights, TickerStrip } from './TopBar'
+import { AccountPickerView, HeaderLights, LiveSwitchButton, TickerStrip } from './TopBar'
 
 function lights(health: Health | null, data: MarketDataStatus['light'] | null = null, alertAddress: AlertAddressStatus | null = null) {
   const html = renderToStaticMarkup(<HeaderLights health={health} lastAlertAt={null} data={data} alertAddress={alertAddress} />)
@@ -68,5 +68,19 @@ describe('the header’s account picker (rule A2)', () => {
     const html = renderToStaticMarkup(<AccountPickerView accounts={[a]} picked={a} today="2026-12-15" onPick={() => undefined} />)
     expect(html).toContain('aria-label="Client account: CLIENT-04"')
     expect(html).not.toMatch(/<button[^>]*disabled=""/)
+  })
+})
+
+describe('the Live switch (brief ALG-9 A1)', () => {
+  it('says PAPER, dashed, while live trading is off, and LIVE in the live colour when on; pressed state and words for a screen reader', () => {
+    const off = renderToStaticMarkup(<LiveSwitchButton on={false} onPress={() => undefined} />)
+    expect(off).toContain('aria-pressed="false"')
+    expect(off).toContain('aria-label="PAPER: Paper only: no order goes to the broker. Press to turn on live trading"')
+    expect(off).toContain('border-dashed')
+    const on = renderToStaticMarkup(<LiveSwitchButton on onPress={() => undefined} />)
+    expect(on).toContain('aria-pressed="true"')
+    expect(on).toContain('aria-label="LIVE: Live trading is on: runs you made Live send real orders to the broker. Press to turn it off"')
+    expect(on).toContain('bg-info')
+    expect(renderToStaticMarkup(<LiveSwitchButton on={false} disabled onPress={() => undefined} />)).toContain('disabled=""')
   })
 })
