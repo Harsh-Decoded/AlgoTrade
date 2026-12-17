@@ -1,0 +1,650 @@
+FEATURE BRIEF (Standard 2.7) WITH ITS VERDICT RECORD (Standard 2.4)
+FEATURE: Live trading: real orders at the broker for the runs you switch to Live, behind the
+header's Live switch, with the match against the broker's positions | ALG-9
+STATUS: APPROVED by the owner on 2026-12-17 at 07:41 UTC ("Approve all (9a)"): this brief (v3), its
+four previews (docs/design/screens/live-trading/), PICK 93 to 117 and decisions 0037 and 0038. v2
+added the owner's Q-22 answer (B9, C2, C4, C6, C7, PICK 100 and 115 to 117, decision 0038); v3 the
+Q-23 answer (E3). Started on the owner's word of 2026-12-17 05:27 UTC ("Complete this with Live
+Feature"), in its own thread. Rules come from the plan; the two points it leaves open were asked on
+screen one at a time (the owner's rule of 14 Dec): Q-22 how live orders are placed (answered 07:04
+UTC) and Q-23 what "is corrected" means for a position mismatch (answered 07:36 UTC). Written to the
+owner's rule of 16 Dec: "Do not over engineer". Two parts: 9a, this brief in full (live orders, the
+Live switch, a run's mode, the match with the broker), and 9b (the records screens with live rows),
+outlined under LATER PART; its previews come back for approval before it is built. Nothing is
+committed before the owner says so. The text below still speaks to the owner as "you".
+SOURCE: "Algo Trading App Final Plan - V2 (Build preview).pdf": p.6 (paper runs the same steps),
+p.9 (order tags; restart), p.15-16 (order sequence), p.19-21 (safety rules 1 to 15), p.22 (XTS
+Interactive: "position-match result"), p.23 (Mode: "Paper (virtual money) or Live (real orders)"),
+p.24 (a clear PAPER or LIVE label), p.27 (go live with 1 lot per strategy); decisions 0016 (paper
+first; live only behind a global switch plus a confirmed per-run choice, shown everywhere and
+audited), 0020 (LIVE in the info colour, used for nothing else), 0028 (client account and its daily
+session), 0031 (paper orders, Q-16, Q-17), 0033; your screen flow answers of 14 Dec (D1.2, D1.3,
+B2.5, answers 1 and 2); addendum B.1, B.2, C.9 to C.14, D.1 to D.7, F.1, F.4, G.3, H; the XTS
+Interactive document (Place Order, Cancel Order, Order Book, Trade Book, Positions, Balance, the
+order throttle); the rules list docs/rules/trading-rules.txt (cited "rules A7"); the ALG-8 brief
+(cited "ALG-8 C8").
+
+------------------------------------------------------------------------------------------------
+VERDICT RECORD
+------------------------------------------------------------------------------------------------
+VERDICT: ASK
+RISK LEVEL: R3 (orders and real money, paper/live switching, broker reconciliation, restart
+  recovery, the client account's session; addendum B.1)
+REQUEST: "Complete this with Live Feature" (2026-12-17)
+WHAT CHANGES: a live order route beside the paper one (Place Order, Cancel Order, the order book and
+  the trade book on the run's client account session); the Live switch (header, two dialogs, kept
+  across restarts, audited); a run's mode and its live order settings (New strategy run, Modify,
+  every run and confirmation); the margin check against the broker's figures; the start-up and
+  minute match with the broker's positions; the client account's algo ID (Q-1); Interactive API's
+  position match; the Event log's chain with the broker's order and trade numbers; migration 0010;
+  the pretend XTS's order routes with faults; decisions 0037 and 0038; docs and the project memory.
+WHY THIS VERDICT: R3 areas; a new feature (standard 2.7) and changed screens (17.0); it departs from
+  the plan's "paper trading through at least two expiries" before live (your flow answer 2 of 14
+  Dec), which decision 0037 records.
+OPTIONS:
+  A (recommended): this brief, 9a then 9b. Reversible: the switch is off until you turn it on,
+    every run stays PAPER until you switch it, and with the switch off the app is the paper-only app
+    of today.
+  B: live orders without the match against the broker's positions: smaller, but it drops the plan's
+    safety rules 6 and 15.
+  C (do nothing / defer): paper only until the two expiries of paper the plan asks for.
+QUESTION: Approve this brief with its four previews and PICK 93 to 117? Q-22 and Q-23 are answered
+  (B9, C4, C6; E3).
+IF APPROVED, VERIFICATION PLAN: the TEST PLAN below (no test, script or development build can reach
+  a real broker, rule C12); then your first live day with 1 lot on your PC.
+
+------------------------------------------------------------------------------------------------
+WHY
+------------------------------------------------------------------------------------------------
+Every run trades on paper today: its orders fill in the paper ledger and nothing reaches the broker
+(ALG-8 H1). The plan's purpose is real trading: "Mode: Paper (virtual money) or Live (real orders)"
+(p.23). This feature lets a run send its orders to the broker on its client account, with the same
+rules, timers and safety checks as on paper (p.6: paper runs "all the same steps"), behind the Live
+switch that decision 0016 and your flow answers put in the header. It also brings the two safety
+rules that paper could not keep: the minute match with the broker's actual positions (rule 6) and
+the restart check against them (rule 15).
+
+------------------------------------------------------------------------------------------------
+WHO USES IT
+------------------------------------------------------------------------------------------------
+You, the owner and operator: you turn live trading on and off, choose Live for a run, watch it and
+stop it. Every live order spends a client's real money. Going live stays your action: the app never
+turns the switch on or makes a run live by itself (addendum B.2, rule A5).
+
+------------------------------------------------------------------------------------------------
+USER FLOW
+------------------------------------------------------------------------------------------------
+  1. [You] Before the first live run: log the client account in today, as for paper, and on Client
+     accounts type its algo ID and category, or tick that your broker needs none (Q-1, rule D1).
+  2. [You] Press PAPER in the header, left of the bell. "Turn on live trading" shows, for each client
+     account, the checks a run needs before it can go live (broker login today, Market Data with
+     today's list, the algo ID, the alert address) and what is missing. You type LIVE and press Turn
+     on live trading. The header now shows LIVE in purple. Nothing else changes: every run stays
+     PAPER until you switch it (flow D1.2). An audit entry records it.
+  3. [You] New strategy run: choose Mode Live (offered only while the switch is on). The quantity is 1
+     lot (p.27, flow D1.3). Under Live orders: Limit (the default) or Market, a limit's room from the
+     best price, how long an order may stay unfilled before it is cancelled and sent again, and how
+     many of those tries go at the new best price before a market order (B9, C6). The panel says the
+     run sends real orders to the broker for CLIENT-04 and works out the margin from the broker's
+     figures. Start LIVE run asks first: the confirmation shows LIVE, the client account, the
+     instrument, 1 lot (65 units), max loss, the live orders, hedge and roll.
+     Or switch a running paper run: Modify, Mode Live, Save: it squares off its paper position in the
+     paper ledger, then starts again live with 1 lot (flow D1.3).
+  4. [App] At the run's next side change it does what a paper run does, with real orders: the margin
+     from the broker, the Buy leg first, children under the freeze quantity, each order at the broker
+     with its order number. The run shows "Entering Long (waiting for fills)", as on paper, until
+     both legs are filled at the broker, then Long.
+  5. [App] Every minute in market hours it matches each client account's live runs with the broker's
+     positions and shows the result on the run and on Interactive API. On a difference the runs in
+     that contract act on nothing, need attention and alert; you correct it in Check positions (Q-23).
+  6. [You] To trade the full quantity later: Modify the live run's lots (Modify squares off first,
+     then starts again with the new quantity, your answer 8 of 14 Dec).
+  7. [You] To stop: Stop & square off on the run (LIVE in the confirmation), or Stop new orders and
+     Square off everything in the header for every run.
+  8. [You] To turn live trading off: press LIVE in the header. Allowed once no run is Live (stop them,
+     or Modify them to Paper); the header shows PAPER again.
+
+------------------------------------------------------------------------------------------------
+SCREENS (four previews in three chat widgets, the first two together, each with its states)
+------------------------------------------------------------------------------------------------
+  1. Header and the Live switch (every screen; shown over the Dashboard): PAPER or LIVE in the
+     switch's place left of the bell; "Turn on live trading" with the checks per client account and
+     the LIVE box; "Turn off live trading", allowed or refused with the live runs listed; the
+     Dashboard's runs card with a LIVE run and today's P&L on two lines, Paper and Live.
+  2. New strategy run: Mode Paper or Live; Live while the switch is off (not offered, and why); Live
+     with 1 lot and the Live orders fields (Limit, and Market with what it leaves out); the panel's
+     live lines (the orders, the broker's margin, the account's checks); an account that is missing
+     its algo ID; the Start LIVE run confirmation; Modify to Live with the Live orders fields.
+  3. Running strategies: a live run Long (LIVE badge, its live orders in the Signal card, each order
+     with the broker's order number, limit and fill in the event log, the broker's units beside each
+     leg, the Broker match line "Matches the broker · 11:24:00"); entering, with the CE filled and
+     the PE sale still open at the broker; the PE retried at the new best price and then sent as a
+     market order (C6); paused after a broker rejection with the broker's words; a difference with
+     the broker and Check positions against it; Stop & square off with LIVE.
+  4. Client accounts and Interactive API: the accounts' algo ID column and the Edit dialog's Live
+     trading section (algo ID, Q-1); Interactive API's Position match card (plan p.22), matching and
+     differing, and the order book's and positions' rows naming the live run that placed them, or
+     "Not from AlgoTrade".
+  Small changes without their own preview: Settings' trading mode line says whether live trading is
+  on and points to the switch; the Event log's chain shows each live order with the broker's order
+  number, its statuses and trade numbers; Stop new orders and Square off everything list live runs
+  with LIVE. All screens follow the approved shell and theme (decisions 0020, 0023).
+
+------------------------------------------------------------------------------------------------
+BUSINESS RULES
+------------------------------------------------------------------------------------------------
+[plan] straight from the plan (page given). [decided n] an earlier decision. [rules X] a rule in
+docs/rules/trading-rules.txt. [flow] your screen flow answers of 14 Dec. [XTS] the XTS Interactive
+document. [Q-n] answered on screen. [reading] how this brief reads a plan sentence that leaves room.
+[PICK n] a small call the plan does not make, numbered after ALG-10's 92; the list at the end shows
+them all, and approving this brief approves them.
+
+A. The Live switch
+  A1 [decided 0016; flow D1.2, answer 1] One Live switch for the whole app, in the header left of the
+     bell on every screen, in the place of today's PAPER badge: it reads PAPER while off and LIVE
+     while on. Pressing PAPER opens "Turn on live trading"; the button works once LIVE is typed (in
+     capitals, nothing else). The switch stays as set across restarts; a new installation starts
+     with it off. Audit entry both ways (who, when, the checks as they stood).
+  A2 [flow D1.2; PICK 93] The dialog shows, for each client account, the checks a run needs to go
+     live: logged in today, Market Data connected with today's list, the algo ID set or marked not
+     needed (D1), and the alert address taking TradingView's messages. The switch turns on whatever
+     they show, because by itself it sends no order: a run can start live only once its own
+     account's checks pass (B2).
+  A3 [PICK 94] The switch turns off only while no run is Live. Otherwise the dialog lists the live
+     runs (label, account, what each holds) and says to stop them, or Modify them to Paper, first.
+     So a live run never exists with the switch off.
+  A4 [addendum F.1; decided 0020] LIVE always in the info colour (purple), which nothing else in the
+     app uses, with the word; PAPER as today. The header shows the switch; each run, row and
+     confirmation shows that run's own mode.
+  A5 [addendum B.2; decided 0016] Nothing turns the switch on or makes a run live but you, on these
+     screens: no setting, file, command line or start-up does it.
+
+B. A run's mode
+  B1 [plan p.23; flow D1.2] New strategy run's Mode: Paper (the default) or Live. Live is offered only
+     while the switch is on; while it is off the form says "Turn on live trading in the header
+     first".
+  B2 [flow D1.2, B2.5; ALG-8 A11; PICK 95] A run can start live only when its client account is
+     logged in today and has its algo ID set or marked not needed, and Market Data is connected with
+     today's list; the panel names what is missing. Once started, a live run that loses its login or
+     Market Data waits, as a paper run does: no orders, not even the 09:16 hedge sale, and an alert.
+  B3 [flow D1.3; plan p.27] A run starts live with 1 lot: when Live is chosen on New strategy run or in
+     Modify, the quantity is 1 lot and cannot be changed in that step ("Live starts with 1 lot
+     (plan p.27); raise it with Modify once it runs"). A live run's later Modify can
+     change its lots like any setting.
+  B4 [flow D1.3, answer 8; ALG-8 F2] Modify changes the mode either way. Saving asks first, then
+     squares off what the run holds in its current mode (in the paper ledger, or at the broker), and
+     starts it again in the new mode; Paper to Live needs B2's checks.
+  B5 [PICK 96] A change of mode starts the run's money afresh: P&L since start, max loss used and
+     today's P&L count from the change, so paper and real money never add up. The paper part stays
+     in the run's records and event log, marked PAPER.
+  B6 [addendum C.11; ALG-8 H1; decided 0016] A live run follows the same rules as a paper run: match
+     the side, held only when filled, strike, expiry, hedge, roll, missing-signal watch, max loss,
+     Stop new orders. Only where its orders go differs: to the broker on its client account's
+     session instead of the paper ledger. The rules (crates/domain) know no paper or live.
+  B7 [PICK 97] Paper and live runs run side by side, also on the same account and instrument. A paper
+     run never sends an order to the broker; the match with the broker counts live runs only.
+  B8 [PICK 114] Start a copy of a live run opens New strategy run with Mode Live and 1 lot while the
+     switch is on, otherwise with Mode Paper.
+  B9 [Q-22; addendum C.12; PICK 115, 116] A live run's orders, under Live orders on New strategy run
+     and in Modify (shown for Live only): Order type Limit (the default) or Market; Limit room 1%
+     (0 to 5%, in steps of 0.1%; 0% sends the best price itself); Retry after 10 s (5 to 60 s; the
+     plan's fill check is every 10 to 15 s, rule 4); Retries at the best price 1 (0 to 5; Limit
+     only), after which one market order goes for what is still missing (C6). Every order the run
+     sends follows them: entries, exits, reverses, the roll, the hedge and a lone leg's square-off.
+     They show on the run, in its confirmations and in its event log; a change is audited like any
+     setting (and Modify squares off first, B4). Paper orders keep filling as today, at the best bid
+     or ask (decision 0031), so a paper run has none; Modify to Live shows them with the defaults.
+
+C. Live orders at the broker
+  C1 [plan p.15, p.19-20 rules 2, 5, 7; ALG-8 C1] The order sequence is the paper one: a new position
+     buys first and its whole Buy leg is filled before the Sell leg is sent; squaring off buys back
+     first; a leg above the freeze quantity goes out as numbered whole-lot children below it.
+  C2 [XTS Place Order; reading p.17; PICK 98] Each child order is a Place Order on the run's client
+     account session: the contract's segment (NSEFO or BSEFO) and instrument id; product NRML (the
+     plan carries the position and the hedge overnight, p.17); the order type, Limit with the price
+     of C4 or Market with none (B9, C6); Buy or Sell; validity DAY; disclosed quantity 0; the
+     quantity in lots ("Quantity to transact. In terms of Lots", XTS; UNVERIFIED, see WHAT I NEED b);
+     the order's tag (C11); the client code for a dealer key (as the balance call does); and the algo
+     ID and category when set (D1).
+  C3 [plan p.19 rule 1, decision 5; ALG-8 C6; ALG-6 C2; PICK 99] Margin check before an entry, a
+     reverse, a roll and a hedge buy, as on paper, with the broker's figures: the margin calculator's
+     margin required for what the step opens, against the broker's net margin available (the
+     balance call) plus, for a reverse or a roll, the margin the old legs free (their calculator
+     figure when opened). Both calls together within 3 seconds. Short: no order, the run pauses
+     (Margin short) and the alert says how much is missing. No answer in time, a refusal, or an
+     answer the app does not understand: no order, the run pauses ("Margin could not be checked"),
+     alert. Closing orders need no check.
+  C4 [Q-22; PICK 100] A limit's price: the best ask (a buy) or best bid (a sell) of a quote that
+     changed in the last 60 seconds, made worse by the run's limit room so it still fills when the
+     price moves a little (182.45 becomes 184.30 at 1%), rounded to the tick: up for a buy, down for
+     a sell; at least one tick unless the room is 0%, which sends the best price itself. With no fresh
+     price on its side a limit waits for one, as a paper order does (ALG-8 C7); none by its check
+     counts as not filled (C6). A market order carries no price and needs none; the exchange keeps it
+     within its band (NSE: 20% of the last traded price for index options, at least Rs 10, circular
+     FAOP51600 of 2022) and cancels, or leaves in its book, what it cannot fill there. The price
+     sent, or "market", is stored with the order.
+  C5 [plan p.9, p.21 rule 13; XTS; PICK 101] Following an order: the account's order book is read once
+     a second (the broker's limit) while the account has orders out, the first time as soon as the
+     limit allows after sending; each execution is read from the trade book with the broker's trade
+     number, quantity, price and time, and written once. What is filled comes from the executions;
+     the order's state (open, filled, cancelled, rejected with the broker's reason) from the order
+     book. One reader per client account serves all its runs.
+  C6 [plan p.19-20 rules 4 and 5; Q-22; ALG-8 C8, PICK 13; PICK 115, 117] Fill check and retries: the
+     run's Retry after (10 s by default) after an order is sent, if it is not filled in full, the
+     rest is cancelled at the broker; once the broker confirms the cancel (what filled stays filled),
+     the rest is sent again. On a Limit run: as a new limit at the new best price (C4), as many times
+     as the run's Retries at the best price (1 by default), then once as a market order. On a Market
+     run: once more as a market order. Each try has its own check after the same wait and its own
+     tag. If the market order is not filled in full at its check either, its rest is cancelled, the
+     leg has failed and the rules act (rule 5): an entry's Buy leg filled alone is squared off,
+     exactly what filled, then alert and pause (rules A7); a closing order that fails makes the run
+     need attention. With the defaults a leg has about 30 seconds: the limit, one more limit at the
+     new best price, the market order.
+  C7 [plan p.20 rule 3; PICK 102] An order the broker rejects (for margin or any reason) is never sent
+     again, not at a new price and not as a market order: its leg has failed at once and the rules
+     act as in C6. The broker's reason is in the alert and the event log.
+  C8 [addendum C.9; PICK 103] Unknown outcome: when sending gets no answer within 5 seconds, or the
+     connection breaks after sending, the order is never sent again. The app looks for it in the
+     order book by its tag for 10 seconds: found, it is followed as sent; not found, the step stops,
+     the run needs attention ("An order's outcome is not known: check CLIENT-04 at the broker") and
+     an alert names the order. A cancel whose answer does not come is settled the same way: the
+     order book decides.
+  C9 [plan p.9, p.21 rule 13; ALG-8 B3] Held only when filled: the run holds what the broker filled,
+     to the unit, never what it planned.
+  C10 [XTS order throttle; PICK 104] At most 10 order calls (place and cancel) a second per client
+     account, the broker's shared limit; a step's children go out as fast as that allows, one run's
+     after another's in arrival order. Reads (order book, trade book, positions, balance) at most
+     once a second each per account, shared by its runs and the Interactive API screen.
+  C11 [addendum D.1, D.7; ALG-8 C9; PICK 105] Every live order is written to the database before it is
+     sent (nothing goes out that is not written; Q-20's tries for a write apply): its run, decision
+     number, leg, child number, mode LIVE, its tag sent as the order's unique identifier ("R12-48213":
+     run 12, order 48213; at most 20 characters, XTS), the request (never the token), the broker's
+     answer and order number, every state the broker reports, the latency from the message to the
+     broker's answer and from sending to the last fill.
+  C12 [addendum B.2; PICK 106] Development builds, tests and scripts send orders only to the pretend
+     XTS on 127.0.0.1: a development build refuses a live order to any other server and says so in
+     the run's event log (nothing is sent). Only an installed copy can send a real order, and only
+     for a run you made Live.
+  C13 [flow B2.5; PICK 107] The broker session ends while a live run's orders are out (another login
+     with the same key, the day's end): the run waits; once you log in again, it needs attention,
+     and Check positions shows the broker's view. Never a guess.
+  C14 [reading p.17-18; ALG-8 D8; PICK 108] A live leg still open at 15:30 on its expiry day (only
+     after a failed roll) is left to the exchange's settlement: the run needs attention and the
+     alert says so; Check positions puts the record right afterwards.
+
+D. The broker's algo ID (Q-1)
+  D1 [flow D1.2; Q-1; XTS code examples; PICK 109] Client accounts gets a Live trading section: Algo ID
+     and Algo category as your broker gives them, or "My broker does not need an algo ID for these
+     orders" ticked. A run can start live on the account only once one of them is set (B2). When set,
+     both go with every live order as algoID and algoCategory (UNVERIFIED: the document shows them
+     only in its code examples; a broker that refuses them rejects the order, and the run pauses with
+     the broker's words). A change writes an audit entry.
+
+E. The match with the broker
+  E1 [plan p.9, p.21 rule 15; ALG-8 G1, PICK 30] At start-up, before any message is acted on, each
+     live run's record is matched with its own live fills, and each client account's live records
+     with the broker's net positions (as in E2). Matched: it carries on (p.10). Live orders out when
+     the app stopped, or not matched: the run needs attention and an alert; never a guess.
+  E2 [plan p.20 rule 6; addendum D.5; PICK 110] Every minute in market hours, for each client account
+     with a live run: per contract, the broker's net quantity against the sum of what the account's
+     live runs hold; paper runs do not count. A contract with orders out sits out that minute's
+     match. A difference is read once more 2 seconds later before it counts (the broker's positions
+     can trail its fills by a moment). Every result is stored (counts and time; full detail on a
+     difference).
+  E3 [plan p.20 rule 6, "Any mismatch raises an alert and is corrected"; p.9 "an alert instead of a
+     guess"; Q-23] A difference is corrected by you, not by the app (your Q-23 answer of 17 Dec).
+     The live runs holding that contract need attention, as today (rules list F4; addendum C.13):
+     they act on nothing (messages, hedge, roll) and their timers are off, what they hold stays as it
+     is, and no order is sent for the difference. An alert names the client account, the contract
+     and both quantities. You correct it in Check positions (E5).
+  E4 [plan p.9; addendum C.10; PICK 111] A broker position in a contract that no live run holds (a
+     manual trade, another program) is never counted as a strategy's position: Interactive API lists
+     it as "Not from AlgoTrade" (its words today), it alerts once a day per contract, and no run is
+     changed by it.
+  E5 [ALG-8 F4, PICK 27; PICK 112] Check positions on a live run shows the broker's positions in the
+     run's contracts next to the run's record. A whole position (both legs with the same strike,
+     expiry and quantity, with or without a hedge) can be taken as the record; anything else can
+     only be squared off at the broker, LIVE in the confirmation. The run is then Paused; you Resume
+     or Stop & square off.
+  E6 [plan p.22] The result shows on Interactive API (the Position match card), on each live run
+     ("Matches the broker · 11:24:00") and in the alerts.
+
+F. Your actions on live runs
+  F1 [plan p.24; addendum C.14, F.1, F.4; ALG-8 F1 to F6; PICK 113] Pause signals, Modify, Stop &
+     square off, Stop new orders and Square off everything work on live runs exactly as on paper.
+     Every confirmation shows LIVE in purple for each live run, with the client account, the
+     contracts, lots and units. Start LIVE run and Modify to Live confirm with LIVE in the dialog;
+     typing LIVE is only for the switch.
+
+G. What the screens show
+  G1 [addendum F.2, F.7] A live run's card: the LIVE badge; its live orders in the Signal card
+     ("Limit 1% · not filled in 10 s: 1 try at the new best price, then market"); each order in the
+     event log with its limit or "market", the broker's order number and what happened ("Buy CE
+     24300 22 Dec: 1 lot, limit 184.30 (best ask 182.45 plus 1%), broker order 2190766863, filled at
+     182.45, trade 3308927"), each retry with its try number and why ("try 2 of 3", "not filled by
+     its check: cancelled"); "Entering Long (waiting for fills)", as on paper; the Broker match
+     line; the Position card's "At the broker" column with the broker's units for each leg's
+     contract.
+  G2 [ALG-8 I6; PICK 113] Alerts about a live run name LIVE and the client account; a rejected or
+     unfilled order, an unknown outcome, a difference with the broker, Margin short and a session
+     that ended with orders out are Urgent (red).
+  G3 [plan p.22] Interactive API: the Position match card; the order book's rows carry the run that
+     placed them (from the order's tag) or "Not from AlgoTrade"; the positions' rows the same.
+  G4 [addendum D.1] The Event log's chain shows live orders and trades in 9a. Positions, Orders,
+     Trades and Trade history keep showing paper only until 9b and say so ("Live orders and fills
+     come here with part 9b; the broker's own view is on Interactive API").
+  G5 [PICK 113] The Dashboard's today's P&L shows Paper and Live on separate lines, never added
+     together.
+
+H. Logs and audit
+  H1 [standard 8.2, 14.6; decided 0016] Every log line about a live run carries environment live (paper
+     lines keep paper). New events: live.order.sent (with its try number and order type), .answered,
+     .part_filled, .filled, .rejected, .cancel_sent, .cancelled, .outcome_unknown, .not_sent (C12);
+     match.broker.done, .difference; live_trading.turned_on, .turned_off.
+  H2 [addendum D.3] Audit: live trading turned on and off (with the checks), a run started with its
+     mode and live orders, a change of either (before and after), an account's algo ID set or marked
+     not needed, a position taken from the broker.
+
+------------------------------------------------------------------------------------------------
+EDGE CASES AND ERRORS
+------------------------------------------------------------------------------------------------
+  - The broker answers Place Order with an error (bad field, market closed, quantity): the order is
+    rejected (C7); the run pauses with the broker's words.
+  - The broker is slow or unreachable when sending: unknown outcome (C8); never a second order.
+  - A part fill at a check: the rest is cancelled, then sent again as C6 says (at the new best price,
+    then as a market order).
+  - The exchange cancels the part of a market order it cannot fill within its band: at the check that
+    part counts as not filled and C6 goes on (after the market order, the leg has failed).
+  - A cancel that arrives after the order filled: the order book shows it filled; the leg is whole.
+  - Out-of-order or repeated rows in the order book or trade book: an execution counts once (by the
+    broker's trade number) and a finished order never goes back to open.
+  - The order throttle is full (several runs at one candle): the orders wait their turn, in arrival
+    order; the latency stored on each shows the wait.
+  - The account's login ends with orders out: the run waits, then needs attention (C13).
+  - Market Data down: no limit price can be worked out, so a Limit run's orders wait as on paper; a
+    Market run's closing orders still go, as they need no price; P&L is unknown (ALG-8 E6) and
+    nothing new opens.
+  - Two live runs on one account with opposite legs in the same contract: the broker nets them; the
+    match compares sums, so it matches.
+  - A manual trade at the broker in a contract a live run holds: the sums differ, so the runs in
+    that contract need attention until you correct it in Check positions (E3, E5).
+  - The broker closes a live run's leg itself (its own risk check, say): the same as a manual trade.
+  - The app is stopped with live orders out: at start-up the run needs attention (E1).
+  - The PC's clock is wrong (K-30): the timers follow it, as today.
+
+------------------------------------------------------------------------------------------------
+IN SCOPE / OUT OF SCOPE
+------------------------------------------------------------------------------------------------
+IN SCOPE (9a): rules A to H; the four previewed screens and the small changes listed under SCREENS;
+  the pretend XTS's order routes with faults; the scenario suite with a live run.
+LATER PART 9b (its previews come back for approval before it is built): Positions, Orders, Trades and
+  Trade history with live rows beside paper (a Mode filter; Orders with the broker's order number,
+  its states and the reject reason; Trades with the broker's trade number; Positions with the app's
+  live record next to the broker's positions).
+OUT OF SCOPE (their own change when wanted):
+  - The broker's streaming order updates (the Interactive socket). The order book read once a second
+    is enough for the fill check; each order stores its time from sending to filling, so if your
+    first live days show the second slowing the Sell leg, the socket comes as its own change
+    (standard 18.1: measure first).
+  - Changing an order's price at the broker (an unfilled order is cancelled and sent again, C6);
+    bracket, cover and intraday (MIS) orders; other brokers.
+  - Charges (P&L stays before charges, Q-9); record retention (Q-3); backtest; the strategy builder.
+  - Registering the strategy with the exchange or the broker: your broker's process (Q-1).
+
+------------------------------------------------------------------------------------------------
+TECHNICAL IMPACT
+------------------------------------------------------------------------------------------------
+  - crates/domain: the live limit price (best bid or ask, the room, the tick rounding) and the retry
+    ladder (what the next try is: a limit at the new best price, a market order, or the leg has
+    failed) as pure functions with tests; a mode change starts the run's money afresh. The rules
+    know no paper or live.
+  - crates/engine: brokers/xts/orders.rs (Place Order, Cancel Order, Trade Book, with timeouts; the
+    order book read exists, ALG-6 6b); runs/executor.rs sends a step's orders through an order route
+    picked by the run's mode, paper (today's code) or live (new): one small port at the broker
+    boundary with two implementations (standard 3.3); a live reader per client account (order book
+    and trade book once a second while orders are out, the order throttle, the fill check and the
+    cancel); a run's lines from its live fills as from paper fills; start-up and the minute match
+    with the broker's positions (runs/timers.rs, reconciliation); runs/owner.rs and plan.rs (the
+    mode, the 1-lot start, the live checks); accounts (the algo ID fields); the live switch beside
+    the order switch.
+  - Migration 0010, adding only (decision 0038: nothing kept for older releases): live_switch
+    (append-only, as order_switch); strategy_run.mode may be live, and the run's live order settings
+    with their defaults; client_account: algo_id, algo_category, algo_not_needed; live_order (written
+    before sending: tag, try number, order type, request, price, the broker's answer and order
+    number, latencies), live_order_state (every state the broker reported), live_fill (the broker's
+    trade number unique per order), broker_match (per account each minute: counts, time, detail on a
+    difference); append-only triggers as in 0007.
+  - Desktop shell: commands and events for the switch, the mode and the match.
+  - UI: TopBar (the switch, its two dialogs, LIVE in the info colour), new-run (Mode, 1 lot, the Live
+    orders fields, live panel lines, the LIVE confirmation), running (LIVE card, its live orders,
+    broker order numbers and tries, the match line, Check positions against the broker), client
+    accounts (Live trading section), interactive-api (Position match card, the run on each order book
+    row), the Dashboard (LIVE runs, today's P&L on two lines), logs (the chain's live rows), settings
+    (the mode line).
+  - tests/fake-xts: order routes (place, cancel, order book, trade book, and positions worked out from
+    its own fills, for its made-up users) with the faults of addendum G.3: full fill, part fill,
+    rejection for margin, no answer after sending, disconnect, out-of-order and repeated rows, a slow
+    cancel, a price that runs past a limit (it stays open) and a market order filled in part; a
+    count of order calls, so the paper tests still prove a paper run makes none.
+  - tests/scenarios: the plan's worked examples (p.8, p.10, p.18) once more with a live run against
+    the pretend XTS.
+  - New dependencies: none expected.
+  - Docs: docs/xts/XTS_INTERACTIVE_NOTES.txt (the order routes, what is UNVERIFIED), the rules list
+    (a section T for live), the runbook (going live and back), decisions 0037 and 0038, CHANGELOG,
+    the project memory.
+
+RISK LEVEL: R3. Addendum B.1: order building and placement, the fill check and lone leg, paper/live
+  switching and anything that could route a paper order to live, broker reconciliation and restart
+  recovery, credentials and the session. Proved by the unit tests, the integration tests against the
+  pretend XTS with its faults, the scenario suite with a live run, and your first live day with 1
+  lot, which only your PC can do. Reported PASS-WITH-GAPS until that day.
+
+------------------------------------------------------------------------------------------------
+ACCEPTANCE CRITERIA (examples; every rule gets at least one test)
+------------------------------------------------------------------------------------------------
+  - With the switch off, New strategy run does not offer Live and says why; across the whole test
+    suite no paper run makes an order call to the pretend XTS.
+  - When you type LIVE and turn it on, the header shows LIVE in purple, an audit entry holds the
+    checks as they stood, and every run is still PAPER.
+  - Given CLIENT-04 logged in with its algo ID set, a live run NIFTY ADC TF #2 (1 lot) and fresh
+    prices, when ADC TF's 09:58 candle says Long at 09:59:01, then the margin calculator's figure is
+    checked against the broker's net margin available; the 24300 CE buy goes to the pretend XTS as a
+    LIMIT at its best ask plus up to 1% (tick-rounded), quantity 1, NRML, DAY, tag R12-...; the PE
+    sell goes only after the CE is filled; the run shows "Entering Long (waiting for fills)" and
+    then Long; one decision number links the alert, the decision, the order intent, both
+    orders with their broker order numbers and the trade numbers.
+  - Part fill on a Limit run with the defaults: the pretend XTS fills 18 of a 27-lot child; at 10
+    seconds the rest is cancelled and, once the cancel is confirmed, the 9 lots go again as a limit
+    at the new best price and fill: the leg is whole. If they do not fill, 10 seconds later they are
+    cancelled and go as a market order; if that is not filled in full either, its rest is
+    cancelled, the leg has failed, whatever the leg bought is sold back, the run pauses and alerts.
+  - Retries at the best price 2 and Retry after 15 s: an unfilled sell is cancelled at 15 s and sent
+    at the new best bid less the room, twice, then as a market order: four orders at most, each with
+    its own tag, try number and broker order number in the event log. With 0, the market order
+    comes straight after the first check. A Market run sends a market order and, after the wait,
+    one more for what is missing.
+  - The Sell leg is rejected for margin: exactly what the Buy leg filled is sold back, the run pauses
+    (Order failed) and the alert quotes the broker's reason (rule 3).
+  - No answer after sending: the order is never sent twice; found in the order book by its tag within
+    10 seconds, it is followed; not found, the run needs attention.
+  - With two live runs on CLIENT-04 and a manual NIFTY call at the broker in another strike, the minute
+    match lists the manual one as "Not from AlgoTrade" and both runs match.
+  - Q-23: a live run Long in 22 Dec 24300 whose PE the broker shows at 0 at 11:25:02, and again 2
+    seconds later: the run needs attention, no order is sent, the CE stays, and the alert names
+    CLIENT-04, NIFTY 22 Dec 24300 PE, -65 and 0. In Check positions, Square off sells the CE at the
+    broker with the run's live orders and the run is Paused, holding nothing; taking the broker's
+    position as the record is offered only when the broker holds a whole position.
+  - A restart with a live run Long and the broker holding both legs: Long, no trade (p.10); with the
+    broker holding one leg: needs attention and an alert.
+  - Turning live trading off while a live run is Following is refused, naming the run.
+  - Modify a paper run to Live: its paper position is squared off in the paper ledger, it starts again
+    live with 1 lot, its P&L since start from zero, an audit entry with the mode before and after.
+  - A development build with a live run on any server but 127.0.0.1 sends nothing; the event log says
+    why.
+
+------------------------------------------------------------------------------------------------
+TEST PLAN
+------------------------------------------------------------------------------------------------
+  - Unit (domain): the live limit price at each boundary (tick rounding, rooms of 0%, 1% and 5%, a
+    price below one tick of room); the retry ladder for Limit and Market runs with 0, 1 and 5 tries
+    at the best price; the mode change's money.
+  - Integration (engine with the test database and the pretend XTS): every rule A to H; the faults of
+    addendum G.3 on the pretend XTS's order routes; the throttle (an eleventh order in one second
+    waits); one reader shared by two runs; the start-up and minute match with each kind of
+    difference; the paper tests unchanged (no order call).
+  - Scenario suite (G.4): the plan's worked examples with a live run against the pretend XTS.
+  - UI: vitest for every state of the switch and its dialogs, the Mode and the Live orders fields
+    (with their limits) on New strategy run and in Modify, a live run's card, the account's Live
+    trading section and the Position match card;
+    tauri-driver end to end: turn live trading on, start a live run against the pretend XTS, send a
+    Long message, see both legs filled with broker order numbers, Stop & square off, turn it off.
+  - Never: a test, script or development build touching a real broker (C12, addendum B.2).
+  - On your PC: the first live day with 1 lot, which settles the UNVERIFIED items (WHAT I NEED b).
+  - just check passes with zero warnings.
+
+SIZE ESTIMATE: 9a large, a little smaller than 8a; 9b medium. Main uncertainty: what your broker's
+  XTS really answers to Place Order and shows in its order book and trade book (the quantity unit,
+  the state names, the algo fields), which only your first live day shows.
+
+APPROVAL LINES 9a Live trading: rules A to H, the four previews, PICK 93 to 117 and decisions 0037
+  (live without a paper period, as you answered on 14 Dec; live orders per your Q-22 answer; a
+  difference with the broker per your Q-23 answer) and 0038 (no compatibility with earlier releases
+  for now, your word of 17 Dec). Large. 9b: outlined above; it comes back with its previews before
+  it is built.
+
+------------------------------------------------------------------------------------------------
+SETTLED FROM THE PLAN AND EARLIER DECISIONS (not asked again)
+------------------------------------------------------------------------------------------------
+  1. A mode per run, Paper or Live (p.23); a clear PAPER or LIVE label (p.24); LIVE in the info colour
+     (decision 0020).
+  2. Paper and live run the same steps (p.6; addendum C.11).
+  3. Safety rules 1 to 15 (p.19-21), now with real orders: margin before opening, the Buy leg first, a
+     rejection mid-trade, the fill check, both legs, the minute match, splitting, max loss, held only
+     when filled, the restart check.
+  4. The Live switch in the header left of the bell, typing LIVE, the audit entry, the checks shown
+     (flow D1.2, answer 1; decision 0016).
+  5. No paper period before live (your answer 2 of 14 Dec, departing from p.27 and addendum B.2 and
+     G.6; recorded in decision 0037); live starts with 1 lot (p.27, flow D1.3); Modify changes a
+     run's mode (flow D1.3).
+  6. A run waits while its account's login is missing, Paper or Live (flow B2.5).
+  7. Every order carries its strategy run's tag; positions the app did not place are never a
+     strategy's (p.9; addendum C.10).
+  8. Live orders (your Q-22 answer of 17 Dec, after each option was explained): each live run picks
+     Market or Limit; an order not filled by its check is cancelled and sent again at the new best
+     price, then as a market order; per run, the wait and the number of tries at the best price.
+  9. No compatibility with earlier releases for now (your word of 17 Dec, 07:09 UTC): nothing is
+     kept so that an older release's data or settings stay usable; database changes still go in as
+     new migration files. You are asked first if compatibility is ever needed (decision 0038).
+  10. A difference with the broker's positions is corrected by you, never by an automatic trade (your
+      Q-23 answer of 17 Dec): the runs in that contract need attention, with an alert, and Check
+      positions squares off or takes a whole position (E3, E5).
+
+------------------------------------------------------------------------------------------------
+QUESTIONS FOR THE OWNER (asked on screen, one at a time)
+------------------------------------------------------------------------------------------------
+  1. Q-22 How are live orders placed at the broker? ANSWERED 2026-12-17 07:04 UTC, in a reply after
+     each option was explained: "1 and 2": each run chooses Market or Limit; an order not filled is
+     retried at the new best price and then as a market order; per run, the retry duration and how
+     many retries come before the market order (B9, C4, C6, PICK 100, 115 to 117).
+  2. Q-23 When the broker's positions differ from what the live runs hold (rule 6: "is corrected"),
+     what should the app do? ANSWERED 2026-12-17 07:36 UTC on its card, after each option was
+     explained: "Stop the run, you correct it": the runs holding that contract act on nothing and
+     need attention, an alert names both quantities, and in Check positions you square off the lone
+     leg or take a whole position (E3, E5). Not chosen: the app puts back what the run should hold;
+     the app closes the lone leg and the run goes Flat.
+
+------------------------------------------------------------------------------------------------
+WHAT I NEED FROM YOU (facts; none of them blocks the build)
+------------------------------------------------------------------------------------------------
+  a. Q-1: does your broker give an algo ID and category for these orders? If yes, type them on Client
+     accounts once 9a is in; if your broker tags the orders itself, tick "not needed".
+  b. The quantity unit your broker's XTS takes for NSEFO and BSEFO orders. The document says lots in
+     two places; its spread order example shows units (75 for one NIFTY lot). The app sends lots, as
+     the document says: if your broker wants units, the first 1-lot order is refused (1 unit is not a
+     whole lot), never oversized. If you know it is units, tell me before the build.
+  c. Your first live day: one run with 1 lot, with Interactive API open beside it.
+
+------------------------------------------------------------------------------------------------
+FOUND WHILE PLANNING (nothing changes unless you say)
+------------------------------------------------------------------------------------------------
+  - On a live run, Modify squares off at the broker even for a new label or new live order settings
+    (your answer 8), which costs real money. A later change could let a label, a timer or the live
+    order settings apply without a square-off.
+  - The status bar's "Live log" (8c) is the app log as it is written; with live trading its name can
+    read as "the log of live trading". It keeps its name unless you want another.
+  - The broker's positions are net per contract for the whole account, so two live runs holding
+    opposite legs in one contract show as less at the broker; the match compares sums, so it still
+    matches.
+
+------------------------------------------------------------------------------------------------
+KNOWN ISSUES THIS STEP CLOSES OR CHANGES
+------------------------------------------------------------------------------------------------
+  ALG-8 G2 ("the match with the broker's positions comes with live trading") and ALG-8's FOUND WHILE
+  PLANNING note on rule 6 (correcting against the broker's positions): closed by E1 to E6 (Q-23:
+  you correct a difference in Check positions).
+  ALG-6 E1 and ALG-8 H1 ("nothing in the app can place an order at the broker"): still true for every
+  paper run; live runs send orders only as these rules say.
+
+------------------------------------------------------------------------------------------------
+SMALL PICKS (the plan does not cover these; approving this brief approves them)
+------------------------------------------------------------------------------------------------
+  PICK 93  The Live switch turns on once LIVE is typed, whatever the checks show; a run goes live only
+           when its own account's checks pass.
+  PICK 94  The switch turns off only while no run is Live.
+  PICK 95  A run starts live only with its account logged in today, its algo ID set or marked not
+           needed, and Market Data connected with today's list.
+  PICK 96  A change of mode starts the run's money afresh (P&L since start, max loss used, today's
+           P&L); the paper part stays in its records, marked PAPER.
+  PICK 97  Paper and live runs side by side, the same account and instrument too; the broker match
+           counts live runs only.
+  PICK 98  Orders are NRML, validity DAY, disclosed quantity 0, quantity in lots.
+  PICK 99  Live margin: the calculator's figure against the broker's net margin available plus what
+           the old legs free; both calls within 3 seconds.
+  PICK 100 The limit price: the best ask or bid of a quote changed in the last 60 seconds, made worse
+           by the run's room, rounded up for a buy and down for a sell, at least one tick unless the
+           room is 0%.
+  PICK 101 The order book read once a second per account while orders are out, first as soon as the
+           limit allows; executions from the trade book, each written once by its trade number.
+  PICK 102 A rejected order is never sent again; its leg has failed.
+  PICK 103 No answer to a send within 5 seconds: never sent again; looked up by its tag for 10
+           seconds; not found: needs attention.
+  PICK 104 At most 10 order calls a second per account; reads once a second each, shared.
+  PICK 105 The order tag "R<run>-<order>", at most 20 characters; every live order written before it
+           is sent, with the request, the answer, its states and two latencies.
+  PICK 106 A development build sends live orders only to 127.0.0.1.
+  PICK 107 The session ends with orders out: the run waits, then needs attention after the login.
+  PICK 108 A live leg open at 15:30 on its expiry day is left to the exchange; the run needs attention.
+  PICK 109 Algo ID and category on the client account, or "not needed" ticked; sent with every live
+           order when set.
+  PICK 110 The minute match per account and contract against the sum of its live runs; contracts with
+           orders out sit out; a difference is read again 2 seconds later before it counts; every
+           result stored.
+  PICK 111 Broker positions no live run holds: listed "Not from AlgoTrade", alerted once a day
+           per contract, no run changed.
+  PICK 112 Check positions against the broker: a whole position can become the record, anything else
+           can only be squared off; the run is then Paused.
+  PICK 113 LIVE in purple in every confirmation; typing LIVE only for the switch; live alerts name
+           LIVE and the account, failures Urgent; the Dashboard's today's P&L on two lines.
+  PICK 114 Start a copy of a live run starts Live with 1 lot while the switch is on, otherwise Paper.
+  PICK 115 Live orders per run: Order type Limit (default) or Market; Limit room 1% (0 to 5%, steps
+           of 0.1%); Retry after 10 s (5 to 60 s); Retries at the best price 1 (0 to 5, Limit only),
+           then one market order; every order of the run follows them.
+  PICK 116 Live orders show for Live only; paper orders keep filling at the best bid or ask (0031).
+  PICK 117 A Market run's unfilled rest goes once more as a market order, then the leg has failed.
+
+------------------------------------------------------------------------------------------------
+DECISIONS 0037 AND 0038 (written on approval)
+------------------------------------------------------------------------------------------------
+0037 Live trading (ALG-9): the Live switch in the header and a per-run mode, confirmed and audited
+(0016); no paper period before a run goes live, as the owner answered on 14 Dec (departs from the
+plan's p.27 and addendum B.2 and G.6); a run starts live with 1 lot; live orders follow the paper
+rules; each live run sends Market or Limit orders (NRML, DAY) and sends an unfilled order again at
+the new best price, then as a market order, with its own wait and number of tries (Q-22, 17 Dec);
+the match with the broker's positions every minute and at start-up; a difference makes the runs in
+that contract need attention and alert, and the owner corrects it in Check positions, never an
+automatic trade (Q-23, 17 Dec); development builds can reach only the pretend XTS; PICK 93 to 117.
+0038 No backward compatibility with earlier releases for now (the owner, 2026-12-17 07:09 UTC: "We
+would not need backward capability according to previous release currently"): no steps are taken
+to keep an older release's data, settings or database usable; schema changes still go in as new
+migration files, since installed copies hold the earlier ones. When a change would need
+compatibility with an earlier release, the owner is asked first.

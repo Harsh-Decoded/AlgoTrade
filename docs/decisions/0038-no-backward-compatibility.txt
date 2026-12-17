@@ -1,0 +1,23 @@
+DECISION 0038: No backward compatibility with earlier releases for now
+DATE: 2026-12-17
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+Owner's word, 2026-12-17 07:09 UTC (ALG-9 thread): "We would not need backward capability according
+to previous release currently later You would need to ask for that if backward capability needed."
+  - No steps are taken to keep an earlier release's data, settings or database usable by a later
+    release, or a later release's by an earlier one.
+  - Database changes still go in as new migration files: installed copies already hold the earlier
+    migrations, and sqlx refuses a changed one (standard 11.1).
+  - When a change would need compatibility with an earlier release, the owner is asked first.
+Recorded with the approval of the ALG-9 brief (2026-12-17 07:41 UTC, "Approve all (9a)").
+
+WHY / SOURCE:
+The app is used by its owner alone and has no release in use beyond the draft v0.1.1; standard 11.2
+(expand, migrate, contract) asks for backward-compatible changes so that old and new code can run
+during a deployment, which a single-user desktop app that is replaced whole does not need yet.
+
+REVISIT WHEN:
+Several copies or users depend on one database or settings file, or the owner asks for a release
+that must open an earlier release's data.

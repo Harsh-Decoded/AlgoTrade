@@ -1,0 +1,50 @@
+DECISION 0037: Live trading (ALG-9): the Live switch, a mode per run, live orders, the broker match
+DATE: 2026-12-17
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+Owner approval 2026-12-17 07:41 UTC (decision card "Approve the live trading brief (part 9a) with its
+four previews?", chosen "Approve all (9a)"): the brief .agent/briefs/ALG-9_LIVE_TRADING.txt (v3),
+its four previews (docs/design/screens/live-trading/) and PICK 93 to 117.
+  - One Live switch for the whole app in the header, left of the bell, in the place of the PAPER
+    badge: it turns on only once LIVE is typed, stays as set across restarts, is audited both ways,
+    and turns off only while no run is Live (decision 0016). Nothing but the owner on these screens
+    turns it on or makes a run live.
+  - Each run has a mode, Paper or Live, chosen on New strategy run or in Modify, confirmed with LIVE
+    in the dialog. A run starts live with 1 lot (plan p.27) and only when its client account is
+    logged in today, has its algo ID set or marked not needed, and Market Data is connected with
+    today's list. A change of mode squares the run off first and starts its money afresh.
+  - No paper period before a run goes live, as the owner answered on 14 Dec (screen flow answer 2):
+    this departs from the plan's p.27 ("after paper trading through at least two expiries") and the
+    addendum's B.2 and G.6.
+  - Live orders follow the paper rules (the Buy leg first, children below the freeze quantity, held
+    only when filled). Each live run sends Market or Limit orders (NRML, validity DAY): a limit at the
+    best ask or bid of a fresh quote made worse by the run's room (1% by default, 0 to 5%); an order
+    not filled by the run's Retry after (10 s, 5 to 60 s) is cancelled and sent again at the new best
+    price as many times as the run's Retries at the best price (1, 0 to 5), then once as a market
+    order; a Market run sends one more market order; then the leg has failed and safety rule 5 acts
+    (Q-22, the owner's answer of 2026-12-17 07:04 UTC). A rejected order is never sent again. An
+    order whose sending got no answer is never sent again: it is looked up by its tag.
+  - The minute match and the start-up match compare each client account's broker net positions with
+    the sum of its live runs' records per contract. A difference makes the live runs holding that
+    contract need attention and alert (they act on nothing until checked); the owner corrects it in
+    Check positions (square off at the broker, or take a whole position as the record). The app never
+    trades to correct a difference (Q-23, the owner's card choice of 2026-12-17 07:36 UTC, "Stop the
+    run, you correct it").
+  - Development builds, tests and scripts can send live orders only to the pretend XTS on 127.0.0.1.
+Options not chosen: live orders without the match with the broker (drops safety rules 6 and 15);
+paper only until two expiries of paper (the plan's p.27). For Q-22: market orders only; limit only.
+For Q-23: the app puts back what the run should hold; the app closes the lone leg and the run goes
+Flat.
+
+WHY / SOURCE:
+The owner's word of 2026-12-17 05:27 UTC ("Complete this with Live Feature"); plan p.6, p.9,
+p.15-16, p.19-21 (safety rules 1 to 15), p.22, p.23 ("Mode: Paper (virtual money) or Live (real
+orders)"), p.24, p.27; decisions 0016, 0020, 0028, 0031; the XTS Interactive document (Place
+Order, Cancel Order, Order Book, Trade Book, Positions, Balance, the order throttle).
+
+REVISIT WHEN:
+The owner's first live day settles the UNVERIFIED items (the order quantity unit, the order and
+trade book's names and states, the algo fields), or the order book read once a second proves too
+slow for the Sell leg (the Interactive socket would come as its own change).
