@@ -84,10 +84,16 @@ fn parse(args: &[String]) -> Result<Options, String> {
     if !(minutes > 0.0 && minutes <= MAX_MINUTES) {
         return Err(format!("--minutes must be more than 0 and at most {MAX_MINUTES}"));
     }
-    if pretend && server.is_encrypted() {
+    if pretend && (server.is_encrypted() || !is_this_computer(&server)) {
         return Err("--pretend is only for the pretend XTS on this computer (http://127.0.0.1:…)".to_owned());
     }
     Ok(Options { server, minutes, yes, pretend })
+}
+
+/// Whether the server is this computer itself (127.0.0.1 or ::1), where the pretend XTS runs: its made-up keys go only
+/// there. Plain http:// is allowed to any server (decision 0040), so the scheme alone no longer says so.
+fn is_this_computer(server: &ServerAddress) -> bool {
+    server.host_and_port().0.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
 const USAGE: &str = "Usage: devtool xts-record --server https://your-broker-server [--minutes 5] [--yes]";
@@ -111,6 +117,12 @@ fn confirmed(options: &Options) -> Result<bool, String> {
         options.server,
         minutes_words(options.minutes)
     );
+    if !options.server.is_encrypted() {
+        println!(
+            "Not encrypted: the address starts with http://, so the key, the secret, the session and every price go \
+             over the network as plain text."
+        );
+    }
     println!("Only one session is allowed per key: close the app first, or its session ends.");
     println!("The key, secret and session token are never written. Nothing is ordered.");
     print!("Go on? Type yes: ");
@@ -445,13 +457,19 @@ mod tests {
         assert!(options.yes && !options.pretend);
         assert!(parse(&args("--server https://xts.example.com --minutes 0")).is_err());
         assert!(parse(&args("--server https://xts.example.com --minutes 31")).is_err());
-        assert!(parse(&args("--server http://xts.example.com")).is_err(), "plain http only to this computer");
+        let plain = parse(&args("--server http://203.0.113.25:3000")).unwrap();
+        assert_eq!(plain.server.to_string(), "http://203.0.113.25:3000", "plain http to any server (decision 0040)");
     }
 
     #[test]
     fn the_pretend_keys_only_go_to_this_computer() {
         assert!(parse(&args("--server http://127.0.0.1:18080 --pretend")).unwrap().pretend);
-        assert!(parse(&args("--server https://xts.example.com --pretend")).is_err());
+        assert!(parse(&args("--server http://[::1]:18080 --pretend")).unwrap().pretend);
+        for elsewhere in
+            ["https://xts.example.com", "http://xts.example.com", "http://203.0.113.25:3000", "http://localhost:18080"]
+        {
+            assert!(parse(&args(&format!("--server {elsewhere} --pretend"))).is_err(), "{elsewhere}");
+        }
     }
 
     #[test]

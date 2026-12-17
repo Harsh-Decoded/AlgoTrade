@@ -11,6 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { accountBanner, historyBadge, keyKindWord, loginBadge, providerWord, rowAction, sessionWords } from '@/components/app/accountWords'
 import { StatusBadge } from '@/components/app/badges'
+import { ServerAddressText } from '@/components/app/serverAddress'
 import { ErrorState, LoadingRows } from '@/components/app/states'
 import { DangerAlert, WarningAlert } from '@/components/app/surfaces'
 import { brand } from '@/lib/brand'
@@ -249,7 +250,11 @@ export function AccountsCard({ status, today, actions }: { status: AccountsStatu
                   <TableCell className="align-top">
                     <AlgoCell account={a} />
                   </TableCell>
-                  <TableCell className="align-top font-mono text-muted-foreground">{a.server}</TableCell>
+                  <TableCell className="align-top text-muted-foreground">
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <ServerAddressText address={a.server} />
+                    </span>
+                  </TableCell>
                   <TableCell className="pr-4 text-right align-top">
                     <span className="inline-flex items-center gap-1">
                       <FirstButton account={a} actions={actions} />

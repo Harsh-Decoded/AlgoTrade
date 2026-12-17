@@ -218,8 +218,9 @@ impl XtsClient {
     }
 }
 
-/// The HTTP client for one XTS server: its certificate always checked (standard 10.8), https only unless the server is
-/// plain http on this computer (the pretend XTS), a time limit on connecting (standard 9.4).
+/// The HTTP client for one XTS server: its certificate always checked (standard 10.8), https only for an https://
+/// server, plain http allowed only when the server was typed as http:// (decision 0040, brief ALG-11 rules H1 and H2),
+/// a time limit on connecting (standard 9.4).
 pub(super) fn http_client(server: &ServerAddress, tls: &Arc<ClientConfig>) -> Result<reqwest::Client, XtsError> {
     reqwest::Client::builder()
         .tls_backend_preconfigured((**tls).clone())

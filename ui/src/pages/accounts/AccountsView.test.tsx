@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { HistoryRow, LoginOutcome, LoginView } from '@/lib/engine/types'
 import { accountView, accountsStatus } from '@/test/rows'
-import { OutcomeMessage } from './AccountFormDialog'
+import { OutcomeMessage, ServerField } from './AccountFormDialog'
 import { AccountsView, type AccountsViewProps } from './AccountsPage'
 import { DoneBody, WaitBody } from './LoginDialogs'
 
@@ -84,6 +84,14 @@ describe('Client accounts page', () => {
     expect(text).not.toContain('needs today’s login')
   })
 
+  it('h4 an http:// server: the Not encrypted tag next to the address in the list; none for https://', () => {
+    const plain = accountView({ server: 'http://203.0.113.25:3000' })
+    const { html, text } = draw({ status: accountsStatus({ accounts: [plain] }) })
+    expect(text).toContain('21001 · 211 http://203.0.113.25:3000 Not encrypted')
+    expect(html).toContain('title="This address starts with http://: nothing on this connection is encrypted"')
+    expect(draw().text).not.toContain('Not encrypted')
+  })
+
   it('b5 log in needed: an amber banner with Log in, and the row says which day’s session ended', () => {
     const status = accountsStatus({
       accounts: [accountView({ state: { state: 'log_in_needed' }, logged_in_at: null, last_login_day: '2026-12-14' })],
@@ -141,6 +149,29 @@ describe('Client accounts page', () => {
   it('no key store: no account can be added', () => {
     const { html } = draw({ status: accountsStatus({ accounts: [], key_store: { kind: 'system', problem: 'no key store is running' } }) })
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*?Add account/)
+  })
+})
+
+describe('the account form’s server field (brief ALG-11 H4)', () => {
+  const field = (mode: 'add' | 'edit' | 'link_again', value: string, error?: string) =>
+    textOf(renderToStaticMarkup(<ServerField mode={mode} value={value} onChange={nothing} disabled={false} error={error} />))
+  const NOT_ENCRYPTED =
+    'Not encrypted: the key, the secret, the session, the broker’s login page (your user ID, password and TOTP) and every order go over the network as plain text, where anyone on the way can read or change them. Use https:// if your broker offers it.'
+
+  it('with http:// typed, the amber line takes the place of the help text in Add, Edit and Link again', () => {
+    for (const mode of ['add', 'edit', 'link_again'] as const) {
+      const text = field(mode, ' HTTP://203.0.113.25:3000')
+      expect(text).toContain(NOT_ENCRYPTED)
+      expect(text).not.toContain('From your broker, with the Interactive API key.')
+    }
+  })
+
+  it('with https:// typed, the help text while adding and no amber line; a refusal of the field shows instead', () => {
+    expect(field('add', 'https://xts.examplebroker.in')).toContain('From your broker, with the Interactive API key.')
+    expect(field('edit', 'https://xts.examplebroker.in')).not.toContain('Not encrypted')
+    const refused = field('add', 'http://203.0.113.25:3000/interactive', 'Type only the server address, such as https://xts.example.com: the app adds the rest.')
+    expect(refused).toContain('Type only the server address')
+    expect(refused).not.toContain('Not encrypted')
   })
 })
 

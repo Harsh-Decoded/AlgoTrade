@@ -94,8 +94,13 @@ every minute (crates/engine/src/runs/live.rs, runs/broker.rs, brokers/xts/orders
 rules list section T; runbook docs/runbooks/LIVE_TRADING.txt). A development build sends live orders
 only to the pretend XTS on 127.0.0.1 (rule C12). What the XTS document leaves open about orders
 (lots or units, the algo ID fields, status words) is settled on the owner's first live day with 1 lot
-(K-52, Q-24). Next: part 9b (Positions, Orders, Trades and Trade history with live rows), previews
-first, in a new thread when the owner asks.
+(K-52, Q-24). Part 9b (Positions, Orders, Trades and Trade history with live rows) and ALG-11 (plain
+http:// server addresses) started 2026-12-17 in their own thread; one brief with four previews,
+approved 2026-12-17 (decisions 0039 and 0040). ALG-11 built first and committed on its own on the
+owner's word (2026-12-17): the Market Data and Interactive API server addresses may be http:// on
+any server and are used as typed (ws:// for the price stream); an https:// server is never moved to
+http; the screens mark http:// plainly (an amber line under the field, a "Not encrypted" tag where
+the address shows). The TradingView alert address stays https. Part 9b next.
 
 STACK (decisions 0005-0008, 0019)
 Rust engine (stable 1.100.x, edition 2024) in a Tauri 2 desktop shell; UI Vite + React 19

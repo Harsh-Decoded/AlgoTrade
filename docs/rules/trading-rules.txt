@@ -19,6 +19,9 @@ Brief: .agent/briefs/ALG-8c_LOGS_ALERTS_SETTINGS.txt. Decision 0033.
 Section T: feature ALG-9 part 9a (live trading: live orders at the broker, the Live switch, a
 run's mode and the match with the broker). Brief: .agent/briefs/ALG-9_LIVE_TRADING.txt.
 Decisions 0037 and 0038.
+Rules K6, M B7 and M E2 rewritten for ALG-11 (plain http:// server addresses for Market Data and
+the Interactive API, rules H1-H6). Brief: .agent/briefs/ALG-9b_ALG-11_LIVE_RECORDS_AND_HTTP_ADDRESSES.txt.
+Decision 0040.
 Updated: 2026-12-17
 
 How to read this file
@@ -307,15 +310,24 @@ K. MARKET DATA CONNECTION AND THE DAILY INSTRUMENT LIST (ALG-5 part 5b; addendum
       client: k5_a_silent_stream_ends_after_the_heartbeat_allows
       service: k5_a_lost_stream_reconnects_and_its_subscriptions_come_back
       service: k5_disconnect_logs_out_and_connect_logs_in_again
-  K6  Our own stream client; certificates always checked; plain http only for 127.0.0.1
-      [0003].
-      engine brokers::tests::k6_plain_http_is_accepted_only_for_this_computer
-      engine brokers::tests::k6_anything_but_a_plain_server_address_is_refused
+  K6  Our own stream client; certificates always checked. The server address is used as typed:
+      https:// (the stream over wss) or plain http:// (the stream over ws) on any server; any
+      other scheme, a path, a user name or a password is refused [0003; decided 0040, ALG-11 H1
+      and H6, superseding "plain http only for 127.0.0.1"]. With http:// the set-up form shows
+      the amber Not encrypted line in place of its help text and the Connection card a Not
+      encrypted tag next to the address [ALG-11 H4].
       engine brokers::tests::k6_an_https_address_is_accepted_and_shown_without_a_trailing_slash
+      engine brokers::tests::h1_plain_http_is_accepted_on_any_server_and_used_as_typed
+      engine brokers::tests::k6_anything_but_a_plain_server_address_is_refused
       engine brokers::xts::socket::tests::k6_the_stream_address_carries_the_session_and_asks_...
       client: k6_the_stream_joins_and_carries_touchlines_of_subscribed_instruments
+      client: h1_an_http_server_typed_by_name_logs_in_and_streams_prices_over_plain_websocket
       client: k6_an_unreachable_server_is_reported_as_unreachable
       client: k6_nothing_answering_on_the_port_means_not_connected
+      service: h1_an_http_server_typed_by_name_connects_and_streams_prices_over_plain_websocket
+      UI: MarketDataView.test.tsx, an http:// server: the amber line in place of the help text,
+      and the Not encrypted tag on the Connection card
+      devtool record::tests::the_pretend_keys_only_go_to_this_computer (xts-record --pretend)
   K7  The login gives the date the API access ends; warned 14 days ahead [XTS, PICK 9].
       market_data::tests::k7_the_api_access_end_is_warned_14_days_ahead
       engine brokers::xts::rest::tests::k7_reads_the_access_end_date_written_day_month_year
@@ -527,10 +539,14 @@ M. CLIENT ACCOUNTS AND THE DAILY BROKER LOGIN (ALG-6 part 6a; addendum B.1: cred
       light red with one alert; no automatic retry [PICK 7].
       domain accounts::tests::b6_sessions_are_checked_every_minute_from_08_30_to_15_45_on_trading_days
       service: b6_a_session_the_broker_ends_turns_the_light_red_with_one_alert
-  B7  The login window: one login at a time, https only (plain http only for the pretend XTS on
-      127.0.0.1), no pop-ups, downloads or permissions, a private session, title = account and
-      page address without the query, closing it cancels; ten minutes at most [PICK 8].
+  B7  The login window: one login at a time, https pages, and plain http only on the login
+      page's own server when that page is itself http:// (an account whose server was typed as
+      http://), no pop-ups, downloads or permissions, a private session, title = account and
+      page address without the query, closing it cancels; ten minutes at most [PICK 8; decided
+      0040, ALG-11 H3, superseding "plain http only for the pretend XTS on 127.0.0.1"].
       engine accounts::tests::b7_the_login_window_opens_https_and_only_the_pretend_xts_over_http
+      engine accounts::tests::h3_a_plain_http_login_page_opens_over_http_only_on_its_own_server
+      service: h1_h3_an_http_server_typed_by_name_logs_in_on_its_plain_http_login_page
       engine accounts::tests::b7_the_title_shows_the_address_without_the_part_after_the_question_mark
       desktop login_window::tests::b7_the_title_names_the_account_and_the_page_without_its_query
       service: b7_one_login_at_a_time, edge_closing_the_login_window_or_waiting_ten_minutes_...
@@ -556,8 +572,19 @@ M. CLIENT ACCOUNTS AND THE DAILY BROKER LOGIN (ALG-6 part 6a; addendum B.1: cred
       engine accounts::words::tests::d2_the_reminders_and_the_ended_alert_say_the_briefs_words
   E1  No order call: neither the app nor the pretend XTS can place, change or cancel an order.
       By construction: crates/engine/src/brokers/xts/interactive.rs has no order call.
-  E2  Certificates always checked; plain http only for 127.0.0.1 [decided 0027].
-      engine brokers::xts::interactive::tests::e2_the_api_address_must_be_https_except_the_...
+  E2  Certificates always checked. The Interactive API server may be https:// or plain http://
+      on any server [decided 0040, ALG-11 H1, superseding "plain http only for 127.0.0.1"]; an
+      https:// server is never moved to plain http: a host lookup that gives an http:// API
+      address for it stops the login with words that say so; for an http:// server the API
+      address may be http:// or https:// [ALG-11 H2]. With http:// the account form (Add, Edit,
+      Link again) shows the amber Not encrypted line in place of the field's help text, and the
+      accounts list and the Interactive API Session card a Not encrypted tag [ALG-11 H4]. A
+      development build still sends live orders only to 127.0.0.1 (T C12) [ALG-11 H5].
+      engine brokers::xts::interactive::tests::h2_an_https_server_is_never_moved_to_plain_http
+      engine brokers::xts::interactive::tests::h2_a_plain_http_server_may_give_an_http_or_https_...
+      engine brokers::xts::interactive::tests::c12_only_the_pretend_xts_on_this_computer_takes_...
+      UI: AccountsView.test.tsx, the account form's server field (brief ALG-11 H4) and h4 an
+      http:// server: the Not encrypted tag; InteractiveView.test.tsx, h4 an http:// server
   E3  Key, secret, access and session tokens and the return address never logged or shown.
       engine platform::redact::tests::marks_secrets_tokens_passwords_and_account_numbers
       engine brokers::xts::interactive::tests::e3_the_api_address_shown_never_holds_the_key

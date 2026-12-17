@@ -1,6 +1,7 @@
 // "Set up Market Data" (approved preview, state Not set up and Login refused; rule K2): provider, server address, API
 // key and secret, then "Test and connect". The engine logs in first and keeps the key and secret only if the login
-// works; a refusal shows the server's words and the trace id, and nothing is saved. Also used by "Change keys".
+// works; a refusal shows the server's words and the trace id, and nothing is saved. Also used by "Change keys". With
+// http:// typed, an amber line says what goes unencrypted, in place of the field's help text (brief ALG-11 rule H4).
 import { useState, type FormEvent } from 'react'
 import { CircleXIcon, EyeIcon, EyeOffIcon, KeyRoundIcon, LockIcon, PlugZapIcon, ServerIcon, ShieldCheckIcon } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -9,6 +10,7 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/c
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Spinner } from '@/components/ui/spinner'
+import { PlainHttpWarning, TRAVELS, isPlainHttp } from '@/components/app/serverAddress'
 import { DangerAlert } from '@/components/app/surfaces'
 import { EngineError } from '@/lib/engine/api'
 import type { MarketDataStatus } from '@/lib/engine/types'
@@ -110,7 +112,13 @@ export function SetUpForm({
               onBlur={() => server.trim() && setErrors((x) => ({ ...x, server: undefined }))}
             />
           </InputGroup>
-          {errors.server ? <FieldError>{errors.server}</FieldError> : <FieldDescription>From your broker, with the Market Data API keys.</FieldDescription>}
+          {errors.server ? (
+            <FieldError>{errors.server}</FieldError>
+          ) : isPlainHttp(server) ? (
+            <PlainHttpWarning travels={TRAVELS.marketData} />
+          ) : (
+            <FieldDescription>From your broker, with the Market Data API keys.</FieldDescription>
+          )}
         </Field>
         <Field data-invalid={!!errors.key}>
           <FieldLabel htmlFor="md-key">API key</FieldLabel>

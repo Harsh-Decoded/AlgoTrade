@@ -44,8 +44,8 @@ const MAX_BROKER_WORDS: usize = 200;
 pub const READ_GAP: Duration = Duration::from_secs(1);
 
 /// The Interactive API's address on the broker's servers, from the host lookup, such as
-/// `https://xts.example.com/interactive`. Encrypted always, except plain http on this computer when the server typed
-/// is itself plain http on this computer (the pretend XTS).
+/// `https://xts.example.com/interactive`. For an https:// server it must be https:// too: an encrypted server is never
+/// moved to plain http (brief ALG-11 rule H2). For a plain http:// server it may be http:// or https://, on any host.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApiAddress {
     url: Url,
@@ -55,11 +55,10 @@ impl ApiAddress {
     /// Reads the host lookup's `connectionString`.
     pub fn parse(text: &str, server: &ServerAddress) -> Result<Self, XtsError> {
         let url = Url::parse(text.trim()).map_err(|_| bad("the host lookup gave no usable API address"))?;
-        let plain_here = url.scheme() == "http"
-            && !server.is_encrypted()
-            && url.host_str().is_some_and(|host| server.host_and_port().0 == host.trim_matches(['[', ']']));
-        if url.scheme() != "https" && !plain_here {
-            return Err(bad("the host lookup gave an API address that is not https"));
+        match (url.scheme(), server.is_encrypted()) {
+            ("https", _) | ("http", false) => {}
+            (_, true) => return Err(bad("the host lookup gave an API address that is not https")),
+            (_, false) => return Err(bad("the host lookup gave an API address that is not http or https")),
         }
         if url.host_str().is_none()
             || !url.username().is_empty()
@@ -535,22 +534,49 @@ mod tests {
     }
 
     #[test]
-    fn e2_the_api_address_must_be_https_except_the_pretend_xts_on_this_computer() {
-        assert!(ApiAddress::parse("http://xts.example.com/interactive", &server()).is_err());
+    fn h2_an_https_server_is_never_moved_to_plain_http() {
+        let moved = ApiAddress::parse("http://xts.example.com/interactive", &server()).unwrap_err();
+        assert_eq!(moved.to_string(), "unexpected answer: the host lookup gave an API address that is not https");
+        assert!(
+            ApiAddress::parse("http://127.0.0.1:18080/interactive", &server()).is_err(),
+            "not even to this computer"
+        );
         assert!(ApiAddress::parse("https://xts.example.com/interactive?x=1", &server()).is_err());
         assert!(ApiAddress::parse("https://user:pw@xts.example.com/interactive", &server()).is_err());
-        let here = ServerAddress::parse("http://127.0.0.1:18080").unwrap();
-        assert!(ApiAddress::parse("http://127.0.0.1:18080/interactive", &here).is_ok());
-        assert!(ApiAddress::parse("http://10.0.0.5/interactive", &here).is_err(), "only this computer");
-        assert!(ApiAddress::parse("http://127.0.0.1:18080/interactive", &server()).is_err(), "only for a local server");
+    }
+
+    #[test]
+    fn h2_a_plain_http_server_may_give_an_http_or_https_api_address_on_any_host() {
+        let plain = ServerAddress::parse("http://203.0.113.25:3000").unwrap();
+        for api in [
+            "http://203.0.113.25:3000/interactive",
+            "http://203.0.113.26/1interactive",
+            "https://xts.example.com/interactive",
+        ] {
+            assert_eq!(ApiAddress::parse(api, &plain).unwrap().to_string(), api);
+        }
+        let other = ApiAddress::parse("ftp://203.0.113.25/interactive", &plain).unwrap_err();
+        assert_eq!(
+            other.to_string(),
+            "unexpected answer: the host lookup gave an API address that is not http or https"
+        );
+        assert!(ApiAddress::parse("http://203.0.113.25:3000/interactive?x=1", &plain).is_err());
+        let here = ServerAddress::parse("http://localhost:18080").unwrap();
+        assert!(ApiAddress::parse("http://127.0.0.1:18080/interactive", &here).is_ok(), "the pretend XTS by name");
     }
 
     #[test]
     fn c12_only_the_pretend_xts_on_this_computer_takes_a_development_builds_live_orders() {
         let here = ServerAddress::parse("http://127.0.0.1:18080").unwrap();
         assert!(ApiAddress::parse("http://127.0.0.1:18080/interactive", &here).unwrap().is_this_computer());
+        assert!(ApiAddress::parse("http://[::1]:18080/interactive", &here).unwrap().is_this_computer());
         for real in ["https://xts.example.com/interactive", "https://203.0.113.7/interactive"] {
             assert!(!ApiAddress::parse(real, &server()).unwrap().is_this_computer(), "{real}");
+        }
+        // Rule H5: plain http to a network address or by name is not this computer, so no live orders go there.
+        let plain = ServerAddress::parse("http://203.0.113.25:3000").unwrap();
+        for elsewhere in ["http://203.0.113.25:3000/interactive", "http://localhost:18080/interactive"] {
+            assert!(!ApiAddress::parse(elsewhere, &plain).unwrap().is_this_computer(), "{elsewhere}");
         }
     }
 

@@ -21,3 +21,13 @@ client-accounts, interactive-api, live-trading).
 Sample: Thu 17 Dec 2026, a first set-up on a PC with a broker that gives http:// addresses for both
 APIs (203.0.113.25 is an address kept for examples, RFC 5737) and a first client account,
 CLIENT-01. All data in it is fake.
+
+AS BUILT (2026-12-17, ALG-11)
+The built screens follow the preview: the amber line (shield icon, "Not encrypted: ... Use
+https:// if your broker offers it.") takes the place of the server field's help text whenever the
+typed address starts with http://, in Set up Market Data and Change the Market Data keys, and in
+Add, Edit and Link again of a client account (in Edit and Link again, where the field has no help
+text, it shows under the field); a refusal of the field shows instead of it. The "Not encrypted"
+tag (amber, shield icon, explained on hover) stands after the address on Market Data's Connection
+card, in the Client accounts list and on Interactive API's Session card; an https:// address shows
+no tag and looks as before. Code: ui/src/components/app/serverAddress.tsx. No other difference.

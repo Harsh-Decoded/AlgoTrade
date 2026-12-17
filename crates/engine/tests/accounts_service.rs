@@ -93,13 +93,17 @@ struct Harness {
 
 impl Harness {
     async fn start(at: Timestamp) -> Self {
+        Self::start_on(at, FakeXts::start(Dataset::standard(monday())).await.unwrap()).await
+    }
+
+    /// The service with `fake` as its pretend XTS.
+    async fn start_on(at: Timestamp, fake: FakeXts) -> Self {
         let database = format!("trading_test_{}", Uuid::new_v4().simple());
         let mut admin = admin().await;
         sqlx::raw_sql(sqlx::AssertSqlSafe(format!("CREATE DATABASE {database}"))).execute(&mut admin).await.unwrap();
         admin.close().await.unwrap();
         let pool = PgPoolOptions::new().max_connections(5).connect_with(db_options(&database)).await.unwrap();
         db::migrate(&pool).await.unwrap();
-        let fake = FakeXts::start(Dataset::standard(monday())).await.unwrap();
         let clock = Arc::new(ManualClock::new(at));
         let keys = KeyStore::for_accounts(KeyStoreKind::Memory, "Engine test");
         let bus = EventBus::new();
@@ -339,6 +343,23 @@ async fn a4_b2_add_logs_in_on_the_broker_page_and_keeps_keys_and_session_only_in
     let log = h.log_text().await;
     assert!(log.contains("client PRETEND01, investor key; session for today"), "{log}");
     assert!(!log.contains("pretend-access-") && !log.contains(INVESTOR.key), "no token or key in the session log");
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn h1_h3_an_http_server_typed_by_name_logs_in_on_its_plain_http_login_page() {
+    let fake = FakeXts::start_by_name(Dataset::standard(monday())).await.unwrap();
+    let h = Harness::start_on(ist(monday(), 16, 18), fake).await;
+    let server = h.fake.server_address_by_name();
+    let request = AddAccount { server: server.clone(), ..h.request("CLIENT-01", INVESTOR, INVESTOR.secret) };
+    let start = h.accounts.add(request).await.unwrap();
+    assert_eq!((start.page().scheme(), start.page().path()), ("http", "/interactive/thirdparty"));
+    assert!(start.may_open(start.page()), "the login window opens the plain http page on its own server");
+    let status = h.return_from(&start, INVESTOR).await;
+    let account = &status.accounts[0];
+    assert_eq!((&account.state, account.server.as_str()), (&AccountState::LoggedIn, server.as_str()));
+    let saved: String = sqlx::query_scalar("SELECT server_url FROM client_account").fetch_one(&h.pool).await.unwrap();
+    assert_eq!(saved, server, "kept and shown as typed (rule H6)");
     h.stop().await;
 }
 

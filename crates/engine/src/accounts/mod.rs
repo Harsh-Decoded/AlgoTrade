@@ -152,8 +152,9 @@ impl LoginStart {
     }
 
     /// Rule B7: whether the login window may open `url`: https pages (and pages they draw in frames: about:blank,
-    /// about:srcdoc, blob: of an https page), and plain http only on the pretend XTS's own address. Everything else
-    /// (http elsewhere, file:, data:, the app's own pages) is refused.
+    /// about:srcdoc, blob: of an https page), and plain http only on the login page's own server when that page is
+    /// itself plain http (brief ALG-11 rule H3: an http:// server). Everything else (http elsewhere, file:, data:, the
+    /// app's own pages) is refused.
     pub fn may_open(&self, url: &Url) -> bool {
         match url.scheme() {
             "https" => true,
@@ -504,6 +505,22 @@ mod tests {
         let pretend = start("https://broker-login.invalid/return", Some("http://127.0.0.1:18080"));
         assert!(pretend.may_open(&url("http://127.0.0.1:18080/interactive/thirdparty")));
         assert!(!pretend.may_open(&url("http://127.0.0.1:1420/")), "not the app's own development server");
+    }
+
+    #[test]
+    fn h3_a_plain_http_login_page_opens_over_http_only_on_its_own_server() {
+        let plain = start("https://broker-login.invalid/return", Some("http://203.0.113.25:3000"));
+        assert!(plain.may_open(&url("http://203.0.113.25:3000/interactive/thirdparty?appKey=k")));
+        assert!(plain.may_open(&url("http://203.0.113.25:3000/interactive/login.js")));
+        assert!(plain.may_open(&url("https://cdn.example.com/login.css")), "https pages as before");
+        for refused in [
+            "http://203.0.113.25/interactive/thirdparty",
+            "http://203.0.113.26:3000/interactive/thirdparty",
+            "http://cdn.example.com/login.css",
+            "http://127.0.0.1:1420/",
+        ] {
+            assert!(!plain.may_open(&url(refused)), "{refused}");
+        }
     }
 
     #[test]

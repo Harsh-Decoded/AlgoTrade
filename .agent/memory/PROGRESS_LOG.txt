@@ -831,3 +831,54 @@ BLOCKERS / WAITING ON: the owner's PC: install v0.2.0 from the draft release (ou
 DECISIONS MADE: none.
 NOTES: main = the branch claude/project-thread-othop3 after this commit. Tags: v0.1.0 (no
   release), v0.1.1 (draft), v0.2.0 (draft).
+
+DATE: 2026-12-17   AGENT/PERSON: Claude   TASKS: ALG-11 (plain http:// server addresses), ALG-9 part 9b
+DONE: The owner started part 9b in its own thread (2026-12-17 12:31 UTC: "Start part 9b ... also
+  cover one change that allow http based url in Interective and market data api"). The http
+  change became its own task, ALG-11 (it weakens a security control: R3). One brief for both,
+  .agent/briefs/ALG-9b_ALG-11_LIVE_RECORDS_AND_HTTP_ADDRESSES.txt, with four previews (Positions,
+  Orders and Trades, Trade history, http addresses), APPROVED 13:54 UTC ("Approve all (http first,
+  then 9b)"); decisions 0039 (9b) and 0040 (http, superseding the https-only parts of 0027 and
+  0028) written; previews saved under docs/design/screens/.
+  ALG-11 built (rules H1-H6):
+  - crates/engine/src/brokers/mod.rs: ServerAddress takes http:// or https:// on any server, used
+    as typed (the "must start with https://" error is gone); brokers/xts/interactive.rs: the host
+    lookup's API address must be https:// for an https:// server (never moved to plain http, H2)
+    and may be http:// or https:// on any host for an http:// server. The HTTP client, the price
+    stream (ws for http) and the login window's plain-http rule (the login page's own server, H3)
+    already followed the scheme: only their comments and tests changed. A development build still
+    sends live orders only to 127.0.0.1 (C12, H5).
+  - scripts/devtool record: --pretend sends the pretend XTS's made-up key only to 127.0.0.1 or ::1
+    (the scheme no longer says so); with http:// it says before it starts that nothing is
+    encrypted.
+  - UI: ui/src/components/app/serverAddress.tsx (the amber line, the Not encrypted tag); used by
+    market-data/SetUpForm.tsx, accounts/AccountFormDialog.tsx (ServerField, now exported for its
+    test), and the three cards that show the address.
+  - Tests: unit h1_/h2_/h3_ tests, c12 with plain http elsewhere; against the pretend XTS reached
+    as http://localhost:<port>: client h1_ (login and the price stream over ws), Market Data
+    service h1_ (set-up, list, prices), accounts service h1_h3_ (login on the plain http page);
+    tests/fake-xts start_by_name (the first address localhost gives, so no client waits on a
+    refused ::1); UI tests for the amber line in both forms (all three account form modes) and
+    the tag on the three cards.
+  - Docs: rules list K6, M B7 and M E2 rewritten; docs/xts notes; CHANGELOG (Unreleased: Changed,
+    Security); the preview's AS BUILT note.
+  - just check passes, run in parts in this container: format, clippy, UI lint and type check
+    clean; 771 Rust tests pass (the own_database tests run as a non-root user); 532 UI tests pass;
+    the UI builds; licences, advisories and secrets clean.
+  - Committed and pushed on the owner's word (14:52 UTC, "Commit and push to main"): the approval
+    records, then ALG-11, on branch claude/project-thread-dec9i9; main moved to it by fast-forward.
+IN PROGRESS: part 9b (brief rules A-E), not committed (this thread's working copy only): the
+  engine's records reads take paper and live rows together, with the Mode filter
+  (crates/engine/src/reporting/, runs/trades.rs; a live order's written_at now comes from the app
+  clock, as its states and fills do: a judgement call to report), tested against the pretend XTS's
+  live orders (crates/engine/tests/live_records.rs: tries then the market order, a rejection, a part
+  fill, no answer then found by its tag).
+NEXT STEP: part 9b's screens (ui/src/pages/positions, orders, trades, trade-history: the Mode
+  filter, badges, the new columns; ui/src/components/app/paperOnly.tsx removed), rules list section
+  U, the AS BUILT notes, K-54 closed, CHANGELOG; just check; then the owner's word to commit.
+BLOCKERS / WAITING ON: none.
+DECISIONS MADE: 0039, 0040.
+NOTES: Judgement call the owner may reverse: the recorder's --pretend check and its Not encrypted
+  line (not in the brief, kept the old guard working). Only on the owner's PC: his broker's own
+  http:// servers, if his broker gives them (ALG-11 is proved here against the pretend XTS reached
+  as http://localhost).

@@ -52,6 +52,20 @@ impl FakeXts {
         Self::start_on(SocketAddr::from(([127, 0, 0, 1], 0)), dataset).await
     }
 
+    /// Starts on the first address that the name `localhost` gives on this computer, for a client that reaches it by
+    /// that name (brief ALG-11: plain http on a server typed by name, not as 127.0.0.1). The first address, because a
+    /// client tries them in order, and Windows waits about two seconds on a refused ::1 before it tries 127.0.0.1.
+    pub async fn start_by_name(dataset: Dataset) -> io::Result<Self> {
+        let mut last = io::Error::new(io::ErrorKind::NotFound, "this computer gives no address for localhost");
+        for address in tokio::net::lookup_host(("localhost", 0)).await? {
+            match Self::start_on(address, dataset.clone()).await {
+                Ok(fake) => return Ok(fake),
+                Err(e) => last = e,
+            }
+        }
+        Err(last)
+    }
+
     /// Starts on `address`, which must be on this computer.
     pub async fn start_on(address: SocketAddr, dataset: Dataset) -> io::Result<Self> {
         if !address.ip().is_loopback() {
@@ -78,6 +92,11 @@ impl FakeXts {
     /// The address to type into the app, such as `http://127.0.0.1:18080`.
     pub fn server_address(&self) -> String {
         format!("http://{}", self.address)
+    }
+
+    /// The same server by name, such as `http://localhost:18080` (see [`FakeXts::start_by_name`]).
+    pub fn server_address_by_name(&self) -> String {
+        format!("http://localhost:{}", self.address.port())
     }
 
     /// Moves prices and sends a touchline of every subscribed instrument every `interval`.

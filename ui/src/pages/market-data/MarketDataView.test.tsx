@@ -8,6 +8,7 @@ import type { LogRow, MarketDataStatus, PricesView } from '@/lib/engine/types'
 import { checkReport, connected, expiryWindow, marketData, pricesView, strikeRows } from '@/test/rows'
 import { CheckBody } from './CheckDialog'
 import { MarketDataView, type MarketDataActions } from './MarketDataPage'
+import { SetUpForm } from './SetUpForm'
 
 const ENTITY: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', '#x27': "'" }
 
@@ -91,6 +92,20 @@ describe('Market Data page', () => {
     expect(text).toContain('08:30:07 Instrument list downloaded 212 instruments')
     expect(text.indexOf('Instrument list downloaded')).toBeLessThan(text.indexOf('Logged in session valid'))
     expect(text).toContain('Reconnect')
+  })
+
+  it('an http:// server: the amber line in place of the help text, and the Not encrypted tag on the Connection card (ALG-11 H4)', () => {
+    const NOT_ENCRYPTED =
+      'Not encrypted: the key, the secret, the session and every price go over the network as plain text, where anyone on the way can read or change them. Use https:// if your broker offers it.'
+    const form = (server: string) => textOf(renderToStaticMarkup(<SetUpForm keyStore={{ kind: 'system', problem: null }} server={server} onSubmit={async () => undefined} />))
+    const plain = form('http://203.0.113.25:3000')
+    expect(plain).toContain(NOT_ENCRYPTED)
+    expect(plain).not.toContain('From your broker, with the Market Data API keys.')
+    const encrypted = form('https://md.example-broker.in')
+    expect(encrypted).toContain('From your broker, with the Market Data API keys.')
+    expect(encrypted).not.toContain('Not encrypted')
+    expect(draw(connected({ server: 'http://203.0.113.25:3000' })).text).toContain('Server http://203.0.113.25:3000 Not encrypted Session')
+    expect(draw(connected()).text).not.toContain('Not encrypted')
   })
 
   it('an empty log says what will show there', () => {

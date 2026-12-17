@@ -40,11 +40,11 @@ struct RunningStream {
 
 impl RunningStream {
     fn start(fake: &FakeXts, token: &Secret, user_id: &str) -> Self {
-        let login = StreamLogin {
-            server: ServerAddress::parse(&fake.server_address()).unwrap(),
-            token: token.clone(),
-            user_id: user_id.to_owned(),
-        };
+        Self::start_at(ServerAddress::parse(&fake.server_address()).unwrap(), token, user_id)
+    }
+
+    fn start_at(server: ServerAddress, token: &Secret, user_id: &str) -> Self {
+        let login = StreamLogin { server, token: token.clone(), user_id: user_id.to_owned() };
         let events = Arc::new(Mutex::new(Vec::new()));
         let sink = Arc::clone(&events);
         let (stop, stopped) = oneshot::channel();
@@ -86,6 +86,28 @@ async fn k3_login_gives_a_session_and_the_access_end_date() {
     assert_eq!(login.user_id, "PRETEND1");
     assert_eq!(login.access_ends, Some(date(2027, 9, 29)));
     assert_eq!(fake.stats().logins, 1);
+}
+
+#[tokio::test]
+async fn h1_an_http_server_typed_by_name_logs_in_and_streams_prices_over_plain_websocket() {
+    let fake =
+        FakeXts::start_by_name(Dataset::standard(date(TRADING_DAY.0, TRADING_DAY.1, TRADING_DAY.2))).await.unwrap();
+    let server = ServerAddress::parse(&fake.server_address_by_name()).unwrap();
+    assert!(!server.is_encrypted());
+    let client = XtsClient::new(server.clone(), tls::client_config().unwrap()).unwrap();
+    let (key, secret) = keys();
+    let login = client.login(&key, &secret).await.unwrap();
+    let stream = RunningStream::start_at(server, &login.token, &login.user_id);
+    stream.wait_for("joined", |events| events.contains(&StreamEvent::Joined)).await;
+    let nifty_spot = InstrumentRef { segment: Segment::NseCash, instrument_id: 26000 };
+    client.subscribe(&login.token, &[nifty_spot]).await.unwrap();
+    fake.push_ticks();
+    stream
+        .wait_for("a NIFTY touchline", |events| {
+            events.iter().any(|e| matches!(e, StreamEvent::Touchline(t) if t.instrument == nifty_spot))
+        })
+        .await;
+    stream.end().await;
 }
 
 #[tokio::test]

@@ -4,9 +4,10 @@
 //! account's return URL, the app hands that address (which carries the access token) to the accounts service and
 //! closes the window before the address loads, so any return URL registered with the key works.
 //!
-//! The window opens only https pages (plain http only on the pretend XTS on this computer), refuses pop-ups, downloads
-//! and device permissions, keeps nothing on disk (a private session each time) and is named in no capability, so the
-//! broker's page cannot call the app's commands (Tauri refuses commands from remote pages that no capability names).
+//! The window opens only https pages (plain http only on the login page's own server, when the account's server was
+//! typed as http://: brief ALG-11 rule H3), refuses pop-ups, downloads and device permissions, keeps nothing on disk
+//! (a private session each time) and is named in no capability, so the broker's page cannot call the app's commands
+//! (Tauri refuses commands from remote pages that no capability names).
 //! Closing it cancels the login; it closes by itself when the login ends some other way (Cancel login, the 10-minute
 //! limit). The return address is never logged or shown.
 

@@ -36,6 +36,7 @@ import {
 import { KeyValues } from '@/components/app/data'
 import { Lamp } from '@/components/app/lights'
 import { attentionWords, placedByRun, positionRuns, type PositionMatchWords } from '@/components/app/matchWords'
+import { ServerAddressText } from '@/components/app/serverAddress'
 import { ErrorState, LoadingRows } from '@/components/app/states'
 import { DangerAlert, WarningAlert } from '@/components/app/surfaces'
 import { brand } from '@/lib/brand'
@@ -165,7 +166,7 @@ export function SessionCard({ account, view, today, keyStore }: { account: Accou
             ),
           },
           { name: 'Provider', value: providerWord(account.provider) },
-          { name: 'Server', value: <span className="font-mono wrap-anywhere">{account.server}</span> },
+          { name: 'Server', value: <ServerAddressText address={account.server} className="wrap-anywhere" /> },
           {
             name: 'Client code',
             value: (

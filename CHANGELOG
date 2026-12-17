@@ -1,6 +1,22 @@
 CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Security)
 
 ## Unreleased
+### Changed
+- The Market Data and Interactive API server addresses may start with http:// on any server, not
+  only https:// (ALG-11, decision 0040, which supersedes the https-only parts of decisions 0027
+  and 0028). The address is used as typed: http:// means plain HTTP for the calls and a plain
+  WebSocket (ws://) for the price stream; https:// works as before, its certificate always
+  checked. An https:// server is never moved to plain http by the broker's host lookup.
+
+### Security
+- With an http:// server, the key, the secret, the session, the broker's login page (user ID,
+  password and TOTP) and every order or price go over the network unencrypted. The app says so
+  plainly: an amber line under the server field (Market Data set-up and Change keys; Add, Edit
+  and Link again of a client account) and a "Not encrypted" tag wherever the address shows
+  (Market Data's Connection card, the Client accounts list, Interactive API's Session card). The
+  login window opens plain http pages only on the login page's own server. A development build
+  still sends live orders only to the pretend XTS on 127.0.0.1, and the TradingView alert address
+  stays https.
 
 ## 0.2.0 - 2026-12-17
 ### Added

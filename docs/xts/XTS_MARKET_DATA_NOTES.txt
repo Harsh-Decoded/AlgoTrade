@@ -13,8 +13,9 @@ SOURCES
   on the owner's PC, git-ignored: exchange prices do not go into this public repository.
 
 SERVER AND SECURITY
-- Base address: the server the owner types on the Market Data screen (https only; plain http only
-  for 127.0.0.1, used by the pretend XTS) plus /apibinarymarketdata.
+- Base address: the server the owner types on the Market Data screen plus /apibinarymarketdata,
+  used as typed: https:// (the stream over wss://), or plain http:// on any server (the stream over
+  ws://), which the screens mark "Not encrypted" (decision 0040, ALG-11 rules H1 and K6).
 - Certificates are always checked: the computer's own certificate store through rustls and
   rustls-platform-verifier, ring crypto provider (known issue K-17). There is no switch to turn
   the check off. Symphony's Python client turns it off; this app does not.
@@ -112,7 +113,8 @@ THE RECORDING ("just xts-record", part 5c; scripts/devtool/src/record/)
   count left (open question Q-12), which stream path answered, touchlines read and the time base
   (exchange time against the PC clock). That settles the UNVERIFIED items above (K-18).
 - "just xts-record --server http://127.0.0.1:18080 --pretend" runs it against the pretend XTS
-  (its made-up key; plain http only for 127.0.0.1).
+  (its made-up key, sent only to 127.0.0.1 or ::1). With an http:// server it says before it starts
+  that nothing on the connection is encrypted.
 
 THE PRETEND XTS (tests/fake-xts; "just fake-xts" runs it on 127.0.0.1)
 - Speaks the calls and the stream above with made-up NIFTY, SENSEX, BANKNIFTY and RELIANCE data

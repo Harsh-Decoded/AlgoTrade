@@ -2,7 +2,8 @@
 // refused, Login cancelled and Edit; rules A3, A6-A9, B2 and B7). Edit also holds the account's live trading details:
 // the algo ID and category its live orders carry, or that the broker needs none (brief ALG-9 D1; live preview, Edit). The engine checks the details, then the login window
 // opens on the broker's page; the key and secret are kept only once that login works. A refusal of a field shows under
-// it; the broker's refusal, or a cancelled login, shows under the form with the details still typed.
+// it; the broker's refusal, or a cancelled login, shows under the form with the details still typed. With an http://
+// server typed, an amber line says what goes unencrypted, in place of the field's help text (brief ALG-11 rule H4).
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { CheckIcon, CircleXIcon, EyeIcon, EyeOffIcon, GlobeIcon, InfoIcon, KeyRoundIcon, LockIcon, LogInIcon, ServerIcon, ShieldCheckIcon, TriangleAlertIcon } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -15,6 +16,7 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Spinner } from '@/components/ui/spinner'
 import { cancelledWords, sentence } from '@/components/app/accountWords'
 import { CheckboxLabel } from '@/components/app/form'
+import { PlainHttpWarning, TRAVELS, isPlainHttp } from '@/components/app/serverAddress'
 import { DangerAlert, WarningAlert } from '@/components/app/surfaces'
 import { brand } from '@/lib/brand'
 import type { AccountForm, AlgoForm } from '@/lib/engine/api'
@@ -78,6 +80,7 @@ function TextField({
   onChange,
   error,
   help,
+  note,
   placeholder,
   mono = true,
   disabled,
@@ -91,6 +94,8 @@ function TextField({
   onChange: (v: string) => void
   error?: string
   help?: ReactNode
+  /** shown under the field in place of its help text, such as the amber line of an http:// server */
+  note?: ReactNode
   placeholder?: string
   mono?: boolean
   disabled?: boolean
@@ -125,7 +130,7 @@ function TextField({
           </InputGroupAddon>
         )}
       </InputGroup>
-      {error ? <FieldError>{error}</FieldError> : help && <FieldDescription>{help}</FieldDescription>}
+      {error ? <FieldError>{error}</FieldError> : (note ?? (help && <FieldDescription>{help}</FieldDescription>))}
     </Field>
   )
 }
@@ -146,6 +151,25 @@ export type AccountFormProps = {
   onChange: (values: AccountForm) => void
   onSubmit: (values: AccountForm) => Promise<void>
   onCancel: () => void
+}
+
+/** The Interactive API server field (rule A3): its help text while adding and, with http:// typed, in Add, Edit and Link
+ *  again alike, the amber line of what goes unencrypted in its place (brief ALG-11 rule H4). */
+export function ServerField({ mode, value, onChange, disabled, error }: { mode: FormMode; value: string; onChange: (v: string) => void; disabled: boolean; error?: string }) {
+  return (
+    <TextField
+      id="account-server"
+      label="Interactive API server"
+      icon={<ServerIcon />}
+      placeholder="https://your-broker-server"
+      value={value}
+      onChange={onChange}
+      disabled={disabled}
+      error={error}
+      help={mode === 'add' ? 'From your broker, with the Interactive API key.' : undefined}
+      note={isPlainHttp(value) ? <PlainHttpWarning travels={TRAVELS.interactive} /> : undefined}
+    />
+  )
 }
 
 /** Edit's Live trading section (brief ALG-9 D1): the algo ID and category from the broker, or the box when it needs none. */
@@ -242,17 +266,7 @@ export function AccountFormDialog({ mode, accountName, clientCode, values, algo 
                 )}
               </Field>
             </div>
-            <TextField
-              id="account-server"
-              label="Interactive API server"
-              icon={<ServerIcon />}
-              placeholder="https://your-broker-server"
-              value={values.server}
-              onChange={set('server')}
-              disabled={busy}
-              error={fieldError('server')}
-              help={mode === 'add' ? 'From your broker, with the Interactive API key.' : undefined}
-            />
+            <ServerField mode={mode} value={values.server} onChange={set('server')} disabled={busy} error={fieldError('server')} />
             <div className="grid gap-3.5 sm:grid-cols-2">
               <TextField
                 id="account-key"

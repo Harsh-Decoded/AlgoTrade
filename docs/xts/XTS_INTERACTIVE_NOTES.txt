@@ -21,9 +21,12 @@ SOURCES
 
 SERVER AND SECURITY
 - The account's "Interactive API server" is the broker's base address, such as
-  https://xts.examplebroker.in (https only; plain http only for 127.0.0.1, used by the pretend XTS,
-  rule E2). The address the host lookup gives must be https too, or plain http on the same local
-  server for the pretend XTS; it may carry no user, query or fragment.
+  https://xts.examplebroker.in, used as typed: https://, or plain http:// on any server (decision
+  0040, ALG-11 rules H1 and E2), which the screens mark "Not encrypted". For an https:// server the
+  address the host lookup gives must be https:// too: an encrypted server is never moved to plain
+  http (H2). For an http:// server it may be http:// or https://, on any host. It may carry no
+  user, query or fragment. With http:// the login window opens the broker's login page over plain
+  http only on that page's own server (B7, H3).
 - Certificates are always checked (rustls with the computer's own certificate store, as for
   Market Data). There is no switch to turn the check off.
 - The key and secret live only in the computer's key store (rule A4; the memory store is a

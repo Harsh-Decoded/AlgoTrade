@@ -124,6 +124,13 @@ describe('Interactive API page', () => {
     )
   })
 
+  it('h4 an http:// server: the Session card shows the address as typed with the Not encrypted tag', () => {
+    const plain = accountView({ server: 'http://203.0.113.25:3000' })
+    const { text } = draw({ status: accountsStatus({ accounts: [plain] }), account: plain })
+    expect(text).toContain('Provider XTS Server http://203.0.113.25:3000 Not encrypted Client code DEMO412 (investor key)')
+    expect(draw().text).not.toContain('Not encrypted')
+  })
+
   it('c2 the margin card: available margin = net margin available, with cash, collateral, used and MTM', () => {
     const { text } = draw()
     expect(text).toContain('Available margin ₹5,74,999.50 Cash available ₹5,00,000.00 Collateral ₹2,00,000.00 Margin used ₹1,25,000.50 MTM (broker) +848.25')

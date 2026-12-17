@@ -78,13 +78,17 @@ struct Harness {
 
 impl Harness {
     async fn start(at: Timestamp) -> Self {
+        Self::start_on(at, FakeXts::start(Dataset::standard(monday())).await.unwrap()).await
+    }
+
+    /// The service with `fake` as its pretend XTS.
+    async fn start_on(at: Timestamp, fake: FakeXts) -> Self {
         let database = format!("trading_test_{}", Uuid::new_v4().simple());
         let mut admin = admin().await;
         sqlx::raw_sql(sqlx::AssertSqlSafe(format!("CREATE DATABASE {database}"))).execute(&mut admin).await.unwrap();
         admin.close().await.unwrap();
         let pool = PgPoolOptions::new().max_connections(5).connect_with(db_options(&database)).await.unwrap();
         db::migrate(&pool).await.unwrap();
-        let fake = FakeXts::start(Dataset::standard(monday())).await.unwrap();
         let clock = Arc::new(ManualClock::new(at));
         // The pretend prices carry the test clock's time, as real ones carry the exchange's (rule P7).
         let prices_clock = Arc::clone(&clock);
@@ -292,6 +296,22 @@ async fn k2_set_up_keeps_the_key_and_secret_only_after_a_working_login() {
         .await
         .unwrap();
     assert!(!details.contains(SECRET) && !details.contains(KEY), "no key or secret in the audit log: {details}");
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn h1_an_http_server_typed_by_name_connects_and_streams_prices_over_plain_websocket() {
+    let fake = FakeXts::start_by_name(Dataset::standard(monday())).await.unwrap();
+    let h = Harness::start_on(ist(monday(), 8, 31), fake).await;
+    let server = h.fake.server_address_by_name();
+    let request = SetUp { server: server.clone(), ..h.request(SECRET) };
+    let status = h.md.set_up(request).await.unwrap_or_else(|problem| panic!("set-up failed: {problem:?}"));
+    assert_eq!(status.server.as_deref(), Some(server.as_str()), "kept and shown as typed (rule H6)");
+    h.connected_with_list().await;
+    h.tick().await;
+    let saved: String =
+        sqlx::query_scalar("SELECT server_url FROM market_data_source").fetch_one(&h.pool).await.unwrap();
+    assert_eq!(saved, server);
     h.stop().await;
 }
 

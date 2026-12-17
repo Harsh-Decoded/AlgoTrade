@@ -10,6 +10,7 @@ import { StatusBadge } from '@/components/app/badges'
 import { KeyValues, Meter, type KeyValue } from '@/components/app/data'
 import { EmptyState, ErrorState } from '@/components/app/states'
 import { clockWords, connectionBadge, listBadge, logTitle, streamBadge, updatesWords } from '@/components/app/marketWords'
+import { ServerAddressText } from '@/components/app/serverAddress'
 import type { LogRow, MarketDataStatus, PricesView } from '@/lib/engine/types'
 import { fmtBytes, fmtClockMs, fmtDate, fmtDayTime, fmtHm, fmtInt, fmtLongDate, fmtShortDate, fmtTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -62,7 +63,7 @@ export function ConnectionCard({ md }: { md: MarketDataStatus }) {
             ),
           },
           { name: 'Provider', value: 'XTS' },
-          { name: 'Server', value: <span className="font-mono break-all">{md.server ?? '—'}</span> },
+          { name: 'Server', value: <ServerAddressText address={md.server ?? '—'} className="break-all" /> },
           { name: 'Session', value: session },
           { name: 'API access', value: access },
           {
