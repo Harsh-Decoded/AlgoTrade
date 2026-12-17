@@ -70,6 +70,10 @@ Decision 0034; brief .agent/briefs/ALG-10_INSTALLERS_CI_CD.txt. Updated 2026-12-
      "## <version> - <date>" and set [workspace.package] version in Cargo.toml to it; commit
      ("chore(release): <version>").
   2. git tag v<version> && git push origin main v<version>
+     Or on GitHub's website (how v0.1.1 was made): Releases, Draft a new release, type
+     v<version> under "Choose a tag" and pick "Create new tag", Target: the release commit's
+     branch, then Publish release (a saved draft makes no tag) and delete that release at once:
+     the tag stays, and the run in step 3 makes its own draft.
   3. GitHub runs "Installers" (.github/workflows/installers.yml): the tag must equal the version;
      then the checks on Ubuntu and Windows; then both installers; then a smoke test of each on a
      fresh machine (scripts/smoke/); then a DRAFT release with both installers, SHA256SUMS.txt

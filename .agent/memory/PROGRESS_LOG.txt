@@ -705,3 +705,21 @@ DECISIONS MADE: 0034, 0035, 0036.
 NOTES: In this container PostgreSQL refuses root: run the own_database tests as user claude.
   get.enterprisedb.com and ftp.postgresql.org are blocked here (the GitHub runners reach them).
   The Linux smoke test needs gnome-keyring unlocked with a non-empty password, or it prompts.
+
+DATE: 2026-12-17   AGENT/PERSON: Claude   TASKS: ALG-10 (to main)
+DONE: The owner said "Commit and push to main but we are wrapping up this session" (2026-12-17
+  04:36 UTC), answering the card "Put the installer work on main now?". main moved from 2f576d3 to
+  the side branch claude/project-thread-qbma36 by fast-forward (no merge commit), this hand-off
+  included; the branch's last Checks run (c714e03) had passed on both systems. ALG-10 is done:
+  GitHub runs "just check" on Ubuntu and Windows after every push; a version tag builds both
+  installers, smoke-tests each on a fresh machine and makes a draft release. v0.1.1 (tag on
+  24823bc) is the first version with installers.
+IN PROGRESS: nothing.
+NEXT STEP: the owner installs v0.1.1 from the draft release on his PC and goes through the
+  Dashboard's checklist (K-7, K-21, K-23, K-45); publishing the draft is his choice. ALG-9 (live
+  trading, needs Q-1) starts in a new thread when the owner asks. K-49 waits for its own change
+  (Q-19).
+BLOCKERS / WAITING ON: the owner (the install on his PC; the word to start ALG-9).
+DECISIONS MADE: none (0034, 0035 and 0036 are in the ALG-10 entry).
+NOTES: This session's proxy refuses tag pushes; the owner makes a tag on GitHub's website (runbook
+  section 4, step 2). v0.1.0 (42d455f) has no release (K-50).

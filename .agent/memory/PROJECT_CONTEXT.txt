@@ -1,5 +1,5 @@
 PROJECT CONTEXT: ALGOTRADE APP
-Updated: 2026-12-16
+Updated: 2026-12-17
 
 WHAT IT IS
 A desktop app that receives each strategy's current side (Long/Short/Flat) from
@@ -73,9 +73,11 @@ smoke-tests each on a fresh machine and makes a draft release (.github/workflows
 installed copy writes its first settings ([database] own_server = true, port from 54330), creates
 its own database in its data folder with passwords only in the key store, starts it when it opens,
 again if it stops, and stops it on Quit (crates/engine/src/platform/own_database.rs, shared with
-"just db-up"). Runbook: docs/runbooks/INSTALL_AND_RELEASE.txt. Built and proved on the side branch
-claude/project-thread-qbma36 with a draft v0.1.0 first; main on the owner's word. Next: live
-trading (ALG-9) with its own brief and thread.
+"just db-up"). Runbook: docs/runbooks/INSTALL_AND_RELEASE.txt. Proved on a side branch, then put on
+main 2026-12-17 on the owner's word. v0.1.0 has no release (its Windows setup could not create the
+database, K-50); v0.1.1 (2026-12-16) is the first version with installers, in a draft release that
+the owner publishes or not. GitHub's Windows checks run two Rust tests at a time (decision 0036).
+Next: live trading (ALG-9) with its own brief and thread.
 
 STACK (decisions 0005-0008, 0019)
 Rust engine (stable 1.100.x, edition 2024) in a Tauri 2 desktop shell; UI Vite + React 19
@@ -109,7 +111,7 @@ xts-record (on the owner's PC: a short recording of the owner's XTS session in
 Dev files stay in .dev/ and .env (git-ignored). Installed copies keep their data in the user data
 folder (Windows %APPDATA%\AlgoTrade, Linux ~/.local/share/AlgoTrade) with their own database.
 
-WORKING RULES (0013, 0014, 0025, 0034)
+WORKING RULES (0013, 0014, 0025, 0034, 0036)
 Work on main. Commit and push only on the owner's word. "just check" before every commit; GitHub runs
 the same checks after every push (0034). Releases: a version tag, on the owner's word (runbook).
 Dependencies at their latest stable (LTS) release are pre-approved if their licence allows
