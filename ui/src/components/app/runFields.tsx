@@ -82,15 +82,18 @@ export function valuesOf(card: RunCard): RunValues {
   }
 }
 
-/** What the engine is sent: the numbers as typed (it answers a wrong one next to its field); -1 for a time it cannot read. */
+/**
+ * What the engine is sent: the numbers as typed (it answers a wrong one next to its field); -1 for a time it cannot read;
+ * no id (null) for a client account or strategy not chosen yet, so the panel says what to choose.
+ */
 export function toForm(v: RunValues): RunForm {
   const [exchange, instrument] = splitInstrument(v.instrument)
   return {
     label: v.label.trim(),
-    strategy_id: v.strategyId,
+    strategy_id: v.strategyId || null,
     exchange,
     instrument,
-    account_id: v.accountId,
+    account_id: v.accountId || null,
     lots: v.lots.trim(),
     max_loss: v.maxLoss.trim(),
     start_setting: v.startSetting,

@@ -291,6 +291,29 @@ async fn e9_a_run_cannot_start_before_the_account_has_paper_money() {
     paper.stop().await;
 }
 
+/// New strategy run before a strategy and a client account are chosen (2026-12-17: the panel answered "invalid args
+/// `form` for command `run_plan`"): the panel is worked out and says what to choose, and Start run asks for each next
+/// to its field.
+#[tokio::test]
+async fn a9_a11_the_panel_says_what_to_choose_before_a_strategy_and_a_client_account_are_chosen() {
+    let paper = Paper::start().await;
+    let form = RunForm { strategy_id: None, account_id: None, ..paper.form("NIFTY ADC TF #1") };
+    let plan = paper.app.engine.runs().plan(&form).await.unwrap();
+    for reason in ["Choose a strategy.", "Choose a client account."] {
+        assert!(plan.cannot_start.iter().any(|said| said == reason), "{reason}: {:?}", plan.cannot_start);
+    }
+    let margin = plan.will_do.iter().find(|line| line.key == "margin").expect("a margin line");
+    assert_eq!((margin.words.as_str(), margin.tone), ("worked out once a client account is chosen", "note"));
+
+    let problem = paper.app.engine.runs().start_run(form).await.unwrap_err();
+    assert_eq!((problem.status, problem.code.as_str()), (422, "runs.invalid"));
+    let fields = problem.fields.expect("the problem names the fields");
+    assert_eq!(fields.get("strategy_id").map(String::as_str), Some("Choose a strategy."));
+    assert_eq!(fields.get("account_id").map(String::as_str), Some("Choose a client account."));
+    assert!(paper.app.engine.runs().published().runs.is_empty());
+    paper.stop().await;
+}
+
 #[tokio::test]
 async fn j1_what_a_run_uses_cannot_be_unpicked_retired_changed_removed_or_unlinked_until_the_run_stops() {
     let paper = Paper::start().await;

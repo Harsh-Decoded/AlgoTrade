@@ -1,6 +1,10 @@
 CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Security)
 
 ## Unreleased
+### Fixed
+- New strategy run: before a strategy or a client account is chosen, the panel beside the form
+  says to choose each one. It showed "Could not work out what the run will do" with a UUID
+  error instead (K-51).
 
 ## 0.1.1 - 2026-12-16
 ### Fixed

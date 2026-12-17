@@ -46,10 +46,12 @@ pub struct RunSettings {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct RunForm {
     pub label: String,
-    pub strategy_id: Uuid,
+    /// `None` until a strategy is chosen: the window sends null, and the panel says to choose one.
+    pub strategy_id: Option<Uuid>,
     pub exchange: String,
     pub instrument: String,
-    pub account_id: Uuid,
+    /// `None` until a client account is chosen, as for the strategy.
+    pub account_id: Option<Uuid>,
     pub lots: String,
     /// Empty for no limit.
     pub max_loss: String,
@@ -126,6 +128,12 @@ pub fn check_form(form: &RunForm, candle: CandleLength) -> Result<CheckedForm, F
     if instrument.is_none() {
         errors.add("instrument", "Choose an instrument.");
     }
+    if form.strategy_id.is_none() {
+        errors.add("strategy_id", "Choose a strategy.");
+    }
+    if form.account_id.is_none() {
+        errors.add("account_id", "Choose a client account.");
+    }
     let watch = WatchSettings {
         alert_after: SignedDuration::from_secs(form.alert_after_secs),
         square_off_after: SignedDuration::from_secs(form.square_off_after_secs),
@@ -133,7 +141,8 @@ pub fn check_form(form: &RunForm, candle: CandleLength) -> Result<CheckedForm, F
     if let Err(e) = check_watch_times(candle, &watch) {
         errors.add("alert_after_secs", e.to_string());
     }
-    match (label, lots, max_loss, distance, buy_at, sell_at, roll_at, start, instrument) {
+    let chosen = form.strategy_id.zip(form.account_id);
+    match (label, lots, max_loss, distance, buy_at, sell_at, roll_at, start, instrument, chosen) {
         (
             Some(label),
             Some(lots),
@@ -144,11 +153,12 @@ pub fn check_form(form: &RunForm, candle: CandleLength) -> Result<CheckedForm, F
             Some(roll_at),
             Some(start),
             Some(instrument),
+            Some((strategy_id, account_id)),
         ) if errors.is_empty() => Ok(CheckedForm {
             label,
-            strategy_id: form.strategy_id,
+            strategy_id,
             instrument,
-            account_id: form.account_id,
+            account_id,
             lots,
             max_loss,
             start,
@@ -285,10 +295,10 @@ mod tests {
     fn plan_form() -> RunForm {
         RunForm {
             label: "NIFTY ADC TF #1".to_owned(),
-            strategy_id: Uuid::nil(),
+            strategy_id: Some(Uuid::nil()),
             exchange: "NSE".to_owned(),
             instrument: "NIFTY".to_owned(),
-            account_id: Uuid::nil(),
+            account_id: Some(Uuid::nil()),
             lots: "77".to_owned(),
             max_loss: "₹1,50,000".to_owned(),
             start_setting: "enter_at_once".to_owned(),
@@ -313,6 +323,49 @@ mod tests {
             (time(15, 15, 0, 0), time(9, 16, 0, 0), time(13, 30, 0, 0))
         );
         assert_eq!(checked.start, StartSetting::EnterAtOnce);
+    }
+
+    /// The form as the window sends it before a client account and a strategy are chosen: it is read (the New strategy
+    /// run panel's "invalid args `form` for command `run_plan`" of 2026-12-17), and each is asked for next to its field.
+    #[test]
+    fn a9_a11_a_form_without_a_client_account_or_strategy_is_read_and_each_is_asked_for() {
+        let mut sent = plan_form_json();
+        sent["strategy_id"] = serde_json::Value::Null;
+        sent["account_id"] = serde_json::Value::Null;
+        let form: RunForm = serde_json::from_value(sent).unwrap();
+        let errors = check_form(&form, CandleLength::One).unwrap_err().0;
+        assert_eq!(errors.get("strategy_id").map(String::as_str), Some("Choose a strategy."));
+        assert_eq!(errors.get("account_id").map(String::as_str), Some("Choose a client account."));
+        assert_eq!(errors.len(), 2, "{errors:?}");
+    }
+
+    /// The plan's form as the window sends it (snake_case JSON, ids as text).
+    fn plan_form_json() -> serde_json::Value {
+        serde_json::json!({
+            "label": "NIFTY ADC TF #1",
+            "strategy_id": "6f1b9a52-3c1d-4e0a-9f55-2d7c8e4b1a01",
+            "exchange": "NSE",
+            "instrument": "NIFTY",
+            "account_id": "0b7e4c2d-8a19-4f63-b5d0-91e2c3f4a5b6",
+            "lots": "77",
+            "max_loss": "₹1,50,000",
+            "start_setting": "enter_at_once",
+            "alert_after_secs": 90,
+            "square_off_after_secs": 300,
+            "hedge_on": true,
+            "hedge_distance": "3",
+            "hedge_buy_at": "15:15",
+            "hedge_sell_at": "09:16",
+            "roll_at": "13:30"
+        })
+    }
+
+    #[test]
+    fn a2_the_form_the_window_sends_is_read_with_its_ids() {
+        let form: RunForm = serde_json::from_value(plan_form_json()).unwrap();
+        let checked = check_form(&form, CandleLength::One).unwrap();
+        assert_eq!(checked.strategy_id.to_string(), "6f1b9a52-3c1d-4e0a-9f55-2d7c8e4b1a01");
+        assert_eq!(checked.account_id.to_string(), "0b7e4c2d-8a19-4f63-b5d0-91e2c3f4a5b6");
     }
 
     #[test]

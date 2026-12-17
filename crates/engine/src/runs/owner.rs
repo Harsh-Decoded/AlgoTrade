@@ -72,11 +72,11 @@ impl Service {
         let pool = self.deps.pool.clone();
         let mut errors = FieldErrors::default();
         let instrument = form_instrument(&form);
-        let facts = match &instrument {
-            Some(instrument) => store::strategy_for_run(&pool, form.strategy_id, instrument)
+        let facts = match (&instrument, form.strategy_id) {
+            (Some(instrument), Some(strategy_id)) => store::strategy_for_run(&pool, strategy_id, instrument)
                 .await
                 .map_err(|e| unsaved(&e, trace_id, "Could not read the strategy"))?,
-            None => None,
+            _ => None,
         };
         let candle = facts.as_ref().and_then(|facts| CandleLength::from_minutes(facts.candle_minutes));
         match &facts {
@@ -103,8 +103,13 @@ impl Service {
                 errors.add("instrument", format!("{} is not picked. Pick it on Instruments first.", instrument.name));
             }
         }
-        let account =
-            self.deps.accounts.status().accounts.into_iter().find(|account| account.account_id == form.account_id);
+        let account = self
+            .deps
+            .accounts
+            .status()
+            .accounts
+            .into_iter()
+            .find(|account| Some(account.account_id) == form.account_id);
         match &account {
             None => errors.add("account_id", "Choose a client account."),
             Some(account) if account.state == AccountState::Unlinked => {
@@ -294,10 +299,10 @@ impl Service {
         }
         let settings = &entry.settings;
         let form = RunForm {
-            strategy_id: settings.strategy_id,
+            strategy_id: Some(settings.strategy_id),
             exchange: settings.instrument.exchange.as_str().to_owned(),
             instrument: settings.instrument.name.clone(),
-            account_id: settings.account_id,
+            account_id: Some(settings.account_id),
             ..form.clone()
         };
         let checked = check_form(&form, settings.candle).map_err(|errors| invalid(errors, trace_id))?;

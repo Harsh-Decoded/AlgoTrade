@@ -64,6 +64,13 @@ describe('what is sent and what comes back', () => {
     expect(form).toMatchObject({ label: 'NIFTY ADC TF #2', exchange: 'NSE', instrument: 'NIFTY', lots: '10', max_loss: '', alert_after_secs: 120, square_off_after_secs: -1 })
   })
 
+  it('sends no id for a client account or strategy not chosen yet, so the engine can say what to choose', () => {
+    // the panel's "invalid args `form` for command `run_plan`" of 17 Dec: an empty id could not be read as one
+    const form = toForm(values({ accountId: '', strategyId: '' }))
+    expect([form.account_id, form.strategy_id]).toEqual([null, null])
+    expect(toForm(values())).toMatchObject({ account_id: runCard().account_id, strategy_id: runCard().strategy_id })
+  })
+
   it('puts the engine’s answer next to the form’s fields', () => {
     expect(errorsFromEngine({ exchange: 'Pick it on Instruments first.', lots: 'Too many lots.' })).toEqual({ instrument: 'Pick it on Instruments first.', lots: 'Too many lots.' })
     expect(errorsFromEngine(undefined)).toEqual({})

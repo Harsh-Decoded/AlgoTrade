@@ -723,3 +723,28 @@ BLOCKERS / WAITING ON: the owner (the install on his PC; the word to start ALG-9
 DECISIONS MADE: none (0034, 0035 and 0036 are in the ALG-10 entry).
 NOTES: This session's proxy refuses tag pushes; the owner makes a tag on GitHub's website (runbook
   section 4, step 2). v0.1.0 (42d455f) has no release (K-50).
+
+DATE: 2026-12-17   AGENT/PERSON: Claude   TASKS: K-51, ALG-9 (start)
+DONE: The owner (2026-12-17 05:27 UTC, new thread "Build live trading and fix run plan error") sent a
+  screenshot of New strategy run: the panel said "Could not work out what the run will do: invalid
+  args `form` for command `run_plan`: UUID parsing failed: invalid length: found 0". Cause: the window
+  sent an empty text for the strategy and client account not chosen yet, and the engine's form took
+  only a real id (K-51). Fixed test-first: the form's strategy_id and account_id are optional on both
+  sides (null until chosen); the panel and Start run ask for each by name. Tests: settings
+  a9_a11_a_form_without_a_client_account_or_strategy_is_read_and_each_is_asked_for and
+  a2_the_form_the_window_sends_is_read_with_its_ids (unit), runs_service
+  a9_a11_the_panel_says_what_to_choose_before_a_strategy_and_a_client_account_are_chosen
+  (integration), runFields.test "sends no id for a client account or strategy not chosen yet" (UI);
+  the unit and UI tests failed before the fix. just check passes (726 Rust tests, the two
+  own_database tests run as a non-root user in this container; 496 UI tests; licences, advisories,
+  secrets clean).
+IN PROGRESS: ALG-9 live trading: reading the plan (p.15-16, 19-24, 27), decision 0016, the flow
+  answers of 2026-12-14 and the XTS Interactive document's order routes; Q-22 (live order type) asked
+  on screen; the brief and previews come next (standard 2.7, 17.0).
+  The owner chose "Commit and push" on the card (2026-12-17 05:53 UTC): the fix goes to main with
+  this entry.
+NEXT STEP: the ALG-9 brief with previews, the plan's open points asked one at a time.
+BLOCKERS / WAITING ON: Q-22.
+DECISIONS MADE: none.
+NOTES: This container needed its tools again (just, PostgreSQL 18.7, cargo-deny, gitleaks); PostgreSQL
+  refuses root, so the dev database and the own_database tests run as a non-root user.

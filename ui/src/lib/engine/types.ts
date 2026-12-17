@@ -1135,10 +1135,12 @@ export type EventView = {
 /** The settings a form sends; numbers as typed so a wrong one is answered next to its field. */
 export type RunForm = {
   label: string
-  strategy_id: string
+  /** null until a strategy is chosen */
+  strategy_id: string | null
   exchange: string
   instrument: string
-  account_id: string
+  /** null until a client account is chosen */
+  account_id: string | null
   lots: string
   /** empty for no limit */
   max_loss: string

@@ -92,6 +92,8 @@ struct Facts<'a> {
     listed: Option<Instrument>,
     /// The day's list is in use and Market Data is connected.
     market_ready: bool,
+    /// The chosen client account's id and name, once one is chosen and known.
+    account_id: Option<Uuid>,
     account_name: Option<String>,
     account_unlinked: bool,
     logged_in: bool,
@@ -153,9 +155,9 @@ async fn read_facts<'a>(
         calendar.next_trading_day(moment.date)
     };
     let instrument = form_instrument(form);
-    let strategy = match &instrument {
-        Some(instrument) => store::strategy_for_run(pool, form.strategy_id, instrument).await?,
-        None => None,
+    let strategy = match (&instrument, form.strategy_id) {
+        (Some(instrument), Some(strategy_id)) => store::strategy_for_run(pool, strategy_id, instrument).await?,
+        _ => None,
     };
     // The day whose messages count: today once the market has opened, else the last trading day (rule A12).
     let session = if moment.is_trading_day && moment.time >= MARKET_OPEN {
@@ -171,9 +173,11 @@ async fn read_facts<'a>(
     let list = published.list.as_ref().filter(|list| list.trading_day == moment.date || !moment.is_trading_day);
     let listed = list.zip(instrument.as_ref()).and_then(|(list, key)| list.list.get(key).cloned());
     let market_ready = list.is_some() && matches!(published.status.connection, Connection::Connected { .. });
-    let account = markets.accounts.status().accounts.into_iter().find(|account| account.account_id == form.account_id);
-    let logged_in = markets.accounts.watch().borrow().sessions.contains_key(&form.account_id);
-    let ledger = runs.ledgers.iter().find(|ledger| ledger.account_id == form.account_id);
+    let account =
+        markets.accounts.status().accounts.into_iter().find(|account| Some(account.account_id) == form.account_id);
+    let account_id = account.as_ref().map(|account| account.account_id);
+    let logged_in = account_id.is_some_and(|id| markets.accounts.watch().borrow().sessions.contains_key(&id));
+    let ledger = runs.ledgers.iter().find(|ledger| Some(ledger.account_id) == account_id);
     Ok(Facts {
         form,
         moment,
@@ -184,6 +188,7 @@ async fn read_facts<'a>(
         listed,
         market_ready,
         account_unlinked: account.as_ref().is_some_and(|account| account.state == AccountState::Unlinked),
+        account_id,
         account_name: account.map(|account| account.name),
         logged_in,
         available: ledger.and_then(|ledger| ledger.period.as_ref().map(|_| ledger.available)),
@@ -368,7 +373,7 @@ fn next_message_at(moment: &MarketMoment, candle: CandleLength) -> Option<Timest
 /// "₹11,31,200.00 a trade needs now (broker's calculator) · ₹61,74,871.50 available" (rules C6, E7).
 async fn margin_line(facts: &Facts<'_>, markets: &Markets, direction: Option<Direction>) -> PlanLine {
     let line = |words: String, tone| PlanLine { key: "margin", label: "Margin", words, tone };
-    let Some(name) = &facts.account_name else {
+    let (Some(account_id), Some(name)) = (facts.account_id, &facts.account_name) else {
         return line("worked out once a client account is chosen".to_owned(), "note");
     };
     let Some(available) = facts.available else {
@@ -396,7 +401,7 @@ async fn margin_line(facts: &Facts<'_>, markets: &Markets, direction: Option<Dir
     let request = OpeningRequest {
         kind: OpeningKind::Legs(direction.unwrap_or(Direction::Long)),
         instrument: instrument.clone(),
-        account_id: facts.form.account_id,
+        account_id,
         lots,
         hedge_distance: Decimal::ZERO,
     };

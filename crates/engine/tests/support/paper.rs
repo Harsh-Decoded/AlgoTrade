@@ -212,10 +212,10 @@ impl Paper {
     pub fn form(&self, label: &str) -> RunForm {
         RunForm {
             label: label.to_owned(),
-            strategy_id: self.strategy_id,
+            strategy_id: Some(self.strategy_id),
             exchange: "NSE".to_owned(),
             instrument: "NIFTY".to_owned(),
-            account_id: self.account_id,
+            account_id: Some(self.account_id),
             lots: "10".to_owned(),
             max_loss: String::new(),
             start_setting: "enter_at_once".to_owned(),
