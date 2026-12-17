@@ -67,3 +67,23 @@ TF #1 and NIFTY EMA Band #1 on paper, NIFTY ADC TF #2 live with 1 lot from 09:58
 tick 0.05). All data in it is fake, and every figure is checked by a script with the previews'
 sources in the owner's project files (design/ALG-9b/src/story9b.py). The loading, empty and
 database-down states stay as in version 1.
+AS BUILT (2026-12-17, ALG-9 part 9b)
+Part 9b built every view of this preview: finished trades with all modes and the Mode filter
+(results per run with each mode, LIVE and PAPER totals and tie lines, never added), live only, a
+live trade opened (each order's type, price and try, the broker's order and trade numbers), the
+roll log with each mode, and live roll outcomes. Checked by tests (TradeHistoryView.test.tsx,
+historyWords.test.ts, crates/engine/tests/live_records.rs); no screenshots (the owner's word of
+2026-12-16). Differences:
+- The tie line leaves out a "booked inside" part that is zero and keeps 8b's "(hedges and rolls so
+  far)".
+- The entry line and the results "now" keep 8b's words; every live order shows its try, the first
+  one too.
+- The roll summary says "from {date}"; the range hint and its buttons read "This paper period" and
+  "Since going live".
+- A trade without a hedge has no Hedge line, and its last line says "no hedge".
+- A roll's "to" cell shows the new strike; a failed live roll's words follow the order's state:
+  the broker's words for a rejection, "not filled after try 3 of 3", "not at the broker by its
+  tag", "was not sent".
+- A failed live roll whose closing order failed says "the run needs attention" (preview "the run
+  paused"): part 9a's rule C6 makes a run need attention when a closing order fails; a failed
+  opening order still says "the run paused".

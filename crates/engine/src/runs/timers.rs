@@ -368,7 +368,7 @@ impl Service {
             return;
         }
         let run_ids: Vec<Uuid> = checked.iter().map(|index| self.runs[*index].run_id()).collect();
-        let fills = match super::service::read_all_fills(&self.deps.pool, &run_ids).await {
+        let fills = match super::trades::read_all_fills(&self.deps.pool, &run_ids).await {
             Ok(fills) => fills,
             Err(e) => {
                 tracing::warn!(event = "match.not_done", error = %e, "The minute match could not read the runs' fills");

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { dealsWords, lastedWords, legShort, lotsPhrase, openedWords, resultNow, rollFrom, rollOutcomeWords, rollTo, rollsWords, sameAmount, stepLine, tradeMoment, triggerWord } from './historyWords'
-import { RESULTS, rollRow, runResult, tradeDetail } from '@/test/records'
+import { dealsWords, failedOrderWords, lastedWords, legOrderWords, legShort, lotsPhrase, openedWords, resultNow, rollFrom, rollOutcomeWords, rollTo, rollsWords, sameAmount, stepLine, tradeMoment, tradeTotalWords, triggerWord } from './historyWords'
+import type { FailedOrder } from '@/lib/engine/types'
+import { RESULTS, legOrder, liveTrade, liveTradeDetail, rollRow, runResult, tradeDetail, tradeLeg } from '@/test/records'
 
 describe('a finished trade (rule E4)', () => {
   it('lasted: hours and minutes within a day, otherwise trading days', () => {
@@ -60,12 +61,13 @@ describe('what made a trade’s P&L (rule E6)', () => {
       until: '2026-12-15T08:00:00Z',
       spot: '24306.40',
       margin: null,
+      margin_available: null,
       booked: '272772.50',
       legs: [
-        { contract: 'NIFTY 15 Dec 24250 CE', side: 'sold' as const, lots: 77, order_lots: [], units: 5005, price: '60.85', quote: 'bid' as const, booked: '-353355.00', decision_id: 5459, closes: true },
-        { contract: 'NIFTY 15 Dec 24250 PE', side: 'bought' as const, lots: 77, order_lots: [], units: 5005, price: '1.10', quote: 'ask' as const, booked: '626127.50', decision_id: 5459, closes: true },
-        { contract: 'NIFTY 22 Dec 24350 CE', side: 'bought' as const, lots: 77, order_lots: [], units: 5005, price: '186.80', quote: 'ask' as const, booked: '0', decision_id: 5459, closes: false },
-        { contract: 'NIFTY 22 Dec 24350 PE', side: 'sold' as const, lots: 77, order_lots: [], units: 5005, price: '201.95', quote: 'bid' as const, booked: '0', decision_id: 5459, closes: false },
+        { contract: 'NIFTY 15 Dec 24250 CE', side: 'sold' as const, lots: 77, order_lots: [], units: 5005, price: '60.85', quote: 'bid' as const, booked: '-353355.00', decision_id: 5459, closes: true, orders: [] },
+        { contract: 'NIFTY 15 Dec 24250 PE', side: 'bought' as const, lots: 77, order_lots: [], units: 5005, price: '1.10', quote: 'ask' as const, booked: '626127.50', decision_id: 5459, closes: true, orders: [] },
+        { contract: 'NIFTY 22 Dec 24350 CE', side: 'bought' as const, lots: 77, order_lots: [], units: 5005, price: '186.80', quote: 'ask' as const, booked: '0', decision_id: 5459, closes: false, orders: [] },
+        { contract: 'NIFTY 22 Dec 24350 PE', side: 'sold' as const, lots: 77, order_lots: [], units: 5005, price: '201.95', quote: 'bid' as const, booked: '0', decision_id: 5459, closes: false, orders: [] },
       ],
     }
     const line = stepLine(roll, { ...detail.trade, direction: 'long' })
@@ -102,14 +104,103 @@ describe('the roll log (rule E7)', () => {
     expect(rollTo(notChecked).subs).toEqual(['the broker’s margin calculator did not answer'])
     const underWay = rollRow({ from: { ...rollRow().from!, call_price: null, put_price: null, booked: null }, outcome: 'under_way' })
     expect(rollFrom(underWay).subs).toEqual(['orders out'])
-    expect(rollOutcomeWords('under_way', 4)).toEqual({ tone: 'warning', word: 'Under way', sub: 'orders out' })
-    expect(rollOutcomeWords('not_completed', 4).word).toBe('Roll not completed')
-    expect(rollOutcomeWords('squared_off_rolls_stopped', null).sub).toBe('the trade ends here')
+    expect(rollOutcomeWords({ outcome: 'under_way', trade: 4, failed_order: null, from: null })).toEqual({ tone: 'warning', word: 'Under way', sub: 'orders out' })
+    expect(rollOutcomeWords({ outcome: 'not_completed', trade: 4, failed_order: null, from: null }).word).toBe('Roll not completed')
+    expect(rollOutcomeWords({ outcome: 'squared_off_rolls_stopped', trade: null, failed_order: null, from: null }).sub).toBe('the trade ends here')
   })
 
   it('names what made the roll time action', () => {
     expect(triggerWord('timer')).toBe('timer')
     expect(triggerWord('start_up')).toBe('start up')
     expect(triggerWord(null)).toBeNull()
+  })
+})
+
+describe('a live trade’s steps (9b E4)', () => {
+  it('a live leg’s order: its limit and the best price it came from, its try, the broker’s order and trade numbers', () => {
+    expect(legOrderWords(legOrder(), true)).toBe('limit 184.30 from the best ask 182.45 + 1%, try 1 of 3, broker order 2190766863, trade 3308927')
+    expect(legOrderWords(legOrder({ limit_price: '168.35', best_price: '170.10', room_percent: '1.4', try_number: 2 }), false)).toBe(
+      'limit 168.35 from the best bid 170.10 − 1.4%, try 2 of 3, broker order 2190766863, trade 3308927',
+    )
+    expect(legOrderWords(legOrder({ order_type: 'market', limit_price: null, best_price: null, room_percent: null, try_number: 3, trade_numbers: ['3402117', '3402119', '3402124'] }), true)).toBe(
+      'market, try 3 of 3, broker order 2190766863, trades 3402117, 3402119 and 3402124',
+    )
+    expect(legOrderWords(legOrder({ broker_order_id: null, trade_numbers: [] }), true)).toBe('limit 184.30 from the best ask 182.45 + 1%, try 1 of 3')
+  })
+
+  it('a live leg names its orders in place of a quote; one taken from the broker says so', () => {
+    const live = tradeLeg({ contract: 'NIFTY 22 Dec 24300 CE', lots: 1, order_lots: [1], units: 65, price: '182.45', quote: 'execution', orders: [legOrder({ try_number: 1 }), legOrder({ order_type: 'market', limit_price: null, best_price: null, room_percent: null, try_number: 2, broker_order_id: '2190766901', trade_numbers: ['3308990'] })] })
+    expect(dealsWords([live])).toBe(
+      'CE 24300 22 Dec bought at 182.45 (limit 184.30 from the best ask 182.45 + 1%, try 1 of 3, broker order 2190766863, trade 3308927; market, try 2 of 3, broker order 2190766901, trade 3308990)',
+    )
+    expect(dealsWords([{ ...live, orders: [] }])).toBe('CE 24300 22 Dec bought at 182.45 (the broker’s execution)')
+    expect(dealsWords([{ ...live, quote: 'taken', orders: [] }])).toBe('CE 24300 22 Dec bought at 182.45 (taken from the broker)')
+  })
+
+  it('the entry with the broker’s margin and what it had available; the exit with each leg’s orders', () => {
+    const detail = liveTradeDetail()
+    const entry = stepLine(detail.steps[0]!, detail.trade)
+    expect(entry.when).toBe('Thu 17 Dec 09:59:03')
+    expect(entry.main).toBe(
+      'Entered Long: CE 24300 22 Dec bought at 182.45 (limit 184.30 from the best ask 182.45 + 1%, try 1 of 3, broker order 2190766863, trade 3308927), PE sold at 170.10 (limit 168.35 from the best bid 170.10 − 1%, try 1 of 3, broker order 2190766871, trade 3308951), 1 lot',
+    )
+    expect(entry.facts).toEqual(['spot 24,296.40', 'margin at the broker: ₹1,13,120.00 needed, ₹18,42,310.40 available'])
+    const exit = stepLine(detail.steps[1]!, detail.trade)
+    expect(exit.main).toBe(
+      'Flat message: PE 24300 22 Dec bought back at 157.85 (limit 159.45 from the best ask 157.85 + 1%, try 1 of 3, broker order 2190771240, trade 3315502), CE sold at 195.20 (limit 193.20 from the best bid 195.20 − 1%, try 1 of 3, broker order 2190771251, trade 3315517)',
+    )
+    expect(exit.facts).toEqual(['spot 24,331.10', 'PE +₹796.25, CE +₹828.75'])
+  })
+
+  it('a live trade’s last line says its P&L is before charges (9b A6); a paper trade’s does not', () => {
+    const live = tradeTotalWords(liveTradeDetail().trade, liveTrade())
+    expect(live.parts).toEqual([{ label: 'legs', value: '1625.00' }])
+    expect(live.points).toBe('no hedge · no roll · points +34.70 (spot 24,296.40 to 24,331.10) · before charges: the broker’s contract note shows them')
+    expect(tradeTotalWords(tradeDetail().trade, liveTrade({ mode: 'paper' })).points).not.toContain('charges')
+  })
+})
+
+describe('a live roll an order stopped (9b E5)', () => {
+  const failed: FailedOrder = { leg: 'put', side: 'sell', broker_order_id: '2190955107', state: 'rejected', detail: 'Rejected: risk check', try_number: 1, tries_at_most: 3, closing: true }
+  const row = rollRow({
+    mode: 'live',
+    from: { ...rollRow().from!, call_price: '149.60', put_price: null, booked: '3445.00' },
+    to: { ...rollRow().to!, expiry: '2026-12-29', strike: '24400', call_price: null, put_price: null, chosen_call: null, chosen_put: null, difference: null },
+    outcome: 'not_completed',
+    failed_order: failed,
+  })
+
+  it('names the order and what the broker said, what became of the run with the leg it still holds, and the alert', () => {
+    // a closing order that fails: the run needs attention (brief ALG-9 C6)
+    expect(rollOutcomeWords(row)).toEqual({
+      tone: 'destructive',
+      word: 'Not completed: an order failed',
+      sub: 'broker order 2190955107: “Rejected: risk check” · the run needs attention, holding the 15 Dec PE, which expires today · alert',
+    })
+    // an opening order that fails after both legs closed: the run pauses (its lone new leg squared off)
+    const bothClosed = { ...row, from: rollRow().from, failed_order: { ...failed, closing: false } }
+    expect(rollOutcomeWords(bothClosed).sub).toBe('broker order 2190955107: “Rejected: risk check” · the run paused · alert')
+  })
+
+  it('the leg that closed and what it booked, the order that did not, and nothing opened', () => {
+    expect(rollFrom(row)).toEqual({ main: '15 Dec 24250', subs: ['CE sold 149.60; the PE buy back was rejected'], booked: '3445.00', bookedOn: 'on the CE' })
+    expect(rollFrom({ ...row, direction: 'short' })).toEqual({ main: '15 Dec 24250', subs: ['CE bought back 149.60; the PE sale was rejected'], booked: '3445.00', bookedOn: 'on the CE' })
+    expect(rollFrom({ ...row, failed_order: { ...failed, state: 'cancelled' } }).subs).toEqual(['CE sold 149.60; the PE buy back was not filled'])
+    expect(rollFrom({ ...row, outcome: 'under_way', failed_order: null }).subs).toEqual(['CE sold 149.60; the PE buy back is out'])
+    expect(rollTo(row)).toEqual({ main: '29 Dec 24400', subs: ['nothing opened'], booked: null })
+  })
+
+  it('the expiring legs closed and one new leg opened before the other’s order failed', () => {
+    const opened = { ...row, direction: 'short' as const, from: rollRow().from, to: { ...row.to!, put_price: '158.40' }, failed_order: { ...failed, leg: 'call' as const, state: 'not_found', broker_order_id: null, detail: null, closing: false } }
+    expect(rollFrom(opened).subs).toEqual(['CE bought back 60.85, PE sold 1.10'])
+    expect(rollTo(opened)).toEqual({ main: '29 Dec 24400', subs: ['PE bought 158.40; the CE sale was not found at the broker'], booked: null })
+  })
+
+  it('each state of the failed order in words', () => {
+    expect(failedOrderWords(failed)).toBe('broker order 2190955107: “Rejected: risk check”')
+    expect(failedOrderWords({ ...failed, detail: null })).toBe('broker order 2190955107: rejected')
+    expect(failedOrderWords({ ...failed, state: 'not_found', broker_order_id: null, detail: null })).toBe('the put sale: not at the broker by its tag')
+    expect(failedOrderWords({ ...failed, state: 'not_sent', broker_order_id: null, detail: 'the session had ended' })).toBe('the put sale was not sent: the session had ended')
+    expect(failedOrderWords({ ...failed, leg: 'call', side: 'buy', state: 'cancelled', detail: null, try_number: 3 })).toBe('broker order 2190955107: not filled after try 3 of 3')
   })
 })

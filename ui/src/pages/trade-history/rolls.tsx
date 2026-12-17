@@ -1,16 +1,17 @@
-// Trade history's roll log (brief ALG-8b E7, A4; approved preview docs/design/screens/trade-history): every roll time
-// action on an expiry day of a run holding the expiring contract, newest first: when and what made it, the run and its
-// trade, the expiring legs and what they booked, the new legs and the strike chosen again, lots, spot and the outcome.
-// A roll not made is tried again at the run's next message, which is a row of its own.
+// Trade history's roll log (brief ALG-8b E7, A4; part 9b E5; approved previews docs/design/screens/trade-history): every
+// roll time action on an expiry day of a run holding the expiring contract, paper and live, newest first: when and what
+// made it, the run with its mode and its trade, the expiring legs and what they booked, the new legs and the strike chosen
+// again, lots, spot and the outcome. A roll not made is tried again at the run's next message, which is a row of its own;
+// a live roll an order stopped names that order.
 import { RepeatIcon } from 'lucide-react'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { StatusBadge } from '@/components/app/badges'
 import { ChainLink } from '@/components/app/chainLink'
-import { Count, NUMBER, Pager, RECORD_ROW, RunFilter, RunLink, STICKY_HEAD, SortHead, SummaryLine, TableScroll, TwoLine, type Sorting } from '@/components/app/records'
+import { Count, NUMBER, Pager, RECORD_ROW, RunFilter, RunWithMode, STICKY_HEAD, SortHead, SummaryLine, TableScroll, TwoLine, type Sorting } from '@/components/app/records'
 import { Pl, SideText } from '@/components/app/runParts'
 import type { RollLog, RollRow } from '@/lib/engine/types'
-import { fmtInt, fmtPrice } from '@/lib/format'
+import { fmtInt, fmtPrice, fmtShortDate } from '@/lib/format'
 import { rollFrom, rollOutcomeWords, rollTo, tradeMoment, triggerWord } from './historyWords'
 import { RangePickers, type OpenDecision, type Range } from './parts'
 
@@ -29,7 +30,7 @@ export type RollsTabProps = {
 function RollLine({ row, onOpenRun, onDecision }: { row: RollRow; onOpenRun: (runId: string) => void; onDecision: OpenDecision }) {
   const from = rollFrom(row)
   const to = rollTo(row)
-  const outcome = rollOutcomeWords(row.outcome, row.trade)
+  const outcome = rollOutcomeWords(row)
   const trigger = triggerWord(row.trigger)
   return (
     <TableRow className={RECORD_ROW}>
@@ -63,7 +64,7 @@ function RollLine({ row, onOpenRun, onDecision }: { row: RollRow; onOpenRun: (ru
             )
           }
         >
-          <RunLink label={row.run_label} onOpen={() => onOpenRun(row.run_id)} />
+          <RunWithMode label={row.run_label} mode={row.mode} onOpen={() => onOpenRun(row.run_id)} />
         </TwoLine>
       </TableCell>
       <TableCell className="whitespace-normal">
@@ -78,6 +79,7 @@ function RollLine({ row, onOpenRun, onDecision }: { row: RollRow; onOpenRun: (ru
               {from.booked !== null && (
                 <span className="block">
                   booked <Pl value={from.booked} />
+                  {from.bookedOn && ` ${from.bookedOn}`}
                 </span>
               )}
             </>
@@ -112,19 +114,20 @@ function RollLine({ row, onOpenRun, onDecision }: { row: RollRow; onOpenRun: (ru
   )
 }
 
-/** The roll log's totals (rule E7), when every row is on this page. */
-function summaryItems(rolls: RollLog, isPeriod: boolean) {
+/** The roll log's totals (rule E7; 9b E5), when every row is on this page. */
+function summaryItems(rolls: RollLog, range: Range) {
   const actions = (
     <>
       <Count n={rolls.total} /> roll time {rolls.total === 1 ? 'action' : 'actions'}
-      {isPeriod ? ' this paper period' : ''}
+      {range.isDefault ? ` from ${fmtShortDate(range.from)}` : ''}
     </>
   )
   if (rolls.total > rolls.rows.length) return [actions]
   const count = (pick: (row: RollRow) => boolean) => rolls.rows.filter(pick).length
   const rolled = count((r) => r.outcome === 'rolled' || r.outcome === 'rolled_at_next_message')
-  const notRolled = count((r) => r.outcome.startsWith('not_rolled') || r.outcome === 'not_completed')
+  const notRolled = count((r) => r.outcome.startsWith('not_rolled'))
   const squared = count((r) => r.outcome === 'squared_off_rolls_stopped')
+  const notCompleted = count((r) => r.outcome === 'not_completed')
   return [
     actions,
     <>
@@ -135,6 +138,9 @@ function summaryItems(rolls: RollLog, isPeriod: boolean) {
     </>,
     <>
       <Count n={squared} /> squared off because rolls were stopped
+    </>,
+    <>
+      <Count n={notCompleted} tone="bad" /> not completed
     </>,
   ]
 }
@@ -152,14 +158,14 @@ export function RollsTab({ rolls, runId, range, sorting, onRun, onSort, onPage, 
             <EmptyMedia variant="icon">
               <RepeatIcon />
             </EmptyMedia>
-            <EmptyTitle>{range.isPeriod && runId === null ? 'No roll yet this paper period' : 'No roll in these dates'}</EmptyTitle>
+            <EmptyTitle>{range.isDefault && runId === null ? 'No roll yet' : 'No roll in these dates'}</EmptyTitle>
             <EmptyDescription>On an expiry day, a run holding the expiring contract rolls it at its roll time; each roll time action is listed here, rolled or not.</EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : (
         <>
           <div className="pt-2.5">
-            <SummaryLine label="Roll log summary" items={summaryItems(rolls, range.isPeriod)} />
+            <SummaryLine label="Roll log summary" items={summaryItems(rolls, range)} />
           </div>
           <TableScroll>
             <Table aria-label="Roll log">
@@ -188,7 +194,7 @@ export function RollsTab({ rolls, runId, range, sorting, onRun, onSort, onPage, 
           <Pager page={rolls.page} pageRows={rolls.page_rows} total={rolls.total} onPage={onPage} />
           <p className="px-4 pt-2.5 pb-3 text-muted-foreground">
             A trade opened on an expiry day or the day before uses the next expiry, so it has nothing to roll. A message before the roll time that reverses or exits is not a roll and is not listed. A roll not made is tried
-            again at the run’s next message, which is a row of its own.
+            again at the run’s next message, which is a row of its own. A live run’s roll is listed the same way with its LIVE badge; its orders, with the broker’s numbers, are in its decision’s chain.
           </p>
         </>
       )}

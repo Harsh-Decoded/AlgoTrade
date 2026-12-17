@@ -177,7 +177,7 @@ export function LiveLog({ onClose }: { onClose: () => void }) {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [closeRef])
-  const names: RunName[] = runs.map((run) => ({ run_id: run.run_id, run_number: run.run_number, label: run.label, instrument: run.instrument, stopped: run.status === 'stopped' }))
+  const names: RunName[] = runs.map((run) => ({ run_id: run.run_id, run_number: run.run_number, label: run.label, instrument: run.instrument, stopped: run.status === 'stopped', mode: run.mode }))
   return (
     <LiveLogDrawer
       rows={rows}

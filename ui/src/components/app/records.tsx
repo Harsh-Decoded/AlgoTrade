@@ -1,10 +1,11 @@
-// Pieces the records screens share (brief ALG-8b A3, A4, A6; approved previews docs/design/screens/positions,
-// orders-and-trades and trade-history): a cell with a muted second line, the summary line, status chips with counts, the
-// pager (100 rows a page), sortable column heads, the day picker and run filter, a run's name that opens it on Running
-// strategies and a decision number that shows only its rows, the table's scroll area with a sticky head, the
-// database-down banner and the loading cards. Colours only through the theme's variables.
+// Pieces the records screens share (brief ALG-8b A3, A4, A6; part 9b A1, A2; approved previews
+// docs/design/screens/positions, orders-and-trades and trade-history): a cell with a muted second line, the summary line,
+// status chips with counts, the pager (100 rows a page), sortable column heads, the day picker and run filter, the Mode
+// filter, a run's name with its mode that opens it on Running strategies and a decision number that shows only its rows,
+// the table's scroll area with a sticky head, the database-down banner, the loading cards and the state of Live picked
+// before any run went live. Colours only through the theme's variables.
 import { useLocation, useNavigate } from '@tanstack/react-router'
-import { ArrowDownIcon, ArrowUpIcon, CalendarIcon, ChevronLeftIcon, ChevronRightIcon, CirclePlusIcon, DatabaseIcon, ListFilterIcon, UsersIcon } from 'lucide-react'
+import { ArrowDownIcon, ArrowUpIcon, CalendarIcon, ChevronLeftIcon, ChevronRightIcon, CirclePlusIcon, DatabaseIcon, LayersIcon, ListFilterIcon, UsersIcon } from 'lucide-react'
 import { useEffect, useRef, type ReactNode } from 'react'
 import { AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -13,9 +14,11 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TableHead } from '@/components/ui/table'
+import { LIVE_PRESSED, ModeBadge } from './badges'
+import { Segmented } from './segmented'
 import { DangerAlert } from './surfaces'
 import { brand } from '@/lib/brand'
-import type { RunCard, RunName, SortBy } from '@/lib/engine/types'
+import type { RunCard, RunName, SortBy, TradingMode } from '@/lib/engine/types'
 import { decisionRef } from '@/lib/engine/words'
 import { fmtDate, fmtInt, fmtShortDate, fmtTime, istDay } from '@/lib/format'
 import { usePref } from '@/lib/prefs'
@@ -190,6 +193,70 @@ export function RunLink({ label, onOpen, className }: { label: string; onOpen: (
     </button>
   )
 }
+
+/** A run's name with the mode its row was made in (9b A1): LIVE in purple, PAPER dashed. */
+export function RunWithMode({ label, mode, onOpen }: { label: string; mode: TradingMode; onOpen: () => void }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+      <RunLink label={label} onOpen={onOpen} />
+      <ModeBadge mode={mode} size="xs" />
+    </span>
+  )
+}
+
+/** The Mode filter's choices (9b A2): both modes, or one. */
+export type ModeFilter = 'all' | TradingMode
+
+const MODE_FILTERS: readonly ModeFilter[] = ['all', 'live', 'paper']
+export const isModeFilter = (v: unknown): v is ModeFilter => typeof v === 'string' && (MODE_FILTERS as readonly string[]).includes(v)
+
+/** The query's mode for a filter: none for All. */
+export const modeQuery = (filter: ModeFilter): { mode?: TradingMode } => (filter === 'all' ? {} : { mode: filter })
+
+/** The Mode filter at a records screen's top right (9b A2): All, Live (pressed in the live colour), Paper. */
+export function ModePicker({ value, onChange }: { value: ModeFilter; onChange: (mode: ModeFilter) => void }) {
+  return (
+    <span className="inline-flex items-center gap-2">
+      <span className="text-muted-foreground">Mode</span>
+      <Segmented<ModeFilter>
+        label="Mode"
+        value={value}
+        options={[
+          { value: 'all', label: 'All' },
+          { value: 'live', label: 'Live', className: LIVE_PRESSED },
+          { value: 'paper', label: 'Paper' },
+        ]}
+        onChange={onChange}
+      />
+    </span>
+  )
+}
+
+/** 9b A2: Live picked before any run of the account went live: how a run goes live, and where the paper rows are. */
+export function NoLiveRun({ accountName, paperRows, onNewRun, className }: { accountName: string; paperRows: string; onNewRun: () => void; className?: string }) {
+  return (
+    <Empty className={cn('py-6', className)}>
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <LayersIcon />
+        </EmptyMedia>
+        <EmptyTitle>No live run on {accountName} yet</EmptyTitle>
+        <EmptyDescription>
+          A run trades live once live trading is on (the switch in the header) and the run is started with Mode Live on New strategy run, with 1 lot first. {paperRows} show with All or Paper.
+        </EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button onClick={onNewRun}>
+          <CirclePlusIcon data-icon="inline-start" />
+          New strategy run
+        </Button>
+      </EmptyContent>
+    </Empty>
+  )
+}
+
+/** Whether the account has had a live run (9b A2): one is live now, or its records already hold live rows. */
+export const hasLiveRun = (runs: Pick<RunName, 'mode'>[], liveRows = false) => liveRows || runs.some((r) => r.mode === 'live')
 
 /** A decision number: shows only that decision's rows (rule A6). */
 export function DecisionLink({ id, onPick }: { id: number; onPick?: (id: number) => void }) {

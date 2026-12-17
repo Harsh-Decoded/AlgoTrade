@@ -332,10 +332,12 @@ async fn one_try(
     };
     desk.order_call_turn().await;
     let order_id = Uuid::new_v4();
+    let written_at = live.clock.now();
     // C11: written before it is sent; a database that does not take it within the tries (Q-20) means it is not sent.
     let written = write_trying_again(job, LIVE_WRITE_RETRIED, "live order", || {
         let pool = live.pool.clone();
-        let row = OrderRow { order_id, job, planned, ask, limit, best, dealer: access.api.dealer_client.clone() };
+        let dealer = access.api.dealer_client.clone();
+        let row = OrderRow { order_id, written_at, job, planned, ask, limit, best, dealer };
         let mut request = request.clone();
         async move {
             let mut conn = pool.acquire().await?;
@@ -714,6 +716,8 @@ fn micros(elapsed: Duration) -> i64 {
 /// What a live order row needs.
 struct OrderRow<'a> {
     order_id: Uuid,
+    /// On the app's clock, as its states and fills are (standard 5.15; part 9b: the records screens' day).
+    written_at: Timestamp,
     job: &'a StepJob,
     planned: &'a PlannedOrder,
     ask: &'a Try,
@@ -739,7 +743,7 @@ async fn write_order(
          child_number, try_number, tries_at_most, order_type, exchange_segment, instrument_id, symbol, expiry, strike, \
          option_type, side, lots, lot_size, limit_price, best_price, request, written_at, latency_us, mode, trace_id) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::numeric, $18, \
-         $19::order_side, $20, $21, $22::numeric, $23::numeric, $24, now(), $25, 'live', $26)",
+         $19::order_side, $20, $21, $22::numeric, $23::numeric, $24, $25, $26, 'live', $27)",
     )
     .bind(row.order_id)
     .bind(&request.tag)
@@ -765,6 +769,7 @@ async fn write_order(
     .bind(row.limit.map(|price| price.to_string()))
     .bind(row.best.map(|price| price.to_string()))
     .bind(&body)
+    .bind(jiff_sqlx::Timestamp::from(row.written_at))
     .bind(latency_us)
     .bind(row.job.trace_id)
     .execute(&mut *conn)

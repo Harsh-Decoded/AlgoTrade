@@ -1,15 +1,34 @@
-// Trade history (brief ALG-8b E1-E8, A1-A6; approved preview docs/design/screens/trade-history): the finished trades of
-// the paper runs on the header's client account, and the roll log, in a date range that is by default the account's
-// paper period in use. A results card per run says how its trades went and what its open trade makes now (E5); the
-// open trades themselves are on Running strategies and Positions (E8). P&L before charges (Q-9).
+// Trade history (brief ALG-8b E1-E8, A1-A6; part 9b E1-E5, A1-A3; approved previews docs/design/screens/trade-history):
+// the finished trades of the paper and live runs on the header's client account, each with its mode, and the roll log,
+// in a date range that is by default from the earlier of the account's paper period in use and its first live day (9b
+// E3). A results card per run says how its trades went, one line per mode it traded in, and what its open trade makes
+// now (E5); the open trades themselves are on Running strategies and Positions (E8). Paper and live money are never added
+// (9b A3). P&L before charges (Q-9): a live trade's are on the broker's contract note.
 import { useState } from 'react'
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ModeBadge } from '@/components/app/badges'
-import { PaperOnlyNote, livePresent } from '@/components/app/paperOnly'
 import { chainHref } from '@/components/app/chainLink'
 import { PageHeader } from '@/components/app/data'
-import { DatabaseDown, LoadingCard, NEWEST_FIRST, NoAccount, dayOptions, firstDay, isBoolean, isRunId, isSortBy, useScreenPrefs, type Sorting } from '@/components/app/records'
+import {
+  DatabaseDown,
+  LoadingCard,
+  ModePicker,
+  NEWEST_FIRST,
+  NoAccount,
+  NoLiveRun,
+  dayOptions,
+  firstDay,
+  hasLiveRun,
+  isBoolean,
+  isModeFilter,
+  isRunId,
+  isSortBy,
+  modeQuery,
+  useScreenPrefs,
+  type ModeFilter,
+  type Sorting,
+} from '@/components/app/records'
 import { Pl } from '@/components/app/runParts'
 import { ErrorState } from '@/components/app/states'
 import { useToday } from '@/hooks/use-today'
@@ -23,13 +42,16 @@ import { fmtInt, fmtShortDate, istDay } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { workspace } from '@/workspace/controller'
 import { resultNow } from './historyWords'
-import type { OpenDecision, Range } from './parts'
+import { startWords, type OpenDecision, type Range } from './parts'
 import { RollsTab } from './rolls'
 import { TradesTab, type DetailRead, type PickedTrade, type ResultFilter, type SideFilter } from './trades'
 
 export type HistoryTab = 'trades' | 'rolls'
 
-/** One run's results (rule E5): finished, won and lost, their P&L, and what it does now; a click shows only its trades. */
+/**
+ * One run's results (rule E5; 9b E2): finished, won and lost and their P&L, one line per mode it traded in, each with its
+ * badge, and what it does now; a click shows only its trades.
+ */
 function ResultBox({ result, marketClosed, picked, onPick }: { result: RunResult; marketClosed: boolean; picked: boolean; onPick: () => void }) {
   const now = resultNow(result, marketClosed)
   return (
@@ -44,10 +66,15 @@ function ResultBox({ result, marketClosed, picked, onPick }: { result: RunResult
       )}
     >
       <b className="font-medium text-primary">{result.run_label}</b>
-      <span className="text-muted-foreground">
-        {fmtInt(result.finished)} finished · {fmtInt(result.won)} won · {fmtInt(result.lost)} lost
-      </span>
-      <Pl value={result.pnl} className="text-[17px]" />
+      {result.lines.map((line) => (
+        <span key={line.mode} className="flex flex-col gap-1">
+          <span className="flex items-center gap-1.5 text-muted-foreground">
+            <ModeBadge mode={line.mode} size="xs" />
+            {fmtInt(line.finished)} finished · {fmtInt(line.won)} won · {fmtInt(line.lost)} lost
+          </span>
+          <Pl value={line.pnl} className="text-[17px]" />
+        </span>
+      ))}
       <span className="text-[11px] text-muted-foreground">
         {now.kind === 'open' ? (
           <>
@@ -69,6 +96,7 @@ export type TradeHistoryScreenProps = {
   accountName: string
   tab: HistoryTab
   runId: string | null
+  mode: ModeFilter
   side: SideFilter
   result: ResultFilter
   range: Range | null
@@ -81,6 +109,7 @@ export type TradeHistoryScreenProps = {
   dbSince: string | null
   onTab: (tab: HistoryTab) => void
   onRun: (runId: string | null) => void
+  onMode: (mode: ModeFilter) => void
   onSide: (side: SideFilter) => void
   onResult: (result: ResultFilter) => void
   onSort: (sorting: Sorting) => void
@@ -94,21 +123,34 @@ export type TradeHistoryScreenProps = {
   onRetryRolls: () => void
   onRetryDetail: () => void
   onRunning: () => void
-  /** live trading is on or a run is live: the page says it shows paper only until part 9b (brief ALG-9 G4) */
-  paperOnly?: boolean
-  onInteractive?: () => void
+  /** 9b A2: Live picked before any run went live */
+  onNewRun: () => void
+}
+
+/**
+ * The results card's dates (rule E5; 9b E3): "From Mon 7 Dec, the paper period’s first day (NIFTY ADC TF #2 went live on
+ * Thu 17 Dec)." for the default range; "From Mon 14 Dec to Thu 17 Dec." for one picked.
+ */
+function rangeWords(range: Range, history: TradeHistory): string {
+  if (!range.isDefault) return `From ${fmtShortDate(range.from)} to ${fmtShortDate(range.to)}.`
+  const live = history.first_live
+  const went = live && range.start === 'period' ? ` (${live.run_label} went live on ${fmtShortDate(istDay(live.at))})` : ''
+  return `From ${fmtShortDate(range.from)}, ${startWords(range.start)}${went}.`
 }
 
 /** The page without its data sources, so every state can be drawn from plain values (tests). */
 export function TradeHistoryScreen(props: TradeHistoryScreenProps) {
-  const { history, error, rolls, rollsError, accountName, tab, runId, range, marketClosed, dbDown, dbSince, onTab, onRun, paperOnly, onInteractive } = props
-  const anyFinished = history?.results.some((r) => r.finished > 0) ?? false
-  const rangeWords = range ? (range.isPeriod ? `This paper period, from ${fmtShortDate(range.from)}.` : `From ${fmtShortDate(range.from)} to ${fmtShortDate(range.to)}.`) : ''
+  const { history, error, rolls, rollsError, accountName, tab, runId, mode, range, marketClosed, dbDown, dbSince, onTab, onRun, onMode, onNewRun } = props
+  const anyFinished = history?.results.some((r) => r.lines.some((line) => line.finished > 0)) ?? false
+  const noLiveRun = history !== undefined && mode === 'live' && !hasLiveRun(history.runs, history.first_live !== null)
   return (
     <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-4 p-4">
       {dbDown && history && <DatabaseDown since={dbSince} body="The last rows stay, dimmed." />}
-      <PageHeader title="Trade history" description={`Finished trades of the paper runs on ${accountName}, and the roll log. P&L before charges. Times IST.`} actions={<ModeBadge mode="paper" />} />
-      {paperOnly && <PaperOnlyNote onInteractive={onInteractive} />}
+      <PageHeader
+        title="Trade history"
+        description={`Finished trades of the runs on ${accountName}, paper and live, and the roll log. P&L before charges. Times IST.`}
+        actions={<ModePicker value={mode} onChange={onMode} />}
+      />
       {!history && !error && (
         <>
           <LoadingCard rows={3} />
@@ -116,13 +158,18 @@ export function TradeHistoryScreen(props: TradeHistoryScreenProps) {
         </>
       )}
       {!history && error !== null && error !== undefined && <ErrorState error={error} what="Could not read the trade history" onRetry={props.onRetry} className="w-auto" />}
-      {history && range && (
+      {noLiveRun && (
+        <Card className="py-0">
+          <NoLiveRun accountName={accountName} paperRows="The paper runs’ trades and rolls" onNewRun={onNewRun} />
+        </Card>
+      )}
+      {history && range && !noLiveRun && (
         <div className={cn('flex flex-col gap-4', dbDown && 'opacity-60')}>
           {anyFinished && (
             <Card className="gap-3">
               <CardHeader>
                 <CardTitle>Results per run</CardTitle>
-                <CardDescription>{rangeWords} The open trade is worked out as on Running strategies. Click a run to show only its trades.</CardDescription>
+                <CardDescription>{rangeWords(range, history)} Paper and live are never added. Click a run to show only its trades.</CardDescription>
               </CardHeader>
               <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3 px-4">
                 {history.results.map((result) => (
@@ -199,6 +246,7 @@ const RESULTS: readonly ResultFilter[] = ['both', 'profit', 'loss']
 const ROLL_SORTS = ['time', 'run'] as const
 const PREFS = {
   runId: null as string | null,
+  mode: 'all' as ModeFilter,
   side: 'both' as SideFilter,
   result: 'both' as ResultFilter,
   sort: NEWEST_FIRST.sort,
@@ -208,6 +256,7 @@ const PREFS = {
 }
 const VALID = {
   runId: isRunId,
+  mode: isModeFilter,
   side: (v: unknown) => typeof v === 'string' && (SIDES as readonly string[]).includes(v),
   result: (v: unknown) => typeof v === 'string' && (RESULTS as readonly string[]).includes(v),
   sort: isSortBy,
@@ -226,7 +275,6 @@ export function TradeHistoryPage() {
   const [account] = usePickedAccount()
   const accountId = account?.account_id ?? null
   const runs = useRuns((p) => p.runs).data ?? []
-  const paperOnly = useRuns(livePresent).data ?? false
   const [prefs, setPrefs] = useScreenPrefs('history', PREFS, VALID)
   const [tab, setTab] = useState<HistoryTab>('trades')
   const [from, setFrom] = useState<string | null>(null)
@@ -237,7 +285,7 @@ export function TradeHistoryPage() {
   const health = useHealth()
   const marketClosed = useMarketData((s) => s.prices.state === 'market_closed').data ?? false
   const runId = prefs.runId && runs.some((r) => r.run_id === prefs.runId && r.account_id === accountId) ? prefs.runId : null
-  const range = { ...(from ? { from } : {}), ...(to ? { to } : {}), ...(runId ? { runId } : {}) }
+  const range = { ...(from ? { from } : {}), ...(to ? { to } : {}), ...(runId ? { runId } : {}), ...modeQuery(prefs.mode) }
   const query: HistoryQuery | null =
     accountId === null
       ? null
@@ -258,9 +306,12 @@ export function TradeHistoryPage() {
 
   const history = q.data
   const periodDay = history?.period ? istDay(history.period.started_at) : null
+  const liveDay = history?.first_live ? istDay(history.first_live.at) : null
+  // 9b E3: the default From is the earlier of the paper period's first day and the first live day
+  const defaultFrom = [periodDay, liveDay].filter((d): d is string => d !== null).sort()[0] ?? null
   const shownFrom = from ?? history?.from ?? today
   const shownTo = to ?? history?.to ?? today
-  const first = [periodDay, firstDay(runs, accountId)].filter((d): d is string => d !== null).sort()[0] ?? null
+  const first = [defaultFrom, firstDay(runs, accountId)].filter((d): d is string => d !== null).sort()[0] ?? null
   const resetPages = () => {
     setPage(0)
     setRollPage(0)
@@ -272,7 +323,8 @@ export function TradeHistoryPage() {
         to: shownTo,
         days: rangeDays(dayOptions(first, today), shownFrom, shownTo),
         today,
-        isPeriod: periodDay !== null && shownFrom === periodDay && shownTo === today,
+        isDefault: defaultFrom !== null && shownFrom === defaultFrom && shownTo === today,
+        start: liveDay !== null && (periodDay === null || liveDay < periodDay) ? 'live' : 'period',
         onFrom: (day) => {
           setFrom(day)
           if (day > shownTo) setTo(day)
@@ -283,7 +335,7 @@ export function TradeHistoryPage() {
           if (day < shownFrom) setFrom(day)
           resetPages()
         },
-        onPeriod: () => {
+        onDefault: () => {
           setFrom(null)
           setTo(null)
           resetPages()
@@ -299,6 +351,7 @@ export function TradeHistoryPage() {
       accountName={account?.name ?? 'the client account'}
       tab={tab}
       runId={runId}
+      mode={prefs.mode}
       side={prefs.side}
       result={prefs.result}
       range={shownRange}
@@ -312,6 +365,10 @@ export function TradeHistoryPage() {
       onTab={setTab}
       onRun={(next) => {
         setPrefs({ runId: next })
+        resetPages()
+      }}
+      onMode={(next) => {
+        setPrefs({ mode: next })
         resetPages()
       }}
       onSide={(next) => {
@@ -342,8 +399,7 @@ export function TradeHistoryPage() {
       onRetryRolls={() => void r.refetch()}
       onRetryDetail={() => void d.refetch()}
       onRunning={() => workspace.open('/running')}
-      paperOnly={paperOnly}
-      onInteractive={() => workspace.open('/interactive')}
+      onNewRun={() => workspace.open('/new-run')}
     />
   )
 }

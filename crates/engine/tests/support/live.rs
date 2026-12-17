@@ -116,8 +116,9 @@ impl Paper {
         }
     }
 
-    /// Waits until the run's `count`th live order is open at the broker as the app read it (its "open" state): the
-    /// app then follows it, its check counted from when the broker took it, so a test may move the clock past it.
+    /// Waits until the run's `count`th live order is open at the broker as the app read it (its "open" or
+    /// "part_filled" state): the app then follows it, its check counted from when the broker took it, so a test may
+    /// move the clock past it.
     pub async fn wait_live_open(&self, run_id: Uuid, count: usize) {
         let deadline = Instant::now() + SETTLE_WAIT;
         loop {
@@ -127,7 +128,7 @@ impl Paper {
                 let mut opened = Vec::new();
                 for order in &orders {
                     let seen: bool = sqlx::query_scalar(
-                        "SELECT EXISTS (SELECT 1 FROM live_order_state s JOIN live_order o USING (order_id)                           WHERE o.tag = $1 AND s.state = 'open')",
+                        "SELECT EXISTS (SELECT 1 FROM live_order_state s JOIN live_order o USING (order_id)                           WHERE o.tag = $1 AND s.state IN ('open', 'part_filled'))",
                     )
                     .bind(&order.tag)
                     .fetch_one(&mut db)

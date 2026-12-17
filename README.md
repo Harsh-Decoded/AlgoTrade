@@ -14,6 +14,8 @@ every alert, shows each decision's whole chain and reads the app and audit logs.
 (ALG-9 part 9a, decision 0037) sends a run's orders to the broker only after you turn on the
 Live switch in the header and start or modify that run as Live, with 1 lot first; the app
 matches each account's positions at the broker every minute and stops a run that differs.
+Positions, Orders, Trades and Trade history show the live runs beside the paper ones, each with
+its mode, and never add their money together (part 9b, decision 0039).
 Runbook: `docs/runbooks/LIVE_TRADING.txt`. A development build sends live orders only to the
 pretend XTS on this computer. GitHub builds installers for Windows and Ubuntu from a version tag
 (ALG-10, decision 0034); an installed copy runs its own PostgreSQL, which it starts when it opens

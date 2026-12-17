@@ -100,7 +100,11 @@ approved 2026-12-17 (decisions 0039 and 0040). ALG-11 built first and committed 
 owner's word (2026-12-17): the Market Data and Interactive API server addresses may be http:// on
 any server and are used as typed (ws:// for the price stream); an https:// server is never moved to
 http; the screens mark http:// plainly (an amber line under the field, a "Not encrypted" tag where
-the address shows). The TradingView alert address stays https. Part 9b next.
+the address shows). The TradingView alert address stays https.
+Part 9b built next and committed on the owner's word (2026-12-17): Positions, Orders, Trades and
+Trade history show live runs beside paper ones with a Mode filter, never adding paper and live
+money; each try of a live order is its own row with the broker's numbers, each execution its own
+fill, and Positions shows what the broker held at the last minute match (rules list section U).
 
 STACK (decisions 0005-0008, 0019)
 Rust engine (stable 1.100.x, edition 2024) in a Tauri 2 desktop shell; UI Vite + React 19

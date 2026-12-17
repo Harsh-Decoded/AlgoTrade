@@ -981,6 +981,8 @@ export type ContractMatch = {
   runs: number[]
   /** `sat_out`: a live run's orders were out in it, so it was not compared this time (PICK 110) */
   state: 'matches' | 'differs' | 'not_from_app' | 'sat_out'
+  /** units in one lot, from the runs' lines or the day's list; `null` when the list does not hold it (9b B5) */
+  lot_size: number | null
 }
 
 /** How a live run's orders go to the broker (brief ALG-9 B9, Q-22). */
@@ -1311,11 +1313,15 @@ export type FillRow = {
   decision_id: number
 }
 
-// The records screens (brief ALG-8b; decision 0032): Orders, Trades, Trade history and its roll log, read from what the
-// strategy runs store. Positions comes from the runs' cards (RunsPublished).
+// The records screens (brief ALG-8b; decision 0032; part 9b, decision 0039): Orders, Trades, Trade history and its roll
+// log, read from what the strategy runs store, paper and live together (9b A1), each row with the mode it was made in.
+// Positions comes from the runs' cards (RunsPublished).
 
 /** A list's sort (rule A4): its time by default, newest first. */
 export type SortBy = 'time' | 'run' | 'latency' | 'price' | 'entry' | 'pnl' | 'points'
+
+/** Orders' status chips (rule C5; 9b C3). */
+export type OrderStatusFilter = 'open' | 'filled' | 'part_filled' | 'not_filled' | 'cancelled' | 'rejected' | 'not_found'
 
 /** Orders and Trades: one IST trading day of one client account (rules C5, D4). */
 export type DayQuery = {
@@ -1326,7 +1332,9 @@ export type DayQuery = {
   /** only one decision's rows (rule A6) */
   decisionId?: number
   /** Orders only */
-  status?: 'open' | 'filled' | 'not_filled' | 'cancelled'
+  status?: OrderStatusFilter
+  /** only the rows made in this mode (9b A2); both when left out */
+  mode?: TradingMode
   page?: number
   sort?: SortBy
   ascending?: boolean
@@ -1335,20 +1343,22 @@ export type DayQuery = {
 /** Trade history and the roll log: a date range of one client account (rule E5). */
 export type HistoryQuery = {
   accountId: string
-  /** the paper period's first day when left out */
+  /** the earlier of the paper period's first day and the first live order when left out (9b E3) */
   from?: Day
   /** today (IST) when left out */
   to?: Day
   runId?: string
   side?: 'long' | 'short'
   result?: 'profit' | 'loss'
+  /** only the rows made in this mode (9b A2); both when left out */
+  mode?: TradingMode
   page?: number
   sort?: SortBy
   ascending?: boolean
 }
 
-/** A run of the account, for the run filter. */
-export type RunName = { run_id: string; run_number: number; label: string; instrument: string; stopped: boolean }
+/** A run of the account, for the run filter, with its mode now. */
+export type RunName = { run_id: string; run_number: number; label: string; instrument: string; stopped: boolean; mode: TradingMode }
 
 export type OrdersPage = {
   account_id: string
@@ -1359,7 +1369,7 @@ export type OrdersPage = {
   sent_nothing: NotSent[]
   /** the decision picked (rule A6), when one is */
   decision: DecisionView | null
-  rows: PaperOrderRow[]
+  rows: RunOrderRow[]
   /** the rows the filters match, on every page */
   total: number
   page: number
@@ -1368,20 +1378,32 @@ export type OrdersPage = {
 
 export type OrdersSummary = {
   orders: number
+  /** of them, live (9b C3) */
+  live: number
   filled: number
+  /** open, and live orders sent with no answer yet */
   open: number
+  part_filled: number
   not_filled: number
   cancelled: number
+  rejected: number
+  not_found: number
   sent_nothing: number
   within_target: number
-  slowest: { run_id: string; decision_id: number; latency_us: number; why: string | null } | null
+  slowest: { run_id: string; decision_id: number; leg: 'call' | 'put' | 'hedge'; latency_us: number; why: string | null } | null
 }
 
-export type OrderStatus = 'filled' | 'open' | 'not_filled' | 'cancelled'
+/**
+ * An order's status (rule C2; 9b C2): a paper order `filled`, `open`, `not_filled` or `cancelled`; a live order also
+ * `sent` (no answer yet), `part_filled`, `rejected`, `not_found` or `not_sent`.
+ */
+export type OrderStatus = 'filled' | 'open' | 'not_filled' | 'cancelled' | 'sent' | 'part_filled' | 'rejected' | 'not_found' | 'not_sent'
 
-/** One paper order of a run (rule C1): one row per child order. */
-export type PaperOrderRow = {
+/** One order of a run, paper or live (rule C1; 9b C1): one row per child order and try. */
+export type RunOrderRow = {
   order_id: string
+  mode: TradingMode
+  /** a live order: when it was written to go out */
   sent_at: string
   run_id: string
   run_label: string
@@ -1396,25 +1418,56 @@ export type PaperOrderRow = {
   units: number
   child: number
   children: number
-  /** 2 for the order sent again after its fill check (rule C8) */
+  /** 2 for the paper order sent again after its fill check (rule C8); a live order's try (9a C6) */
   attempt: number
   status: OrderStatus
+  /** when it filled: a live order's last execution */
   filled_at: string | null
-  /** the best ask (a buy) or best bid (a sell) it filled at */
+  /** the best ask (a buy) or best bid (a sell) a paper order filled at; a live order's executions, by their units */
   price: DecimalText | null
   /** how long it waited for a price on its side, in milliseconds */
   waited_ms: number | null
   /** an open order's fill check */
   check_at: string | null
+  /** when it was cancelled, rejected or found not to be at the broker */
   cancelled_at: string | null
-  /** from the message or timer to sending (rule C10) */
+  /** from the message or timer to sending (rule C10): a live order to being written to go out */
   latency_us: number
-  /** above the target, why, when the records know (rule C3) */
+  /** above the target, why, when the records know (rule C3; 9b C4) */
   latency_why: string | null
+  /** a live order's own facts (9b C1, C2, C4); none for a paper order */
+  live: LiveOrderView | null
+}
+
+/** What a live order was and what the broker did with it, as the app stored it (9b C1, C2, C4; rule A5). */
+export type LiveOrderView = {
+  order_type: 'limit' | 'market'
+  limit_price: DecimalText | null
+  /** the best ask (a buy) or bid (a sell) the limit came from */
+  best_price: DecimalText | null
+  /** how far the limit stood from it, in % ("best ask 182.45 + 1%") */
+  room_percent: DecimalText | null
+  tries_at_most: number
+  /** the limit tries of its child before it ("Market, after 2 limit tries") */
+  limit_tries_before: number
+  broker_order_id: string | null
+  /**
+   * its last state as stored: `answered`, `open`, `part_filled`, `filled`, `cancel_sent`, `cancelled`, `rejected`,
+   * `not_sent`, `outcome_unknown`, `found` or `not_found`; null while it has no answer
+   */
+  state: string | null
+  /** the broker's words for a rejection or cancel, or why it was not sent */
+  detail: string | null
+  filled_lots: number
+  /** the broker's executions of it (one Trades row each) */
+  executions: number
+  /** from sending to the broker's answer ("broker 85 ms") */
+  answered_us: number | null
 }
 
 export type NotSent = {
   at: string
+  mode: TradingMode
   run_id: string
   run_label: string
   decision_id: number
@@ -1455,18 +1508,39 @@ export type TradesPage = {
   account_id: string
   day: Day
   runs: RunName[]
-  summary: { fills: number; matched: number; settlements: number; orders_without_fill: number }
+  summary: FillsSummary
   rows: TradeFillRow[]
   total: number
   page: number
   page_rows: number
 }
 
+export type FillsSummary = {
+  fills: number
+  /** of them, live executions and positions taken from the broker (9b D3) */
+  live: number
+  /** fills that name their order (every order fill does) */
+  matched: number
+  /** the orders those fills filled, each counted once ("4 executions for 3 orders") */
+  orders: number
+  /** fills with no order: settlements at expiry */
+  settlements: number
+  /** fills with no order: live positions taken from the broker by Check positions (9b D2) */
+  taken: number
+  /** the day's orders without a fill: open, not filled, cancelled; live also rejected or not found */
+  orders_without_fill: number
+}
+
 /** A fill's side; at expiry a sold line is bought back and a bought line sold at intrinsic value (rule D2). */
 export type FillSide = 'bought' | 'sold' | 'settled_bought' | 'settled_sold'
 
+/** The price a fill used: a paper fill's best ask or bid, a settlement's intrinsic value, a live execution, or a position taken by Check positions (9b D2). */
+export type FillQuote = 'ask' | 'bid' | 'expiry' | 'execution' | 'taken'
+
 export type TradeFillRow = {
   fill_id: string
+  mode: TradingMode
+  /** a live execution: the exchange's time of it */
   filled_at: string
   run_id: string
   run_label: string
@@ -1477,32 +1551,52 @@ export type TradeFillRow = {
   lots: number | null
   units: number
   price: DecimalText
-  quote: 'ask' | 'bid' | 'expiry'
+  quote: FillQuote
   /** the exchange time of the quote it used */
   quote_at: string | null
   /** a settlement's spot */
   spot: DecimalText | null
   order_id: string | null
+  /** when its order was sent (a live order: written to go out) */
   sent_at: string | null
   child: number | null
   children: number | null
+  /** a paper order's attempt; a live order's try */
   attempt: number | null
   /** from sending to the fill, in milliseconds */
   after_sending_ms: number | null
+  /** a live execution: the broker's trade number (9b D1) */
+  trade_number: string | null
+  /** a live execution's order: the broker's order number */
+  broker_order_id: string | null
+  tries_at_most: number | null
+  /** a live order's lots, and how many of them had filled with this execution ("2 of 5 lots") */
+  order_lots: number | null
+  lots_so_far: number | null
+  /** its number among its order's executions: 2 and on read "3 of 5 lots now" */
+  execution: number | null
 }
+
+/** The account's first live order (9b E3: "NIFTY ADC TF #2 went live on Thu 17 Dec"). */
+export type FirstLive = { at: string; run_id: string; run_label: string }
 
 export type TradeHistory = {
   account_id: string
   /** the paper period in use */
   period: { number: number; started_at: string } | null
+  first_live: FirstLive | null
   from: Day
   to: Day
   runs: RunName[]
-  /** one card per run, in the order of Running strategies (rule E5) */
+  /** one card per run, in the order of Running strategies (rule E5), for the mode picked */
   results: RunResult[]
-  summary: HistorySummary
-  /** every booked rupee in exactly one trade (rule E2), when the range is the whole paper period; the picked run's own */
-  tie: { finished: DecimalText; inside_open: DecimalText; outside: DecimalText; ledger: DecimalText; since: string } | null
+  /** the totals of the trades the filters match, one per mode shown, live first: never added together (9b E2) */
+  summaries: HistorySummary[]
+  /**
+   * every booked rupee in exactly one trade (rule E2; 9b E2), one line per mode: paper when the range is the whole
+   * paper period, live when it reaches back to the first live order; the picked run's own
+   */
+  ties: Tie[]
   rows: TradeRow[]
   /** lines squared off by Check positions that belonged to no trade (rule E3) */
   outside: OutsideRow[]
@@ -1514,10 +1608,10 @@ export type TradeHistory = {
 export type RunResult = {
   run_id: string
   run_label: string
-  finished: number
-  won: number
-  lost: number
-  pnl: DecimalText
+  /** its mode now */
+  mode: TradingMode
+  /** its finished trades in the range, one line per mode it traded in and its mode now, live first (9b E2) */
+  lines: ResultLine[]
   open_trade: number | null
   open_direction: string | null
   /** its P&L now; `null` while unknown */
@@ -1529,7 +1623,10 @@ export type RunResult = {
   stopped_at: string | null
 }
 
+export type ResultLine = { mode: TradingMode; finished: number; won: number; lost: number; pnl: DecimalText }
+
 export type HistorySummary = {
+  mode: TradingMode
   trades: number
   won: number
   lost: number
@@ -1539,9 +1636,14 @@ export type HistorySummary = {
   worst: DecimalText | null
 }
 
+/** Rule E2: the finished trades + what the open ones booked + what no trade holds = the ledger's (or live fills') booked P&L. */
+export type Tie = { mode: TradingMode; finished: DecimalText; inside_open: DecimalText; outside: DecimalText; ledger: DecimalText; since: string }
+
 export type TradeRow = {
   run_id: string
   run_label: string
+  /** paper or live: all its fills have one (9b E1) */
+  mode: TradingMode
   number: number
   direction: 'long' | 'short'
   /** `entry`, `reverse` or `position_taken` */
@@ -1566,12 +1668,13 @@ export type TradeRow = {
   hedge_still_held: boolean
 }
 
-export type OutsideRow = { run_id: string; run_label: string; at: string; decision_id: number; kind: 'leftovers' | 'settlement'; pnl: DecimalText }
+export type OutsideRow = { run_id: string; run_label: string; mode: TradingMode; at: string; decision_id: number; kind: 'leftovers' | 'settlement'; pnl: DecimalText }
 
 export type TradeDetail = {
   trade: {
     run_id: string
     run_label: string
+    mode: TradingMode
     number: number
     direction: 'long' | 'short'
     opened_by: string
@@ -1597,6 +1700,8 @@ export type TradeStep = {
   spot: DecimalText | null
   /** an opening's margin (rule E6) */
   margin: DecimalText | null
+  /** a live opening: the margin available at the broker when it was checked (9b E4) */
+  margin_available: DecimalText | null
   booked: DecimalText
 }
 
@@ -1607,11 +1712,28 @@ export type TradeLeg = {
   order_lots: number[]
   units: number
   price: DecimalText
-  quote: 'ask' | 'bid' | 'expiry'
+  quote: FillQuote
   booked: DecimalText
   decision_id: number
   /** it squares off a line the trade held: a buy here buys back */
   closes: boolean
+  /** a live leg's orders in time order, each with the broker's numbers (9b E4) */
+  orders: LegOrder[]
+}
+
+/** A live leg's order (9b E4): its type and price, try, and the broker's order and trade numbers. */
+export type LegOrder = {
+  order_type: 'limit' | 'market'
+  limit_price: DecimalText | null
+  /** the best ask (a buy) or bid (a sell) the limit came from */
+  best_price: DecimalText | null
+  /** how far the limit stood from it, in % */
+  room_percent: DecimalText | null
+  try_number: number
+  tries_at_most: number
+  broker_order_id: string | null
+  /** the broker's executions of it in this leg */
+  trade_numbers: string[]
 }
 
 export type RollLog = { account_id: string; from: Day; to: Day; runs: RunName[]; rows: RollRow[]; total: number; page: number; page_rows: number }
@@ -1631,6 +1753,8 @@ export type RollRow = {
   at: string
   run_id: string
   run_label: string
+  /** the mode the roll was made in (9b E5) */
+  mode: TradingMode
   trade: number | null
   direction: 'long' | 'short' | null
   from: RollSide | null
@@ -1643,6 +1767,23 @@ export type RollRow = {
   outcome: RollOutcome
   detail: string | null
   missing: DecimalText | null
+  /** a live roll not completed: the order that failed (9b E5) */
+  failed_order: FailedOrder | null
+}
+
+/** "Not completed: an order failed" (9b E5): the order and what the broker said. */
+export type FailedOrder = {
+  leg: 'call' | 'put' | 'hedge'
+  side: 'buy' | 'sell'
+  broker_order_id: string | null
+  /** `rejected`, `cancelled`, `not_found` or `not_sent` */
+  state: string
+  /** the broker's words, or why it was not sent */
+  detail: string | null
+  try_number: number
+  tries_at_most: number
+  /** it was closing the expiring legs: a failed close makes the run need attention, a failed opening pauses it (9a C6) */
+  closing: boolean
 }
 
 export type RollSide = {

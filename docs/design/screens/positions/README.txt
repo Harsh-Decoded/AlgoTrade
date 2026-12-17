@@ -66,3 +66,29 @@ TF #1 and NIFTY EMA Band #1 on paper, NIFTY ADC TF #2 live with 1 lot from 09:58
 tick 0.05). All data in it is fake, and every figure is checked by a script with the previews'
 sources in the owner's project files (design/ALG-9b/src/story9b.py). The loading, empty and
 database-down states stay as in version 1.
+AS BUILT (2026-12-17, ALG-9 part 9b)
+Part 9b built every view of this preview: paper and live runs together, each with its badge; the
+Mode filter (All modes, Live only, Paper only; remembered); the "At the broker" column of a live
+line; Open P&L and a total row per mode, never added; the broker's positions not from AlgoTrade; a
+live leg waiting at the broker (open, then part-filled, in the broker's words); a run that differs
+from the broker (the red line with both figures, the banner, the red "Last match"); Live with no
+live run. Checked by tests (PositionsView.test.tsx "Positions with live runs (part 9b)",
+recordWords.test.ts "Positions with live runs (9b B1-B5)", crates/engine/tests/live_records.rs);
+no screenshots (the owner's word of 2026-12-16). Differences:
+- A live leg waiting for its fill shows "—" for its LTP, as 8b's waiting lines (preview: the LTP).
+- The card of positions not from AlgoTrade has no "Seen" column: a match keeps only what its last
+  read found.
+- The note under a line that differs: "The broker holds none: read twice, the second time at
+  11:25:02." The time of the first read and the broker's order book are not kept by the match, so
+  they are not named (Check positions shows the broker's side).
+- A line newer than the last match: "next match 10:00:00" (preview "10:00"). A run waiting for its
+  fills keeps 8b's line under its name, ending at its decision number (no "· trade 1").
+- The tiles' small lines name no leg ("a leg waiting at the broker counts nothing yet"; preview
+  "the put waiting counts nothing yet"), and Open lines counts lines waiting for a fill as 8b did.
+  The broker lamp's line ends with the next match: "every minute in market hours; matches; the
+  next at 11:25:00" ("the next when the market opens" outside market hours).
+- A run holding legs without a hedge keeps 8b's words for it ("None now · bought at 15:15 (...)").
+Added from the brief's edge cases, not drawn in the preview: when the last read of the broker
+failed, or the next minute's match did not come, the broker's figures show dimmed, with why on
+hover; in market hours the broker lamp then turns amber ("the next match did not come; the figures
+at the broker are from then").

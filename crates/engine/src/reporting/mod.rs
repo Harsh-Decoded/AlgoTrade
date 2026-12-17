@@ -1,8 +1,11 @@
 //! The records screens (plan p.22; brief ALG-8b; decision 0032): Orders, Trades and Trade history with its roll log,
-//! read from what the strategy runs store (part 8a); no table of their own. Positions is worked out from the runs'
-//! cards, which the window already follows. The Event log's decisions and chains (brief ALG-8c C1 to C4; decision 0033)
-//! are read from the same rows. Read-only: nothing here sends, changes or cancels an order or changes a run (rule A2;
-//! 8a H1). Each read logs its duration at DEBUG (standard 8.4) and nothing to the audit log (reading changes nothing).
+//! read from what the strategy runs store (part 8a); no table of their own. Since part 9b (decision 0039) they read the
+//! paper and the live runs together, each row with the mode it was made in, and take a Mode filter; live rows come only
+//! from what the app stored of the broker's answers (rule A5): nothing here calls the broker. Positions is worked out
+//! from the runs' cards, which the window already follows. The Event log's decisions and chains (brief ALG-8c C1 to C4;
+//! decision 0033) are read from the same rows. Read-only: nothing here sends, changes or cancels an order or changes a
+//! run (rule A2; 8a H1). Each read logs its duration at DEBUG (standard 8.4) and nothing to the audit log (reading
+//! changes nothing).
 
 pub mod chain;
 pub mod fills;
@@ -32,6 +35,7 @@ use crate::accounts::words::ist_date;
 use crate::brokers::paper;
 use crate::clock::Clock;
 use crate::instruments::calendar::Calendar;
+use crate::platform::config::TradingMode;
 use crate::platform::db;
 use crate::problem::Problem;
 use crate::runs::Runs;
@@ -69,8 +73,10 @@ pub struct DayQuery {
     pub run_id: Option<Uuid>,
     /// Only one decision's rows (rule A6).
     pub decision_id: Option<i64>,
-    /// Orders only: `open`, `filled`, `not_filled` or `cancelled`.
+    /// Orders only: `open`, `filled`, `part_filled`, `not_filled`, `cancelled`, `rejected` or `not_found` (9b C3).
     pub status: Option<String>,
+    /// The Mode filter (9b rule A2): `paper` or `live`; both when left out.
+    pub mode: Option<TradingMode>,
     /// From 0.
     pub page: Option<u32>,
     #[serde(default)]
@@ -85,7 +91,7 @@ pub struct DayQuery {
 #[serde(rename_all = "camelCase")]
 pub struct HistoryQuery {
     pub account_id: Uuid,
-    /// The paper period's first day when left out.
+    /// The earlier of the paper period's first day and the first live order's day when left out (9b PICK 134).
     pub from: Option<Date>,
     /// Today (IST) when left out.
     pub to: Option<Date>,
@@ -94,6 +100,8 @@ pub struct HistoryQuery {
     pub side: Option<String>,
     /// `profit` or `loss`.
     pub result: Option<String>,
+    /// The Mode filter (9b rule A2): `paper` or `live`; both when left out.
+    pub mode: Option<TradingMode>,
     pub page: Option<u32>,
     #[serde(default)]
     pub sort: SortBy,
@@ -145,13 +153,16 @@ impl Reporting {
     /// Trade history's finished trades (rules E1 to E5).
     pub async fn trade_history(&self, query: &HistoryQuery) -> Result<TradeHistory, Problem> {
         let started = Instant::now();
-        let period = paper::current_periods(&self.pool).await.map_err(|e| unreadable(&e))?.remove(&query.account_id);
-        let (from, to) = self.range(query, period.as_ref());
         let published = self.runs.published();
+        let runs = records::runs_of(&published, query.account_id);
+        let period = paper::current_periods(&self.pool).await.map_err(|e| unreadable(&e))?.remove(&query.account_id);
+        let first_live = records::first_live(&self.pool, query.account_id, &runs).await.map_err(|e| unreadable(&e))?;
+        let (from, to) = self.range(query, period.as_ref(), first_live.as_ref());
         let inputs = history::Inputs {
-            runs: records::runs_of(&published, query.account_id),
+            runs,
             published: &published,
             period: period.as_ref(),
+            first_live,
             calendar: &self.calendar,
             from,
             to,
@@ -177,9 +188,10 @@ impl Reporting {
     /// The roll log (rule E7).
     pub async fn roll_log(&self, query: &HistoryQuery) -> Result<RollLog, Problem> {
         let started = Instant::now();
-        let period = paper::current_periods(&self.pool).await.map_err(|e| unreadable(&e))?.remove(&query.account_id);
-        let (from, to) = self.range(query, period.as_ref());
         let runs = records::runs_of(&self.runs.published(), query.account_id);
+        let period = paper::current_periods(&self.pool).await.map_err(|e| unreadable(&e))?.remove(&query.account_id);
+        let first_live = records::first_live(&self.pool, query.account_id, &runs).await.map_err(|e| unreadable(&e))?;
+        let (from, to) = self.range(query, period.as_ref(), first_live.as_ref());
         let log =
             rolls::read(&self.pool, query, runs, (from, to), day_bounds(from, to)).await.map_err(|e| unreadable(&e))?;
         log_read("roll_log", started, log.rows.len());
@@ -205,10 +217,22 @@ impl Reporting {
         })
     }
 
-    /// PICK 57: the paper period in use by default, up to today.
-    fn range(&self, query: &HistoryQuery, period: Option<&paper::Period>) -> (Date, Date) {
+    /// PICK 57 and 9b PICK 134: from the earlier of the paper period's first day and the first live order's day by
+    /// default, up to today.
+    fn range(
+        &self,
+        query: &HistoryQuery,
+        period: Option<&paper::Period>,
+        first_live: Option<&records::FirstLive>,
+    ) -> (Date, Date) {
         let today = ist_date(self.clock.now());
-        let from = query.from.or_else(|| period.map(|period| ist_date(period.started_at))).unwrap_or(today);
+        let paper_from = period.map(|period| ist_date(period.started_at));
+        let live_from = first_live.map(|first| ist_date(first.at));
+        let default_from = match (paper_from, live_from) {
+            (Some(paper), Some(live)) => Some(paper.min(live)),
+            (paper, live) => paper.or(live),
+        };
+        let from = query.from.or(default_from).unwrap_or(today);
         let to = query.to.unwrap_or(today).max(from);
         (from, to)
     }

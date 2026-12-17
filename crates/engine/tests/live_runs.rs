@@ -16,6 +16,8 @@
 
 mod support;
 
+use engine::platform::config::TradingMode;
+use engine::reporting::HistoryQuery;
 use engine::reporting::chain::ChainStep;
 use engine::runs::RunForm;
 use fake_xts::{Call, Failure, Fills, MarginAnswer, NO_ANSWER, OrderStatus};
@@ -600,5 +602,14 @@ async fn plan_p18_live_the_13_30_roll_on_expiry_day_moves_both_legs_to_the_next_
     let roll: Vec<i64> = orders[2..].iter().map(|o| o.decision_id).collect();
     assert!(roll.iter().all(|&id| id == roll[0]) && roll[0] != orders[0].decision_id, "one decision for the roll");
     assert_eq!(paper.fake.interactive_stats().orders_placed, 6);
+
+    // Part 9b E5: the roll log lists the live roll with its mode; the Mode filter on Paper leaves it out.
+    let reporting = paper.app.engine.reporting();
+    let week = HistoryQuery { account_id: paper.account_id, from: Some(FRI), to: Some(TUE), ..HistoryQuery::default() };
+    let log = reporting.roll_log(&week).await.unwrap();
+    let rows: Vec<_> = log.rows.iter().map(|row| (row.mode, row.outcome, row.decision_id, row.trade)).collect();
+    assert_eq!(rows, [(TradingMode::Live, "rolled", roll[0], Some(1))], "{log:#?}");
+    let on_paper = HistoryQuery { mode: Some(TradingMode::Paper), ..week };
+    assert!(reporting.roll_log(&on_paper).await.unwrap().rows.is_empty());
     paper.stop().await;
 }

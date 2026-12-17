@@ -41,4 +41,4 @@ The built screens follow the previews, with these differences in words (K-53):
   positions" (preview: "next match at 10:00:00, the first with both legs"); the Position match
   card's Next gives the next minute.
 - Positions, Orders, Trades and Trade history say "Paper runs only" while live trading is on or a
-  run is live, with a link to Interactive API, until part 9b (brief G4, K-54).
+  run is live, with a link to Interactive API, until part 9b (brief G4, K-54; gone since 9b).

@@ -61,7 +61,7 @@ function lampWords(match: BrokerMatchView | undefined, account: string, today: s
 }
 
 /** The next whole minute after the last match while the market is open (E2): "11:25:00". */
-function nextWords(match: BrokerMatchView | undefined, marketOpen: boolean): string {
+export function nextMatchWords(match: BrokerMatchView | undefined, marketOpen: boolean): string {
   if (!marketOpen) return 'when the market opens'
   if (!match) return 'once the account is logged in'
   const ms = toMs(match.at)
@@ -111,7 +111,7 @@ export function positionMatchWords(
     liveRuns: live.map((r) => ({ run_id: r.run_id, label: r.label, lots: lotsWords(r.lots) })),
     notFromApp: foreign.length ? foreign.join(', ') : null,
     paperRuns: paper === 0 ? 'none' : `${fmtInt(paper)}, matched with the paper ledger`,
-    next: nextWords(match, published.market_open),
+    next: nextMatchWords(match, published.market_open),
     attention: attention.map((r) => ({ run_id: r.run_id, label: r.label })),
     notRead: match?.outcome === 'not_read' ? match.detail : null,
   }

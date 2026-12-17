@@ -10,6 +10,7 @@ import { ClockIcon, LockIcon, UsersIcon } from 'lucide-react'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { LIVE_PRESSED } from '@/components/app/badges'
 import { Segmented } from '@/components/app/segmented'
 import { lotsWords } from '@/components/app/runWords'
 import { MAX_WATCH_SECS, durationWords, parseDuration } from '@/components/app/strategyWords'
@@ -367,9 +368,6 @@ function Locked({ id, label, value, hint, end, mono = false }: { id: string; lab
     </Field>
   )
 }
-
-/** Live pressed in the live colour (brief ALG-9 A4): purple stays for Live only. */
-const LIVE_PRESSED = 'aria-pressed:bg-info! aria-pressed:text-info-foreground!'
 
 /** Live orders (brief ALG-9 B9, C4, C6; the owner's Q-22 answer): shown for a live run, with the defaults of PICK 115. */
 function LiveOrdersFields({ values, set, errors, onLeave, busy }: { values: RunValues; set: (change: Partial<RunValues>) => void; errors: RunErrors; onLeave: (field: RunField) => void; busy: boolean }) {

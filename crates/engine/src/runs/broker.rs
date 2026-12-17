@@ -13,6 +13,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::time::Duration;
 
+use domain::instruments::ContractIndex;
 use domain::market_time::MarketMoment;
 use domain::run::{Attention, RunStatus};
 use jiff::Timestamp;
@@ -28,9 +29,11 @@ use super::service::{Done, Service};
 use super::{cards, ledger, live};
 use crate::accounts::BrokerAccess;
 use crate::brokers::paper::{Fill, Line};
+use crate::brokers::xts::Segment;
 use crate::brokers::xts::book::BrokerPosition;
 use crate::brokers::xts::rest::XtsError;
 use crate::events::{EngineEvent, NoticeLink};
+use crate::instruments::daily::DayList;
 use crate::platform::db;
 
 /// E2 (PICK 110): a difference is read once more this long after the first read before it counts.
@@ -140,6 +143,8 @@ pub struct ContractMatch {
     pub runs: Vec<i32>,
     /// `matches`, `differs`, `not_from_app` or `sat_out` (a live run's orders were out in it, PICK 110).
     pub state: &'static str,
+    /// Units in one lot, from the runs' lines or the day's list; `None` for a contract the list does not hold (9b B5).
+    pub lot_size: Option<u32>,
 }
 
 /// A live run's account positions, read at the broker for Check positions (E5) outside the service's loop.
@@ -178,6 +183,7 @@ struct Held {
     units: i64,
     runs: Vec<(usize, i32)>,
     name: String,
+    lot_size: Option<u32>,
 }
 
 impl Service {
@@ -275,6 +281,7 @@ impl Service {
         let held = self.live_holdings(account_id);
         let sat_out = self.contracts_with_orders_out(account_id);
         let mut contracts = compare(&held, &positions, &sat_out);
+        name_from_list(&mut contracts, self.market.list.as_deref().map(DayList::contracts));
         let differing: BTreeSet<ContractKey> = contracts
             .iter()
             .filter(|contract| contract.state == "differs")
@@ -413,6 +420,7 @@ impl Service {
                 let holding = held.entry((segment.name().to_owned(), line.instrument_id)).or_default();
                 holding.units += line.units;
                 holding.runs.push((index, entry.settings.run_number));
+                holding.lot_size = holding.lot_size.or(line.lot_size);
                 if holding.name.is_empty() {
                     holding.name = format!(
                         "{} {} {} {}",
@@ -671,6 +679,7 @@ fn compare(
             runs_units: holding.units,
             runs,
             state,
+            lot_size: holding.lot_size,
         });
     }
     for (key, (units, symbol)) in &broker {
@@ -685,9 +694,33 @@ fn compare(
             runs_units: 0,
             runs: Vec::new(),
             state: if sat_out.contains(key) { "sat_out" } else { "not_from_app" },
+            lot_size: None,
         });
     }
     contracts
+}
+
+/// 9b B5: the broker's contracts no live run holds, named and sized from the day's list as Interactive API names them
+/// ("NIFTY 22 Dec 24100 PE", 65 units a lot); one the list does not hold keeps the broker's symbol and no lot size.
+fn name_from_list(contracts: &mut [ContractMatch], index: Option<&ContractIndex>) {
+    let Some(index) = index else { return };
+    for contract in contracts.iter_mut().filter(|contract| contract.runs.is_empty()) {
+        let Some(segment) =
+            Segment::from_name(&contract.segment).filter(|segment| matches!(segment, Segment::NseFo | Segment::BseFo))
+        else {
+            continue;
+        };
+        if let Some(name) = index.get(segment.exchange(), contract.instrument_id) {
+            contract.contract = format!(
+                "{} {} {} {}",
+                name.instrument.name,
+                name.expiry.strftime("%-d %b"),
+                name.strike.normalize(),
+                name.option.as_str()
+            );
+            contract.lot_size = Some(name.lot_size);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -715,6 +748,7 @@ mod tests {
                     units: *units,
                     runs: runs.iter().map(|number| (0, *number)).collect(),
                     name: format!("NIFTY {id}"),
+                    lot_size: Some(65),
                 };
                 (("NSEFO".to_owned(), *id), holding)
             })
@@ -748,6 +782,42 @@ mod tests {
         let contracts = compare(&runs, &[position(1, 65), position(9, 75), position(8, 0)], &BTreeSet::new());
         assert_eq!(states(&contracts), [(1, "matches"), (9, "not_from_app")]);
         assert_eq!(contracts[1].contract, "NIFTY9");
+    }
+
+    #[test]
+    fn b5_the_brokers_other_contract_is_named_and_sized_from_the_days_list() {
+        use domain::instruments::{
+            Exchange, InstrumentKey, ListInput, ListedOption, OptionContract, SpotSource, UnderlyingKind, build_list,
+        };
+        use domain::orders::{ContractSize, OptionType};
+        use jiff::civil::date;
+        use rust_decimal_macros::dec;
+
+        let nifty = InstrumentKey::new(Exchange::Nse, "NIFTY");
+        let spot = SpotSource { exchange: Exchange::Nse, instrument_id: 26000, name: "NIFTY 50".to_owned() };
+        let option = ListedOption {
+            instrument: nifty,
+            kind: UnderlyingKind::Index,
+            spot: Some(spot),
+            contract: OptionContract {
+                instrument_id: 9,
+                symbol: "NIFTY2612224100PE".to_owned(),
+                expiry: date(2026, 12, 22),
+                strike: dec!(24100),
+                option: OptionType::Put,
+                size: ContractSize { lot_size: 65, freeze_quantity: 1801 },
+                tick_size: dec!(0.05),
+            },
+        };
+        let list = build_list(date(2026, 12, 17), ListInput { options: vec![option], ..ListInput::default() }).unwrap();
+        let index = ContractIndex::new(&list);
+        let runs = held(&[(1, 65, &[12])]);
+        let mut contracts = compare(&runs, &[position(1, 65), position(9, 65), position(7, -75)], &BTreeSet::new());
+        name_from_list(&mut contracts, Some(&index));
+        let named: Vec<(&str, Option<u32>)> =
+            contracts.iter().map(|contract| (contract.contract.as_str(), contract.lot_size)).collect();
+        // the run's own contract keeps its name; one the list does not hold keeps the broker's symbol
+        assert_eq!(named, [("NIFTY 1", Some(65)), ("NIFTY7", None), ("NIFTY 22 Dec 24100 PE", Some(65))]);
     }
 
     #[test]

@@ -1,6 +1,7 @@
-//! The roll log (plan p.22, p.17-18; brief ALG-8b E7): every roll time action on an expiry day for a run holding the
-//! expiring contract, newest first: from (expiry, strike, the closing prices, what the closed legs booked), to (the
-//! next expiry, the strike chosen again, the opening prices, the call and put difference), lots, spot and the outcome.
+//! The roll log (plan p.22, p.17-18; brief ALG-8b E7; brief ALG-9b E5): every roll time action on an expiry day for a
+//! run holding the expiring contract, paper and live, newest first: from (expiry, strike, the closing prices, what the
+//! closed legs booked), to (the next expiry, the strike chosen again, the opening prices, the call and put difference),
+//! lots, spot, the outcome and its mode; a live roll an order stopped names that order.
 
 use std::collections::HashMap;
 
@@ -17,6 +18,7 @@ use super::records::{AccountRecords, RunName, label_of, optional_decimal, read_s
 use super::{HistoryQuery, PAGE_ROWS, SortBy};
 use crate::accounts::words::ist_date;
 use crate::brokers::paper::Fill;
+use crate::platform::config::TradingMode;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RollLog {
@@ -37,6 +39,8 @@ pub struct RollRow {
     pub at: Timestamp,
     pub run_id: Uuid,
     pub run_label: String,
+    /// The mode the roll was made in (9b E5).
+    pub mode: TradingMode,
     pub trade: Option<u32>,
     pub direction: Option<&'static str>,
     pub from: Option<RollSide>,
@@ -52,6 +56,27 @@ pub struct RollRow {
     /// Why it was not rolled, in the records' words; for a margin short, what was missing.
     pub detail: Option<String>,
     pub missing: Option<Decimal>,
+    /// A live roll not completed: the order that failed (9b E5: "Not completed: an order failed").
+    pub failed_order: Option<FailedOrder>,
+}
+
+/// The live order that stopped a roll (9b E5), as its last stored state says (9a C7, C8).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FailedOrder {
+    /// `call`, `put` or `hedge`.
+    pub leg: &'static str,
+    /// `buy` or `sell`.
+    pub side: &'static str,
+    pub broker_order_id: Option<String>,
+    /// `rejected`, `cancelled`, `not_found` or `not_sent`.
+    pub state: String,
+    /// The broker's words, or why it was not sent.
+    pub detail: Option<String>,
+    pub try_number: u32,
+    pub tries_at_most: u32,
+    /// It was closing the expiring legs: a failed close makes the run need attention, a failed opening pauses it
+    /// (brief ALG-9 C6, C7).
+    pub closing: bool,
 }
 
 /// The legs a roll closed or opened.
@@ -74,6 +99,7 @@ struct RollFacts {
     run_id: Uuid,
     decision_id: i64,
     at: Timestamp,
+    mode: TradingMode,
     /// The opening's intent outcome; `None` for a square-off because rolls were stopped.
     outcome: Option<String>,
     expiry: Option<Date>,
@@ -101,15 +127,17 @@ pub async fn read(
         .collect();
     let records = AccountRecords::read(pool, &run_ids).await?;
     let rows = sqlx::query(
-        "SELECT run_id, decision_id, created_at, outcome, expiry, strike::text AS strike, strike_table, \
-                spot::text AS spot, margin_required::text AS required, margin_available::text AS available, \
-                margin_freed::text AS freed, margin_detail \
+        "SELECT run_id, decision_id, created_at, mode::text AS mode, outcome, expiry, strike::text AS strike, \
+                strike_table, spot::text AS spot, margin_required::text AS required, \
+                margin_available::text AS available, margin_freed::text AS freed, margin_detail \
            FROM order_intent WHERE run_id = ANY($1) AND created_at >= $2 AND created_at < $3 \
+            AND ($4::text IS NULL OR mode::text = $4) \
             AND operation = 'roll' AND step = 'open_legs' ORDER BY created_at",
     )
     .bind(&run_ids)
     .bind(jiff_sqlx::Timestamp::from(from))
     .bind(jiff_sqlx::Timestamp::from(to))
+    .bind(super::records::mode_text(query.mode))
     .fetch_all(pool)
     .await?;
     let mut facts = Vec::with_capacity(rows.len());
@@ -118,6 +146,7 @@ pub async fn read(
             run_id: row.try_get("run_id")?,
             decision_id: row.try_get("decision_id")?,
             at: row.try_get::<jiff_sqlx::Timestamp, _>("created_at")?.to_jiff(),
+            mode: TradingMode::parse(&row.try_get::<String, _>("mode")?).unwrap_or_default(),
             outcome: Some(row.try_get("outcome")?),
             expiry: row.try_get::<Option<jiff_sqlx::Date>, _>("expiry")?.map(|date| date.to_jiff()),
             strike: optional_decimal(&row, "strike")?,
@@ -132,10 +161,23 @@ pub async fn read(
     }
     for (&(run_id, decision_id), &at) in &records.marks.rolls_stopped {
         if run_ids.contains(&run_id) && at >= from && at < to {
+            // A square-off because rolls were stopped has no order intent: the mode of the trade it ended.
+            let mode = records
+                .trades_of(run_id)
+                .and_then(|trades| {
+                    trades.trades().iter().find(|trade| trade.parts.iter().any(|part| part.decision_id == decision_id))
+                })
+                .and_then(|trade| records.trade_mode(run_id, trade))
+                .or_else(|| runs.iter().find(|run| run.run_id == run_id).map(|run| run.mode))
+                .unwrap_or_default();
+            if query.mode.is_some_and(|picked| picked != mode) {
+                continue;
+            }
             facts.push(RollFacts {
                 run_id,
                 decision_id,
                 at,
+                mode,
                 outcome: None,
                 expiry: None,
                 strike: None,
@@ -156,12 +198,22 @@ pub async fn read(
     for fact in &mut facts {
         fact.trigger = triggers.get(&(fact.run_id, fact.decision_id)).cloned();
     }
+    let failed = read_failed_orders(pool, &run_ids, &decisions).await?;
     let mut laid_out = Vec::with_capacity(facts.len());
     let mut tried: HashMap<(Uuid, Date), bool> = HashMap::new();
     for fact in &facts {
         let day = ist_date(fact.at);
         let earlier_not_placed = tried.get(&(fact.run_id, day)).copied().unwrap_or(false);
-        let row = roll_row(fact, &records, &runs, &spots, earlier_not_placed);
+        let mut row = roll_row(fact, &records, &runs, &spots, earlier_not_placed);
+        // 9b E5: a live roll an order stopped is not completed, with that order named, even when nothing had closed yet
+        // (its first closing order failed): it is no longer under way.
+        if fact.mode.is_live()
+            && matches!(row.outcome, "not_completed" | "under_way")
+            && let Some(order) = failed.get(&(fact.run_id, fact.decision_id))
+        {
+            row.outcome = "not_completed";
+            row.failed_order = Some(order.clone());
+        }
         if fact.outcome.as_deref().is_some_and(|outcome| outcome != "placed") {
             tried.insert((fact.run_id, day), true);
         }
@@ -256,6 +308,7 @@ fn roll_row(
         at: fact.at,
         run_id: fact.run_id,
         run_label: label_of(runs, fact.run_id),
+        mode: fact.mode,
         trade: trade.map(|trade| trade.number),
         direction: trade.map(|trade| trade.direction.as_str()),
         from,
@@ -267,7 +320,61 @@ fn roll_row(
         outcome,
         detail,
         missing,
+        failed_order: None,
     }
+}
+
+/// 9b E5: each decision's newest live order that ended without a fill (rejected, cancelled, not found at the broker or
+/// not sent) and was not tried again (a try not filled at its check goes again as the next try, 9a C6), by run and
+/// decision; with whether it was closing legs.
+async fn read_failed_orders(
+    pool: &PgPool,
+    run_ids: &[Uuid],
+    decisions: &[i64],
+) -> Result<HashMap<(Uuid, i64), FailedOrder>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT DISTINCT ON (o.run_id, o.decision_id) o.run_id, o.decision_id, o.option_type, o.purpose, \
+                o.side::text AS side, o.try_number, o.tries_at_most, s.state, s.detail, i.step, \
+                (SELECT b.broker_order_id FROM live_order_state b WHERE b.order_id = o.order_id \
+                    AND b.broker_order_id IS NOT NULL ORDER BY b.state_id DESC LIMIT 1) AS broker_order_id \
+           FROM live_order o \
+           JOIN order_intent i ON i.intent_id = o.intent_id \
+           JOIN LATERAL (SELECT state, detail FROM live_order_state WHERE order_id = o.order_id \
+                          ORDER BY state_id DESC LIMIT 1) s ON true \
+          WHERE o.run_id = ANY($1) AND o.decision_id = ANY($2) \
+            AND s.state IN ('rejected', 'cancelled', 'not_found', 'not_sent') \
+            AND NOT EXISTS (SELECT 1 FROM live_order n WHERE n.intent_id = o.intent_id \
+                              AND n.child_number = o.child_number AND n.instrument_id = o.instrument_id \
+                              AND n.side = o.side AND n.try_number > o.try_number) \
+          ORDER BY o.run_id, o.decision_id, o.written_at DESC, o.created_at DESC",
+    )
+    .bind(run_ids)
+    .bind(decisions)
+    .fetch_all(pool)
+    .await?;
+    let mut failed = HashMap::new();
+    for row in rows {
+        let leg =
+            match (row.try_get::<String, _>("purpose")?.as_str(), row.try_get::<String, _>("option_type")?.as_str()) {
+                ("hedge", _) => "hedge",
+                (_, "put") => "put",
+                _ => "call",
+            };
+        failed.insert(
+            (row.try_get("run_id")?, row.try_get("decision_id")?),
+            FailedOrder {
+                leg,
+                side: if row.try_get::<String, _>("side")? == "buy" { "buy" } else { "sell" },
+                broker_order_id: row.try_get("broker_order_id")?,
+                state: row.try_get("state")?,
+                detail: row.try_get("detail")?,
+                try_number: u32::try_from(row.try_get::<i32, _>("try_number")?).unwrap_or(1),
+                tries_at_most: u32::try_from(row.try_get::<i32, _>("tries_at_most")?).unwrap_or(1),
+                closing: row.try_get::<String, _>("step")? == "close_legs",
+            },
+        );
+    }
+    Ok(failed)
 }
 
 /// Each decision's trigger, from its decision row.

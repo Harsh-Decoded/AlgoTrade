@@ -13,7 +13,7 @@ use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 use super::record::parse_square_off_reason;
-use crate::brokers::paper::Fill;
+use crate::brokers::paper::{self, Fill};
 
 /// What the records say a fill's order was for.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -145,6 +145,22 @@ pub async fn read_roles(pool: &PgPool, run_ids: &[Uuid]) -> Result<HashMap<Uuid,
         };
         roles.insert(row.try_get::<Uuid, _>("fill_id")?, role);
     }
+    Ok(roles)
+}
+
+/// Every fill of the runs, paper and live, oldest first: a run's trades are replayed from both (brief ALG-9 B5; part 9b
+/// rule E1).
+pub async fn read_all_fills(pool: &PgPool, run_ids: &[Uuid]) -> Result<Vec<Fill>, sqlx::Error> {
+    let mut fills = paper::read_fills(pool, paper::FillFilter::Runs(run_ids)).await?;
+    fills.extend(super::live::read_fills(pool, run_ids).await?);
+    fills.sort_by_key(|fill| fill.filled_at);
+    Ok(fills)
+}
+
+/// What each of the runs' order fills was for, paper and live.
+pub async fn read_all_roles(pool: &PgPool, run_ids: &[Uuid]) -> Result<HashMap<Uuid, StoredRole>, sqlx::Error> {
+    let mut roles = read_roles(pool, run_ids).await?;
+    roles.extend(super::live::read_roles(pool, run_ids).await?);
     Ok(roles)
 }
 

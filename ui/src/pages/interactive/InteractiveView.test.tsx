@@ -69,6 +69,7 @@ const contract = (over: Partial<ContractMatch>): ContractMatch => ({
   runs_units: 65,
   runs: [3],
   state: 'matches',
+  lot_size: 65,
   ...over,
 })
 

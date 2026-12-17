@@ -17,6 +17,7 @@ use sqlx::{PgConnection, PgPool, Row};
 use uuid::Uuid;
 
 use crate::brokers::xts::{InstrumentRef, Segment};
+use crate::platform::config::TradingMode;
 use crate::runs::record::Contract;
 
 /// One period of a client account's paper ledger (rule E9): the paper money it started with.
@@ -93,6 +94,14 @@ pub struct Fill {
     pub quote_at: Option<Timestamp>,
     pub spot: Option<Decimal>,
     pub filled_at: Timestamp,
+}
+
+impl Fill {
+    /// Paper or live: a live run's fill belongs to no paper period (`runs::live::read_fills` reads it with the nil
+    /// period), so paper money never counts it (brief ALG-9 B5, part 9b rule A3).
+    pub fn mode(&self) -> TradingMode {
+        if self.period_id.is_nil() { TradingMode::Live } else { TradingMode::Paper }
+    }
 }
 
 /// Writes a paper order before it goes out (rule C9: no order exists that is not in the database).

@@ -65,3 +65,25 @@ TF #1 and NIFTY EMA Band #1 on paper, NIFTY ADC TF #2 live with 1 lot from 09:58
 tick 0.05). All data in it is fake, and every figure is checked by a script with the previews'
 sources in the owner's project files (design/ALG-9b/src/story9b.py). The loading, empty and
 database-down states stay as in version 1.
+AS BUILT (2026-12-17, ALG-9 part 9b)
+Part 9b built every view of this preview: Orders with all modes and the Mode filter (each try of a
+live order its own row with the order sent, the broker's order number under the status and the
+broker's answer time under the latency), retried then market, rejected by the broker with the lone
+leg squared off, part-filled; Trades with the broker's executions (trade number, the order filled,
+how long after sending) and a part-filled order's trades. Checked by tests (OrdersView.test.tsx,
+TradesView.test.tsx, recordWords.test.ts, crates/engine/tests/live_records.rs); no screenshots (the
+owner's word of 2026-12-16). Differences:
+- A live order's time is the app's clock when it was written, just before sending (before 9b it
+  was the database's clock), so a day's orders, fills and states keep one clock.
+- The limit's room ("best ask 182.45 + 1%") is worked out from the prices kept with the order.
+- Times of a second or more show to the hundredth, rounded half up ("1.29 s"; preview "1.289 s").
+- "For" keeps 8b's words ("Enter Long"; preview "Enter Long: buy the call"); the leg is in the
+  Contract and Side columns.
+- The slowest order is named as in 8b, with the why under its latency: "(D-6120's put: after the
+  call filled)" (preview "buy leg first"), "(D-xxxx's put: try 3, after its check)" (preview
+  "(try 3, the market order)").
+- The summary lines are counts of each status, the same words in every view (preview: "2 not
+  filled at their check, each sent again as the next try" in the retried view).
+- Trades: a part-filled order's lots so far are on each of its execution rows ("2 of 5 lots",
+  then "3 of 5 lots now"); the summary line does not repeat them (preview: "broker order
+  2190812574 filled 3 of 5 lots in two executions; the rest went as try 2").

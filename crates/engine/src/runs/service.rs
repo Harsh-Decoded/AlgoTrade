@@ -29,7 +29,7 @@ use uuid::Uuid;
 use super::cards::{LastMatch, Published};
 use super::executor::{self, Paper, PlannedOrder, Route, StepJob, StepReport};
 use super::ledger::{self, Ledger};
-use super::live::{self, Live};
+use super::live::Live;
 use super::opening::{self, IntentDraft, Markets, Opening, OpeningKind, OpeningRequest};
 use super::record::{Contract, Extras, HeldHedge, HeldLegs, KeptMessage, LastMessage, OpenTrade, Prepared, RunRecord};
 use super::settings::RunSettings;
@@ -359,10 +359,9 @@ impl Service {
             self.runs.push(entry);
         }
         let run_ids: Vec<Uuid> = self.runs.iter().map(Entry::run_id).collect();
-        let fills = read_all_fills(&pool, &run_ids).await?;
+        let fills = trades::read_all_fills(&pool, &run_ids).await?;
         self.ledger = Ledger::from_fills(&fills);
-        let mut roles = trades::read_roles(&pool, &run_ids).await?;
-        roles.extend(live::read_roles(&pool, &run_ids).await?);
+        let roles = trades::read_all_roles(&pool, &run_ids).await?;
         let marks = trades::read_marks(&pool, &run_ids).await?;
         self.trades = trades::replay(&fills, &roles, &marks).trades;
         tracing::info!(event = "run.loaded", runs = self.runs.len(), fills = fills.len(), "Strategy runs read");
@@ -1929,15 +1928,6 @@ fn planned_json(order: &PlannedOrder) -> Value {
         "child": order.child_number,
         "units": order.units,
     })
-}
-
-/// The runs' paper and live fills, oldest first, as the ledger and the trades read them (brief ALG-9: a live run's lines
-/// come from its live fills as a paper run's do from its paper fills).
-pub(super) async fn read_all_fills(pool: &sqlx::PgPool, run_ids: &[Uuid]) -> Result<Vec<paper::Fill>, sqlx::Error> {
-    let mut fills = paper::read_fills(pool, paper::FillFilter::Runs(run_ids)).await?;
-    fills.extend(live::read_fills(pool, run_ids).await?);
-    fills.sort_by_key(|fill| fill.filled_at);
-    Ok(fills)
 }
 
 /// The reply a closed channel cannot take is dropped: the asker has gone.

@@ -22,6 +22,8 @@ Decisions 0037 and 0038.
 Rules K6, M B7 and M E2 rewritten for ALG-11 (plain http:// server addresses for Market Data and
 the Interactive API, rules H1-H6). Brief: .agent/briefs/ALG-9b_ALG-11_LIVE_RECORDS_AND_HTTP_ADDRESSES.txt.
 Decision 0040.
+Section U: feature ALG-9 part 9b (live rows in the records screens: Positions, Orders, Trades and
+Trade history show the live runs beside the paper runs). Same brief. Decision 0039.
 Updated: 2026-12-17
 
 How to read this file
@@ -1258,7 +1260,8 @@ R. RECORDS: POSITIONS, ORDERS, TRADES, TRADE HISTORY AND THE ROLL LOG (ALG-8 par
   Not provable here: the records of the owner's first paper days on his PC; the broker's own
   orders, fills and positions on these screens (the live trading brief).
   A1  The four screens show the paper runs of the client account picked in the header, PAPER in
-      the header and each title [plan p.22; PICK 41].
+      the header and each title [plan p.22; PICK 41]. Since part 9b: the paper and the live runs,
+      each with its badge (section U A1).
       UI: PositionsView ("B1: ..."; "no client account: says where to add one"), OrdersView
       ("today: ..."), TradesView ("a fill: ..."), TradeHistoryView ("a results card per run ...")
   A2  Read-only: nothing on them sends, changes or cancels an order or changes a run [addendum
@@ -1662,10 +1665,10 @@ T. LIVE TRADING (ALG-9 part 9a; rules A-H of the brief .agent/briefs/ALG-9_LIVE_
       placed it from its tag, or "Not from AlgoTrade" [plan p.22].
       accounts::view::tests::g3_an_order_names_the_live_run_from_its_tag_and_any_other_is_not_...;
       UI: InteractiveView ("e6 e4 a live run on the account: ..."), matchWords ("Placed by: ...")
-  G4  The Event log's chain shows live orders and trades; Positions, Orders, Trades and Trade
-      history stay paper only until part 9b and say so [addendum D.1].
-      engine live_runs: c1_c5_... (the chain's live rows); UI: logWords ("a live order: ..."),
-      OrdersView ("G4 (brief ALG-9): ..."), PositionsView ("G4 (brief ALG-9): ...")
+  G4  The Event log's chain shows live orders and trades [addendum D.1]. Positions, Orders, Trades
+      and Trade history showed paper runs only until part 9b; since 9b they show the live rows too
+      (section U). engine live_runs: c1_c5_... (the chain's live rows); UI: logWords ("a live
+      order: ...")
   G5  The Dashboard's P&L of today: paper and live on lines of their own, never added together
       [PICK 113]. UI: DashboardView ("a live run: its LIVE badge, and today's P&L ...")
   H1  Every log line about a live run carries mode live; new events live.order.*,
@@ -1674,6 +1677,122 @@ T. LIVE TRADING (ALG-9 part 9a; rules A-H of the brief .agent/briefs/ALG-9_LIVE_
   H2  Audit: the switch both ways, a run's mode and live orders, an account's algo ID, a position
       taken from the broker [addendum D.3]. engine live_runs: a1_a2_a3_a5_b2_b4_... (the switch);
       accounts::words::tests::the_history_says_... (the algo ID)
+
+U. LIVE ROWS IN THE RECORDS: POSITIONS, ORDERS, TRADES AND TRADE HISTORY (ALG-9 part 9b; rules A-E
+   of the brief .agent/briefs/ALG-9b_ALG-11_LIVE_RECORDS_AND_HTTP_ADDRESSES.txt; decision 0039;
+   read-only: the order path is not touched)
+  Where the tests are: engine crates/engine/tests/live_records.rs (a live day against the pretend
+  XTS read back through the records: a live and a paper trade side by side, each try of a live
+  order, a rejection, a part fill, an order found by its tag, a live roll the broker stopped);
+  unit tests reporting::records::tests::u_c1_..., reporting::orders::tests::u_c4_...,
+  runs::broker::tests::b5_...; the 8b reads with the Mode filter in crates/engine/tests/records.rs
+  and paper_days.rs; the live roll in live_runs.rs (plan_p18_live_..., its roll log row); UI:
+  recordWords.test.ts, historyWords.test.ts, PositionsView.test.tsx, OrdersView.test.tsx,
+  TradesView.test.tsx, TradeHistoryView.test.tsx.
+  Not provable here (rule T C12): the broker's real order and trade books on the owner's first
+  live days (K-52), which the live rows show as stored.
+  A1  The four screens show the paper and the live runs of the header's account together; every
+      run group and row carries its own PAPER or LIVE badge; the title's PAPER badge and the
+      "Paper runs only" note (K-54) are gone [plan p.22, p.24; PICK 118].
+      engine live_records: u_a1_a3_c1_d1_e1_e4_...; UI: PositionsView ("A1, A3, B1, B2, B5: all
+      modes ..."), OrdersView ("9b C1, C4: today with All ..."), TradesView ("9b D1, D3: each
+      live execution ..."), TradeHistoryView ("paper and live trades together ...")
+  A2  A Mode filter (All, Live, Paper) at the top right, All by default, remembered per screen;
+      Live with no live run yet says how a run goes live [PICK 119].
+      engine live_records: u_a1_... (the filter on every read); UI: OrdersView ("9b A1, A2: ...",
+      "9b A2: ..."), PositionsView ("A2: ..."), TradesView ("9b A2: ..."), TradeHistoryView
+      ("Live picked before any run went live ...", "Live picked with a live run ...")
+  A3  Paper and live money are never added: a LIVE and a PAPER figure in every total, summary and
+      results card; a row keeps the mode it was made in [plan p.24; PICK 120].
+      engine live_records: u_a1_a3_...; UI: PositionsView ("A1, A3, ..."), TradeHistoryView
+      ("paper and live trades together ...")
+  A4  Read-only, as R A2: nothing on these screens sends, changes or cancels an order. By
+      construction: crates/engine/src/reporting only reads.
+  A5  Live rows come only from what the app stored of the broker's answers; these screens make no
+      call to the broker [PICK 121]. By construction: the reads take the database only; the
+      broker's own books stay on Interactive API (T G3).
+  A6  As R A3; a live trade's P&L is before charges and says the broker's contract note shows them
+      [Q-9]. UI: historyWords ("a live trade’s last line says its P&L is before charges ...")
+  B1  A live run's legs and hedge come from its live fills, grouped by run with the paper runs; "At
+      the broker" shows the units the broker held at the last minute match, their sum where
+      several live runs share a contract ("for 2 runs"); a paper line shows a dash; a contract
+      with orders out at the match "sits out" [plan p.22; T E2; PICK 122].
+      UI: PositionsView ("A1, A3, B1, B2, B5: ..."), recordWords ("the broker’s cell: ...")
+  B2  Open P&L as a LIVE and a PAPER figure; Open lines by mode; Last match with the broker and
+      with the paper ledger on two lines; a total row per mode [PICK 123].
+      UI: PositionsView ("A1, ...", "A2: the Mode filter on Live ..."), recordWords ("the live
+      runs’ last match: ...", "counts the runs by mode ...")
+  B3  A live leg not yet filled is a row in the broker's words with no P&L ("Sell open at the
+      broker · limit 168.35 (best bid 170.10 less 1%) · broker order ... · try 1 of 3 · check at
+      09:59:12"); part-filled, the lots filled so far [plan rule 13; addendum F.7].
+      UI: PositionsView ("B3: a live leg open at the broker ..."), recordWords ("a live leg not
+      filled yet ...")
+  B4  The run's record and the broker differ: the group says "Needs attention: differs from the
+      broker", the line is red with both figures and a note that it was read twice, and a banner
+      names the run, the contract, the time and what to do; Check positions opens the run
+      [plan rule 6; T E3 (Q-23); PICK 124].
+      UI: PositionsView ("B4: the broker differs ..."), recordWords ("the banner over a run ...",
+      "a live run’s line under its name ...")
+  B5  The broker's positions no live run placed: "At the broker, not from AlgoTrade", with
+      contract, side, lots and units as the last match read them, named and sized from the day's
+      instrument list, in no total; shown with All and Live [T E4; PICK 125].
+      runs::broker::tests::b5_the_brokers_other_contract_is_named_and_sized_from_the_days_list;
+      UI: PositionsView ("A1, ...", "A2: the Mode filter on Paper ...")
+  B6  As R B2-B6. When a minute match does not come (the session ended, the market closed) or a
+      read fails, the broker's figures stay, dimmed, with when they are from [brief, edge cases].
+      UI: PositionsView ("a missed minute match ..."), recordWords ("the broker’s figures are old
+      ...")
+  C1  A live order is a row per child and try: the order column "Limit 184.30" over "best ask
+      182.45 + 1%" (the room worked out from the two stored prices) or "Market" after its tries;
+      the broker's order number under the status; a paper row "At the best ask" or bid [plan
+      p.22; T C4-C6; PICK 126]. reporting::records::tests::u_c1_a_limits_room_is_worked_out_...;
+      engine live_records: u_a1_..., u_c2_c3_d3_...; UI: OrdersView ("9b C1, C4: ..."),
+      recordWords ("the order: a limit ...", "names its try ...")
+  C2  Live statuses in words: Sent, Open (its check; the lots filled so far), Filled, Part-filled,
+      Not filled (cancelled at its check), Cancelled (by the exchange or the broker, in their
+      words), Rejected (never sent again), No answer, Found by its tag, Not found, Not sent [plan
+      p.22, rules 4 and 5; T C5-C8; PICK 127]. engine live_records: u_c2_c3_d3_..., u_c2_d3_...,
+      u_c2_d1_e4_..., u_c2_an_order_without_an_answer_...; UI: OrdersView ("9b C2 ..."),
+      recordWords ("each state in the broker’s terms ...", "red when nothing filled ...")
+  C3  Status chips with counts (All, Open, Filled, Part-filled, Not filled, Cancelled, Rejected,
+      Not found); the summary says how many orders are live [PICK 128].
+      engine live_records: u_c2_c3_d3_..., u_c2_d3_...; UI: recordWords ("the summary’s count
+      says how many are live"), OrdersView
+  C4  Latency to the order being written to go out, amber above 500 ms with why ("after the call
+      filled", "try 2, after its check"); the broker's answer time under it [8b C3; PICK 129].
+      reporting::orders::tests::u_c4_a_slow_live_order_says_why_in_the_brokers_order_of_things;
+      UI: recordWords ("under the price: ...")
+  C5  Openings that sent nothing include a live run's, with the broker's margin figures [8b C4].
+      UI: OrdersView ("9b C5: ..."), recordWords ("a live run’s margin is the broker’s")
+  D1  One Trades row per live execution: the exchange time, the broker's trade number, the order
+      it filled (broker order number, child, try, time sent) and how long after sending [plan
+      p.22; PICK 130]. engine live_records: u_a1_..., u_c2_d1_e4_...; UI: TradesView ("9b D1, D3:
+      ..."), recordWords ("a live execution names the broker’s trade number ...")
+  D2  A position taken by Check positions is a row with no order and no trade number [T E5; PICK
+      131]. UI: TradesView ("9b D2: ..."), recordWords ("a live execution names ...")
+  D3  The summary counts each execution once by its trade number, each naming its order; live
+      orders without an execution; fills without an order [plan p.22; 8b D3].
+      engine live_records: u_c2_c3_d3_..., u_c2_d3_...; UI: TradesView ("9b D1, D3: ...")
+  E1  Live trades are found and numbered by the same rules from the live fills; a run's numbers
+      run on through a change of mode; each trade row carries its badge [8b E1-E4; T B5; PICK 132].
+      engine live_records: u_a1_a3_c1_d1_e1_e4_...; UI: TradeHistoryView ("paper and live trades
+      together ...")
+  E2  Totals per mode, never added: a LIVE and a PAPER line; the PAPER line ties to the paper
+      ledger, the LIVE line to the live runs' booked P&L since each went live; each run's results
+      per mode [PICK 133]. engine live_records: u_a1_...; UI: TradeHistoryView ("paper and live
+      trades together ...", "a live total that does not add up ...")
+  E3  The default From date: the earlier of the paper period's first day and the first live day
+      [PICK 134]. engine live_records: u_a1_...; UI: TradeHistoryView ("a first live day before the
+      paper period ...", "a filter with no trade says so; ...")
+  E4  A live trade opened: each order's type and price, try, the broker's order and trade numbers,
+      the broker's margin [PICK 135]. engine live_records: u_a1_..., u_c2_d1_e4_...; UI:
+      TradeHistoryView ("a live trade opened: ..."), historyWords ("a live trade’s steps")
+  E5  The roll log lists live rolls with their badge, plus "Not completed: an order failed" with
+      the order named, also when nothing had closed yet; a closing order that failed leaves the
+      run needing attention, an opening one pauses it (T C6, C7) [plan p.22; PICK 136].
+      engine live_records: u_e5_a_live_roll_the_broker_stopped_is_not_completed_and_names_...;
+      live_runs: plan_p18_live_... (a rolled live roll; the Mode filter); UI: TradeHistoryView
+      ("a live roll an order stopped ..."), historyWords ("a live roll an order stopped")
 
 FAILURE HANDLING ACROSS RULES (safety rules 1, 3-5; addendum C.9, C.13)
   Safety rule 1, margin short before an entry, a reverse, a roll or a hedge: nothing is sent,
@@ -1735,5 +1854,6 @@ NOT YET COVERED (each comes with its own brief)
   days with part 8a; the rules above already run on paper in tests (section Q).
   Live orders at the real broker: built in part 9a (section T) and proven against the pretend
   XTS; the owner's first live day with 1 lot settles what the XTS document leaves UNVERIFIED
-  (K-52). The records screens (Positions, Orders, Trades, Trade history) with live rows: part 9b
-  of the live trading brief. The start setting Off is built (Q A6).
+  (K-52). The records screens with live rows (part 9b, section U) show what the app stored of the
+  broker's answers; the real broker's books on those days are the proof. The start setting Off
+  is built (Q A6).

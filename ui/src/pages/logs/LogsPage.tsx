@@ -53,7 +53,7 @@ export function pickerDays(firstAt: string | null | undefined, today: string, sh
 
 /** The runs as the filters and the log lines name them: every run, stopped ones too (their records stay). */
 const runNames = (runs: RunCard[]): RunName[] =>
-  runs.map((run) => ({ run_id: run.run_id, run_number: run.run_number, label: run.label, instrument: run.instrument, stopped: run.status === 'stopped' }))
+  runs.map((run) => ({ run_id: run.run_id, run_number: run.run_number, label: run.label, instrument: run.instrument, stopped: run.status === 'stopped', mode: run.mode }))
 
 export type LogsScreenProps = {
   tab: LogsTab

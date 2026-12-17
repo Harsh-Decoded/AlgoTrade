@@ -1,7 +1,9 @@
 //! Trade history (plan p.22: "Each finished trade: entry, exit, side, profit/loss"; p.18; flow B5.2; brief ALG-8b E1 to
-//! E6, E8): one client account's finished trades in a date range (by default its paper period in use), newest exit
-//! first, with a results card per run, the totals of what is shown, the line that ties every booked rupee to the paper
-//! ledger (E2), and what made one trade's P&L (E6).
+//! E6, E8; brief ALG-9b E1 to E4): one client account's finished trades, paper and live, in a date range (by default
+//! from the earlier of its paper period's first day and its first live order), newest exit first, each with its mode;
+//! a results card per run with a line per mode it traded in, the totals per mode (never added together), the lines
+//! that tie every booked rupee to the paper ledger and to the live runs' fills (E2), and what made one trade's P&L
+//! (E6), a live trade's with each order's type, price, try and the broker's numbers.
 
 use std::collections::HashMap;
 
@@ -14,27 +16,38 @@ use serde::Serialize;
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-use super::records::{AccountRecords, RunName, label_of, optional_decimal, read_spots};
+use super::records::{AccountRecords, FirstLive, RunName, label_of, optional_decimal, read_spots, room_percent};
 use super::{HistoryQuery, PAGE_ROWS, SortBy, words};
 use crate::brokers::paper::{Fill, Period};
 use crate::instruments::calendar::Calendar;
+use crate::platform::config::TradingMode;
 use crate::runs::Published;
 use crate::runs::ledger::Ledger;
+
+/// The modes in the order the screens show them: live first (9b A3).
+const MODES: [TradingMode; 2] = [TradingMode::Live, TradingMode::Paper];
+
+/// A finished trade in the range, with its run and mode.
+type Finished<'a> = (Uuid, &'a Trade, TradingMode);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TradeHistory {
     pub account_id: Uuid,
     /// The paper period in use: its number and when it began.
     pub period: Option<PeriodView>,
+    /// The account's first live order (9b E3: "NIFTY ADC TF #2 went live on Thu 17 Dec").
+    pub first_live: Option<FirstLive>,
     pub from: Date,
     pub to: Date,
     pub runs: Vec<RunName>,
-    /// One card per run, in the order of Running strategies (rule E5).
+    /// One card per run, in the order of Running strategies (rule E5), for the mode picked.
     pub results: Vec<RunResult>,
-    /// The totals of the trades the filters match (rule E5).
-    pub summary: HistorySummary,
-    /// Every booked rupee in exactly one trade (rule E2), when the range is the whole paper period.
-    pub tie: Option<Tie>,
+    /// The totals of the trades the filters match, one per mode shown, live first: never added together (rule E5; 9b
+    /// E2).
+    pub summaries: Vec<HistorySummary>,
+    /// Every booked rupee in exactly one trade, per mode (rule E2; 9b E2): paper when the range is the whole paper
+    /// period, live when it reaches back to the first live order.
+    pub ties: Vec<Tie>,
     /// Newest exit first, 100 a page.
     pub rows: Vec<TradeRow>,
     /// Lines squared off by Check positions that belonged to no trade (rule E3), in the range.
@@ -50,14 +63,26 @@ pub struct PeriodView {
     pub started_at: Timestamp,
 }
 
+impl TradeHistory {
+    /// The totals of one mode, when shown.
+    pub fn summary(&self, mode: TradingMode) -> Option<&HistorySummary> {
+        self.summaries.iter().find(|summary| summary.mode == mode)
+    }
+
+    /// The tie of one mode, when shown.
+    pub fn tie(&self, mode: TradingMode) -> Option<&Tie> {
+        self.ties.iter().find(|tie| tie.mode == mode)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RunResult {
     pub run_id: Uuid,
     pub run_label: String,
-    pub finished: u32,
-    pub won: u32,
-    pub lost: u32,
-    pub pnl: Decimal,
+    /// Its mode now (9b A1).
+    pub mode: TradingMode,
+    /// Its finished trades in the range, one line per mode it traded in, and its mode now, live first (9b E2).
+    pub lines: Vec<ResultLine>,
     /// The open trade now, as Running strategies works it out (rule E5): its number and side.
     pub open_trade: Option<u32>,
     pub open_direction: Option<String>,
@@ -70,8 +95,19 @@ pub struct RunResult {
     pub stopped_at: Option<Timestamp>,
 }
 
+/// A run's finished trades of one mode (9b E2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ResultLine {
+    pub mode: TradingMode,
+    pub finished: u32,
+    pub won: u32,
+    pub lost: u32,
+    pub pnl: Decimal,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct HistorySummary {
+    pub mode: TradingMode,
     pub trades: u32,
     pub won: u32,
     pub lost: u32,
@@ -82,12 +118,15 @@ pub struct HistorySummary {
 }
 
 /// Rule E2: the finished trades plus what the open trades have booked (plus what units of no trade booked) equal the
-/// paper ledger's booked P&L since the period began.
+/// paper ledger's booked P&L since the period began; 9b E2: a live one equals what the live runs' fills booked since the
+/// first live order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Tie {
+    pub mode: TradingMode,
     pub finished: Decimal,
     pub inside_open: Decimal,
     pub outside: Decimal,
+    /// The paper ledger's booked P&L in the period, or the live fills' booked P&L.
     pub ledger: Decimal,
     pub since: Timestamp,
 }
@@ -97,6 +136,8 @@ pub struct Tie {
 pub struct TradeRow {
     pub run_id: Uuid,
     pub run_label: String,
+    /// Paper or live: all its fills have one (9b E1).
+    pub mode: TradingMode,
     pub number: u32,
     /// `long` or `short`.
     pub direction: &'static str,
@@ -135,6 +176,7 @@ pub struct LastedView {
 pub struct OutsideRow {
     pub run_id: Uuid,
     pub run_label: String,
+    pub mode: TradingMode,
     pub at: Timestamp,
     pub decision_id: i64,
     /// `leftovers` (Check positions squared them off) or `settlement`.
@@ -154,6 +196,7 @@ pub struct TradeDetail {
 pub struct TradeSummary {
     pub run_id: Uuid,
     pub run_label: String,
+    pub mode: TradingMode,
     pub number: u32,
     pub direction: &'static str,
     pub opened_by: &'static str,
@@ -180,6 +223,8 @@ pub struct StepView {
     pub spot: Option<Decimal>,
     /// An opening's margin (rule E6).
     pub margin: Option<Decimal>,
+    /// A live opening: the margin available at the broker when it was checked (9b E4).
+    pub margin_available: Option<Decimal>,
     pub booked: Decimal,
 }
 
@@ -195,13 +240,32 @@ pub struct LegView {
     pub units: u32,
     /// Units-weighted, to the paisa.
     pub price: Decimal,
-    /// `ask`, `bid` or `expiry`.
+    /// `ask`, `bid` or `expiry`; a live leg `execution` (the broker's), or `taken` (by Check positions, 9a E5).
     pub quote: &'static str,
     /// What this trade booked on it.
     pub booked: Decimal,
     pub decision_id: i64,
     /// It squares off a line the trade held (an exit, a roll's expiring legs, a hedge's sale): a buy here buys back.
     pub closes: bool,
+    /// A live leg's orders in time order, each with the broker's numbers (9b E4).
+    pub orders: Vec<LegOrder>,
+}
+
+/// One live order of a leg, as the app sent it and the broker filled it (9b E4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LegOrder {
+    /// `limit` or `market`.
+    pub order_type: String,
+    pub limit_price: Option<Decimal>,
+    /// The best ask (a buy) or bid (a sell) the limit came from.
+    pub best_price: Option<Decimal>,
+    /// How far the limit stood from that price, in % ("limit 184.30 from the best ask 182.45 + 1%").
+    pub room_percent: Option<Decimal>,
+    pub try_number: u32,
+    pub tries_at_most: u32,
+    pub broker_order_id: Option<String>,
+    /// The broker's executions of it in this leg.
+    pub trade_numbers: Vec<String>,
 }
 
 /// The facts a history needs beside the records.
@@ -210,6 +274,7 @@ pub struct Inputs<'a> {
     pub runs: Vec<RunName>,
     pub published: &'a Published,
     pub period: Option<&'a Period>,
+    pub first_live: Option<FirstLive>,
     pub calendar: &'a Calendar,
     pub from: Date,
     pub to: Date,
@@ -222,28 +287,30 @@ pub async fn read(pool: &PgPool, query: &HistoryQuery, inputs: Inputs<'_>) -> Re
     let records = AccountRecords::read(pool, &run_ids).await?;
     let (from, to) = inputs.bounds;
     let in_range = |at: Timestamp| at >= from && at < to;
-    let mut finished: Vec<(Uuid, &Trade)> = Vec::new();
+    let mut finished: Vec<Finished<'_>> = Vec::new();
     for run in &inputs.runs {
         let Some(run_trades) = records.trades_of(run.run_id) else {
             continue;
         };
         for trade in run_trades.trades() {
             if trade.exit.is_some_and(|exit| in_range(exit.at)) {
-                finished.push((run.run_id, trade));
+                finished.push((run.run_id, trade, records.trade_mode(run.run_id, trade).unwrap_or(run.mode)));
             }
         }
     }
     finished.sort_by(|a, b| b.1.exit.map(|exit| exit.at).cmp(&a.1.exit.map(|exit| exit.at)));
     let decisions: Vec<i64> = finished
         .iter()
-        .flat_map(|(_, trade)| [trade.entry_decision, trade.exit.map_or(0, |exit| exit.decision_id)])
+        .flat_map(|(_, trade, _)| [trade.entry_decision, trade.exit.map_or(0, |exit| exit.decision_id)])
         .collect();
     let spots = read_spots(pool, &run_ids, &decisions).await?;
-    let results = results_of(&inputs, &finished);
-    let shown: Vec<&(Uuid, &Trade)> = finished
+    let results = results_of(&inputs, &finished, query.mode);
+    let modes = modes_shown(&results, query);
+    let shown: Vec<&Finished<'_>> = finished
         .iter()
-        .filter(|(run_id, trade)| {
+        .filter(|(run_id, trade, mode)| {
             query.run_id.is_none_or(|picked| picked == *run_id)
+                && query.mode.is_none_or(|picked| picked == *mode)
                 && query.side.as_deref().is_none_or(|side| side == trade.direction.as_str())
                 && match query.result.as_deref() {
                     Some("profit") => trade.booked > Decimal::ZERO,
@@ -252,7 +319,10 @@ pub async fn read(pool: &PgPool, query: &HistoryQuery, inputs: Inputs<'_>) -> Re
                 }
         })
         .collect();
-    let summary = summary_of(shown.iter().map(|(_, trade)| trade.booked));
+    let summaries = modes
+        .iter()
+        .map(|mode| summary_of(*mode, shown.iter().filter(|(_, _, of)| of == mode).map(|(_, trade, _)| trade.booked)))
+        .collect();
     let shown = sorted(shown, query, &inputs.runs, &spots);
     let page = query.page.unwrap_or(0);
     let start = usize::try_from(i64::from(page) * PAGE_ROWS).unwrap_or(usize::MAX);
@@ -260,21 +330,22 @@ pub async fn read(pool: &PgPool, query: &HistoryQuery, inputs: Inputs<'_>) -> Re
         .iter()
         .skip(start)
         .take(usize::try_from(PAGE_ROWS).unwrap_or(100))
-        .map(|(run_id, trade)| {
+        .map(|(run_id, trade, mode)| {
             let run_trades = records.trades_of(*run_id).expect("a finished trade's run has trades");
-            trade_row(*run_id, trade, run_trades, &inputs, &spots)
+            trade_row((*run_id, trade, *mode), run_trades, &inputs, &spots)
         })
         .collect();
     let outside = outside_rows(&records, &inputs, query);
-    let tie = tie_of(&records, &inputs, query.run_id);
+    let ties = modes.iter().filter_map(|mode| tie_of(&records, &inputs, query.run_id, *mode)).collect();
     Ok(TradeHistory {
         account_id: query.account_id,
         period: inputs.period.map(|period| PeriodView { number: period.number, started_at: period.started_at }),
+        first_live: inputs.first_live.clone(),
         from: inputs.from,
         to: inputs.to,
         results,
-        summary,
-        tie,
+        summaries,
+        ties,
         rows,
         outside,
         total: u32::try_from(shown.len()).unwrap_or(u32::MAX),
@@ -287,11 +358,11 @@ pub async fn read(pool: &PgPool, query: &HistoryQuery, inputs: Inputs<'_>) -> Re
 /// Rule A4: newest exit first by default; by entry, run, P&L or points when picked. By run: the runs in the order
 /// asked, each run's newest exit first. A trade without points (a position taken by Check positions) goes last.
 fn sorted<'a>(
-    mut shown: Vec<&'a (Uuid, &'a Trade)>,
+    mut shown: Vec<&'a Finished<'a>>,
     query: &HistoryQuery,
     runs: &[RunName],
     spots: &HashMap<(Uuid, i64, String), Decimal>,
-) -> Vec<&'a (Uuid, &'a Trade)> {
+) -> Vec<&'a Finished<'a>> {
     let exit_at = |trade: &Trade| trade.exit.map(|exit| exit.at);
     let run_number = |run_id: Uuid| runs.iter().find(|run| run.run_id == run_id).map(|run| run.run_number);
     let points_of = |run_id: Uuid, trade: &Trade| {
@@ -312,8 +383,7 @@ fn sorted<'a>(
 }
 
 fn trade_row(
-    run_id: Uuid,
-    trade: &Trade,
+    (run_id, trade, mode): (Uuid, &Trade, TradingMode),
     run_trades: &RunTrades,
     inputs: &Inputs<'_>,
     spots: &HashMap<(Uuid, i64, String), Decimal>,
@@ -325,6 +395,7 @@ fn trade_row(
     TradeRow {
         run_id,
         run_label: label_of(&inputs.runs, run_id),
+        mode,
         number: trade.number,
         direction: trade.direction.as_str(),
         opened_by: trade.opened_by.as_str(),
@@ -381,11 +452,12 @@ fn lasted_view(lasted: Lasted) -> LastedView {
     }
 }
 
-fn summary_of(pnls: impl Iterator<Item = Decimal>) -> HistorySummary {
+fn summary_of(mode: TradingMode, pnls: impl Iterator<Item = Decimal>) -> HistorySummary {
     let pnls: Vec<Decimal> = pnls.collect();
     let total: Decimal = pnls.iter().sum();
     let count = u32::try_from(pnls.len()).unwrap_or(u32::MAX);
     HistorySummary {
+        mode,
         trades: count,
         won: u32::try_from(pnls.iter().filter(|pnl| **pnl > Decimal::ZERO).count()).unwrap_or(u32::MAX),
         lost: u32::try_from(pnls.iter().filter(|pnl| **pnl < Decimal::ZERO).count()).unwrap_or(u32::MAX),
@@ -396,22 +468,43 @@ fn summary_of(pnls: impl Iterator<Item = Decimal>) -> HistorySummary {
     }
 }
 
-/// Rule E5: a card per run with its finished trades in the range and what it does now.
-fn results_of(inputs: &Inputs<'_>, finished: &[(Uuid, &Trade)]) -> Vec<RunResult> {
+/// Rule E5: a card per run with its finished trades in the range and what it does now; 9b E2: a line per mode it
+/// traded in and its mode now, for the mode picked. A run with no line in the mode picked has no card.
+fn results_of(inputs: &Inputs<'_>, finished: &[Finished<'_>], picked: Option<TradingMode>) -> Vec<RunResult> {
     inputs
         .runs
         .iter()
-        .map(|run| {
-            let summary =
-                summary_of(finished.iter().filter(|(run_id, _)| *run_id == run.run_id).map(|(_, t)| t.booked));
+        .filter_map(|run| {
+            let lines: Vec<ResultLine> = MODES
+                .into_iter()
+                .filter(|mode| picked.is_none_or(|picked| picked == *mode))
+                .filter_map(|mode| {
+                    let pnls: Vec<Decimal> = finished
+                        .iter()
+                        .filter(|(run_id, _, of)| *run_id == run.run_id && *of == mode)
+                        .map(|(_, trade, _)| trade.booked)
+                        .collect();
+                    (mode == run.mode || !pnls.is_empty()).then(|| {
+                        let summary = summary_of(mode, pnls.into_iter());
+                        ResultLine {
+                            mode,
+                            finished: summary.trades,
+                            won: summary.won,
+                            lost: summary.lost,
+                            pnl: summary.pnl,
+                        }
+                    })
+                })
+                .collect();
+            if lines.is_empty() {
+                return None;
+            }
             let card = inputs.published.runs.iter().find(|card| card.run_id == run.run_id);
-            RunResult {
+            Some(RunResult {
                 run_id: run.run_id,
                 run_label: run.label.clone(),
-                finished: summary.trades,
-                won: summary.won,
-                lost: summary.lost,
-                pnl: summary.pnl,
+                mode: run.mode,
+                lines,
                 open_trade: card.and_then(|card| card.money.trade_number),
                 open_direction: card.and_then(|card| card.money.trade_direction.clone()),
                 open_pnl: card.and_then(|card| card.money.trade),
@@ -419,9 +512,27 @@ fn results_of(inputs: &Inputs<'_>, finished: &[(Uuid, &Trade)]) -> Vec<RunResult
                 now_words: card.map_or_else(String::new, |card| card.light.short.clone()),
                 status: card.map_or("stopped", |card| card.status),
                 stopped_at: card.and_then(|card| card.stopped_at),
-            }
+            })
         })
         .collect()
+}
+
+/// 9b E2: the modes with a totals line: the one picked, else those of the result lines (of the run picked, if one is),
+/// live first; paper when there is none (8b).
+fn modes_shown(results: &[RunResult], query: &HistoryQuery) -> Vec<TradingMode> {
+    if let Some(mode) = query.mode {
+        return vec![mode];
+    }
+    let modes: Vec<TradingMode> = MODES
+        .into_iter()
+        .filter(|mode| {
+            results
+                .iter()
+                .filter(|result| query.run_id.is_none_or(|picked| picked == result.run_id))
+                .any(|result| result.lines.iter().any(|line| line.mode == *mode))
+        })
+        .collect();
+    if modes.is_empty() { vec![TradingMode::Paper] } else { modes }
 }
 
 /// Rule E3: what units of no trade booked, in the range.
@@ -439,9 +550,15 @@ fn outside_rows(records: &AccountRecords, inputs: &Inputs<'_>, query: &HistoryQu
             if part.booked.is_zero() || part.first_at < from || part.first_at >= to {
                 continue;
             }
+            let mode =
+                part.fills.iter().find_map(|share| records.fill(run.run_id, share.fill)).map_or(run.mode, Fill::mode);
+            if query.mode.is_some_and(|picked| picked != mode) {
+                continue;
+            }
             rows.push(OutsideRow {
                 run_id: run.run_id,
                 run_label: run.label.clone(),
+                mode,
                 at: part.first_at,
                 decision_id: part.decision_id,
                 kind: if part.kind == PartKind::Settlement { "settlement" } else { "leftovers" },
@@ -454,20 +571,25 @@ fn outside_rows(records: &AccountRecords, inputs: &Inputs<'_>, query: &HistoryQu
 }
 
 /// Rule E2: shown when the range covers the whole paper period in use; with a run picked, that run's own figures (its
-/// lines in the ledger are its own, so its booked P&L is what its fills booked).
-fn tie_of(records: &AccountRecords, inputs: &Inputs<'_>, run: Option<Uuid>) -> Option<Tie> {
-    let period = inputs.period?;
+/// lines in the ledger are its own, so its booked P&L is what its fills booked). 9b E2: the live one when the range
+/// reaches back to the account's first live order, from the live fills (they belong to no paper period: the nil one).
+fn tie_of(records: &AccountRecords, inputs: &Inputs<'_>, run: Option<Uuid>, mode: TradingMode) -> Option<Tie> {
+    let (period_id, since) = match mode {
+        TradingMode::Paper => inputs.period.map(|period| (period.period_id, period.started_at))?,
+        TradingMode::Live => (Uuid::nil(), inputs.first_live.as_ref()?.at),
+    };
     let (from, to) = inputs.bounds;
-    if from > period.started_at || to <= records.fills.last().map_or(from, |fill| fill.filled_at) {
+    let in_period = |fill: &Fill| fill.period_id == period_id;
+    let last = records.fills.iter().filter(|fill| in_period(fill)).map(|fill| fill.filled_at).max();
+    if from > since || to <= last.unwrap_or(from) {
         return None;
     }
     let of_run = |run_id: Uuid| run.is_none_or(|picked| picked == run_id);
-    let in_period = |fill: &Fill| fill.period_id == period.period_id;
     let mut ledger = Ledger::default();
-    for fill in records.fills.iter().filter(|fill| of_run(fill.run_id)) {
+    for fill in records.fills.iter().filter(|fill| of_run(fill.run_id) && fill.mode() == mode) {
         ledger.apply(fill);
     }
-    let ledger = ledger.booked_of_period(period.period_id);
+    let ledger = ledger.booked_of_period(period_id);
     let (mut finished, mut inside_open, mut outside) = (Decimal::ZERO, Decimal::ZERO, Decimal::ZERO);
     for (run_id, run_trades) in records.replayed.trades.iter().filter(|(run_id, _)| of_run(**run_id)) {
         let booked_in_period = |part: &Part| -> Decimal {
@@ -487,7 +609,7 @@ fn tie_of(records: &AccountRecords, inputs: &Inputs<'_>, run: Option<Uuid>) -> O
         }
         outside += run_trades.outside().iter().map(booked_in_period).sum::<Decimal>();
     }
-    Some(Tie { finished, inside_open, outside, ledger, since: period.started_at })
+    Some(Tie { mode, finished, inside_open, outside, ledger, since })
 }
 
 /// Rule E6: one trade's steps, from its parts.
@@ -503,14 +625,25 @@ pub async fn detail(
     else {
         return Ok(None);
     };
+    let run = runs.iter().find(|run| run.run_id == run_id);
+    let mode = records.trade_mode(run_id, trade).unwrap_or_else(|| run.map_or(TradingMode::Paper, |run| run.mode));
     let decisions: Vec<i64> = trade.parts.iter().map(|part| part.decision_id).collect();
     let spots = read_spots(pool, &[run_id], &decisions).await?;
     let margins = opening_margins(pool, run_id, &decisions).await?;
-    let instrument = runs.iter().find(|run| run.run_id == run_id).map(|run| run.instrument.clone()).unwrap_or_default();
+    let live_fills: Vec<Uuid> = trade
+        .parts
+        .iter()
+        .flat_map(|part| &part.fills)
+        .filter_map(|share| records.fill(run_id, share.fill))
+        .filter(|fill| fill.mode().is_live())
+        .map(|fill| fill.fill_id)
+        .collect();
+    let live_orders = live_orders_of(pool, &live_fills).await?;
+    let instrument = run.map(|run| run.instrument.clone()).unwrap_or_default();
     let mut steps: Vec<StepView> = Vec::new();
     let mut hedges = 0;
     for part in &trade.parts {
-        let legs = legs_of(&records, run_id, part, &instrument);
+        let legs = legs_of(&records, (run_id, part), &instrument, &live_orders);
         let step_spot = |step: &str| spots.get(&(run_id, part.decision_id, step.to_owned())).copied();
         let (kind, spot, margin) = match part.kind {
             PartKind::Entry => ("entry", step_spot("open_legs"), margins.get(&part.decision_id).copied()),
@@ -538,7 +671,8 @@ pub async fn detail(
             step.legs.extend(legs);
             step.booked += part.booked;
             step.spot = step.spot.or(spot);
-            step.margin = step.margin.or(margin);
+            step.margin = step.margin.or(margin.map(|(required, _)| required));
+            step.margin_available = step.margin_available.or(margin.and_then(|(_, available)| available));
             continue;
         }
         let number = (part.kind == PartKind::HedgeBuy).then(|| {
@@ -553,7 +687,8 @@ pub async fn detail(
             until: part.last_at,
             legs,
             spot,
-            margin,
+            margin: margin.map(|(required, _)| required),
+            margin_available: margin.and_then(|(_, available)| available),
             booked: part.booked,
         });
     }
@@ -563,6 +698,7 @@ pub async fn detail(
         trade: TradeSummary {
             run_id,
             run_label: label_of(runs, run_id),
+            mode,
             number: trade.number,
             direction: trade.direction.as_str(),
             opened_by: trade.opened_by.as_str(),
@@ -581,8 +717,17 @@ pub async fn detail(
 /// A contract and side's fills in a part, each with what it booked for the trade.
 type LegFills<'a> = (u64, bool, Vec<(&'a Fill, Decimal)>);
 
-/// A part's fills, one line per contract and side.
-fn legs_of(records: &AccountRecords, run_id: Uuid, part: &Part, instrument: &str) -> Vec<LegView> {
+/// The live order behind each live execution (9b E4), by fill: the order, the broker's trade number and the order's
+/// facts.
+type LiveOrders = HashMap<Uuid, (Uuid, String, LegOrder)>;
+
+/// A part's fills, one line per contract and side; a live line with its orders (9b E4).
+fn legs_of(
+    records: &AccountRecords,
+    (run_id, part): (Uuid, &Part),
+    instrument: &str,
+    live: &LiveOrders,
+) -> Vec<LegView> {
     let closes = matches!(
         part.kind,
         PartKind::RollClose
@@ -613,6 +758,20 @@ fn legs_of(records: &AccountRecords, run_id: Uuid, part: &Part, instrument: &str
                 fill.lot_size.filter(|size| *size > 0 && fill.units.is_multiple_of(*size)).map(|size| fill.units / size)
             };
             let order_lots: Option<Vec<u32>> = fills.iter().map(|(fill, _)| lots_of(fill)).collect();
+            let mut orders: Vec<(Uuid, LegOrder)> = Vec::new();
+            for (fill, _) in &fills {
+                let Some((order_id, trade_number, order)) = live.get(&fill.fill_id) else {
+                    continue;
+                };
+                match orders.iter_mut().find(|(known, _)| known == order_id) {
+                    Some((_, known)) => known.trade_numbers.push(trade_number.clone()),
+                    None => {
+                        let mut order = order.clone();
+                        order.trade_numbers.push(trade_number.clone());
+                        orders.push((*order_id, order));
+                    }
+                }
+            }
             LegView {
                 contract: words::contract(instrument, first.expiry, first.strike, first.option),
                 side: match (is_settlement, is_buy) {
@@ -625,14 +784,17 @@ fn legs_of(records: &AccountRecords, run_id: Uuid, part: &Part, instrument: &str
                 order_lots: order_lots.filter(|each| each.len() > 1).unwrap_or_default(),
                 units,
                 price: if units == 0 { first.price } else { (cost / Decimal::from(units)).round_dp(2) },
-                quote: match (is_settlement, is_buy) {
-                    (true, _) => "expiry",
-                    (false, true) => "ask",
-                    (false, false) => "bid",
+                quote: match (is_settlement, first.kind, first.mode(), is_buy) {
+                    (true, ..) => "expiry",
+                    (false, "adjustment", ..) => "taken",
+                    (false, _, TradingMode::Live, _) => "execution",
+                    (false, _, TradingMode::Paper, true) => "ask",
+                    (false, _, TradingMode::Paper, false) => "bid",
                 },
                 booked: fills.iter().map(|(_, booked)| *booked).sum(),
                 decision_id: first.decision_id,
                 closes,
+                orders: orders.into_iter().map(|(_, order)| order).collect(),
             }
         })
         .collect()
@@ -643,10 +805,15 @@ fn legs_spot(records: &AccountRecords, run_id: Uuid, part: &Part) -> Option<Deci
     part.fills.iter().find_map(|share| records.fill(run_id, share.fill).and_then(|fill| fill.spot))
 }
 
-/// The margin each opening of the trade needed (its order intent), by decision.
-async fn opening_margins(pool: &PgPool, run_id: Uuid, decisions: &[i64]) -> Result<HashMap<i64, Decimal>, sqlx::Error> {
+/// The margin each opening of the trade needed and had (its order intent), by decision.
+async fn opening_margins(
+    pool: &PgPool,
+    run_id: Uuid,
+    decisions: &[i64],
+) -> Result<HashMap<i64, (Decimal, Option<Decimal>)>, sqlx::Error> {
     let rows = sqlx::query(
-        "SELECT decision_id, margin_required::text AS required FROM order_intent \
+        "SELECT decision_id, margin_required::text AS required, margin_available::text AS available \
+           FROM order_intent \
           WHERE run_id = $1 AND decision_id = ANY($2) AND step = 'open_legs' AND margin_required IS NOT NULL",
     )
     .bind(run_id)
@@ -656,8 +823,41 @@ async fn opening_margins(pool: &PgPool, run_id: Uuid, decisions: &[i64]) -> Resu
     let mut margins = HashMap::new();
     for row in rows {
         if let Some(required) = optional_decimal(&row, "required")? {
-            margins.insert(row.try_get("decision_id")?, required);
+            margins.insert(row.try_get("decision_id")?, (required, optional_decimal(&row, "available")?));
         }
     }
     Ok(margins)
+}
+
+/// 9b E4: the live order behind each live execution, with the broker's order number (its newest) and trade number.
+async fn live_orders_of(pool: &PgPool, fill_ids: &[Uuid]) -> Result<LiveOrders, sqlx::Error> {
+    if fill_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows = sqlx::query(
+        "SELECT f.fill_id, f.trade_number, o.order_id, o.order_type, o.limit_price::text AS limit_price, \
+                o.best_price::text AS best_price, o.try_number, o.tries_at_most, \
+                (SELECT s.broker_order_id FROM live_order_state s WHERE s.order_id = o.order_id \
+                    AND s.broker_order_id IS NOT NULL ORDER BY s.state_id DESC LIMIT 1) AS broker_order_id \
+           FROM live_fill f JOIN live_order o ON o.order_id = f.order_id WHERE f.fill_id = ANY($1)",
+    )
+    .bind(fill_ids)
+    .fetch_all(pool)
+    .await?;
+    let mut orders = HashMap::new();
+    for row in rows {
+        let (limit_price, best_price) = (optional_decimal(&row, "limit_price")?, optional_decimal(&row, "best_price")?);
+        let order = LegOrder {
+            order_type: row.try_get("order_type")?,
+            limit_price,
+            best_price,
+            room_percent: room_percent(limit_price, best_price),
+            try_number: u32::try_from(row.try_get::<i32, _>("try_number")?).unwrap_or(1),
+            tries_at_most: u32::try_from(row.try_get::<i32, _>("tries_at_most")?).unwrap_or(1),
+            broker_order_id: row.try_get("broker_order_id")?,
+            trade_numbers: Vec::new(),
+        };
+        orders.insert(row.try_get("fill_id")?, (row.try_get("order_id")?, row.try_get("trade_number")?, order));
+    }
+    Ok(orders)
 }

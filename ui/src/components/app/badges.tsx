@@ -47,6 +47,8 @@ const MODE_TITLE: Record<TradingMode, string> = {
 export const LIVE_BUTTON = 'border-transparent bg-info text-info-foreground hover:bg-info/85 hover:text-info-foreground'
 /** Words about live orders, in the live colour: "Real orders at the broker for CLIENT-04." */
 export const LIVE_TEXT = 'font-medium text-info'
+/** A segmented choice of Live, pressed in the live colour (a run's Mode; the records screens' Mode filter, 9b A2). */
+export const LIVE_PRESSED = 'aria-pressed:bg-info! aria-pressed:text-info-foreground!'
 
 /** The purple bar at the top of a confirmation that sends real orders: LIVE and to whom (addendum F.4). */
 export function LiveBar({ children }: { children: ReactNode }) {
@@ -62,7 +64,7 @@ export function LiveBar({ children }: { children: ReactNode }) {
  * The trading mode in words (addendum F.1), always in the header: PAPER on the muted ground with a dashed edge
  * (decision 0020); LIVE solid in the info colour that nothing else uses.
  */
-export function ModeBadge({ mode, size = 'default', className, ...props }: { mode: TradingMode; size?: 'default' | 'sm' } & ComponentProps<typeof Badge>) {
+export function ModeBadge({ mode, size = 'default', className, ...props }: { mode: TradingMode; size?: 'default' | 'sm' | 'xs' } & ComponentProps<typeof Badge>) {
   return (
     <Badge
       variant="outline"
@@ -70,7 +72,10 @@ export function ModeBadge({ mode, size = 'default', className, ...props }: { mod
       className={cn(
         'rounded-md font-semibold tracking-[0.08em]',
         mode === 'live' ? 'border-[1.5px] border-info bg-info text-info-foreground' : 'border-[1.5px] border-dashed border-foreground/45 bg-muted text-foreground',
-        size === 'sm' ? 'h-5 px-2' : 'h-6 px-3',
+        size === 'sm' && 'h-5 px-2',
+        // a row's or a total's badge on the records screens (9b A1)
+        size === 'xs' && 'h-[17px] rounded-[4px] border-[1px] px-[5px] text-[9.5px] tracking-[0.06em]',
+        size === 'default' && 'h-6 px-3',
         className,
       )}
       {...props}

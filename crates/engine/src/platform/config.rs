@@ -54,7 +54,7 @@ impl fmt::Debug for Secret {
 /// Paper or live: a strategy run's mode (brief ALG-9 B1, decision 0037), and the mode the app's own lines carry. The
 /// settings file says paper and nothing else: a run is made live only by the owner on its screens, behind the header's
 /// Live switch (rule A5, decision 0016), so no setting here can send a live order (standard 14.6).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TradingMode {
     #[default]

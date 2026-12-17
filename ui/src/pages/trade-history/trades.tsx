@@ -1,8 +1,10 @@
-// Trade history's Finished trades (brief ALG-8b E1-E6, A4; approved preview docs/design/screens/trade-history): one row
-// per finished trade, newest exit first, 100 a page: entry and exit with spot, why it ended with its decision, how long
-// it lasted, rolls, hedges inside the P&L, points and P&L. Lines Check positions squared off outside any trade are rows
-// of their own (E3). The total line ties every booked rupee to the paper ledger (E2). Clicking a trade shows what made
-// its P&L, in time order (E6).
+// Trade history's Finished trades (brief ALG-8b E1-E6, A4; part 9b E1, E2, E4; approved previews
+// docs/design/screens/trade-history): one row per finished trade, paper and live, each with its mode, newest exit first,
+// 100 a page: entry and exit with spot, why it ended with its decision, how long it lasted, rolls, hedges inside the P&L,
+// points and P&L. Lines Check positions squared off outside any trade are rows of their own (E3). The totals and the tie
+// lines are per mode, never added: the paper one ties every booked rupee to the paper ledger, the live one to the live
+// runs' fills (E2). Clicking a trade shows what made its P&L, in time order, a live trade's orders with the broker's
+// numbers (E6; 9b E4).
 import { ActivityIcon, HistoryIcon, XIcon } from 'lucide-react'
 import { Fragment } from 'react'
 import { Button } from '@/components/ui/button'
@@ -10,12 +12,13 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { ModeBadge } from '@/components/app/badges'
 import { ChainLink } from '@/components/app/chainLink'
-import { Count, Pager, RECORD_ROW, RunFilter, RunLink, STICKY_HEAD, SortHead, SummaryLine, TableScroll, TwoLine, type Sorting } from '@/components/app/records'
+import { Count, Pager, RECORD_ROW, RunFilter, RunWithMode, STICKY_HEAD, SortHead, SummaryLine, TableScroll, TwoLine, type Sorting } from '@/components/app/records'
 import { Pl, SideText } from '@/components/app/runParts'
 import { signedPoints, sumAmounts } from '@/components/app/runWords'
 import { ErrorState } from '@/components/app/states'
-import type { OutsideRow, TradeDetail, TradeHistory, TradeRow } from '@/lib/engine/types'
+import type { HistorySummary, OutsideRow, Tie, TradeDetail, TradeHistory, TradeRow } from '@/lib/engine/types'
 import { fmtInt, fmtPrice, fmtShortDate, istDay } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { isZero, lastedWords, rollsWords, sameAmount, stepLine, tradeMoment, tradeTotalWords } from './historyWords'
@@ -76,7 +79,7 @@ function TradeLine({ row, open, onToggle, onOpenRun, onDecision }: { row: TradeR
             </button>
           }
         >
-          <RunLink label={row.run_label} onOpen={() => onOpenRun(row.run_id)} />
+          <RunWithMode label={row.run_label} mode={row.mode} onOpen={() => onOpenRun(row.run_id)} />
         </TwoLine>
       </TableCell>
       <TableCell>
@@ -130,7 +133,7 @@ function OutsideLine({ row, onOpenRun, onDecision }: { row: OutsideRow; onOpenRu
     <TableRow className={RECORD_ROW}>
       <TableCell className="pl-4">
         <TwoLine sub="no trade">
-          <RunLink label={row.run_label} onOpen={() => onOpenRun(row.run_id)} />
+          <RunWithMode label={row.run_label} mode={row.mode} onOpen={() => onOpenRun(row.run_id)} />
         </TwoLine>
       </TableCell>
       <TableCell>
@@ -159,14 +162,20 @@ function OutsideLine({ row, onOpenRun, onDecision }: { row: OutsideRow; onOpenRu
   )
 }
 
-/** Rule E2: the finished trades, what the open trades have booked and what units of no trade booked, against the ledger. */
-function TieLine({ tie, oneRun }: { tie: NonNullable<TradeHistory['tie']>; oneRun: boolean }) {
+/**
+ * Rule E2 (9b E2): the finished trades, what the open trades have booked and what units of no trade booked, against the
+ * paper ledger, or for the live runs against their live fills; one line per mode, never added.
+ */
+function TieLine({ tie, oneRun }: { tie: Tie; oneRun: boolean }) {
   const sum = sumAmounts([tie.finished, tie.inside_open, tie.outside])
   const matches = sum !== null && sameAmount(sum, tie.ledger)
   const since = fmtShortDate(istDay(tie.since))
+  const live = tie.mode === 'live'
+  const against = oneRun ? `the run’s booked P&L since ${since}` : live ? 'the live runs’ booked P&L since they went live' : `the paper ledger’s booked P&L since ${since}`
   return (
     <TableRow className="border-t hover:bg-transparent">
       <TableCell colSpan={8} className="pl-4 font-medium whitespace-normal">
+        <ModeBadge mode={tie.mode} size="xs" className="mr-1.5 align-[1px]" />
         Finished trades <Pl value={tie.finished} />
         {!isZero(tie.inside_open) && (
           <>
@@ -180,15 +189,15 @@ function TieLine({ tie, oneRun }: { tie: NonNullable<TradeHistory['tie']>; oneRu
             + squared off outside any trade <Pl value={tie.outside} />
           </>
         )}{' '}
-        = {oneRun ? 'the run’s' : 'the paper ledger’s'} booked P&L since {since}
+        = {against}
       </TableCell>
       <TableCell className="pr-4 text-right font-medium">
         {matches ? (
-          <span title="Matches the paper ledger">
+          <span title={live ? 'Matches the live fills' : 'Matches the paper ledger'}>
             <Pl value={tie.ledger} />
           </span>
         ) : (
-          <TwoLine className="items-end" sub={<span className="text-destructive">the paper ledger says {sum === null ? 'unknown' : <Pl value={tie.ledger} />}</span>}>
+          <TwoLine className="items-end" sub={<span className="text-destructive">{live ? 'the live fills say' : 'the paper ledger says'} {sum === null ? 'unknown' : <Pl value={tie.ledger} />}</span>}>
             <Pl value={sum} />
           </TwoLine>
         )}
@@ -208,7 +217,10 @@ function DetailRow({ row, detail, onClose, onDecision, onRetry }: { row: TradeRo
           <b className="font-medium text-foreground">
             What made {row.run_label}’s trade {row.number}
           </b>
-          <span className="text-muted-foreground">in time order; each line names its decision</span>
+          <ModeBadge mode={row.mode} size="xs" />
+          <span className="text-muted-foreground">
+            in time order; each line names its decision{row.mode === 'live' && '; the broker’s order and trade numbers find each order at the broker'}
+          </span>
           <span className="flex-1" />
           <Button variant="ghost" size="icon-xs" aria-label="Close" onClick={onClose}>
             <XIcon />
@@ -273,10 +285,10 @@ function DetailRow({ row, detail, onClose, onDecision, onRetry }: { row: TradeRo
   )
 }
 
-/** The trades shown and the filters in use: totals of what is shown (rule E5). */
-function summaryItems(history: TradeHistory) {
-  const s = history.summary
+/** The trades shown and the filters in use: totals of what is shown, one line per mode, never added (rule E5; 9b E2). */
+function summaryItems(s: HistorySummary) {
   return [
+    <ModeBadge key="mode" mode={s.mode} size="xs" />,
     <>
       <Count n={s.trades} /> {s.trades === 1 ? 'trade' : 'trades'}
     </>,
@@ -310,12 +322,13 @@ function summaryItems(history: TradeHistory) {
           </>,
         ]
       : []),
+    ...(s.mode === 'live' ? [<span key="charges">before charges: the broker’s contract notes show them</span>] : []),
   ]
 }
 
-function NoTrades({ history, filtered, isPeriod, onRunning }: { history: TradeHistory; filtered: boolean; isPeriod: boolean; onRunning: () => void }) {
+function NoTrades({ history, filtered, isDefault, onRunning }: { history: TradeHistory; filtered: boolean; isDefault: boolean; onRunning: () => void }) {
   const open = history.results.find((r) => r.has_open_trade && r.open_trade !== null)
-  const title = filtered ? 'No finished trade matches these filters' : isPeriod ? 'No finished trade yet' : 'No finished trade in these dates'
+  const title = filtered ? 'No finished trade matches these filters' : isDefault ? 'No finished trade yet' : 'No finished trade in these dates'
   const hint = filtered
     ? 'Other runs, sides and results are in the filters.'
     : `A trade shows here once its legs are squared off.${open ? ` ${open.run_label}’s trade ${open.open_trade} is open: its P&L is on Running strategies.` : ''}`
@@ -345,7 +358,7 @@ export function TradesTab(props: TradesTabProps) {
   const filteredOut = side !== 'both' || result !== 'both'
   const lastPage = (history.page + 1) * history.page_rows >= history.total
   const outside = !filteredOut && lastPage ? history.outside : []
-  const tie = !filteredOut ? history.tie : null
+  const ties = !filteredOut ? history.ties : []
   const isPicked = (row: TradeRow) => picked !== null && picked.runId === row.run_id && picked.number === row.number
   return (
     <>
@@ -365,12 +378,14 @@ export function TradesTab(props: TradesTabProps) {
       </div>
       {history.total === 0 && outside.length === 0 ? (
         <div className="pt-3">
-          <NoTrades history={history} filtered={filteredOut || runId !== null} isPeriod={range.isPeriod} onRunning={onRunning} />
+          <NoTrades history={history} filtered={filteredOut || runId !== null} isDefault={range.isDefault} onRunning={onRunning} />
         </div>
       ) : (
         <>
           <div className="pt-2.5">
-            <SummaryLine label="Trade history summary" items={summaryItems(history)} />
+            {history.summaries.map((summary) => (
+              <SummaryLine key={summary.mode} label={`Trade history summary, ${summary.mode}`} items={summaryItems(summary)} />
+            ))}
           </div>
           <TableScroll>
             <Table aria-label="Finished trades">
@@ -410,7 +425,9 @@ export function TradesTab(props: TradesTabProps) {
                 {outside.map((row) => (
                   <OutsideLine key={`${row.run_id}-${row.decision_id}-${row.at}`} row={row} onOpenRun={onOpenRun} onDecision={onDecision} />
                 ))}
-                {tie && <TieLine tie={tie} oneRun={runId !== null} />}
+                {ties.map((tie) => (
+                  <TieLine key={tie.mode} tie={tie} oneRun={runId !== null} />
+                ))}
               </TableBody>
             </Table>
           </TableScroll>

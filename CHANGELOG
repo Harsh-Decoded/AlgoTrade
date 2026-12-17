@@ -1,7 +1,31 @@
 CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Security)
 
 ## Unreleased
+### Added
+- Live rows in the records screens, part 9b (ALG-9, decision 0039). Positions, Orders, Trades and
+  Trade history show live runs beside paper ones, each with its badge, and a Mode filter (All
+  modes, Live only, Paper only; remembered). Paper and live money are never added together: each
+  mode has its own totals.
+  - Positions: an "At the broker" column for live lines (the units the broker held at the last
+    minute match, "sits out" while an order is out, both figures in red where they differ, with a
+    banner and Check positions); a live leg waiting at the broker in the broker's words (limit,
+    best price, broker order, try, check time, lots filled so far); Last match for the live runs
+    (the broker, every minute in market hours) and for the paper runs; the broker's positions not
+    from AlgoTrade, never counted for a run or in a total. Old broker figures (a failed read, or
+    no match the next minute) show dimmed with why.
+  - Orders: each try of a live order is its own row, with the order sent (limit with its room,
+    or market), the broker's order number under the status, and the broker's answer time under
+    the latency; a slow live order says why ("after the call filled", "try 2, after its check").
+  - Trades: one row per execution of a live order, with the broker's trade number, the order it
+    filled and how long after sending; a part-filled order's lots so far on each row.
+  - Trade history: results per run with each mode, LIVE and PAPER totals with their tie lines; a
+    live trade's orders with their type, price, try and the broker's numbers; the roll log with
+    each mode, and a live roll an order stopped shows "Not completed: an order failed" with the
+    broker's words.
+
 ### Changed
+- A live order's time in the records is the app's clock when it was written, just before it was
+  sent (it was the database's clock), as for its states and fills.
 - The Market Data and Interactive API server addresses may start with http:// on any server, not
   only https:// (ALG-11, decision 0040, which supersedes the https-only parts of decisions 0027
   and 0028). The address is used as typed: http:// means plain HTTP for the calls and a plain
@@ -17,6 +41,10 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
   login window opens plain http pages only on the login page's own server. A development build
   still sends live orders only to the pretend XTS on 127.0.0.1, and the TradingView alert address
   stays https.
+
+### Removed
+- The "Paper runs only" note on Positions, Orders, Trades and Trade history (K-54): they show live
+  runs now.
 
 ## 0.2.0 - 2026-12-17
 ### Added

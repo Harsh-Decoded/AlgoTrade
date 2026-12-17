@@ -7,6 +7,7 @@ mod support;
 
 use std::time::Instant;
 
+use engine::platform::config::TradingMode;
 use engine::reporting::{DayQuery, HistoryQuery, SortBy};
 use jiff::civil::date;
 use rust_decimal::Decimal;
@@ -147,10 +148,10 @@ async fn a4_c5_e2_a_long_history_reads_100_rows_a_page_through_the_indexes_and_g
     let rolls_ms = started.elapsed().as_millis();
     let trades = u32::try_from(count / 2).unwrap();
     assert_eq!((history.total, history.rows.len()), (trades, 100));
-    assert_eq!(history.results[0].finished, trades);
-    let tie = history.tie.expect("this paper period");
+    assert_eq!(history.results[0].lines[0].finished, trades);
+    let tie = history.tie(TradingMode::Paper).expect("this paper period");
     assert_eq!(tie.finished + tie.inside_open + tie.outside, tie.ledger);
-    assert_eq!(tie.ledger, history.summary.pnl);
+    assert_eq!(tie.ledger, history.summary(TradingMode::Paper).unwrap().pnl);
     assert_ne!(tie.ledger, Decimal::ZERO);
 
     // Rule A4: the flat lists sort by their columns, across all pages.
@@ -164,7 +165,7 @@ async fn a4_c5_e2_a_long_history_reads_100_rows_a_page_through_the_indexes_and_g
         HistoryQuery { account_id: paper.account_id, sort: SortBy::Pnl, ascending: true, ..HistoryQuery::default() };
     let by_pnl = reporting.trade_history(&by_pnl).await.unwrap();
     assert!(by_pnl.rows.windows(2).all(|pair| pair[0].pnl <= pair[1].pnl));
-    assert_eq!(by_pnl.rows[0].pnl, by_pnl.summary.worst.unwrap(), "the worst trade first");
+    assert_eq!(by_pnl.rows[0].pnl, by_pnl.summary(TradingMode::Paper).unwrap().worst.unwrap(), "the worst trade first");
 
     // The per-day pages read through the two new indexes (migration 0008).
     let orders_plan = explain(

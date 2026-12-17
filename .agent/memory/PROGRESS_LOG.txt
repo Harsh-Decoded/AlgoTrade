@@ -867,18 +867,57 @@ DONE: The owner started part 9b in its own thread (2026-12-17 12:31 UTC: "Start 
     the UI builds; licences, advisories and secrets clean.
   - Committed and pushed on the owner's word (14:52 UTC, "Commit and push to main"): the approval
     records, then ALG-11, on branch claude/project-thread-dec9i9; main moved to it by fast-forward.
-IN PROGRESS: part 9b (brief rules A-E), not committed (this thread's working copy only): the
-  engine's records reads take paper and live rows together, with the Mode filter
-  (crates/engine/src/reporting/, runs/trades.rs; a live order's written_at now comes from the app
-  clock, as its states and fills do: a judgement call to report), tested against the pretend XTS's
-  live orders (crates/engine/tests/live_records.rs: tries then the market order, a rejection, a part
-  fill, no answer then found by its tag).
-NEXT STEP: part 9b's screens (ui/src/pages/positions, orders, trades, trade-history: the Mode
-  filter, badges, the new columns; ui/src/components/app/paperOnly.tsx removed), rules list section
-  U, the AS BUILT notes, K-54 closed, CHANGELOG; just check; then the owner's word to commit.
+IN PROGRESS: part 9b, built after this commit: see the next entry.
+NEXT STEP: see the next entry.
 BLOCKERS / WAITING ON: none.
 DECISIONS MADE: 0039, 0040.
 NOTES: Judgement call the owner may reverse: the recorder's --pretend check and its Not encrypted
   line (not in the brief, kept the old guard working). Only on the owner's PC: his broker's own
   http:// servers, if his broker gives them (ALG-11 is proved here against the pretend XTS reached
   as http://localhost).
+
+DATE: 2026-12-17   AGENT/PERSON: Claude   TASKS: ALG-9 part 9b (build)
+DONE: Part 9b built (brief .agent/briefs/ALG-9b_ALG-11_LIVE_RECORDS_AND_HTTP_ADDRESSES.txt, rules
+  A-E, PICK 118-136, decision 0039); committed and pushed on the owner's word (17:46 UTC, "Commit
+  and push to main"): one commit on branch claude/project-thread-dec9i9, main moved to it by
+  fast-forward.
+  - Engine (crates/engine/src/reporting/, runs/trades.rs, runs/broker.rs, runs/live.rs,
+    brokers/paper.rs): the records reads take paper and live rows together, with a mode filter
+    (all, live, paper). Orders: each try of a live order its own row, with the order sent, the
+    broker's order number and answer, and why a slow live order went when it did (C4). Trades: each
+    execution with the broker's trade number, the order it filled and the lots so far. Trade
+    history: results and totals per mode with their tie lines, never added; a live trade's orders;
+    the roll log with each mode, where a live roll an order stopped is "not completed" and names
+    the failed order and whether it was closing (E5). Positions: the account's last broker match
+    with each contract's state and lot size. Fill::mode (a live fill has no paper period).
+  - UI: Positions, Orders, Trades and Trade history with the Mode filter (remembered), the mode
+    badges, the At the broker column, the live words (ui/src/pages/positions, orders, trades,
+    trade-history; components/app/recordWords.ts, records.tsx, badges.tsx);
+    components/app/paperOnly.tsx removed (K-54 resolved).
+  - Tests: crates/engine/tests/live_records.rs against the pretend XTS (paper and live side by side,
+    tries then the market order, a rejection, a part fill, no answer then found by its tag, a live
+    roll the broker stopped); unit tests in reporting/ and runs/broker.rs; UI tests for each screen
+    and the word helpers (PositionsView, OrdersView, TradesView, TradeHistoryView, recordWords,
+    historyWords).
+  - Docs: rules list section U (each rule with its tests), R A1 and T G4 updated; the AS BUILT notes
+    of docs/design/screens/positions, orders-and-trades and trade-history; CHANGELOG (Unreleased:
+    Added, Changed, Removed); README status; docs/runbooks/LIVE_TRADING.txt section 3 (where live
+    orders show now); KNOWN_ISSUES K-54 resolved, K-55 recorded.
+  - just check passes, run in parts in this container: format, clippy, UI lint and type check
+    clean; 780 Rust tests pass (the own_database tests run as a non-root user); 579 UI tests pass;
+    the UI builds; licences, advisories and secrets clean.
+IN PROGRESS: nothing.
+NEXT STEP: GitHub's checks on the commit (Ubuntu and Windows). Then ALG-9 waits for the owner's
+  first live day with 1 lot (K-52, Q-24; docs/runbooks/LIVE_TRADING.txt section 7) and Q-1.
+BLOCKERS / WAITING ON: none.
+DECISIONS MADE: none new (0039 covers the build).
+NOTES: Judgement calls the owner may reverse (K-55 and the AS BUILT notes list the wording ones):
+  - A live roll whose closing order failed says "the run needs attention" (the preview said "the
+    run paused"): 9a rule C6 makes a run need attention when a closing order fails, and the engine
+    does so; a failed opening order still pauses the run. Found by the E5 engine test.
+  - A live order's written_at comes from the app's clock (it was the database's now()), so the
+    records' day and order sort on one clock with the order's states and fills.
+  - From the brief's edge cases, not drawn in the previews: old broker figures on Positions (a
+    failed read, or no match the next minute) show dimmed with why; in market hours the broker
+    lamp turns amber when the next minute's match does not come.
+  Only on the owner's PC: the records with real live orders (his first live day with 1 lot, K-52).

@@ -43,7 +43,11 @@ C12): trade live only from an installed copy.
   - Interactive API: the Position match card (every minute in market hours) and the broker's order
     book and positions, each row naming the live run that placed it or "Not from AlgoTrade".
   - Logs and alerts: each decision's chain with the live orders and the broker's numbers.
-  - Positions, Orders, Trades and Trade history show paper runs only until part 9b; they say so.
+  - Positions, Orders, Trades and Trade history (since part 9b): the live runs beside the paper
+    ones, each with its badge (the Mode filter shows one mode). Positions gives what the broker
+    held at the last minute match beside each live leg; Orders has each try of a live order with
+    the broker's order number and answer; Trades has each execution with its trade number; Trade
+    history keeps live and paper totals apart.
   - The broker's own terminal always shows the truth: each app order carries the run's tag
     ("R12-48213": run 12) as its unique identifier.
 

@@ -8,6 +8,7 @@ mod support;
 
 use std::time::{Duration, Instant};
 
+use engine::platform::config::TradingMode;
 use engine::reporting::chain::{ChainStep, Trigger};
 use engine::reporting::{DayQuery, DecisionsQuery, HistoryQuery};
 use jiff::Timestamp;
@@ -330,7 +331,8 @@ async fn f1_last_nights_hedge_sold_at_09_16_after_a_reverse_at_the_open_stays_ou
     assert_eq!((long.exit_words.as_str(), long.hedges, long.hedge_still_held), ("Reversed to Short", 1, false));
     assert_ne!(long.hedges_pnl, rust_decimal::Decimal::ZERO, "the hedge sold at 09:16 is inside trade 1 (PICK 54)");
     assert!(long.entry_spot.is_some() && long.exit_spot.is_some() && long.points.is_some(), "{long:#?}");
-    let tie = history.tie.expect("the range covers the whole paper period");
+    let tie = history.tie(TradingMode::Paper).cloned().expect("the range covers the whole paper period");
+    assert_eq!(history.ties.len(), 1, "no live run, no live tie (part 9b E2): {:#?}", history.ties);
     assert_eq!(
         (tie.finished, tie.inside_open, tie.outside),
         (long.pnl, rust_decimal::Decimal::ZERO, rust_decimal::Decimal::ZERO)
@@ -339,7 +341,7 @@ async fn f1_last_nights_hedge_sold_at_09_16_after_a_reverse_at_the_open_stays_ou
     // With the run picked, the total line is the run's own; here it is the account's only run.
     let picked = HistoryQuery { run_id: Some(run_id), from: Some(FRI), ..HistoryQuery::default() };
     let picked = HistoryQuery { account_id: paper.account_id, ..picked };
-    assert_eq!(reporting.trade_history(&picked).await.unwrap().tie, Some(tie));
+    assert_eq!(reporting.trade_history(&picked).await.unwrap().tie(TradingMode::Paper), Some(&tie));
 
     // After a restart the records give the same trades (brief ALG-8b E1, E2).
     let mut paper = paper.restart_at(ist(MON, 9, 16, 40)).await;
@@ -514,8 +516,9 @@ async fn sample_expiry_week_hedges_every_night_and_rolls_at_13_30_on_expiry_day(
     let history = reporting.trade_history(&week).await.unwrap();
     assert!(history.rows.is_empty(), "the open trade is not in Trade history (rule E8): {:#?}", history.rows);
     let result = &history.results[0];
-    assert_eq!((result.finished, result.open_trade, result.has_open_trade), (0, Some(1), true));
-    let tie = history.tie.expect("the range covers the whole paper period");
+    assert_eq!((result.lines.len(), result.lines[0].mode), (1, TradingMode::Paper), "{result:#?}");
+    assert_eq!((result.lines[0].finished, result.open_trade, result.has_open_trade), (0, Some(1), true));
+    let tie = history.tie(TradingMode::Paper).cloned().expect("the range covers the whole paper period");
     assert_eq!(tie.finished, rust_decimal::Decimal::ZERO);
     assert_eq!(tie.inside_open + tie.outside, tie.ledger, "every booked rupee is in a trade (rule E2)");
     assert_eq!(tie.ledger, money.booked);
