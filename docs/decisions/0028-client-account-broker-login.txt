@@ -1,6 +1,6 @@
 DECISION 0028: Client account and broker login (ALG-6): the daily login in an app window, fourteen small picks
 DATE: 2026-12-15
-STATUS: accepted
+STATUS: accepted; "https only" in rules B7 and E2 and PICK 8 superseded by decision 0040 (2026-12-17)
 DECIDED BY: Smit (owner)
 
 DECISION:

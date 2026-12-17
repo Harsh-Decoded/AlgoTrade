@@ -45,3 +45,23 @@ expiry ..."), Loading. They match the preview, with these differences (K-41):
 - One decision's summary line names the run, what it did and when; the strike and margin facts
   show for a decision that opened legs (a square-off has none).
 - The pretend XTS's quotes carry whole seconds, so "Quote used" times end in .000.
+
+VERSION 2: LIVE ROWS | Approved 2026-12-17 by Smit (owner) | Task ALG-9 part 9b | Decision 0039
+FILE
+2026-12-17_v2_live-rows_preview.html: the clickable preview the owner approved on 2026-12-17 at
+13:54 UTC ("Approve all (http first, then 9b)") with the brief
+.agent/briefs/ALG-9b_ALG-11_LIVE_RECORDS_AND_HTTP_ADDRESSES.txt (rules A to E, PICK 118 to 136),
+saved unchanged as the full page; in the chat it was shown as a widget with its unused styles and
+icons left out, and both render the same. Open it in a browser; fonts load from a public CDN and
+fall back to system fonts offline. Throwaway mockup code: the app does not reuse it.
+WHAT WAS APPROVED
+Views: Orders today with all modes (each try of a live order its own row, the order sent, the
+broker's order number under the status, the broker's answer time under the latency); retried,
+then market; rejected by the broker (and the lone leg squared off); part-filled. Trades: today's
+trades (one row per execution with the broker's trade number and the order it filled, how long
+after sending); a part-filled order's trades.
+Sample: Thu 17 Dec 2026, client account CLIENT-04, the stories of the 8b and 9a previews: NIFTY ADC
+TF #1 and NIFTY EMA Band #1 on paper, NIFTY ADC TF #2 live with 1 lot from 09:58 (NIFTY lot 65,
+tick 0.05). All data in it is fake, and every figure is checked by a script with the previews'
+sources in the owner's project files (design/ALG-9b/src/story9b.py). The loading, empty and
+database-down states stay as in version 1.

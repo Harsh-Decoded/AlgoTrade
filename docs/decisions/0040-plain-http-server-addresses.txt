@@ -1,0 +1,38 @@
+DECISION 0040: Plain http:// server addresses for Market Data and the Interactive API (ALG-11)
+DATE: 2026-12-17
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+Owner's word, 2026-12-17 12:31 UTC: "also cover one change that allow http based url in
+Interective and market data api"; the brief .agent/briefs/ALG-9b_ALG-11_LIVE_RECORDS_AND_HTTP_ADDRESSES.txt
+(rules H1 to H6, preview 4 in docs/design/screens/http-server-addresses, PICK 137) approved
+2026-12-17 13:54 UTC ("Approve all (http first, then 9b)").
+  - The server address of Market Data and of a client account's Interactive API may start with
+    http:// or https://, on any server, and is used as typed: http:// means plain HTTP for the
+    calls and plain WebSocket (ws://) for the price stream; https:// is unchanged (encrypted, the
+    certificate always checked). Any other scheme, a path, a user name or a password is refused.
+  - An https server is never moved to plain http: an http:// API address from the host lookup of
+    an https:// server stops the login. With an http:// server, the looked-up address may be
+    http:// or https://.
+  - The login window opens the broker's login page over plain http only on that page's own
+    server; every other page it may open stays https.
+  - With http:// typed, an amber line under the field says what travels unencrypted (the key, the
+    secret, the session, the broker's login page with the user ID, password and TOTP, and every
+    order; for Market Data, every price), and the address shows a "Not encrypted" tag on Market
+    Data's Connection card, the Client accounts list and Interactive API's Session card. Saving
+    does not ask a second time.
+  - Unchanged: a development build sends live orders only to the pretend XTS on 127.0.0.1 (brief
+    ALG-9 rule C12); the TradingView alert address stays https with its certificate.
+Supersedes, where they say "https only": rule K6 of the ALG-5 brief (decision 0027) and rules B7
+and E2 and PICK 8 of the ALG-6 brief (decision 0028).
+
+WHY / SOURCE:
+Some brokers give plain http:// addresses for their XTS servers; with https only, the app cannot
+connect to them at all. Standard 10.8 asks for TLS off the local machine, and 10.13 makes any
+change to a security control R3, which needs the owner's approval: this record is that approval.
+With http:// the app does what is typed and says so wherever the address is typed or shown.
+
+REVISIT WHEN:
+The owner's broker offers https:// for these servers, or someone other than the owner would type
+the addresses.

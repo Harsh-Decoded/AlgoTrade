@@ -1,6 +1,6 @@
 DECISION 0027: Market Data, daily instrument list and trading calendar (ALG-5): special sessions, the 2026 holiday file, eleven small picks
 DATE: 2026-12-14
-STATUS: accepted
+STATUS: accepted; rule K6's "plain http only for 127.0.0.1" superseded by decision 0040 (2026-12-17)
 DECIDED BY: Smit (owner)
 
 DECISION:

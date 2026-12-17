@@ -1,0 +1,34 @@
+DECISION 0039: Live rows in the records screens (ALG-9 part 9b)
+DATE: 2026-12-17
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+Owner's approval, 2026-12-17 13:54 UTC (decision card, "Approve all (http first, then 9b)"), of the
+brief .agent/briefs/ALG-9b_ALG-11_LIVE_RECORDS_AND_HTTP_ADDRESSES.txt, part 9b: rules A to E,
+previews 1 to 3 (docs/design/screens/positions, orders-and-trades, trade-history) and PICK 118 to
+136.
+  - Positions, Orders, Trades and Trade history show the paper and the live runs of the client
+    account picked in the header together, each run and row with its PAPER or LIVE badge, with a
+    Mode filter (All, Live, Paper; All by default, remembered per screen).
+  - Paper and live money are never added together: every total, summary and results card that
+    covers both modes shows a LIVE figure and a PAPER figure; a row keeps the mode it was made in.
+  - Live rows come only from what the app stored of the broker's answers (each order written before
+    it was sent, its states, the executions, the minute match), with the broker's order and trade
+    numbers. These screens make no call to the broker and stay read-only.
+  - Positions shows, per live line, the units the broker held at the last minute match, and the
+    broker's positions that AlgoTrade did not place (never in a total). Orders shows each try of a
+    live order as its own row, with the order sent (Limit with its best price and room, or Market),
+    the live statuses in words and the broker's answer time. Trades has one row per execution.
+    Trade history shows live trades with totals per mode, and the roll log's live outcomes,
+    including "Not completed: an order failed".
+
+WHY / SOURCE:
+The plan's purpose for these screens is the real broker (p.22: Orders "Every order sent, with
+status (filled, part-filled, rejected)"; Trades "Every fill received from the broker", "Match fills
+with orders"; p.24: "a clear PAPER or LIVE label so the two are never confused"). Part 9a left them
+paper only (K-54); the ALG-9 brief (rule G4) said their previews come back for approval first.
+
+REVISIT WHEN:
+The owner's first live days show the broker's order and trade books read differently from the
+pretend XTS (K-52), or charges per trade are wanted on these screens.

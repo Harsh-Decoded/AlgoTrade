@@ -1,0 +1,455 @@
+FEATURE BRIEF (Standard 2.7) WITH ITS VERDICT RECORD (Standard 2.4)
+FEATURE: (1) Live rows in the records screens: Positions, Orders, Trades and Trade history show the
+live runs beside the paper runs | ALG-9 part 9b. (2) Plain http:// server addresses for the XTS
+Market Data API and the XTS Interactive API | ALG-11.
+STATUS: APPROVED by the owner on 2026-12-17 at 13:54 UTC ("Approve all (http first, then 9b)"): this
+brief (v1), its four previews (docs/design/screens/positions, orders-and-trades, trade-history and
+http-server-addresses), PICK 118 to 137 and decisions 0039 and 0040; the http change is built first,
+as its own commit. Started on the owner's word of 2026-12-17 12:31 UTC, in its own thread: "Start
+part 9b ensure to follow Software engineering standards instructions and to read AlgoTrade doc from
+artifact, also cover one change that allow http based url in Interective and market data api." Part
+9b is outlined in the approved ALG-9 brief (LATER PART 9b, rule G4), which says its previews come
+back for approval before it is built: they came with this brief. The http change is a separate
+concern (standard 1.9), so it has its own rules (H), its own approval line, decision record and
+commit. Rules come from the plan, read again from its artifact "Algo Trading App: Final Plan"; what
+the plan leaves open is a small PICK, so no question was open. Written to the owner's rule of 16
+Dec: "Do not over engineer". Nothing is committed or pushed before the owner says so. The text
+below still speaks to the owner as "you".
+SOURCE: the plan "Algo Trading App: Final Plan" (the artifact; the same text as "Algo Trading App
+Final Plan - V2 (Build preview).pdf"): App screens (p.22: Positions "Open legs and hedge with
+strike, quantity, average price, LTP and profit/loss"; Orders "Every order sent, with status
+(filled, part-filled, rejected)", "Spot problems"; Trades "Every fill received from the broker",
+"Match fills with orders"; Trade history "Each finished trade: entry, exit, side, profit/loss, plus
+a roll log"; XTS Interactive "broker order book and positions, position-match result"), Watching a
+running strategy (p.24: "Mode badge: a clear PAPER or LIVE label so the two are never confused"),
+Safety rules 4, 5, 6, 13 and 15, Next steps ("Go live with 1 lot per strategy"); the approved
+ALG-8b brief (rules A to F, PICK 41 to 59, decision 0032) and ALG-9 brief (rules A to H, PICK 93 to
+117, decisions 0037 and 0038); decisions 0020 (LIVE in its own colour), 0027 and 0028 (server
+addresses https only); your screen flow of 14 Dec (B4.3: Positions "paper ledger or broker view");
+addendum B.1, C.10, C.11, D.1, D.5, F.1, F.5 to F.7; standard 1.9, 2.3, 8.4, 10.2, 10.8, 10.13,
+17.0, 17.10, 17.19; the rules list docs/rules/trading-rules.txt (sections K, M, N, R and T).
+
+------------------------------------------------------------------------------------------------
+VERDICT RECORD
+------------------------------------------------------------------------------------------------
+VERDICT: ASK
+RISK LEVEL: part 9b R2 (four screens change; read-only: nothing here sends, changes or cancels an
+  order, and the order path is not touched). The http change R3 (a security control: encryption of
+  the broker connections, the keys, the session and every live order; addendum B.1 "credentials,
+  XTS session handling"; standard 10.13).
+REQUEST: "Start part 9b ... also cover one change that allow http based url in Interective and
+  market data api" (2026-12-17)
+WHAT CHANGES: 9b: the records reads (paper and live together, a Mode filter), Positions (live legs
+  with the broker's figures beside them, positions at the broker not from AlgoTrade), Orders (live
+  orders with the broker's order number, order type and price, tries, the broker's states and
+  reasons), Trades (each execution with the broker's trade number), Trade history (live trades,
+  totals per mode, the roll log). http: the two server address fields and the checks behind them,
+  a warning under the field and a "Not encrypted" tag where the address shows, rules K6, B7 and E2.
+WHY THIS VERDICT: changed screens (standard 2.7, 17.0); the http change weakens a security control
+  you agreed in decisions 0027 and 0028 (https only), so it needs your written approval (10.13) and a
+  new decision record that supersedes those parts.
+OPTIONS:
+  A (recommended): this brief: the http change first (small; it may be what lets your broker's server
+    connect), then 9b. Reversible: going back to https only is one small change; 9b only reads.
+  B: http only for private network addresses (10.x.x.x, 172.16-31.x.x, 192.168.x.x: a leased line or
+    VPN to the broker); a public http address is still refused. Safer, but it does not help if your
+    broker gave you a public http address.
+  C (do nothing / defer): https only, as today; 9b alone.
+QUESTION: Approve this brief with its four previews and PICK 118 to 137? Both parts can be approved
+  on their own.
+IF APPROVED, VERIFICATION PLAN: the TEST PLAN below; then, on your PC, Market Data and your client
+  account against your broker's http:// address, and the four screens on a day with a live run.
+
+------------------------------------------------------------------------------------------------
+WHY
+------------------------------------------------------------------------------------------------
+9b: since part 9a a run can trade live, but Positions, Orders, Trades and Trade history still show
+paper runs only and say so (known issue K-54). The plan's purpose for these screens is the real
+broker: Orders shows "every order sent, with status (filled, part-filled, rejected)" to "spot
+problems", Trades shows "every fill received from the broker" to "match fills with orders". Paper
+orders are never part-filled or rejected; live orders are. 9b brings the live rows, with the
+broker's own order and trade numbers so each row can be found at the broker, and keeps paper and
+live apart as the plan asks ("a clear PAPER or LIVE label so the two are never confused").
+http: today a server address must start with https:// (plain http only for 127.0.0.1, the pretend
+XTS). You asked for http:// addresses for both XTS APIs, which some brokers give for their XTS
+servers. The app then cannot connect at all; this change lets it.
+
+------------------------------------------------------------------------------------------------
+WHO USES IT
+------------------------------------------------------------------------------------------------
+You, the owner and operator: you check what is held, spot order problems and match fills with
+orders and with the broker's own records (its order book, trade book and contract notes), and you
+type the server addresses your broker gave you.
+
+------------------------------------------------------------------------------------------------
+USER FLOW
+------------------------------------------------------------------------------------------------
+9b
+  1. Open Positions, Orders, Trades or Trade history: the runs of the account picked in the header
+     show, paper and live together, each run and row with its PAPER or LIVE badge.
+  2. The Mode filter at the top right (All, Live, Paper) shows one mode; each screen remembers it.
+  3. Positions: a live leg shows its units beside what the broker held at the last minute match; a
+     difference is red, with Check positions to correct it on Running strategies (your Q-23 answer).
+  4. Orders: each live order shows what was sent (Limit 184.30, from the best ask 182.45 plus 1%, or
+     Market), its try, the broker's order number, its state in words and the broker's reason for a
+     rejection; Trades shows each execution with the broker's trade number and the order it filled.
+  5. Trade history: live trades with their badge; totals and results per mode, never added together.
+http
+  6. On Market Data (Set up Market Data, or Change the Market Data keys) or Client accounts (Add,
+     Edit, Link again), type http://203.0.113.25:3000 (a sample address): an amber line under the
+     field says what travels unencrypted; Test and connect (or Log in) works as with https.
+  7. Market Data's Connection card, the Client accounts list and Interactive API's Session card show
+     the address with a "Not encrypted" tag.
+
+------------------------------------------------------------------------------------------------
+SCREENS (previews: shown in the chat as four widgets; saved in docs/design/screens/positions,
+orders-and-trades, trade-history and http-server-addresses)
+------------------------------------------------------------------------------------------------
+  1. Positions 9b (views: all modes; live only; a live leg open at the broker; differs from the
+     broker; no live run yet).
+  2. Orders and Trades 9b (views: today, all modes; retried, then market; rejected by the broker;
+     part-filled; today's trades; a part-filled order's trades).
+  3. Trade history 9b (views: finished trades, all modes; live only; a live trade opened; roll log).
+  4. http:// addresses (views: Market Data set up with http:// typed; Market Data connected over
+     http; Add a client account with http:// typed; the accounts list; the Interactive API session).
+     Its sample is a first set-up on the same Thu 17 Dec with a broker that gives http:// addresses
+     for both APIs (203.0.113.25 is an address kept for examples) and a first account, CLIENT-01.
+  Unchanged from their approved previews: the loading, empty and database-down states of the four
+  records screens (8b), every other part of Market Data, Client accounts and Interactive API.
+  Sample day: Thu 17 Dec 2026, CLIENT-04, the stories of the 8b and 9a previews (NIFTY ADC TF #1 and
+  NIFTY EMA Band #1 on paper, NIFTY ADC TF #2 live with 1 lot from 09:58; NIFTY lot 65, tick 0.05).
+  Every figure is made up and checked by a script (story9b.py, with the previews' sources in the
+  owner's project files, design/ALG-9b/src/).
+
+------------------------------------------------------------------------------------------------
+BUSINESS RULES
+------------------------------------------------------------------------------------------------
+[plan] the plan. [8b X] [9 X] a rule of the approved ALG-8b or ALG-9 brief. [rules X] the rules
+list. [PICK n] a small call the plan does not make, numbered after ALG-9's 117; the list at the end
+shows them all, and approving this brief approves them.
+
+PART 9b
+
+A. What the four screens share
+  A1 [plan p.22, p.24; 9 G4, PICK 113; PICK 118] They show the paper and the live runs of the client
+     account picked in the header, together. Every run group and every row carries its own PAPER or
+     LIVE badge (LIVE in purple, used for nothing else, decision 0020). The PAPER badge in each
+     screen's title and the "Paper runs only" note (K-54) go.
+  A2 [PICK 119] A Mode filter at the top right of each screen: All (the default), Live, Paper,
+     remembered per screen as the other filters are (8b A4). Live with no live run on the account
+     yet shows an empty state that says so and how a run goes live (New strategy run, Mode Live).
+  A3 [9 G5, PICK 113; PICK 120] Paper and live money are never added together: every total, summary
+     and results card that covers both modes shows a LIVE figure and a PAPER figure. A run that
+     changed mode (9 B5) shows its paper rows with PAPER and its live rows with LIVE; a row keeps the
+     mode it was made in.
+  A4 [8b A2; 9 E3] Read-only, as in 8b: nothing on these screens sends, changes or cancels an order.
+     Check positions (against the broker for a live run) stays on Running strategies.
+  A5 [PICK 121] Live rows come from what the app stored of the broker's answers (each order written
+     before it was sent, its states, the executions, the minute match: 9 C11, E2). These screens
+     make no call to the broker; the broker's own books stay on Interactive API.
+  A6 [8b A3, A5; Q-9] As in 8b: Indian digit grouping, ₹, lots and units together, IST, times to the
+     millisecond on Orders and Trades, rows added as orders go out and fills come in; P&L before
+     charges. For live trades the broker's contract note shows the charges; the screens say so.
+
+B. Positions (plan p.22: "Open legs and hedge with strike, quantity, average price, LTP and
+   profit/loss"; flow B4.3: "paper ledger or broker view")
+  B1 [plan p.22; 9 E2; PICK 122] A live run's legs and hedge come from its live fills, grouped by run
+     in the order of Running strategies like the paper runs (8b B1). A column "At the broker" shows,
+     for each live line, the units the broker held in that contract at the last minute match (+65,
+     −65). Where several live runs trade one contract the broker's figure is their sum and says so
+     ("+130 for 2 runs"). A paper line shows a dash: the paper ledger is matched to each run's record
+     instead (8b B5). A contract with orders out at the match sat out (9 E2) and says so.
+  B2 [9 G5; PICK 123] The summary: Open P&L as a LIVE and a PAPER figure (the PAPER one equals Paper
+     trading's open P&L, as in 8b); Open lines; Last match on two lines: with the broker (live runs,
+     every minute) and with the paper ledger (paper runs); Prices. The table ends with two total
+     rows, one per mode.
+  B3 [plan rule 13; 9 C9; addendum F.7] A live leg not yet filled is a row in the broker's words, with
+     no P&L: "Sell open at the broker · limit 168.35 · broker order 2190766871 · try 1 of 3 · check
+     at 09:59:12"; part-filled, it says how many lots are filled ("2 of 5 lots filled").
+  B4 [plan rule 6; 9 E3 (Q-23); PICK 124] When the run's record and the broker differ: the run's
+     group says "Needs attention: differs from the broker", the line that differs is red with both
+     figures ("the run −65, the broker 0"), and a banner names the run, the contract, the time and
+     what to do; Check positions opens the run on Running strategies with that dialog.
+  B5 [9 E4, PICK 111; PICK 125] Positions the broker holds that no live run placed are listed after
+     the runs, "At the broker, not from AlgoTrade": contract, bought or sold, lots and units, as the
+     last match read them. No average price, LTP or P&L, and never in a total; Interactive API shows
+     the broker's own figures. Shown with All and Live.
+  B6 [8b B1 to B6] Everything else as in 8b: P&L unknown without prices, hedges, expiry-day notes.
+
+C. Orders (plan p.22: "Every order sent, with status (filled, part-filled, rejected)"; flow B4.4)
+  C1 [plan p.22; 9 C4 to C6, C11; PICK 126] A live order is a row, like a paper child order (8b C1):
+     time sent, run with its badge, decision, trade, what it was for, contract, buy or sell, lots and
+     units, child and try ("1 of 1 · try 2 of 3": each try of 9 C6 is its own row), the order (Limit
+     184.30 with "best ask 182.45 + 1%" under it, or Market), status with the broker's order number
+     under it, the price filled, and the latency. A paper row shows "At the best ask" (or bid) in the
+     order column, as paper orders fill there (decision 0031).
+  C2 [plan p.22, rules 4 and 5; 9 C5 to C8; PICK 127] Live statuses in words: Sent (no answer yet);
+     Open at the broker (with its check time; "2 of 5 lots filled" when part-filled); Filled;
+     Part-filled (some lots filled and the rest cancelled at its check, sent again as the next try);
+     Not filled (nothing filled, cancelled at its check; the next try is its own row); Cancelled by
+     the exchange or the broker (their words, such as the rest of a market order); Rejected (the
+     broker's words, never sent again, 9 C7); No answer, looked up by its tag (9 C8): Found, then its
+     real state, or Not found at the broker (the run needs attention). Paper statuses stay as in 8b.
+  C3 [8b C5; PICK 128] Status chips with counts: All, Open, Filled, Part-filled, Not filled,
+     Cancelled, Rejected, Not found. The summary line counts them (with how many are live) and keeps
+     8b's latency figures.
+  C4 [8b C3; 9 C11; PICK 129] Latency: from the message or timer to the order being written to go
+     out, as on paper; amber above the 500 ms target with why ("after the call filled": buy leg
+     first; "try 2, after its check": sent again at the new best price). Under it for a live order:
+     the broker's answer time ("broker 85 ms"). The time it filled shows under the price, and how
+     long each execution took after sending shows on Trades (D1).
+  C5 [8b C4] Openings that sent no order include the live runs', with the broker's figures (margin
+     needed and available at the broker) or the reason (the account's session, no fresh prices).
+
+D. Trades (plan p.22: "Every fill received from the broker", "Match fills with orders")
+  D1 [plan p.22; 9 C5; PICK 130] Each live execution is a row: the exchange time it filled, run with
+     its badge, decision, trade, contract, bought or sold, lots and units, price, the broker's trade
+     number, and the order it filled (broker order number, child, try, time sent) with how long
+     after sending. An order filled in parts has one row per execution. A paper fill keeps the quote
+     it used (best ask or bid, with its time), as in 8b D1.
+  D2 [9 E5, PICK 112; PICK 131] A position taken as a run's record by Check positions against the
+     broker is a row with no order and no trade number ("Taken from the broker by Check positions"),
+     like a paper settlement at expiry (8b D2).
+  D3 [plan p.22 "Match fills with orders"; 8b D3] The summary line: executions, each counted once by
+     its trade number, each naming its order; live orders without an execution (open, not filled,
+     rejected, not found); fills without an order (paper settlements, live positions taken).
+
+E. Trade history (plan p.22: "Each finished trade: entry, exit, side, profit/loss, plus a roll log")
+  E1 [8b E1 to E4; 9 B5; PICK 132] Live trades are found and numbered by the same rules from the live
+     fills (a trade is one side held by one run). A run's trade numbers run on through a change of
+     mode; a trade is all paper or all live, because Modify squares off before the mode changes.
+     Each trade row carries its badge.
+  E2 [9 G5; PICK 133] Totals per mode, never added: a LIVE line and a PAPER line (trades, won, lost,
+     P&L, average, best, worst). The PAPER line still ties to the paper ledger's booked P&L (8b E2);
+     the LIVE line ties to the live runs' booked P&L since each went live. Both before charges; the
+     LIVE line says the broker's contract notes show the charges. Each run's results card shows one
+     line per mode it traded in.
+  E3 [8b E5; PICK 134] The default From date: the earlier of the paper period's first day and the
+     first day a live run started on the account.
+  E4 [8b E6; PICK 135] A live trade opened shows what made its P&L, as for paper, with each order's
+     type and price, try, broker order number and the broker's trade numbers.
+  E5 [plan p.22 "plus a roll log"; 8b E7; PICK 136] The roll log lists live rolls with their badge
+     and the same outcomes as paper, plus one that only live can have: "Not completed: an order
+     failed" (the run pauses with what it holds, 9 C7), with the failed order named.
+
+PART ALG-11: PLAIN http:// SERVER ADDRESSES
+
+H. The two server addresses (your word of 17 Dec; supersedes K6 of decision 0027 and B7, E2 and
+   PICK 8 of decision 0028 in the parts named below)
+  H1 [your word; PICK 137] The server address of Market Data (Market Data screen) and of a client
+     account's Interactive API (Client accounts) may start with http:// or https://, on any server.
+     It is used as typed: http:// means plain HTTP for the calls and plain WebSocket (ws://) for the
+     price stream; https:// works exactly as today (encrypted, the certificate always checked).
+     Anything else is refused as today: no other scheme, a server and port only (no path, user name
+     or password).
+  H2 [standard 10.8] An https:// server is never moved to plain http: when the Interactive API's host
+     lookup gives an http:// API address for an https:// server, the login stops with words that
+     say so (as today). With an http:// server, the looked-up address may be http:// or https://.
+  H3 [rules B7] The login window opens the broker's login page over http only on that page's own
+     server (today's rule for the pretend XTS, now for any http server); every other page it may
+     open stays https, as today.
+  H4 [standard 10.2, 10.8, 17.12] Plainly marked, every time: with http:// typed, an amber line under
+     the field takes the place of its help text. Interactive API server (Add, Edit, Link again):
+     "Not encrypted: the key, the secret, the session, the broker's login page (your user ID,
+     password and TOTP) and every order go over the network as plain text, where anyone on the way
+     can read or change them. Use https:// if your broker offers it." Market Data's server address
+     (Set up, Change the Market Data keys): the same words with "the key, the secret, the session
+     and every price". Market Data's Connection card, the Client accounts list and Interactive
+     API's Session card show a "Not encrypted" tag next to the address. Saving does not ask a
+     second time.
+  H5 [9 C12, PICK 106] Unchanged: a development build sends live orders only to the pretend XTS on
+     127.0.0.1 (http://localhost or a network address is refused for live orders there); the
+     TradingView alert address stays https with its certificate (rules P F3).
+  H6 [standard 8.4] The address keeps showing as typed wherever it shows today (screens, audit
+     entries, the app log); the keys, the secret and the session stay out of every log and screen,
+     as today.
+
+------------------------------------------------------------------------------------------------
+EDGE CASES AND ERRORS
+------------------------------------------------------------------------------------------------
+  - An order with no answer yet (Sent) and one being looked up by its tag: shown as they stand, with
+    the time; the row changes as the run's answer comes (A6).
+  - An execution reported twice by the broker's trade book: stored once by its trade number (9
+    PICK 101), shown once.
+  - A live run stopped or finished: its rows stay on Orders, Trades and Trade history; it leaves
+    Positions once it holds nothing (as paper, 8b B1).
+  - The minute match did not run (the session ended, market closed): Positions shows the last match
+    time; the "At the broker" figures are from then, dimmed after the next minute's match is missed.
+  - The database is not reachable: as 8b A4 (the last rows stay, dimmed).
+  - A live run on another client account: shown only when that account is picked in the header.
+  - http: an address that answers neither HTTP nor HTTPS gives the same "could not reach" words as
+    today; an http:// address to a server that only speaks https fails the same way, and the field
+    keeps what was typed.
+  - http: switching an account from https:// to http:// (Edit) needs a new login, as any new server
+    does today (ALG-6), and the amber line shows before Save.
+
+------------------------------------------------------------------------------------------------
+IN SCOPE / OUT OF SCOPE
+------------------------------------------------------------------------------------------------
+IN SCOPE: rules A to E (part 9b) and H (ALG-11); the four previewed screens; the tests below.
+OUT OF SCOPE (their own change when wanted):
+  - Charges per trade (the broker's contract notes; P&L stays before charges, Q-9).
+  - Reading the broker's books from these screens (Interactive API shows them, A5).
+  - Exporting the records (CSV, PDF); record retention (Q-3: nothing is deleted).
+  - https for the local alert receiver on 127.0.0.1 (stays as today); any other address field.
+  - A new release: made only on your word (runbook docs/runbooks/INSTALL_AND_RELEASE.txt).
+
+------------------------------------------------------------------------------------------------
+TECHNICAL IMPACT
+------------------------------------------------------------------------------------------------
+9b
+  - crates/engine/src/reporting/: records.rs reads the live fills and roles beside the paper ones (as
+    runs/service.rs already does for a run's card), so trades, history and rolls see both modes;
+    orders.rs lists live orders (live_order with its newest live_order_state and filled lots) beside
+    paper ones, with the new statuses and counts; fills.rs lists live executions with their trade
+    and order numbers; history.rs gives each trade its mode and totals per mode; rolls.rs includes
+    live rolls; every read takes the Mode filter. No new table; at most a migration adding indexes
+    for the day queries if the query plans need them (as 0008 did for paper).
+  - Desktop shell: the reads' commands take the mode.
+  - UI: ui/src/pages/positions, orders, trades, trade-history (badges, Mode filter, the new columns,
+    statuses and totals); ui/src/components/app/paperOnly.tsx removed; types; tests.
+  - Docs: the rules list (a section U for 9b), docs/design/screens/ (positions, orders-and-trades,
+    trade-history: the 9b previews and AS BUILT notes), KNOWN_ISSUES (K-54 closed), decision 0039,
+    CHANGELOG, the project memory.
+  - New dependencies: none.
+ALG-11 (http)
+  - crates/engine/src/brokers/mod.rs: ServerAddress accepts http:// on any server (the "must start
+    with https://" error goes); brokers/xts/interactive.rs: ApiAddress allows http:// when the server
+    is http:// (any host), never for an https:// server; the reqwest client and the price stream
+    already follow the scheme (https_only and wss only for https). The login window's plain-http rule
+    already follows the login page's own server (accounts/login.rs), so only its test changes.
+  - UI: market-data/SetUpForm.tsx and accounts/AccountFormDialog.tsx (the amber line),
+    market-data/cards.tsx, accounts/cards.tsx, interactive/cards.tsx (the tag).
+  - Docs: rules K6, B7 and E2 rewritten; docs/xts notes; decision 0040; CHANGELOG; the project memory.
+  - New dependencies: none.
+  - Migration: none (the address is stored as typed today).
+
+RISK LEVEL: 9b R2: read-only screens; risk is a wrong figure on a screen, not a wrong order. Proved
+  by unit and integration tests against the pretend XTS's live orders (part fill, rejection, no
+  answer, retries) and by your first live days. ALG-11 R3: with http:// everything between this PC
+  and the broker travels unencrypted (H4); the app does what you type and says so. Proved by tests
+  with the pretend XTS on http:// under a name that is not 127.0.0.1; your broker's own http server
+  only on your PC. Rollback: going back to https only is the reverse of H1 to H4.
+
+------------------------------------------------------------------------------------------------
+ACCEPTANCE CRITERIA (examples; every rule gets at least one test)
+------------------------------------------------------------------------------------------------
+  - Given the 9a story at 11:24:31 (ADC TF #2 live, Long, 1 lot, CE bought at 182.45 and PE sold at
+    170.10, LTP 190.10 and 163.40; the 11:24:00 match found CE +65 and PE −65), Positions with All
+    shows the two paper runs and the live run with their badges, the live lines with "+65" and "−65"
+    at the broker, Open P&L LIVE +₹932.75 and PAPER −₹1,15,989.25 (never one sum), and the broker's
+    24100 PE +65 under "At the broker, not from AlgoTrade", in no total.
+  - With Live, only ADC TF #2 and the broker's other position show; with Paper, the 8b screen.
+  - Orders today lists the CE buy as "Limit 184.30 · best ask 182.45 + 1%", Filled, broker order
+    2190766863, 182.45 at 09:59:02.655, 236 ms, broker 85 ms; the PE sell 1.289 s in amber, "after
+    the call filled"; Trades shows the CE's execution 3308927 1.007 s after sending.
+  - Retries: the PE limit not filled by its check is "Not filled · cancelled at its check" (try 1 of
+    3), the next try a row of its own (try 2, limit 166.20), then "Market" (try 3) Filled at 165.40.
+  - Rejected: the PE sale "Rejected: risk check" (the broker's words) and the CE sold back as "Lone
+    leg squared off"; the chip Rejected counts 1.
+  - Part fill (pretend XTS): a 5-lot buy fills 2 then 1 lots, the rest is cancelled at its check:
+    Part-filled 3 of 5, try 2 for 2 lots filled; Trades shows three executions with their trade
+    numbers, each naming its order.
+  - Trade history shows ADC TF #2's trade 1 (LIVE, Long 09:59:03 to 14:26:03, +34.70 points,
+    +₹1,625.00) above the eight paper trades; LIVE 1 trade +₹1,625.00 and PAPER 8 trades
+    −₹1,12,669.75 on separate lines.
+  - http: "http://203.0.113.25:3000" is accepted on Market Data and Client accounts with the amber
+    line; "ftp://..." and "http://host/path" are refused as today; the pretend XTS reached as
+    http://localhost:<port> logs in and streams prices over ws://; a development build still sends
+    live orders only to 127.0.0.1 (rule C12).
+  - http: an https:// server whose host lookup answers http:// stops the login, as today.
+  - just check passes with zero warnings.
+
+------------------------------------------------------------------------------------------------
+TEST PLAN
+------------------------------------------------------------------------------------------------
+  - Unit: the live statuses and counts (each state of 9 C5 to C8 to its words), the latency words,
+    the trade grouping with a mode change inside a run, totals per mode; ServerAddress (http and
+    https, any host; refused forms), ApiAddress (never http for an https server).
+  - Integration (PostgreSQL + the pretend XTS): a live day through the records reads (orders, the
+    tries, a rejection, a part fill in two executions, a lone leg, an order looked up by its tag), the
+    Mode filter on every read; Market Data and the Interactive login at http://localhost:<port>.
+  - UI tests: each screen's views as previewed (Vitest + Testing Library), the amber line and tag.
+  - End to end (just e2e, in market hours): unchanged journeys plus the Mode filter.
+  - Not here: your broker's real http server and real live rows (your PC; K-52 still applies).
+
+SIZE ESTIMATE: 9b medium (mostly the records reads and the four screens); ALG-11 small. Main
+  uncertainty: how the broker's real order and trade books read on your first live days (K-52),
+  which the live rows show as stored.
+
+APPROVAL LINES
+  9b Live rows in the records screens: rules A to E, previews 1 to 3, PICK 118 to 136, decision 0039.
+    Medium.
+  ALG-11 http:// server addresses: rules H1 to H6, preview 4, PICK 137, decision 0040 (supersedes
+    the https-only parts of 0027 and 0028). Small. Built first, as its own commit.
+
+------------------------------------------------------------------------------------------------
+QUESTIONS FOR THE OWNER
+------------------------------------------------------------------------------------------------
+  None open. The plan settles what these screens show; the rest is in the PICK list below.
+
+------------------------------------------------------------------------------------------------
+FOUND WHILE PLANNING (nothing changes unless you say)
+------------------------------------------------------------------------------------------------
+  - The Live switch's dialog and a live run's confirmation could also say "Not encrypted" when the
+    account's address is http://. Not added (the tag on the account and Interactive API shows it);
+    say if you want it there too.
+  - With http:// the broker's login page (user ID, password and TOTP) is also unencrypted, because the
+    broker serves it from the same server. A TOTP code is good for seconds only, but the password is
+    not: if your broker also offers https://, it is the safer choice.
+
+------------------------------------------------------------------------------------------------
+KNOWN ISSUES THIS STEP CLOSES OR CHANGES
+------------------------------------------------------------------------------------------------
+  K-54 (records screens paper only until 9b): closed by part 9b.
+  ALG-8b C2 ("part-filled and rejected appear with live orders") and D3 ("a live order can fill in
+  parts"): done by C2 and D1.
+
+------------------------------------------------------------------------------------------------
+SMALL PICKS (the plan does not cover these; approving this brief approves them)
+------------------------------------------------------------------------------------------------
+  PICK 118 Paper and live runs of the header's account together; a PAPER or LIVE badge on every run
+           group and row; the title's PAPER badge and the "Paper runs only" note go.
+  PICK 119 A Mode filter (All, Live, Paper) at the top right, All by default, remembered per screen.
+  PICK 120 Paper and live money never added: every total, summary and results card shows a LIVE and a
+           PAPER figure; a row keeps the mode it was made in.
+  PICK 121 Live rows only from what the app stored; these screens never call the broker.
+  PICK 122 Positions' "At the broker" column: the units at the last minute match per contract, the
+           sum when several live runs share it, a dash on paper lines.
+  PICK 123 Positions' summary and totals per mode; Last match with the broker and with the paper
+           ledger on two lines.
+  PICK 124 A difference with the broker: red line with both figures, a banner, Check positions.
+  PICK 125 The broker's positions not from AlgoTrade listed after the runs: contract and units only,
+           never in a total.
+  PICK 126 A live order row: each try its own row; the order column "Limit 184.30 · best ask 182.45 +
+           1%" or "Market"; the broker's order number under the status.
+  PICK 127 Live statuses: Sent, Open at the broker, Filled, Part-filled, Not filled, Cancelled by the
+           exchange or broker, Rejected, Not found (after No answer).
+  PICK 128 Status chips All, Open, Filled, Part-filled, Not filled, Cancelled, Rejected, Not found.
+  PICK 129 Latency as on paper, plus the broker's answer time; the time each execution took after
+           sending shows on Trades.
+  PICK 130 One Trades row per execution, with the broker's trade number and the order it filled.
+  PICK 131 A position taken by Check positions: a Trades row with no order or trade number.
+  PICK 132 Live trades grouped and numbered as paper ones; numbers run on through a mode change.
+  PICK 133 Trade history totals per mode; the LIVE line notes the broker's contract notes for charges.
+  PICK 134 Trade history's default From: the earlier of the paper period's start and the first live
+           day.
+  PICK 135 A live trade's detail lists order types, tries, broker order and trade numbers.
+  PICK 136 The roll log's live rows, plus the outcome "Not completed: an order failed".
+  PICK 137 http:// server addresses accepted for Market Data and Interactive on any server, used as
+           typed; an https server never moved to http; an amber line under the field and a "Not
+           encrypted" tag where the address shows.
+
+------------------------------------------------------------------------------------------------
+DECISIONS 0039 AND 0040 (written on approval: docs/decisions/0039 and 0040)
+------------------------------------------------------------------------------------------------
+0039 Live rows in the records screens (ALG-9 part 9b): Positions, Orders, Trades and Trade history
+show the paper and live runs of the header's account together, each with its badge, with a Mode
+filter (All, Live, Paper); paper and live money are never added; live rows come only from what the
+app stored of the broker's answers, with the broker's order and trade numbers; PICK 118 to 136.
+0040 Plain http:// server addresses (ALG-11; the owner, 2026-12-17 12:31 UTC: "allow http based url
+in Interective and market data api"): the Market Data and Interactive API server addresses may be
+http:// on any server and are used as typed; https:// is unchanged and an https server is never
+moved to http; with http:// the app says plainly that the keys, the session, the login page and the
+orders travel unencrypted. Supersedes rule K6 of decision 0027 and rules B7 and E2 and PICK 8 of
+decision 0028 where they say "https only"; the alert address stays https.

@@ -48,3 +48,22 @@ Loading. They match the preview, with these differences (K-41):
   without "at the open"; a roll's "Rolled" line without the time held; a hedge line without
   "about 3% below spot"; the entry line without its candle.
 - With a side or result filter the total line is hidden (it is about every trade).
+
+VERSION 2: LIVE ROWS | Approved 2026-12-17 by Smit (owner) | Task ALG-9 part 9b | Decision 0039
+FILE
+2026-12-17_v2_live-rows_preview.html: the clickable preview the owner approved on 2026-12-17 at
+13:54 UTC ("Approve all (http first, then 9b)") with the brief
+.agent/briefs/ALG-9b_ALG-11_LIVE_RECORDS_AND_HTTP_ADDRESSES.txt (rules A to E, PICK 118 to 136),
+saved unchanged as the full page; in the chat it was shown as a widget with its unused styles and
+icons left out, and both render the same. Open it in a browser; fonts load from a public CDN and
+fall back to system fonts offline. Throwaway mockup code: the app does not reuse it.
+WHAT WAS APPROVED
+Views: finished trades with all modes (results per run with each mode, LIVE and PAPER totals and
+tie lines, never added); live only; a live trade opened (each order's type, price, try, the
+broker's order and trade numbers); the roll log; live roll outcomes (examples: rolled, and "Not
+completed: an order failed").
+Sample: Thu 17 Dec 2026, client account CLIENT-04, the stories of the 8b and 9a previews: NIFTY ADC
+TF #1 and NIFTY EMA Band #1 on paper, NIFTY ADC TF #2 live with 1 lot from 09:58 (NIFTY lot 65,
+tick 0.05). All data in it is fake, and every figure is checked by a script with the previews'
+sources in the owner's project files (design/ALG-9b/src/story9b.py). The loading, empty and
+database-down states stay as in version 1.
