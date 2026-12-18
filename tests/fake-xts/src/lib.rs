@@ -25,7 +25,8 @@ use tokio::task::JoinHandle;
 
 pub use dataset::{Contract, Dataset, Exchange, Spot, Underlying, premium_paise, xts_seconds};
 pub use interactive::{
-    Book, DEALER, INVESTOR, InteractiveStats, MarginAnswer, PASSWORD, PretendKey, ReturnForm, pretend_margin_paise,
+    API_VERSION, Book, DEALER, INVESTOR, InteractiveStats, MarginAnswer, PASSWORD, PretendKey, ReturnForm,
+    pretend_margin_paise,
 };
 pub use orders::{Fills, NO_ANSWER, PlacedOrder, Status as OrderStatus};
 pub use server::{Call, Failure, KEY, SECRET, Stats, TOUCHLINE_EVENT, USER_ID, touchline_json};

@@ -4,8 +4,10 @@
 // opens on the broker's page; the key and secret are kept only once that login works. A refusal of a field shows under
 // it; the broker's refusal, or a cancelled login, shows under the form with the details still typed. With an http://
 // server typed, an amber line says what goes unencrypted, in place of the field's help text (brief ALG-11 rule H4).
+// Beside the server sits the account's API version, which every host lookup of its logins sends (brief ALG-12; preview
+// docs/design/screens/client-accounts v2): a host lookup the broker refuses marks both.
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { CheckIcon, CircleXIcon, EyeIcon, EyeOffIcon, GlobeIcon, InfoIcon, KeyRoundIcon, LockIcon, LogInIcon, ServerIcon, ShieldCheckIcon, TriangleAlertIcon } from 'lucide-react'
+import { CheckIcon, CircleXIcon, EyeIcon, EyeOffIcon, GlobeIcon, InfoIcon, KeyRoundIcon, LockIcon, LogInIcon, ServerIcon, ShieldCheckIcon, TagIcon, TriangleAlertIcon } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -44,6 +46,26 @@ function keyStoreWords(kind: AccountsStatus['key_store']['kind']): string {
     : 'The key and secret go to this computer’s key store, and only once the login works.'
 }
 
+/** A login that failed: its first sentence ("Login refused.") in bold, then the rest and the trace id. */
+function FailedMessage({ detail, traceId }: { detail: string; traceId: string | null }) {
+  const [first, ...rest] = detail.split(/(?<=\.) /)
+  return (
+    <DangerAlert role="alert">
+      <CircleXIcon />
+      <AlertDescription>
+        <span>
+          <b>{first}</b> {rest.join(' ')}{' '}
+          {traceId && (
+            <span className="text-muted-foreground">
+              Trace id <span className="font-mono">{traceId}</span>
+            </span>
+          )}
+        </span>
+      </AlertDescription>
+    </DangerAlert>
+  )
+}
+
 /** How the latest login from this form ended, if it did not work: the broker's words or why it was cancelled. */
 export function OutcomeMessage({ outcome }: { outcome: LoginOutcome }) {
   const r = outcome.result
@@ -59,17 +81,7 @@ export function OutcomeMessage({ outcome }: { outcome: LoginOutcome }) {
       </WarningAlert>
     )
   if (r.result !== 'failed') return null
-  const [first, ...rest] = r.detail.split(/(?<=\.) /)
-  return (
-    <DangerAlert role="alert">
-      <CircleXIcon />
-      <AlertDescription>
-        <span>
-          <b>{first}</b> {rest.join(' ')} <span className="text-muted-foreground">Trace id <span className="font-mono">{r.trace_id}</span></span>
-        </span>
-      </AlertDescription>
-    </DangerAlert>
-  )
+  return <FailedMessage detail={r.detail} traceId={r.trace_id} />
 }
 
 function TextField({
@@ -153,22 +165,62 @@ export type AccountFormProps = {
   onCancel: () => void
 }
 
-/** The Interactive API server field (rule A3): its help text while adding and, with http:// typed, in Add, Edit and Link
- *  again alike, the amber line of what goes unencrypted in its place (brief ALG-11 rule H4). */
-export function ServerField({ mode, value, onChange, disabled, error }: { mode: FormMode; value: string; onChange: (v: string) => void; disabled: boolean; error?: string }) {
+/** What a failed login marks on the form: a refused key or secret marks both, as the broker cannot say which one is
+ *  wrong; a refused host lookup marks the server and the API version, the two it sends (brief ALG-12 V7). The refusal
+ *  comes as the login's outcome, or straight from Log in when the first host lookup is refused. */
+export function refusalMarks(error: FormError | null, outcome: LoginOutcome | null): { keys: boolean; serverRow: boolean } {
+  const code = outcome ? (outcome.result.result === 'failed' ? outcome.result.code : null) : (error?.code ?? null)
+  return { keys: code === 'accounts.login_refused', serverRow: code === 'accounts.host_lookup_refused' }
+}
+
+export type ServerRowProps = {
+  mode: FormMode
+  server: string
+  apiVersion: string
+  onServerChange: (v: string) => void
+  onApiVersionChange: (v: string) => void
+  disabled: boolean
+  serverError?: string
+  apiVersionError?: string
+  /** the broker refused the host lookup, which sends these two (brief ALG-12 V7): both are marked */
+  refused?: boolean
+}
+
+/** The Interactive API server (rule A3) and, beside it, the API version its logins send (brief ALG-12 V1-V5), with their
+ *  help texts while adding. With http:// typed, in Add, Edit and Link again alike, the amber line of what goes
+ *  unencrypted runs under the whole row, in place of the server's help text (brief ALG-11 rule H4). */
+export function ServerRow({ mode, server, apiVersion, onServerChange, onApiVersionChange, disabled, serverError, apiVersionError, refused = false }: ServerRowProps) {
+  const plain = isPlainHttp(server)
   return (
-    <TextField
-      id="account-server"
-      label="Interactive API server"
-      icon={<ServerIcon />}
-      placeholder="https://your-broker-server"
-      value={value}
-      onChange={onChange}
-      disabled={disabled}
-      error={error}
-      help={mode === 'add' ? 'From your broker, with the Interactive API key.' : undefined}
-      note={isPlainHttp(value) ? <PlainHttpWarning travels={TRAVELS.interactive} /> : undefined}
-    />
+    <div className="flex flex-col gap-2">
+      <div className="grid gap-3.5 sm:grid-cols-[minmax(0,1fr)_11rem]">
+        <TextField
+          id="account-server"
+          label="Interactive API server"
+          icon={<ServerIcon />}
+          placeholder="https://your-broker-server"
+          value={server}
+          onChange={onServerChange}
+          disabled={disabled}
+          error={serverError}
+          invalid={refused}
+          help={mode === 'add' && !plain ? 'From your broker, with the Interactive API key.' : undefined}
+        />
+        <TextField
+          id="account-api-version"
+          label="API version"
+          icon={<TagIcon />}
+          placeholder="None: sent without one"
+          value={apiVersion}
+          onChange={onApiVersionChange}
+          disabled={disabled}
+          error={apiVersionError}
+          invalid={refused}
+          help={mode === 'add' ? 'From your broker. Leave it empty to send none.' : undefined}
+        />
+      </div>
+      {plain && !serverError && <PlainHttpWarning travels={TRAVELS.interactive} />}
+    </div>
   )
 }
 
@@ -205,14 +257,20 @@ export function AccountFormDialog({ mode, accountName, clientCode, values, algo 
     onChange({ ...values, [field]: v })
     if (v.trim()) setMissing((m) => ({ ...m, [field]: undefined }))
   }
-  // the field the engine refused; a refused key or secret marks both (the broker cannot say which one is wrong)
-  const refused = outcome?.result.result === 'failed' && outcome.result.code === 'accounts.login_refused'
+  const marks = refusalMarks(error, outcome)
   const fieldError = (field: FormField) => missing[field] ?? (error?.field === field ? error.detail : undefined)
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     if (busy) return
-    const trimmed: AccountForm = { ...values, name: values.name.trim(), server: values.server.trim(), key: values.key.trim(), returnUrl: values.returnUrl.trim() }
+    const trimmed: AccountForm = {
+      ...values,
+      name: values.name.trim(),
+      server: values.server.trim(),
+      apiVersion: values.apiVersion.trim(),
+      key: values.key.trim(),
+      returnUrl: values.returnUrl.trim(),
+    }
     const needed: (keyof AccountForm & FormField)[] = editing ? ['name', 'server', 'returnUrl'] : mode === 'link_again' ? ['server', 'key', 'secret', 'returnUrl'] : ['name', 'server', 'key', 'secret', 'returnUrl']
     const empty: Partial<Record<FormField, string>> = {}
     for (const field of needed) if (!trimmed[field]) empty[field] = EMPTY[field]
@@ -227,7 +285,7 @@ export function AccountFormDialog({ mode, accountName, clientCode, values, algo 
   }
 
   const description = editing
-    ? `A new name, return URL or live trading detail is saved straight away. A new server, key or secret needs a new login; until it works, ${accountName} keeps its current keys and session.`
+    ? `A new name, return URL, API version or live trading detail is saved straight away. A new server, key or secret needs a new login; until it works, ${accountName} keeps its current keys and session.`
     : 'Enter the Interactive API details your broker gave you (not the Market Data ones). Logging in opens the broker’s own page, where you type your user ID, password and TOTP.'
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onCancel()}>
@@ -266,7 +324,17 @@ export function AccountFormDialog({ mode, accountName, clientCode, values, algo 
                 )}
               </Field>
             </div>
-            <ServerField mode={mode} value={values.server} onChange={set('server')} disabled={busy} error={fieldError('server')} />
+            <ServerRow
+              mode={mode}
+              server={values.server}
+              apiVersion={values.apiVersion}
+              onServerChange={set('server')}
+              onApiVersionChange={set('apiVersion')}
+              disabled={busy}
+              serverError={fieldError('server')}
+              apiVersionError={fieldError('apiVersion')}
+              refused={marks.serverRow}
+            />
             <div className="grid gap-3.5 sm:grid-cols-2">
               <TextField
                 id="account-key"
@@ -277,7 +345,7 @@ export function AccountFormDialog({ mode, accountName, clientCode, values, algo 
                 onChange={set('key')}
                 disabled={busy}
                 error={fieldError('key')}
-                invalid={refused}
+                invalid={marks.keys}
               />
               <TextField
                 id="account-secret"
@@ -288,7 +356,7 @@ export function AccountFormDialog({ mode, accountName, clientCode, values, algo 
                 onChange={set('secret')}
                 disabled={busy}
                 error={fieldError('secret')}
-                invalid={refused}
+                invalid={marks.keys}
                 secret
               />
             </div>
@@ -310,6 +378,8 @@ export function AccountFormDialog({ mode, accountName, clientCode, values, algo 
           </FieldGroup>
           {outcome ? (
             <OutcomeMessage outcome={outcome} />
+          ) : marks.serverRow && error ? (
+            <FailedMessage detail={error.detail} traceId={error.traceId} />
           ) : error && !error.field ? (
             <DangerAlert role="alert">
               <CircleXIcon />

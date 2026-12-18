@@ -23,6 +23,10 @@ use crate::server::{Call, Shared, before, error, lock, session_error, success, t
 
 /// The host lookup's fixed password, as the document gives it.
 const HOST_LOOKUP_PASSWORD: &str = "2021HostLookUpAccess";
+/// The API version the pretend host lookup takes (brief ALG-12 V10): the document's request example. Any other name
+/// is refused in the words the owner's broker used on 2026-12-18; a host lookup without a version is taken, as nobody
+/// knows yet what a real broker answers to that.
+pub const API_VERSION: &str = "interactive_1.0.1";
 /// The pretend users' password. Made up: it opens nothing but this pretend server.
 pub const PASSWORD: &str = "pretend-password";
 
@@ -90,6 +94,9 @@ pub enum Book {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InteractiveStats {
     pub host_lookups: u32,
+    /// The version each host lookup with the right password sent, taken or refused; `None` when it sent none (brief
+    /// ALG-12 V10).
+    pub host_lookup_versions: Vec<Option<String>>,
     pub login_pages: u32,
     pub page_logins: u32,
     pub sessions_opened: u32,
@@ -247,8 +254,13 @@ async fn host_lookup(State(shared): State<Shared>, body: Bytes) -> Response {
     if request["accesspassword"] != HOST_LOOKUP_PASSWORD {
         return error(400, "e-hostlookup-0001", "Invalid access password");
     }
+    let version = request.get("version").map(|version| version.as_str().unwrap_or_default().to_owned());
     let mut world = lock(&shared);
     let desk = &mut world.interactive;
+    desk.stats.host_lookup_versions.push(version.clone());
+    if let Some(name) = version.filter(|name| name != API_VERSION) {
+        return error(400, "e-hostlookup-0002", &format!("HostLookUp failed, Specified {name} not found"));
+    }
     desk.stats.host_lookups += 1;
     let unique_key = desk.next("unique");
     desk.unique_keys.insert(unique_key.clone());

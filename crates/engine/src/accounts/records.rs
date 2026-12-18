@@ -17,7 +17,7 @@ use domain::accounts::AccountName;
 use super::reads::Read;
 use crate::audit;
 use crate::brokers::xts::interactive::{Balance, KeyKind};
-use crate::brokers::{Provider, ServerAddress};
+use crate::brokers::{ApiVersion, Provider, ServerAddress};
 
 /// An account as the database keeps it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,6 +26,8 @@ pub struct AccountRow {
     pub name: AccountName,
     pub provider: Provider,
     pub server: ServerAddress,
+    /// What its login sends as the API version; `None` sends none (brief ALG-12 V1-V4).
+    pub api_version: Option<ApiVersion>,
     pub return_url: Url,
     pub client_code: String,
     pub key_kind: KeyKind,
@@ -42,6 +44,7 @@ impl AccountRow {
             "name": self.name.as_str(),
             "provider": self.provider.as_str(),
             "server": self.server.to_string(),
+            "api_version": self.api_version.as_ref().map(ApiVersion::as_str),
             "return_url": self.return_url.as_str(),
             "client_code": self.client_code,
             "key_kind": self.key_kind.as_str(),
@@ -132,9 +135,9 @@ impl AlgoChoice {
 /// read (a value outside today's rules) are left out and logged.
 pub async fn load_accounts(pool: &PgPool) -> Result<Vec<(AccountRow, Option<Timestamp>)>, sqlx::Error> {
     let rows = sqlx::query(
-        "SELECT a.account_id, a.name, a.provider::text AS provider, a.server_url, a.return_url, a.client_code, \
-                a.key_kind::text AS key_kind, a.algo_id, a.algo_category, a.algo_not_needed, a.unlinked_at, \
-                a.created_at, \
+        "SELECT a.account_id, a.name, a.provider::text AS provider, a.server_url, a.api_version, a.return_url, \
+                a.client_code, a.key_kind::text AS key_kind, a.algo_id, a.algo_category, a.algo_not_needed, \
+                a.unlinked_at, a.created_at, \
                 (SELECT max(e.at) FROM broker_session_event e \
                   WHERE e.account_id = a.account_id AND e.event = 'broker_login.finished') AS last_login_at \
            FROM client_account a ORDER BY a.created_at, a.name",
@@ -150,6 +153,10 @@ pub async fn load_accounts(pool: &PgPool) -> Result<Vec<(AccountRow, Option<Time
                 name: AccountName::parse(&row.try_get::<String, _>("name").ok()?).ok()?,
                 provider: Provider::parse(&row.try_get::<String, _>("provider").ok()?)?,
                 server: ServerAddress::parse(&row.try_get::<String, _>("server_url").ok()?).ok()?,
+                api_version: match row.try_get::<Option<String>, _>("api_version").ok()? {
+                    Some(text) => Some(ApiVersion::parse(&text).ok().flatten()?),
+                    None => None,
+                },
                 return_url: Url::parse(&row.try_get::<String, _>("return_url").ok()?).ok()?,
                 client_code: row.try_get("client_code").ok()?,
                 key_kind: KeyKind::parse(&row.try_get::<String, _>("key_kind").ok()?)?,
@@ -190,7 +197,8 @@ pub async fn insert_account(
     let mut tx = pool.begin().await?;
     sqlx::query(
         "INSERT INTO client_account (account_id, name, provider, server_url, return_url, client_code, key_kind, \
-         created_at, updated_at) VALUES ($1, $2, $3::broker_provider, $4, $5, $6, $7::broker_key_kind, $8, $8)",
+         created_at, updated_at, api_version) \
+         VALUES ($1, $2, $3::broker_provider, $4, $5, $6, $7::broker_key_kind, $8, $8, $9)",
     )
     .bind(account.account_id)
     .bind(account.name.as_str())
@@ -200,13 +208,15 @@ pub async fn insert_account(
     .bind(&account.client_code)
     .bind(account.key_kind.as_str())
     .bind(jiff_sqlx::Timestamp::from(change.at))
+    .bind(account.api_version.as_ref().map(ApiVersion::as_str))
     .execute(&mut *tx)
     .await?;
     audit::record_all(&mut tx, change, audits).await?;
     tx.commit().await
 }
 
-/// Saves an account's new state (name, return URL, server, client code, linked or not), with its audit entries.
+/// Saves an account's new state (name, return URL, server, API version, client code, linked or not), with its audit
+/// entries.
 pub async fn update_account(
     pool: &PgPool,
     account: &AccountRow,
@@ -217,7 +227,7 @@ pub async fn update_account(
     let updated = sqlx::query(
         "UPDATE client_account SET name = $2, server_url = $3, return_url = $4, client_code = $5, \
          key_kind = $6::broker_key_kind, unlinked_at = $7, updated_at = $8, algo_id = $9, algo_category = $10, \
-         algo_not_needed = $11 WHERE account_id = $1",
+         algo_not_needed = $11, api_version = $12 WHERE account_id = $1",
     )
     .bind(account.account_id)
     .bind(account.name.as_str())
@@ -230,6 +240,7 @@ pub async fn update_account(
     .bind(account.algo.columns().0)
     .bind(account.algo.columns().1)
     .bind(account.algo.columns().2)
+    .bind(account.api_version.as_ref().map(ApiVersion::as_str))
     .execute(&mut *tx)
     .await?;
     if updated.rows_affected() != 1 {

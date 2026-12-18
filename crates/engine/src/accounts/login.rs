@@ -23,7 +23,7 @@ use crate::brokers::xts::interactive::{
     ApiAddress, ApiSession, InteractiveClient, InteractiveLogin, KeyKind, NoToken, access_token,
 };
 use crate::brokers::xts::rest::XtsError;
-use crate::brokers::{Provider, ServerAddress};
+use crate::brokers::{ApiVersion, Provider, ServerAddress};
 use crate::platform::config::Secret;
 use crate::platform::keystore::StoredKeys;
 use crate::problem::Problem;
@@ -54,10 +54,11 @@ pub(super) struct Login {
     pub page_opened: bool,
 }
 
-/// What the Edit dialog saves straight away (rule A8; brief ALG-9 D1).
+/// What the Edit dialog saves straight away (rule A8; brief ALG-9 D1; brief ALG-12 V6).
 struct Details {
     name: AccountName,
     return_url: Url,
+    api_version: Option<ApiVersion>,
     algo: AlgoChoice,
 }
 
@@ -70,6 +71,8 @@ pub(super) struct Draft {
     pub name: AccountName,
     pub provider: Provider,
     pub server: ServerAddress,
+    /// What every host lookup of this login sends (brief ALG-12 V1).
+    pub api_version: Option<ApiVersion>,
     pub return_url: Url,
 }
 
@@ -81,6 +84,7 @@ impl Draft {
             name: row.name.clone(),
             provider: row.provider,
             server: row.server.clone(),
+            api_version: row.api_version.clone(),
             return_url: row.return_url.clone(),
         }
     }
@@ -153,8 +157,9 @@ struct Failure {
 
 /// Which broker call a failure came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Step {
-    HostLookup,
+enum Step<'a> {
+    /// The host lookup, with the API version it sent (brief ALG-12 V7).
+    HostLookup(Option<&'a ApiVersion>),
     Session,
 }
 
@@ -169,12 +174,13 @@ impl Service {
         let name = parse_name(&request.name, trace_id)?;
         self.name_free(&name, None, trace_id)?;
         let server = parse_server(&request.server, trace_id)?;
+        let api_version = parse_api_version(&request.api_version, trace_id)?;
         let keys = typed_keys(&request.key, &request.secret, trace_id)?;
         let return_url = parse_return_url(&request.return_url, trace_id)?;
         self.key_free(&keys.key, None, trace_id)?;
         let account_id = Uuid::new_v4();
         self.probe_key_store(account_id, trace_id).await?;
-        let draft = Draft { account_id, existing: false, name, provider, server, return_url };
+        let draft = Draft { account_id, existing: false, name, provider, server, api_version, return_url };
         self.begin(draft, keys, true, Purpose::Add, trace_id).await
     }
 
@@ -213,18 +219,21 @@ impl Service {
             return Err(Problem::new(409, "accounts.linked", format!("{name} is linked: use Log in."), trace_id));
         }
         let server = parse_server(&request.server, trace_id)?;
+        let api_version = parse_api_version(&request.api_version, trace_id)?;
         let keys = typed_keys(&request.key, &request.secret, trace_id)?;
         let return_url = parse_return_url(&request.return_url, trace_id)?;
         self.key_free(&keys.key, Some(request.account_id), trace_id)?;
         self.probe_key_store(request.account_id, trace_id).await?;
         let mut draft = Draft::of(&self.accounts[index].row);
         draft.server = server;
+        draft.api_version = api_version;
         draft.return_url = return_url;
         self.begin(draft, keys, true, Purpose::LinkAgain, trace_id).await
     }
 
-    /// "Save" in the Edit dialog (rule A8, PICK 3): a new name or return URL is saved straight away; a new server, key
-    /// or secret starts a login, and the account keeps its old keys and session until it works.
+    /// "Save" in the Edit dialog (rule A8, PICK 3): a new name, return URL or API version (brief ALG-12 V6) is saved
+    /// straight away; a new server, key or secret starts a login, and the account keeps its old keys and session until
+    /// it works.
     pub async fn edit(&mut self, request: EditAccount, trace_id: Uuid) -> Result<Option<LoginStart>, Problem> {
         let account_id = request.account_id;
         let index = self.index_of(account_id).ok_or_else(|| not_found(trace_id))?;
@@ -240,6 +249,10 @@ impl Service {
         let name = parse_name(&request.name, trace_id)?;
         self.name_free(&name, Some(account_id), trace_id)?;
         let server = parse_server(&request.server, trace_id)?;
+        let api_version = match &request.api_version {
+            Some(text) => parse_api_version(text, trace_id)?,
+            None => self.accounts[index].row.api_version.clone(),
+        };
         let return_url = parse_return_url(&request.return_url, trace_id)?;
         fn typed(text: &Option<Secret>) -> Option<&Secret> {
             text.as_ref().filter(|text| !text.expose().trim().is_empty())
@@ -291,14 +304,14 @@ impl Service {
                 .map_err(|words| bad(trace_id, "accounts.invalid_algo", words))?,
             None => self.accounts[index].row.algo.clone(),
         };
-        let renamed = self.save_details(index, Details { name, return_url, algo }, trace_id).await?;
+        let saved = self.save_details(index, Details { name, return_url, api_version, algo }, trace_id).await?;
         let Some(keys) = login_keys else { return Ok(None) };
         let mut draft = Draft::of(&self.accounts[index].row);
         draft.server = server;
         match self.begin(draft, keys, key_changed || secret_changed, Purpose::ChangeKeys, trace_id).await {
             Ok(start) => Ok(Some(start)),
             Err(mut problem) => {
-                if renamed {
+                if saved {
                     problem.detail.push_str(" The other changes were saved.");
                 }
                 Err(problem)
@@ -306,22 +319,24 @@ impl Service {
         }
     }
 
-    /// Rule A8: a new name or return URL is saved at once, with its audit entry; so is a new algo ID choice, with its
-    /// own (brief ALG-9 D1, H2). Whether anything changed.
+    /// Rule A8: a new name, return URL or API version (brief ALG-12 V6) is saved at once, with its audit entry; so is a
+    /// new algo ID choice, with its own (brief ALG-9 D1, H2). Whether anything changed.
     async fn save_details(&mut self, index: usize, details: Details, trace_id: Uuid) -> Result<bool, Problem> {
         let before = self.accounts[index].row.clone();
-        let Details { name, return_url, algo } = details;
+        let Details { name, return_url, api_version, algo } = details;
         let renamed = before.name != name || before.return_url != return_url;
+        let version_changed = before.api_version != api_version;
         let algo_changed = before.algo != algo;
-        if !renamed && !algo_changed {
+        if !renamed && !version_changed && !algo_changed {
             return Ok(false);
         }
         let mut after = before.clone();
         after.name = name;
         after.return_url = return_url;
+        after.api_version = api_version;
         after.algo = algo;
         let mut audits = Vec::new();
-        if renamed {
+        if renamed || version_changed {
             let details = json!({
                 "account_id": after.account_id,
                 "name": after.name.as_str(),
@@ -342,7 +357,7 @@ impl Service {
         let change = Change { at: self.now(), actor: Actor::Operator, mode: self.deps.mode, trace_id };
         records::update_account(&self.deps.pool, &after, change, &audits).await.map_err(
             |e| {
-                tracing::error!(event = "client_account.save_failed", trace_id = %trace_id.simple(), account_id = %after.account_id, error = %e, "Could not save the account's new name or return URL");
+                tracing::error!(event = "client_account.save_failed", trace_id = %trace_id.simple(), account_id = %after.account_id, error = %e, "Could not save the account's changed details");
                 Problem::new(
                     503,
                     "accounts.not_saved",
@@ -351,9 +366,9 @@ impl Service {
                 )
             },
         )?;
-        tracing::info!(event = "client_account.changed", trace_id = %trace_id.simple(), account_id = %after.account_id, renamed, algo_changed, "Client account changed");
+        tracing::info!(event = "client_account.changed", trace_id = %trace_id.simple(), account_id = %after.account_id, renamed, version_changed, algo_changed, "Client account changed");
         self.accounts[index].row = after;
-        Ok(renamed || algo_changed)
+        Ok(renamed || version_changed || algo_changed)
     }
 
     /// Asks the broker where its login page is (the host lookup) and starts the login.
@@ -371,16 +386,18 @@ impl Service {
             let words = crate::market_data::words::sentence(&crate::market_data::words::no_certificates(&e));
             Problem::new(503, "accounts.no_certificates", format!("{words}. Nothing was kept."), trace_id)
         })?;
+        let step = Step::HostLookup(draft.api_version.as_ref());
         let client = InteractiveClient::new(draft.server.clone(), &tls).map_err(|e| {
-            let failure = broker_failure(&e, Step::HostLookup);
+            let failure = broker_failure(&e, step);
             Problem::new(failure.status, failure.code, failure.detail, trace_id)
         })?;
-        let lookup = match client.host_lookup().await {
+        let lookup = match client.host_lookup(draft.api_version.as_ref()).await {
             Ok(lookup) => lookup,
             Err(error) => {
-                let failure = broker_failure(&error, Step::HostLookup);
+                let failure = broker_failure(&error, step);
                 self.log(account_id, &name, "broker_login.failed", &failure.log, trace_id).await;
-                tracing::warn!(event = "broker_login.failed", trace_id = %trace_id.simple(), account_id = %draft.account_id, purpose = purpose.as_str(), step = "host_lookup", reason = error.code(), error = %error, "The broker login could not start");
+                let sent = words::api_version_words(draft.api_version.as_ref());
+                tracing::warn!(event = "broker_login.failed", trace_id = %trace_id.simple(), account_id = %draft.account_id, purpose = purpose.as_str(), step = "host_lookup", api_version = %sent, reason = error.code(), error = %error, "The broker login could not start");
                 return Err(Problem::new(failure.status, failure.code, failure.detail, trace_id));
             }
         };
@@ -475,12 +492,12 @@ impl Service {
         // the address holds the token: it is not kept
         drop(returned);
         login.stage = Stage::Finishing;
-        let (client, keys) = (login.client.clone(), login.keys.clone());
+        let (client, keys, api_version) = (login.client.clone(), login.keys.clone(), login.draft.api_version.clone());
         self.publish();
-        let lookup = match client.host_lookup().await {
+        let lookup = match client.host_lookup(api_version.as_ref()).await {
             Ok(lookup) => lookup,
             Err(error) => {
-                self.fail(broker_failure(&error, Step::HostLookup)).await;
+                self.fail(broker_failure(&error, Step::HostLookup(api_version.as_ref()))).await;
                 return Ok(());
             }
         };
@@ -617,6 +634,7 @@ impl Service {
             name: draft.name.clone(),
             provider: draft.provider,
             server: draft.server.clone(),
+            api_version: draft.api_version.clone(),
             return_url: draft.return_url.clone(),
             client_code: client_code.clone(),
             key_kind: kind,
@@ -710,7 +728,8 @@ impl Service {
         let trace_id = login.trace_id;
         let name = login.draft.name.as_str().to_owned();
         self.log(login.saved_account_id(), &name, "broker_login.failed", &failure.log, trace_id).await;
-        tracing::warn!(event = "broker_login.failed", trace_id = %trace_id.simple(), login_id = %login.login_id, account_id = %login.draft.account_id, purpose = login.purpose.as_str(), code = failure.code, status = failure.status, "The broker login failed; nothing was kept");
+        let sent = words::api_version_words(login.draft.api_version.as_ref());
+        tracing::warn!(event = "broker_login.failed", trace_id = %trace_id.simple(), login_id = %login.login_id, account_id = %login.draft.account_id, purpose = login.purpose.as_str(), api_version = %sent, code = failure.code, status = failure.status, "The broker login failed; nothing was kept");
         self.last_login = Some(LoginOutcome {
             login_id: login.login_id,
             account_id: login.saved_account_id(),
@@ -894,6 +913,11 @@ fn parse_server(text: &str, trace_id: Uuid) -> Result<ServerAddress, Problem> {
         .map_err(|e| bad(trace_id, "accounts.invalid_server", format!("Server address: {e}.")))
 }
 
+/// Brief ALG-12 V4 and V5: the typed API version, `None` when the field is empty. The words show under the field.
+fn parse_api_version(text: &str, trace_id: Uuid) -> Result<Option<ApiVersion>, Problem> {
+    ApiVersion::parse(text).map_err(|e| bad(trace_id, "accounts.invalid_api_version", e.to_string()))
+}
+
 fn typed_keys(key: &Secret, secret: &Secret, trace_id: Uuid) -> Result<StoredKeys, Problem> {
     let key = checked(key).ok_or_else(|| bad(trace_id, "accounts.invalid_key", KEY_WORDS))?;
     let secret = checked(secret).ok_or_else(|| bad(trace_id, "accounts.invalid_secret", SECRET_WORDS))?;
@@ -982,15 +1006,16 @@ fn dealer_without(name: &str, saved: &str) -> Failure {
     }
 }
 
-/// A broker call that failed, in the dialog's and the session log's words (edge cases of the brief).
-fn broker_failure(error: &XtsError, step: Step) -> Failure {
+/// A broker call that failed, in the dialog's and the session log's words (edge cases of the brief). A host lookup's
+/// log words name the API version it sent (brief ALG-12 V7).
+fn broker_failure(error: &XtsError, step: Step<'_>) -> Failure {
     let what = match step {
-        Step::HostLookup => "host lookup",
-        Step::Session => "session login",
+        Step::HostLookup(version) => format!("host lookup with {}", words::api_version_words(version)),
+        Step::Session => "session login".to_owned(),
     };
     match error {
-        XtsError::Refused { status, code, description } if *status < 500 => refused(code, description, step, what),
-        XtsError::SessionEnded { code, description } => refused(code, description, step, what),
+        XtsError::Refused { status, code, description } if *status < 500 => refused(code, description, step, &what),
+        XtsError::SessionEnded { code, description } => refused(code, description, step, &what),
         XtsError::TooManyRequests => Failure {
             status: 503,
             code: "accounts.too_many_requests",
@@ -1015,17 +1040,21 @@ fn broker_failure(error: &XtsError, step: Step) -> Failure {
     }
 }
 
-fn refused(code: &str, description: &str, step: Step, what: &str) -> Failure {
-    let hint = match step {
-        Step::HostLookup => " Check the server address.",
+fn refused(code: &str, description: &str, step: Step<'_>, what: &str) -> Failure {
+    // brief ALG-12 V7: the host lookup sends the server's address and the API version, never the key or secret
+    let (problem_code, hint) = match step {
+        Step::HostLookup(_) => ("accounts.host_lookup_refused", " Check the server address and the API version."),
         Step::Session if mentions_ip(description) => {
-            " Check that this PC’s public IP is the static IP registered with the key."
+            ("accounts.login_refused", " Check that this PC’s public IP is the static IP registered with the key.")
         }
-        Step::Session => " Check that these are the Interactive API key and secret, not the Market Data ones.",
+        Step::Session => (
+            "accounts.login_refused",
+            " Check that these are the Interactive API key and secret, not the Market Data ones.",
+        ),
     };
     Failure {
         status: 401,
-        code: "accounts.login_refused",
+        code: problem_code,
         detail: format!("Login refused. The broker said: “{description}”. Nothing was kept.{hint}"),
         log: format!("the broker refused the {what}: “{description}” ({code})"),
     }
@@ -1092,5 +1121,45 @@ mod tests {
         );
         assert!(keys.detail.ends_with("not the Market Data ones."));
         assert!(!mentions_ip("Invalid description of the zip"));
+    }
+
+    #[test]
+    fn v7_a_refused_host_lookup_says_to_check_the_server_and_the_api_version() {
+        let version = ApiVersion::parse("interactive_1.0.2").unwrap();
+        let refusal = XtsError::Refused {
+            status: 400,
+            code: "e-hostlookup-0002".to_owned(),
+            description: "HostLookUp failed, Specified interactive_1.0.2 not found".to_owned(),
+        };
+        let failure = broker_failure(&refusal, Step::HostLookup(version.as_ref()));
+        assert_eq!(failure.code, "accounts.host_lookup_refused");
+        assert_eq!(failure.status, 401);
+        assert_eq!(
+            failure.detail,
+            "Login refused. The broker said: “HostLookUp failed, Specified interactive_1.0.2 not found”. Nothing was \
+             kept. Check the server address and the API version."
+        );
+        assert_eq!(
+            failure.log,
+            "the broker refused the host lookup with API version interactive_1.0.2: “HostLookUp failed, Specified \
+             interactive_1.0.2 not found” (e-hostlookup-0002)"
+        );
+        let unreachable = broker_failure(&XtsError::TooManyRequests, Step::HostLookup(None));
+        assert_eq!(unreachable.log, "host lookup with no API version: the broker answered “too many requests”");
+    }
+
+    #[test]
+    fn v5_an_api_version_with_other_characters_is_refused_under_its_field() {
+        assert_eq!(
+            parse_api_version(" interactive_1.0.1 ", Uuid::nil()).unwrap().unwrap().as_str(),
+            "interactive_1.0.1"
+        );
+        assert_eq!(parse_api_version("", Uuid::nil()).unwrap(), None);
+        let problem = parse_api_version("interactive 1.0.1", Uuid::nil()).unwrap_err();
+        assert_eq!(problem.code, "accounts.invalid_api_version");
+        assert_eq!(
+            problem.detail,
+            "Use only letters, digits, dots, underscores and hyphens, such as interactive_1.0.1."
+        );
     }
 }

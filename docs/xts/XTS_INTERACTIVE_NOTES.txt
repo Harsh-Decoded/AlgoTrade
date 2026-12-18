@@ -6,7 +6,9 @@ login window). Part 6b (2026-12-15) adds the order book and positions reads for 
 API screen: crates/engine/src/brokers/xts/book.rs, crates/engine/src/accounts/reads.rs. ALG-9 part 9a
 (2026-12-17, brief .agent/briefs/ALG-9_LIVE_TRADING.txt, decision 0037) adds the order calls of live
 runs: crates/engine/src/brokers/xts/orders.rs, crates/engine/src/runs/live.rs (the live order route)
-and crates/engine/src/runs/broker.rs (the match with the broker's positions).
+and crates/engine/src/runs/broker.rs (the match with the broker's positions). ALG-12 (2026-12-18, brief
+.agent/briefs/ALG-12_API_VERSION.txt, decision 0041) makes the host lookup's version a setting of each
+client account.
 
 SOURCES
 - The owner's copy of the XTS API documents (folder RISHI-STE/XTS-API-Docs on Smit's PC):
@@ -39,11 +41,21 @@ SERVER AND SECURITY
 
 THE LOGIN (rules B1, B2, B7, B8; the document's "OAuth Login Flow")
 1. "Log in" (or "Add account") makes a host lookup:
-     POST <server>/hostlookup {"accesspassword": "2021HostLookUpAccess", "version":
-     "interactive_1.0.2"} -> result.UniqueKey, result.connectionString (the API address), such as
+     POST <server>/hostlookup {"accesspassword": "2021HostLookUpAccess", "version": <the account's
+     API version>} -> result.UniqueKey, result.connectionString (the API address), such as
      https://developers.symphonyfintech.in/1interactive in the document.
-   UNVERIFIED: the version. The request example says interactive_1.0.1, the code examples
-   interactive_1.0.2; the app sends 1.0.2.
+   The version is typed on the account's form beside its server ("API version", brief ALG-12 rules
+   V1-V5, decision 0041): a new account's form starts with interactive_1.0.1, the document's
+   request example (its code examples say interactive_1.0.2); an empty field sends the host lookup
+   without a version; only letters, digits, dots, underscores and hyphens, at most 40. Until
+   release 0.3.0 the app sent interactive_1.0.2, fixed in the code: the owner's broker refused it
+   at his first real login, 2026-12-18 ("HostLookUp failed, Specified interactive_1.0.2 not
+   found"), and accounts saved before the change keep it (V8). A refused host lookup marks the
+   server and the API version on the form and says to check both (V7); the session log and the
+   app log name the version sent. A broker's upgrade that renames the version is a typed change
+   in Edit, with no new release.
+   UNVERIFIED: which name the owner's broker takes, and whether it takes a host lookup without a
+   version (open question Q-25: his curl test).
 2. The login window opens the broker's page:
      <connectionString>/thirdparty?appKey=<key>&returnURL=<the account's return URL>
    The document's own example is https://developers.symphonyfintech.in/1interactive/thirdparty?...,
@@ -198,6 +210,8 @@ THE PRETEND XTS (tests/fake-xts, "just fake-xts")
   (pretend-interactive-key, pretend-dealer-key), users PRETEND01 (investor) and PRETENDDLR
   (dealer: PRETEND01, PRETEND02) and password pretend-password with any 6-digit TOTP. Its page is
   plain, with no broker's name or look. It can send the token in each of the document's forms.
+- Its host lookup takes the version interactive_1.0.1 or none, and refuses any other name in the
+  owner's broker's words, "HostLookUp failed, Specified <name> not found" (ALG-12 rule V10).
 - --auto-login makes its page log in by itself as PRETEND01: the end-to-end test uses it, because
   WebDriver cannot reach the private login window on Linux (known issue K-22).
 - Its order book and positions are the preview's sample (two filled NIFTY legs, a cancelled limit

@@ -17,7 +17,7 @@ use engine::platform::config::Secret;
 use engine::runs::{RunCard, RunForm};
 use engine::signals::received::{ReceivedCounts, ReceivedQuery};
 use engine::strategies::StrategyForm;
-use fake_xts::{Dataset, FakeXts, INVESTOR, KEY, SECRET, premium_paise};
+use fake_xts::{API_VERSION, Dataset, FakeXts, INVESTOR, KEY, SECRET, premium_paise};
 use jiff::Timestamp;
 use jiff::civil::{Date, time};
 use rust_decimal::Decimal;
@@ -99,6 +99,7 @@ impl Paper {
             provider: "xts".to_owned(),
             name: "CLIENT-04".to_owned(),
             server: fake.server_address(),
+            api_version: API_VERSION.to_owned(),
             key: Secret::new(INVESTOR.key),
             secret: Secret::new(INVESTOR.secret),
             return_url: RETURN_URL.to_owned(),
@@ -378,6 +379,7 @@ impl Paper {
             account_id: self.account_id,
             name: "CLIENT-04".to_owned(),
             server: self.fake.server_address(),
+            api_version: None,
             key: Some(Secret::new(INVESTOR.key)),
             secret: Some(Secret::new(INVESTOR.secret)),
             return_url: RETURN_URL.to_owned(),

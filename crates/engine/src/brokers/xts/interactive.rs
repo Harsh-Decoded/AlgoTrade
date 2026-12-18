@@ -9,7 +9,8 @@
 //!    opens the API session: a token valid for at most 24 hours, the client codes and the exchange segments.
 //!
 //! The document's order puts the host lookup after the login page; the app also makes one before it, only to learn
-//! the page's address (the API's path differs between brokers, such as `/interactive` or `/1interactive`). With the
+//! the page's address (the API's path differs between brokers, such as `/interactive` or `/1interactive`). Each host
+//! lookup sends the account's API version, typed on its form (brief ALG-12 rule V1, decision 0041). With the
 //! session, the balance, the order book and the positions are read (the last two in `book`). What the document leaves
 //! unclear is marked UNVERIFIED and is checked at the owner's first login. The order calls of live runs are in
 //! `orders` (brief ALG-9); every read of an account, whoever asks for it, goes at most once a second per kind (C10).
@@ -28,13 +29,13 @@ use url::Url;
 use super::book::{BrokerOrder, BrokerPosition, NET_POSITIONS, read_order_book, read_positions};
 use super::margin::{MARGIN_TIMEOUT, MarginAnswer, MarginLine, margin_request, read_margin};
 use super::rest::{CALL_TIMEOUT, Call, XtsError, bad, http_client, send, session};
-use crate::brokers::ServerAddress;
+use crate::brokers::{ApiVersion, ServerAddress};
 use crate::platform::config::Secret;
 
-/// The host lookup's fixed password and version, as the document gives them. UNVERIFIED: the request example says
-/// version `interactive_1.0.1`, the code examples `interactive_1.0.2`.
+/// The host lookup's fixed password, as the document gives it. The version that goes with it is the account's (brief
+/// ALG-12): the document's request example says `interactive_1.0.1`, its code examples `interactive_1.0.2`, and the
+/// owner's broker refused `interactive_1.0.2` on 2026-12-18.
 const HOST_LOOKUP_PASSWORD: &str = "2021HostLookUpAccess";
-const HOST_LOOKUP_VERSION: &str = "interactive_1.0.2";
 /// Session checks (once a minute, rule B6) and the screen's reads (rules C2 and C3): one try each, the next check or
 /// read is the retry.
 pub const CHECK_TIMEOUT: Duration = Duration::from_secs(10);
@@ -224,9 +225,10 @@ impl InteractiveClient {
         &self.http
     }
 
-    /// The host lookup (rule B1): the API's address and a unique key for the session login.
-    pub async fn host_lookup(&self) -> Result<HostLookup, XtsError> {
-        let body = json!({ "accesspassword": HOST_LOOKUP_PASSWORD, "version": HOST_LOOKUP_VERSION });
+    /// The host lookup (rule B1): the API's address and a unique key for the session login, asked with the account's
+    /// API version (brief ALG-12 V1).
+    pub async fn host_lookup(&self, version: Option<&ApiVersion>) -> Result<HostLookup, XtsError> {
+        let body = host_lookup_request(version);
         let url = self.server.join("/hostlookup");
         let result =
             send(&self.http, Call { method: Method::POST, url, token: None, body: Some(body), timeout: CALL_TIMEOUT })
@@ -347,6 +349,16 @@ impl InteractiveClient {
 
 fn session_ended(error: XtsError) -> XtsError {
     session(error)
+}
+
+/// The host lookup's request: the fixed password, and the account's API version when it has one (brief ALG-12 V1 and
+/// V4: an empty field sends none).
+pub fn host_lookup_request(version: Option<&ApiVersion>) -> Value {
+    let mut body = json!({ "accesspassword": HOST_LOOKUP_PASSWORD });
+    if let Some(version) = version {
+        body["version"] = json!(version.as_str());
+    }
+    body
 }
 
 /// The host lookup's `result`: `{UniqueKey, connectionString, timeStamp, remarks}`.
@@ -531,6 +543,16 @@ mod tests {
             "https://developers.symphonyfintech.in/1interactive/user/session"
         );
         assert!(read_host_lookup(&json!({ "connectionString": "https://x.in/i" }), &server()).is_err());
+    }
+
+    #[test]
+    fn v1_v4_the_host_lookup_sends_the_accounts_version_or_none() {
+        let version = ApiVersion::parse("interactive_1.0.1").unwrap();
+        assert_eq!(
+            host_lookup_request(version.as_ref()),
+            json!({ "accesspassword": "2021HostLookUpAccess", "version": "interactive_1.0.1" })
+        );
+        assert_eq!(host_lookup_request(None), json!({ "accesspassword": "2021HostLookUpAccess" }));
     }
 
     #[test]

@@ -939,3 +939,49 @@ BLOCKERS / WAITING ON: the owner's tag.
 DECISIONS MADE: none.
 NOTES: On the owner's PC with 0.3.0: the records with live rows (part 9b) and, if his broker gives
   them, plain http:// server addresses (ALG-11); his first live day with 1 lot still settles K-52.
+
+DATE: 2026-12-18   AGENT/PERSON: Claude   TASKS: release 0.3.0 (the run), ALG-12 (API version per client account)
+DONE: The owner made the tag v0.3.0 on GitHub on the release commit (02:14 UTC; a first v0.3.0
+  tag of his at 01:42 UTC on the part 9b commit stopped at the version check, nothing built);
+  Installers run 50207783548 passed every job at the first try (checks on both systems, both
+  installers, both smoke tests) and made the draft release v0.3.0 (Windows setup, Ubuntu .deb,
+  SHA256SUMS.txt); the owner publishes it or not.
+  The owner's first real Interactive login with 0.3.0 was refused at the host lookup: "HostLookUp
+  failed, Specified interactive_1.0.2 not found" (trace id 921170e2fae44954ab67f9c3a93ed421; the
+  version was fixed in the code, rule B1, K-24). On his word (05:22 UTC: "So we should make it
+  dynamic so wheever upgrade comes we can quickly change from ui") ALG-12 started in its own
+  thread: brief .agent/briefs/ALG-12_API_VERSION.txt (rules V1-V10, PICK 138-146) with a
+  five-view preview (docs/design/screens/client-accounts, version 2) APPROVED 05:41 UTC
+  ("Approve all (ALG-12)"), decision 0041. Built: migration 0011 (client_account.api_version with
+  its check; accounts saved before keep interactive_1.0.2); ApiVersion (crates/engine/src/brokers/
+  mod.rs); every host lookup sends the account's version or none (brokers/xts/interactive.rs,
+  accounts/login.rs); Add, Edit and Link again carry it (accounts/, src-tauri/src/commands.rs), Edit
+  saves it straight away with an audit entry; a refused host lookup: code
+  accounts.host_lookup_refused, "... Check the server address and the API version.", the server
+  and API version fields marked; the account history names the version (accounts/words.rs); the
+  form's server row (ui/src/pages/accounts/AccountFormDialog.tsx); the pretend XTS takes
+  interactive_1.0.1 or none and refuses other names in the broker's words; rules list section V;
+  XTS notes; CHANGELOG Unreleased; the preview's AS BUILT; K-24 narrowed; Q-25 recorded; glossary.
+  Tests: engine unit tests (brokers, interactive, login, words), six service tests (module
+  api_version in crates/engine/tests/accounts_service.rs, one runs migration 0011 over an older
+  account), five UI tests, the end-to-end test's account steps.
+  Checks: just check passes (cargo fmt, clippy -D warnings, oxlint, tsc, 792 Rust tests with
+  own_database run as a user other than root, 582 UI tests, UI build, cargo deny, licences,
+  gitleaks git and dir). just e2e (2026-12-18 ~11:37 IST, market hours): 6 of 10 pass, among them
+  Client accounts (the API version starts as interactive_1.0.1, the history names it); the 4
+  others look for screen words that live trading changed (9a, 9b) and fail on main too (K-56).
+  Committed and pushed to main on the owner's word (2026-12-18 06:40 UTC, card "Commit, push and
+  make 0.3.1"): "docs: record decision 0041 and the approved ALG-12 brief and preview" and
+  "feat(accounts): type the XTS API version on each client account (ALG-12)".
+IN PROGRESS: nothing.
+NEXT STEP: version 0.3.1 on the same word (runbook INSTALL_AND_RELEASE section 4): the release
+  commit, then the owner makes the tag v0.3.1 on GitHub and the Installers run makes the draft
+  release.
+BLOCKERS / WAITING ON: Q-25 (his curl test; does not block).
+DECISIONS MADE: 0041.
+NOTES: On the owner's PC after the release: Client accounts > Add again (his refused Add kept
+  nothing), with the version his broker takes in API version (interactive_1.0.1 to start, the
+  document's request example; empty for none; or the name the broker gives); a later broker
+  upgrade is a change in Edit. The other K-24 items (the login page under the connectionString,
+  the token's form, the session answer) are settled by the first login that gets past the host
+  lookup.

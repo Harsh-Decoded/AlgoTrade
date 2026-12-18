@@ -24,7 +24,9 @@ the Interactive API, rules H1-H6). Brief: .agent/briefs/ALG-9b_ALG-11_LIVE_RECOR
 Decision 0040.
 Section U: feature ALG-9 part 9b (live rows in the records screens: Positions, Orders, Trades and
 Trade history show the live runs beside the paper runs). Same brief. Decision 0039.
-Updated: 2026-12-17
+Section V: feature ALG-12 (the API version of a client account, sent by its host lookups). Brief:
+.agent/briefs/ALG-12_API_VERSION.txt. Decision 0041.
+Updated: 2026-12-18
 
 How to read this file
   Each rule has its brief id, its source and where it is proven. Tests are named after the rule:
@@ -519,7 +521,8 @@ M. CLIENT ACCOUNTS AND THE DAILY BROKER LOGIN (ALG-6 part 6a; addendum B.1: cred
       service: b4_a9_log_out_and_unlink_remove_what_the_key_store_holds_and_keep_the_records
       UI: a9 keeps an unlinked account listed with "Link again"
   B1  Host lookup, the broker's page, a fresh host lookup, then the session login with key,
-      secret, unique key and access token [XTS] (docs/xts/XTS_INTERACTIVE_NOTES.txt).
+      secret, unique key and access token [XTS] (docs/xts/XTS_INTERACTIVE_NOTES.txt). Each host
+      lookup sends the account's API version (section V).
       engine brokers::xts::interactive::tests::b1_reads_the_documents_host_lookup_answer
   B2  The broker's page opens in the login window; the app takes the token from the return
       address before it loads [Q-2].
@@ -585,8 +588,8 @@ M. CLIENT ACCOUNTS AND THE DAILY BROKER LOGIN (ALG-6 part 6a; addendum B.1: cred
       engine brokers::xts::interactive::tests::h2_an_https_server_is_never_moved_to_plain_http
       engine brokers::xts::interactive::tests::h2_a_plain_http_server_may_give_an_http_or_https_...
       engine brokers::xts::interactive::tests::c12_only_the_pretend_xts_on_this_computer_takes_...
-      UI: AccountsView.test.tsx, the account form's server field (brief ALG-11 H4) and h4 an
-      http:// server: the Not encrypted tag; InteractiveView.test.tsx, h4 an http:// server
+      UI: AccountsView.test.tsx, the account form's server row (brief ALG-11 H4, ALG-12) and h4
+      an http:// server: the Not encrypted tag; InteractiveView.test.tsx, h4 an http:// server
   E3  Key, secret, access and session tokens and the return address never logged or shown.
       engine platform::redact::tests::marks_secrets_tokens_passwords_and_account_numbers
       engine brokers::xts::interactive::tests::e3_the_api_address_shown_never_holds_the_key
@@ -1793,6 +1796,58 @@ U. LIVE ROWS IN THE RECORDS: POSITIONS, ORDERS, TRADES AND TRADE HISTORY (ALG-9 
       engine live_records: u_e5_a_live_roll_the_broker_stopped_is_not_completed_and_names_...;
       live_runs: plan_p18_live_... (a rolled live roll; the Mode filter); UI: TradeHistoryView
       ("a live roll an order stopped ..."), historyWords ("a live roll an order stopped")
+
+V. THE API VERSION OF A CLIENT ACCOUNT (ALG-12; addendum B.1: client account linking and XTS
+   sessions; rules V1-V10 of the brief .agent/briefs/ALG-12_API_VERSION.txt; decision 0041)
+  Where the tests are: engine brokers::tests (the field's check), brokers::xts::interactive::tests
+  (the request), accounts::login::tests and accounts::words::tests (the words), and
+  crates/engine/tests/accounts_service.rs, module api_version (logins against the pretend XTS and
+  migration 0011); UI: AccountsView.test.tsx, the account form's server row (brief ALG-11 H4,
+  ALG-12); end-to-end: Client accounts: CLIENT-04 added against the pretend XTS.
+  Not provable here: which name the owner's broker takes, and whether it takes none (Q-25).
+  V1  Every host lookup of an account, before the broker's page and again after it, sends the
+      account's API version; no version is written in the code [XTS; owner's login 2026-12-18].
+      engine brokers::xts::interactive::tests::v1_v4_the_host_lookup_sends_the_accounts_version_...
+      service: v1_v3_both_host_lookups_send_the_typed_version_and_the_account_keeps_it
+  V2  The version belongs to the account, beside its server [PICK 138].
+      By construction: client_account.api_version (migration 0011); the form's server row.
+  V3  A new account's form starts with interactive_1.0.1, the document's request example
+      [PICK 139; Q-25 may change it].
+      UI: v3 v6 a new form starts with interactive_1.0.1; Edit and Link again show the account's
+      own version; end-to-end: the API version starts as the XTS document's request example
+  V4  An empty field sends the host lookup without a version [PICK 140].
+      engine brokers::tests::v4_v5_an_api_version_is_kept_as_typed_and_an_empty_field_sends_none
+      service: v4_an_empty_version_sends_the_host_lookup_without_one
+  V5  Letters, digits, dots, underscores and hyphens, at most 40; spaces at either end dropped;
+      anything else refused under the field before any call [PICK 141]. The database checks it
+      too.
+      engine brokers::tests::v5_anything_but_letters_digits_dots_underscores_and_hyphens_is_...
+      engine accounts::login::tests::v5_an_api_version_with_other_characters_is_refused_under_...
+      service: v5_a_version_with_a_space_is_refused_under_its_field_before_any_call
+      UI: v3 v5 the API version sits beside the server, with its help while adding and a
+      refusal under it
+  V6  Edit saves a new version straight away with an audit entry (client_account.changed); the
+      session stays and the next login sends it. Add and Link again send the typed version and
+      keep it once the login works [rule A8; PICK 142].
+      service: v6_edit_saves_a_new_version_at_once_the_session_stays_and_the_next_login_sends_it
+      service: b4_a9_log_out_and_unlink_... (Link again sends none when the field is empty)
+  V7  A refused host lookup: "Login refused. The broker said: “...”. Nothing was kept. Check the
+      server address and the API version.", code accounts.host_lookup_refused; the server and
+      API version fields are marked, not the key and secret; the session log and the app log name
+      the version sent [PICK 143].
+      engine accounts::login::tests::v7_a_refused_host_lookup_says_to_check_the_server_and_the_...
+      service: v7_a_version_the_broker_refuses_keeps_nothing_and_says_to_check_the_server_and_...
+      UI: v7 a refused host lookup marks the server and the API version, not the key and secret
+  V8  An account saved before this change keeps interactive_1.0.2, the version it logged in with
+      [PICK 144].
+      service: v8_an_account_saved_before_the_api_version_keeps_interactive_1_0_2
+  V9  The account history names the version: "Account added" ends ", API version <name>";
+      "Account changed" shows "API version <old> → <new>", "none" for an empty one [PICK 145].
+      engine accounts::words::tests::v9_the_history_names_the_api_version_and_its_changes
+      service: v1_v3_... and v6_... (the history read back); end-to-end: the account history
+  V10 The pretend XTS takes interactive_1.0.1 or no version and answers any other name with
+      "HostLookUp failed, Specified <name> not found" [PICK 146].
+      service: v7_... and v6_... (refused names), v4_... (no version)
 
 FAILURE HANDLING ACROSS RULES (safety rules 1, 3-5; addendum C.9, C.13)
   Safety rule 1, margin short before an entry, a reverse, a roll or a hedge: nothing is sent,

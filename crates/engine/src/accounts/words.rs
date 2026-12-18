@@ -312,7 +312,11 @@ pub fn history_detail(event: &str, details: &Value) -> String {
         "client_account.added" => {
             let provider = crate::brokers::Provider::parse(&text("provider"))
                 .map_or_else(|| text("provider"), |p| p.label().to_owned());
-            format!("{provider}, {}", text("server"))
+            match details.get("api_version") {
+                // an entry written before brief ALG-12 holds no version
+                None => format!("{provider}, {}", text("server")),
+                Some(version) => format!("{provider}, {}, API version {}", text("server"), version_name(version)),
+            }
         }
         "client_account.keys_saved" => "in this computer’s key store".to_owned(),
         "client_account.keys_removed" => "from this computer’s key store".to_owned(),
@@ -349,7 +353,18 @@ fn algo_words(value: Option<&Value>) -> String {
     }
 }
 
-/// "name CLIENT-04 → CLIENT-05; return URL changed".
+/// An API version as the history shows it (brief ALG-12 V9): the name, or "none" when none is sent.
+fn version_name(value: &Value) -> String {
+    value.as_str().map_or_else(|| "none".to_owned(), str::to_owned)
+}
+
+/// The API version a login's host lookup sent, for the session log and the app log (brief ALG-12 V7): "API version
+/// interactive_1.0.1", or "no API version".
+pub fn api_version_words(version: Option<&crate::brokers::ApiVersion>) -> String {
+    version.map_or_else(|| "no API version".to_owned(), |version| format!("API version {version}"))
+}
+
+/// "name CLIENT-04 → CLIENT-05; API version interactive_1.0.1 → interactive_1.0.3; return URL changed".
 fn changes(details: &Value) -> String {
     let (Some(before), Some(after)) = (details.get("before"), details.get("after")) else {
         return String::new();
@@ -365,6 +380,10 @@ fn changes(details: &Value) -> String {
         if old != new {
             parts.push(format!("{label} {} → {}", shown(old), shown(new)));
         }
+    }
+    let (old, new) = (field(before, "api_version"), field(after, "api_version"));
+    if old != new {
+        parts.push(format!("API version {} → {}", version_name(&old), version_name(&new)));
     }
     if field(before, "return_url") != field(after, "return_url") {
         parts.push("return URL changed".to_owned());
@@ -397,6 +416,7 @@ mod tests {
             name: name.to_owned(),
             provider: Provider::Xts,
             server: "https://xts.example.com".to_owned(),
+            api_version: Some("interactive_1.0.1".to_owned()),
             return_url: "https://broker-login.invalid/return".to_owned(),
             client_code: "DEMO412".to_owned(),
             key_kind: KeyKind::Investor,
@@ -577,6 +597,42 @@ mod tests {
         let none =
             json!({"before": {"choice": "set", "id": "21001", "category": null}, "after": {"choice": "not_needed"}});
         assert_eq!(history_detail("client_account.algo_changed", &none), "no algo ID needed (before: algo ID 21001)");
+    }
+
+    #[test]
+    fn v9_the_history_names_the_api_version_and_its_changes() {
+        let added = json!({
+            "name": "CLIENT-01",
+            "provider": "xts",
+            "server": "https://xts.examplebroker.in",
+            "api_version": "interactive_1.0.1",
+        });
+        assert_eq!(
+            history_detail("client_account.added", &added),
+            "XTS, https://xts.examplebroker.in, API version interactive_1.0.1"
+        );
+        let none = json!({"provider": "xts", "server": "https://xts.examplebroker.in", "api_version": null});
+        assert_eq!(
+            history_detail("client_account.added", &none),
+            "XTS, https://xts.examplebroker.in, API version none"
+        );
+        let upgrade = json!({
+            "name": "CLIENT-01",
+            "before": {"name": "CLIENT-01", "api_version": "interactive_1.0.1", "linked": true},
+            "after": {"name": "CLIENT-01", "api_version": "interactive_1.0.3", "linked": true},
+        });
+        assert_eq!(
+            history_detail("client_account.changed", &upgrade),
+            "API version interactive_1.0.1 → interactive_1.0.3"
+        );
+        let emptied = json!({
+            "before": {"api_version": "interactive_1.0.3"},
+            "after": {"api_version": null},
+        });
+        assert_eq!(history_detail("client_account.changed", &emptied), "API version interactive_1.0.3 → none");
+        assert_eq!(api_version_words(None), "no API version");
+        let version = crate::brokers::ApiVersion::parse("interactive_1.0.2").unwrap();
+        assert_eq!(api_version_words(version.as_ref()), "API version interactive_1.0.2");
     }
     #[test]
     fn f5_amounts_show_in_rupees_with_indian_grouping_cut_to_two_decimals() {

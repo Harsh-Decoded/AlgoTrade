@@ -511,6 +511,7 @@ impl Service {
             name: row.name.as_str().to_owned(),
             provider: row.provider,
             server: row.server.to_string(),
+            api_version: row.api_version.as_ref().map(ToString::to_string),
             return_url: row.return_url.to_string(),
             client_code: row.client_code.clone(),
             key_kind: row.key_kind,

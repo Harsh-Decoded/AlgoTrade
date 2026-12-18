@@ -435,6 +435,8 @@ export type AccountView = {
   name: string
   provider: Provider
   server: string
+  /** what its login sends as the API version; null sends none (brief ALG-12 V1-V4) */
+  api_version: string | null
   return_url: string
   client_code: string
   key_kind: KeyKind

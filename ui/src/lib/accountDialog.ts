@@ -15,7 +15,7 @@ export type FormMode = 'add' | 'edit' | 'link_again'
 
 /** A refusal of the form's details before any login started: under its field, or under the form. */
 export type FormError = { field: FormField | null; detail: string; code: string; traceId: string | null }
-export type FormField = 'name' | 'server' | 'key' | 'secret' | 'returnUrl' | 'algo'
+export type FormField = 'name' | 'server' | 'apiVersion' | 'key' | 'secret' | 'returnUrl' | 'algo'
 
 export type DialogState =
   | { kind: 'closed' }
@@ -40,9 +40,15 @@ export type DialogState =
 /** The return URL the form suggests for a key with none registered (rule B7): a name that can never exist. */
 export const SUGGESTED_RETURN_URL = 'https://broker-login.invalid/return'
 
+/** The API version a new account's form starts with (brief ALG-12 V3): the XTS document's request example. */
+export const SUGGESTED_API_VERSION = 'interactive_1.0.1'
+
 const store = createStore<DialogState>({ kind: 'closed' })
 
-const blank = (): AccountForm => ({ provider: 'xts', name: '', server: '', key: '', secret: '', returnUrl: SUGGESTED_RETURN_URL })
+const blank = (): AccountForm => ({ provider: 'xts', name: '', server: '', apiVersion: SUGGESTED_API_VERSION, key: '', secret: '', returnUrl: SUGGESTED_RETURN_URL })
+
+/** A saved account's details as the form's fields; the key and secret are never shown. */
+const valuesOf = (a: AccountView): AccountForm => ({ provider: a.provider, name: a.name, server: a.server, apiVersion: a.api_version ?? '', key: '', secret: '', returnUrl: a.return_url })
 
 /** An account's algo ID choice as Edit's fields (brief ALG-9 D1). */
 export function algoFormOf(a: AccountView): AlgoForm {
@@ -61,7 +67,7 @@ export const accountDialog = {
       accountId: a.account_id,
       accountName: a.name,
       clientCode: a.client_code,
-      values: { provider: a.provider, name: a.name, server: a.server, key: '', secret: '', returnUrl: a.return_url },
+      values: valuesOf(a),
       algo: algoFormOf(a),
       loginId: null,
       error: null,
@@ -73,7 +79,7 @@ export const accountDialog = {
       accountId: a.account_id,
       accountName: a.name,
       clientCode: a.client_code,
-      values: { provider: a.provider, name: a.name, server: a.server, key: '', secret: '', returnUrl: a.return_url },
+      values: valuesOf(a),
       algo: null,
       loginId: null,
       error: null,

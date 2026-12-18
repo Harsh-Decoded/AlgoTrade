@@ -20,6 +20,7 @@ const FIELD_OF: Record<string, FormField> = {
   'accounts.invalid_name': 'name',
   'accounts.name_taken': 'name',
   'accounts.invalid_server': 'server',
+  'accounts.invalid_api_version': 'apiVersion',
   'accounts.invalid_key': 'key',
   'accounts.key_in_use': 'key',
   'accounts.invalid_secret': 'secret',
@@ -148,7 +149,7 @@ export function AccountDialogs() {
       if (loginId) accountDialog.update({ loginId, error: null })
       else {
         accountDialog.close()
-        toast.push({ tone: 'info', title: `${values.name} saved`, body: 'The new name and return URL are in use.' })
+        toast.push({ tone: 'info', title: `${values.name} saved`, body: 'The changes are in use.' })
       }
     } catch (error) {
       accountDialog.update({ loginId: null, error: formError(error) })

@@ -95,6 +95,46 @@ impl fmt::Display for ServerAddress {
     }
 }
 
+/// The API version a client account's login sends, as the broker names it, such as `interactive_1.0.1` for XTS's host
+/// lookup (brief ALG-12 rules V1 and V5; decision 0041). Typed on the account's form beside its server, so a broker's
+/// upgrade needs no new release; an empty field means none is sent (V4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApiVersion(String);
+
+/// Rule V5's words, shown under the field.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("Use only letters, digits, dots, underscores and hyphens, such as interactive_1.0.1.")]
+pub struct ApiVersionError;
+
+impl ApiVersion {
+    /// The most characters a version name may have (V5; the database checks it too).
+    pub const MAX_CHARS: usize = 40;
+
+    /// The typed field without the spaces at either end: `None` when it is empty (V4); refused when it has anything
+    /// but letters, digits, dots, underscores and hyphens, or more than 40 of them (V5).
+    pub fn parse(text: &str) -> Result<Option<Self>, ApiVersionError> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Ok(None);
+        }
+        let allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-');
+        if text.chars().count() > Self::MAX_CHARS || !text.chars().all(allowed) {
+            return Err(ApiVersionError);
+        }
+        Ok(Some(Self(text.to_owned())))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for ApiVersion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -148,5 +188,32 @@ mod tests {
         assert_eq!(ServerAddress::parse("http://203.0.113.25:3000/interactive"), Err(ServerAddressError::HasMore));
         assert_eq!(ServerAddress::parse("http://user@203.0.113.25:3000"), Err(ServerAddressError::HasMore));
         assert_eq!(ServerAddress::parse("http://203.0.113.25:3000/#x"), Err(ServerAddressError::HasMore));
+    }
+
+    #[test]
+    fn v4_v5_an_api_version_is_kept_as_typed_and_an_empty_field_sends_none() {
+        for (typed, kept) in [
+            ("interactive_1.0.1", "interactive_1.0.1"),
+            ("  interactive_1.0.3 ", "interactive_1.0.3"),
+            ("XTS-2.0", "XTS-2.0"),
+            ("v2", "v2"),
+        ] {
+            assert_eq!(ApiVersion::parse(typed).unwrap().unwrap().as_str(), kept, "{typed:?}");
+        }
+        assert_eq!(ApiVersion::parse(&"v".repeat(40)).unwrap().unwrap().to_string().len(), 40);
+        assert_eq!(ApiVersion::parse(""), Ok(None));
+        assert_eq!(ApiVersion::parse("   "), Ok(None));
+    }
+
+    #[test]
+    fn v5_anything_but_letters_digits_dots_underscores_and_hyphens_is_refused() {
+        for typed in ["interactive 1.0.1", "interactive/1.0.1", "1.0.1;", "versión_1", "a\tb", "\"x\""] {
+            assert_eq!(ApiVersion::parse(typed), Err(ApiVersionError), "{typed:?}");
+        }
+        assert_eq!(ApiVersion::parse(&"v".repeat(41)), Err(ApiVersionError));
+        assert_eq!(
+            ApiVersionError.to_string(),
+            "Use only letters, digits, dots, underscores and hyphens, such as interactive_1.0.1."
+        );
     }
 }

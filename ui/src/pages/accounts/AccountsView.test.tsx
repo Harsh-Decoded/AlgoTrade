@@ -4,9 +4,10 @@
 // dialog's frame is drawn only in the real app, so its body is drawn here on its own).
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
+import { SUGGESTED_API_VERSION, accountDialog, type FormError } from '@/lib/accountDialog'
 import type { HistoryRow, LoginOutcome, LoginView } from '@/lib/engine/types'
 import { accountView, accountsStatus } from '@/test/rows'
-import { OutcomeMessage, ServerField } from './AccountFormDialog'
+import { OutcomeMessage, ServerRow, refusalMarks } from './AccountFormDialog'
 import { AccountsView, type AccountsViewProps } from './AccountsPage'
 import { DoneBody, WaitBody } from './LoginDialogs'
 
@@ -152,26 +153,80 @@ describe('Client accounts page', () => {
   })
 })
 
-describe('the account form’s server field (brief ALG-11 H4)', () => {
-  const field = (mode: 'add' | 'edit' | 'link_again', value: string, error?: string) =>
-    textOf(renderToStaticMarkup(<ServerField mode={mode} value={value} onChange={nothing} disabled={false} error={error} />))
+describe('the account form’s server row (brief ALG-11 H4, ALG-12)', () => {
+  type Row = { server?: string; apiVersion?: string; serverError?: string; apiVersionError?: string; refused?: boolean }
+  const row = (mode: 'add' | 'edit' | 'link_again', { server = 'https://xts.examplebroker.in', apiVersion = 'interactive_1.0.1', ...rest }: Row = {}) =>
+    renderToStaticMarkup(
+      <ServerRow mode={mode} server={server} apiVersion={apiVersion} onServerChange={nothing} onApiVersionChange={nothing} disabled={false} {...rest} />,
+    )
   const NOT_ENCRYPTED =
     'Not encrypted: the key, the secret, the session, the broker’s login page (your user ID, password and TOTP) and every order go over the network as plain text, where anyone on the way can read or change them. Use https:// if your broker offers it.'
+  const marked = (html: string) => [...html.matchAll(/<input[^>]*>/g)].filter((m) => m[0].includes('aria-invalid="true"')).map((m) => /id="([^"]+)"/.exec(m[0])?.[1])
 
-  it('with http:// typed, the amber line takes the place of the help text in Add, Edit and Link again', () => {
+  it('with http:// typed, the amber line runs under the row in place of the server’s help text, in Add, Edit and Link again', () => {
     for (const mode of ['add', 'edit', 'link_again'] as const) {
-      const text = field(mode, ' HTTP://203.0.113.25:3000')
+      const text = textOf(row(mode, { server: ' HTTP://203.0.113.25:3000' }))
       expect(text).toContain(NOT_ENCRYPTED)
       expect(text).not.toContain('From your broker, with the Interactive API key.')
     }
+    expect(textOf(row('add', { server: 'http://203.0.113.25:3000' }))).toContain('From your broker. Leave it empty to send none.')
   })
 
-  it('with https:// typed, the help text while adding and no amber line; a refusal of the field shows instead', () => {
-    expect(field('add', 'https://xts.examplebroker.in')).toContain('From your broker, with the Interactive API key.')
-    expect(field('edit', 'https://xts.examplebroker.in')).not.toContain('Not encrypted')
-    const refused = field('add', 'http://203.0.113.25:3000/interactive', 'Type only the server address, such as https://xts.example.com: the app adds the rest.')
+  it('with https:// typed, the help texts while adding and no amber line; a refusal of the server shows instead', () => {
+    expect(textOf(row('add'))).toContain('From your broker, with the Interactive API key.')
+    expect(textOf(row('edit'))).not.toContain('Not encrypted')
+    const refused = textOf(
+      row('add', { server: 'http://203.0.113.25:3000/interactive', serverError: 'Type only the server address, such as https://xts.example.com: the app adds the rest.' }),
+    )
     expect(refused).toContain('Type only the server address')
     expect(refused).not.toContain('Not encrypted')
+  })
+
+  it('v3 v5 the API version sits beside the server, with its help while adding and a refusal under it', () => {
+    const add = row('add')
+    expect(textOf(add)).toContain('Interactive API server From your broker, with the Interactive API key. API version From your broker. Leave it empty to send none.')
+    expect(add).toMatch(/<input[^>]*id="account-api-version"[^>]*placeholder="None: sent without one"[^>]*value="interactive_1.0.1"/)
+    for (const mode of ['edit', 'link_again'] as const) expect(textOf(row(mode, { apiVersion: '' }))).not.toContain('Leave it empty')
+    const words = 'Use only letters, digits, dots, underscores and hyphens, such as interactive_1.0.1.'
+    const refused = row('add', { apiVersion: 'interactive 1.0.1', apiVersionError: words })
+    expect(textOf(refused)).toContain(words)
+    expect(marked(refused)).toEqual(['account-api-version'])
+  })
+
+  it('v7 a refused host lookup marks the server and the API version, not the key and secret', () => {
+    expect(marked(row('add', { refused: true }))).toEqual(['account-server', 'account-api-version'])
+    const detail =
+      'Login refused. The broker said: “HostLookUp failed, Specified interactive_1.0.2 not found”. Nothing was kept. Check the server address and the API version.'
+    const error: FormError = { field: null, detail, code: 'accounts.host_lookup_refused', traceId: '5e0b7c41a9d24f3e8c16b2a07d9f4e21' }
+    expect(refusalMarks(error, null)).toEqual({ keys: false, serverRow: true })
+    const outcome: LoginOutcome = {
+      login_id: 'l1',
+      account_id: null,
+      account_name: 'CLIENT-01',
+      purpose: 'add',
+      at: '2026-12-18T03:41:02Z',
+      result: { result: 'failed', code: 'accounts.host_lookup_refused', detail, trace_id: '5e0b7c41a9d24f3e8c16b2a07d9f4e21' },
+    }
+    expect(refusalMarks(null, outcome)).toEqual({ keys: false, serverRow: true })
+    expect(textOf(renderToStaticMarkup(<OutcomeMessage outcome={outcome} />))).toContain(`${detail} Trace id 5e0b7c41a9d24f3e8c16b2a07d9f4e21`)
+    const keys = { ...outcome, result: { ...outcome.result, code: 'accounts.login_refused' } } as LoginOutcome
+    expect(refusalMarks(null, keys)).toEqual({ keys: true, serverRow: false })
+    expect(refusalMarks({ ...error, code: 'accounts.invalid_api_version', field: 'apiVersion' }, null)).toEqual({ keys: false, serverRow: false })
+  })
+
+  it('v3 v6 a new form starts with interactive_1.0.1; Edit and Link again show the account’s own version', () => {
+    const values = () => {
+      const state = accountDialog.get()
+      return state.kind === 'form' ? state.values.apiVersion : null
+    }
+    accountDialog.add()
+    expect(values()).toBe(SUGGESTED_API_VERSION)
+    expect(SUGGESTED_API_VERSION).toBe('interactive_1.0.1')
+    accountDialog.edit(accountView({ api_version: 'interactive_1.0.3' }))
+    expect(values()).toBe('interactive_1.0.3')
+    accountDialog.linkAgain(accountView({ api_version: null, state: { state: 'unlinked' } }))
+    expect(values()).toBe('')
+    accountDialog.close()
   })
 })
 

@@ -33,6 +33,8 @@ pub struct AccountView {
     pub name: String,
     pub provider: Provider,
     pub server: String,
+    /// What its login sends as the API version; `None` sends none (brief ALG-12 V1-V4).
+    pub api_version: Option<String>,
     pub return_url: String,
     pub client_code: String,
     pub key_kind: KeyKind,

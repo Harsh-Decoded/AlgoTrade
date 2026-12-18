@@ -74,19 +74,23 @@ pub struct AddAccount {
     pub provider: String,
     pub name: String,
     pub server: String,
+    /// The API version the login sends, as typed; empty sends none (brief ALG-12 V1-V5).
+    pub api_version: String,
     pub key: Secret,
     pub secret: Secret,
     pub return_url: String,
 }
 
-/// "Save" in the Edit dialog (rule A8). A new name, return URL or algo ID (brief ALG-9 D1) is saved straight away; a
-/// new server, key or secret starts a login, and the account keeps its old keys and session until that login works. An
-/// empty key or secret keeps the saved one.
+/// "Save" in the Edit dialog (rule A8). A new name, return URL, API version (brief ALG-12 V6) or algo ID (brief ALG-9
+/// D1) is saved straight away; a new server, key or secret starts a login, and the account keeps its old keys and
+/// session until that login works. An empty key or secret keeps the saved one.
 #[derive(Debug, Clone)]
 pub struct EditAccount {
     pub account_id: Uuid,
     pub name: String,
     pub server: String,
+    /// The API version as typed, empty for none (ALG-12 V6); `None` keeps what is saved.
+    pub api_version: Option<String>,
     pub key: Option<Secret>,
     pub secret: Option<Secret>,
     pub return_url: String,
@@ -107,6 +111,8 @@ pub struct AlgoInput {
 pub struct LinkAgain {
     pub account_id: Uuid,
     pub server: String,
+    /// The API version the login sends, as typed; empty sends none (brief ALG-12 V6).
+    pub api_version: String,
     pub key: Secret,
     pub secret: Secret,
     pub return_url: String,

@@ -25,7 +25,9 @@ use engine::market_data::LightLevel;
 use engine::platform::config::{Secret, TradingMode};
 use engine::platform::keystore::{KeyStore, KeyStoreKind};
 use engine::platform::{db, tls};
-use fake_xts::{Book, Call, DEALER, Dataset, Failure, FakeXts, INVESTOR, InteractiveStats, PretendKey, ReturnForm};
+use fake_xts::{
+    API_VERSION, Book, Call, DEALER, Dataset, Failure, FakeXts, INVESTOR, InteractiveStats, PretendKey, ReturnForm,
+};
 use jiff::civil::{Date, date, time};
 use jiff::{SignedDuration, Timestamp};
 use rust_decimal::Decimal;
@@ -133,6 +135,7 @@ impl Harness {
             provider: "xts".to_owned(),
             name: name.to_owned(),
             server: self.fake.server_address(),
+            api_version: API_VERSION.to_owned(),
             key: Secret::new(key.key),
             secret: Secret::new(secret),
             return_url: RETURN_URL.to_owned(),
@@ -624,6 +627,8 @@ async fn b4_a9_log_out_and_unlink_remove_what_the_key_store_holds_and_keep_the_r
         .link_again(LinkAgain {
             account_id: id,
             server: h.fake.server_address(),
+            // brief ALG-12 V6: Link again's login sends the version typed, here none
+            api_version: String::new(),
             key: Secret::new(INVESTOR.key),
             secret: Secret::new(INVESTOR.secret),
             return_url: RETURN_URL.to_owned(),
@@ -634,6 +639,9 @@ async fn b4_a9_log_out_and_unlink_remove_what_the_key_store_holds_and_keep_the_r
     assert_eq!(status.accounts[0].state, AccountState::LoggedIn);
     assert!(status.accounts[0].unlinked_at.is_none());
     assert!(h.audited().await.iter().any(|e| e == "client_account.changed"), "linking again is audited");
+    let sent = h.fake.interactive_stats().host_lookup_versions;
+    assert_eq!(sent[sent.len() - 2..], [None, None], "both host lookups of the new login sent no version");
+    assert_eq!(status.accounts[0].api_version, None, "kept once the login worked");
     h.stop().await;
 }
 
@@ -658,6 +666,7 @@ async fn a8_a_new_name_is_saved_at_once_and_a_new_secret_needs_a_login_that_keep
         account_id: id,
         name: name.to_owned(),
         server: h.fake.server_address(),
+        api_version: None,
         key: None,
         secret: secret.map(Secret::new),
         return_url: RETURN_URL.to_owned(),
@@ -937,4 +946,166 @@ async fn e1_the_pretend_broker_counts_every_order_call_and_takes_none_without_a_
     assert_eq!(h.fake.interactive_stats().order_calls, 7);
     assert!(h.fake.placed_orders().is_empty(), "no order is taken without a session");
     h.stop().await;
+}
+
+/// Brief ALG-12: the API version on the account's form, sent by every host lookup of its logins.
+mod api_version {
+    use super::*;
+
+    /// The history's words for the account, newest first.
+    async fn history(h: &Harness) -> Vec<(String, String)> {
+        h.accounts.history().await.unwrap().into_iter().map(|row| (row.event, row.detail)).collect()
+    }
+
+    async fn saved_version(h: &Harness) -> Option<String> {
+        sqlx::query_scalar("SELECT api_version FROM client_account").fetch_one(&h.pool).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn v1_v3_both_host_lookups_send_the_typed_version_and_the_account_keeps_it() {
+        let h = Harness::start(ist(tuesday(), 9, 12)).await;
+        let status = h.add("CLIENT-01", INVESTOR).await;
+        assert_eq!(status.accounts[0].state, AccountState::LoggedIn);
+        assert_eq!(status.accounts[0].api_version.as_deref(), Some("interactive_1.0.1"));
+        let sent = h.fake.interactive_stats().host_lookup_versions;
+        assert_eq!(sent, [Some(API_VERSION.to_owned()), Some(API_VERSION.to_owned())], "before and after the page");
+        assert_eq!(saved_version(&h).await.as_deref(), Some("interactive_1.0.1"));
+        let added = history(&h).await.into_iter().find(|(event, _)| event == "client_account.added").unwrap();
+        assert_eq!(added.1, format!("XTS, {}, API version interactive_1.0.1", h.fake.server_address()));
+        h.stop().await;
+    }
+
+    #[tokio::test]
+    async fn v4_an_empty_version_sends_the_host_lookup_without_one() {
+        let h = Harness::start(ist(tuesday(), 9, 12)).await;
+        let request = AddAccount { api_version: "  ".to_owned(), ..h.request("CLIENT-01", INVESTOR, INVESTOR.secret) };
+        let start = h.accounts.add(request).await.unwrap();
+        let status = h.return_from(&start, INVESTOR).await;
+        assert_eq!(status.accounts[0].state, AccountState::LoggedIn, "the pretend XTS takes a lookup without one");
+        assert_eq!(status.accounts[0].api_version, None);
+        assert_eq!(h.fake.interactive_stats().host_lookup_versions, [None, None]);
+        assert_eq!(saved_version(&h).await, None);
+        h.stop().await;
+    }
+
+    #[tokio::test]
+    async fn v7_a_version_the_broker_refuses_keeps_nothing_and_says_to_check_the_server_and_the_version() {
+        let h = Harness::start(ist(tuesday(), 9, 11)).await;
+        let request = AddAccount {
+            api_version: "interactive_1.0.2".to_owned(),
+            ..h.request("CLIENT-01", INVESTOR, INVESTOR.secret)
+        };
+        let problem = h.accounts.add(request).await.unwrap_err();
+        assert_eq!(problem.code, "accounts.host_lookup_refused");
+        assert_eq!(
+            problem.detail,
+            "Login refused. The broker said: “HostLookUp failed, Specified interactive_1.0.2 not found”. Nothing was \
+             kept. Check the server address and the API version."
+        );
+        assert_eq!(h.fake.interactive_stats().host_lookup_versions, [Some("interactive_1.0.2".to_owned())]);
+        assert_eq!(h.saved_accounts().await, 0);
+        assert!(h.audited().await.is_empty(), "nothing to audit: nothing was kept");
+        assert_eq!(h.logged().await, ["broker_login.failed"]);
+        assert_eq!(
+            h.log_text().await,
+            "the broker refused the host lookup with API version interactive_1.0.2: “HostLookUp failed, Specified \
+             interactive_1.0.2 not found” (e-hostlookup-0002)"
+        );
+        h.stop().await;
+    }
+
+    #[tokio::test]
+    async fn v5_a_version_with_a_space_is_refused_under_its_field_before_any_call() {
+        let h = Harness::start(ist(tuesday(), 9, 11)).await;
+        let request = AddAccount {
+            api_version: "interactive 1.0.1".to_owned(),
+            ..h.request("CLIENT-01", INVESTOR, INVESTOR.secret)
+        };
+        let problem = h.accounts.add(request).await.unwrap_err();
+        assert_eq!(problem.code, "accounts.invalid_api_version");
+        assert_eq!(
+            problem.detail,
+            "Use only letters, digits, dots, underscores and hyphens, such as interactive_1.0.1."
+        );
+        assert!(h.fake.interactive_stats().host_lookup_versions.is_empty(), "nothing was sent");
+        assert!(h.logged().await.is_empty());
+        h.stop().await;
+    }
+
+    #[tokio::test]
+    async fn v6_edit_saves_a_new_version_at_once_the_session_stays_and_the_next_login_sends_it() {
+        let h = Harness::start(ist(tuesday(), 9, 12)).await;
+        let id = h.add("CLIENT-01", INVESTOR).await.accounts[0].account_id;
+        let edit = |version: &str| EditAccount {
+            account_id: id,
+            name: "CLIENT-01".to_owned(),
+            server: h.fake.server_address(),
+            api_version: Some(version.to_owned()),
+            key: None,
+            secret: None,
+            return_url: RETURN_URL.to_owned(),
+            algo: None,
+        };
+
+        let refused = h.accounts.edit(edit("interactive 1.0.3")).await.unwrap_err();
+        assert_eq!(refused.code, "accounts.invalid_api_version");
+        assert_eq!(h.accounts.status().accounts[0].api_version.as_deref(), Some("interactive_1.0.1"), "unchanged");
+
+        let started = h.accounts.edit(edit("interactive_1.0.3")).await.unwrap();
+        assert!(started.is_none(), "a new version needs no login");
+        let account = &h.accounts.status().accounts[0];
+        assert_eq!(account.api_version.as_deref(), Some("interactive_1.0.3"));
+        assert_eq!(account.state, AccountState::LoggedIn, "today's session stays");
+        assert_eq!(saved_version(&h).await.as_deref(), Some("interactive_1.0.3"));
+        let (event, detail) = history(&h).await.into_iter().next().unwrap();
+        assert_eq!(
+            (event.as_str(), detail.as_str()),
+            ("client_account.changed", "API version interactive_1.0.1 → interactive_1.0.3")
+        );
+        let lookups = h.fake.interactive_stats().host_lookup_versions.len();
+
+        // the pretend XTS takes only interactive_1.0.1: the next login sends the new name and is refused
+        let problem = h.accounts.log_in(id).await.unwrap_err();
+        assert_eq!(problem.code, "accounts.host_lookup_refused");
+        assert!(problem.detail.contains("Specified interactive_1.0.3 not found"), "{}", problem.detail);
+        let sent = h.fake.interactive_stats().host_lookup_versions;
+        assert_eq!(sent[lookups..], [Some("interactive_1.0.3".to_owned())]);
+        assert_eq!(h.accounts.status().accounts[0].state, AccountState::LoggedIn, "the refused login changes nothing");
+
+        assert!(h.accounts.edit(edit(API_VERSION)).await.unwrap().is_none());
+        let start = h.accounts.log_in(id).await.unwrap();
+        let status = h.return_from(&start, INVESTOR).await;
+        assert_eq!(status.accounts[0].state, AccountState::LoggedIn);
+        let sent = h.fake.interactive_stats().host_lookup_versions;
+        assert_eq!(sent[sent.len() - 2..], [Some(API_VERSION.to_owned()), Some(API_VERSION.to_owned())]);
+        h.stop().await;
+    }
+
+    #[tokio::test]
+    async fn v8_an_account_saved_before_the_api_version_keeps_interactive_1_0_2() {
+        let database = format!("trading_test_{}", Uuid::new_v4().simple());
+        let mut admin = admin().await;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!("CREATE DATABASE {database}"))).execute(&mut admin).await.unwrap();
+        let pool = PgPoolOptions::new().max_connections(2).connect_with(db_options(&database)).await.unwrap();
+        // the database as release 0.3.0 left it, with one account
+        sqlx::migrate!("./migrations").run_to(10, &pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO client_account (account_id, name, provider, server_url, return_url, client_code, key_kind) \
+             VALUES ($1, 'CLIENT-01', 'xts', 'https://xts.examplebroker.in', $2, 'DEMO101', 'investor')",
+        )
+        .bind(Uuid::new_v4())
+        .bind(RETURN_URL)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        db::migrate(&pool).await.unwrap();
+        let version: Option<String> =
+            sqlx::query_scalar("SELECT api_version FROM client_account").fetch_one(&pool).await.unwrap();
+        assert_eq!(version.as_deref(), Some("interactive_1.0.2"), "the version it logged in with");
+        let refused = sqlx::query("UPDATE client_account SET api_version = 'interactive 1.0.1'").execute(&pool).await;
+        assert!(refused.is_err(), "the database keeps only what rule V5 allows");
+        pool.close().await;
+        drop_database(&mut admin, &database).await;
+    }
 }

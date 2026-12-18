@@ -60,3 +60,12 @@ interactive_1.0.1", "Account changed: API version interactive_1.0.1 → interact
 other part of the screen stays as in version 1 and the previews named there.
 Sample: Fri 18 Dec 2026, a first account CLIENT-01 on https://xts.examplebroker.in. All data in it
 is fake.
+
+AS BUILT (2026-12-18, ALG-12)
+The form follows the preview: the server and API version share one row (the version 11rem wide,
+as the preview's 176 px), each with its help text while adding; with http:// typed the amber line
+runs under the whole row and the server's help text goes; a refused host lookup marks both fields
+red and shows the broker's words under the form with "Login refused." in bold and the trace id.
+The preview's Edit leaves out the Return URL row and the closing note to fit its frame; the built
+Edit keeps them, as version 1 approved. After Save in Edit, the toast says "The changes are in
+use." (it said "The new name and return URL are in use.").

@@ -104,13 +104,22 @@ export const engine = {
   accountsLog: () => call<SessionLogRow[]>('accounts_log'),
   /** "Log in" in Add account: the key and secret go to the engine once; it keeps them only if the login works. */
   addAccount: (v: AccountForm) =>
-    call<AccountsStatus>('account_add', { provider: v.provider, name: v.name, server: v.server, key: v.key, secret: v.secret, returnUrl: v.returnUrl }),
+    call<AccountsStatus>('account_add', { provider: v.provider, name: v.name, server: v.server, apiVersion: v.apiVersion, key: v.key, secret: v.secret, returnUrl: v.returnUrl }),
   logInAccount: (accountId: string) => call<AccountsStatus>('account_log_in', { accountId }),
   linkAccountAgain: (accountId: string, v: AccountForm) =>
-    call<AccountsStatus>('account_link_again', { accountId, server: v.server, key: v.key, secret: v.secret, returnUrl: v.returnUrl }),
-  /** An empty key or secret keeps the saved one; `algo` is the Live trading section (brief ALG-9 D1). */
+    call<AccountsStatus>('account_link_again', { accountId, server: v.server, apiVersion: v.apiVersion, key: v.key, secret: v.secret, returnUrl: v.returnUrl }),
+  /** An empty key or secret keeps the saved one; an empty API version sends none; `algo` is the Live trading section (brief ALG-9 D1). */
   editAccount: (accountId: string, v: AccountForm, algo?: AlgoForm) =>
-    call<AccountsStatus>('account_edit', { accountId, name: v.name, server: v.server, key: v.key, secret: v.secret, returnUrl: v.returnUrl, algo: algo ?? null }),
+    call<AccountsStatus>('account_edit', {
+      accountId,
+      name: v.name,
+      server: v.server,
+      apiVersion: v.apiVersion,
+      key: v.key,
+      secret: v.secret,
+      returnUrl: v.returnUrl,
+      algo: algo ?? null,
+    }),
   cancelLogin: (loginId: string) => call<AccountsStatus>('account_cancel_login', { loginId }),
   showLoginWindow: (loginId: string) => call<null>('account_show_login_window', { loginId }),
   pickClient: (loginId: string, clientCode: string) => call<AccountsStatus>('account_pick_client', { loginId, clientCode }),
@@ -221,8 +230,8 @@ export const engine = {
   audit: (query: AuditQuery) => call<AuditPage>('audit_log_page', { query }),
 }
 
-/** The Add, Edit and Link again dialogs' fields. */
-export type AccountForm = { provider: string; name: string; server: string; key: string; secret: string; returnUrl: string }
+/** The Add, Edit and Link again dialogs' fields; `apiVersion` is what the login sends, empty for none (brief ALG-12). */
+export type AccountForm = { provider: string; name: string; server: string; apiVersion: string; key: string; secret: string; returnUrl: string }
 
 /** Edit's Live trading section (brief ALG-9 D1): the algo ID and category the broker gave, or "not needed". */
 export type AlgoForm = { id: string; category: string; notNeeded: boolean }

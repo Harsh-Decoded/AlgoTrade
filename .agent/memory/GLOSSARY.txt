@@ -199,3 +199,11 @@ match with the broker (broker match): at start-up and every minute in market hou
   client account with a live run, each contract's net quantity at the broker against the sum its
   live runs hold; a difference read twice stops the runs in that contract until the owner
   corrects it with Check positions (Q-23).
+
+Terms added by the API version (ALG-12, 2026-12-18):
+host lookup: the Interactive API's first call (POST <server>/hostlookup): it gives the broker's
+  API address and a unique key for the login; the app makes one before the broker's login page
+  and a fresh one after it.
+API version: the version name a client account's host lookups send (such as interactive_1.0.1),
+  typed on the account's form beside the server; an empty field sends none. It belongs to the
+  broker's server and can change at its upgrades (decision 0041).

@@ -368,6 +368,8 @@ test('Client accounts: CLIENT-04 added against the pretend XTS logs in through t
   await waitFor('the Add dialog', async () => (await browser.script(dialogText)).includes('Add a client account'))
   await browser.type('#account-name', 'CLIENT-04')
   await browser.type('#account-server', `http://127.0.0.1:${fakeXtsPort}`)
+  const version = await browser.script("return document.querySelector('#account-api-version').value")
+  assert.equal(version, 'interactive_1.0.1', 'the API version starts as the XTS document’s request example (brief ALG-12 V3)')
   await browser.type('#account-key', FAKE_INTERACTIVE_KEY)
   await browser.type('#account-secret', FAKE_INTERACTIVE_SECRET)
   assert.ok(await pressButton('Log in'), 'the Add dialog has its Log in button')
@@ -396,7 +398,7 @@ test('Client accounts: CLIENT-04 added against the pretend XTS logs in through t
   assert.ok(await browser.script("return !!document.querySelector('[aria-label=\"Client account: CLIENT-04\"]')"), 'the header picks CLIENT-04')
   const page = await browser.script(pageText)
   assert.doesNotMatch(page, new RegExp(`${FAKE_INTERACTIVE_KEY}|${FAKE_INTERACTIVE_SECRET}|pretend-access|pretend-session`), 'no key, secret or token is shown')
-  assert.match(page, /Account history[\s\S]*Logged in[\s\S]*Account added/)
+  assert.match(page, /Account history[\s\S]*Logged in[\s\S]*Account added[\s\S]*API version interactive_1\.0\.1/)
 
   // Log out from the row's menu, which asks first (part 6b), then Log in again with the saved keys. The menu opens from
   // the keyboard: a WebDriver element click reaches no pointer event on this button in WebKitGTK, while key presses do.
