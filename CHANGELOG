@@ -1,6 +1,8 @@
 CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Security)
 
 ## Unreleased
+
+## 0.3.1 - 2026-12-18
 ### Added
 - An "API version" field beside the Interactive API server on the client account form (Add, Edit
   and Link again; ALG-12, decision 0041). Every host lookup of the account's logins sends it, so a
@@ -14,13 +16,13 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
 - A host lookup the broker refuses now says "Check the server address and the API version." and
   marks both fields (code accounts.host_lookup_refused); the session log and the app log name the
   version sent. The saved toast after Edit says "The changes are in use."
+- Database: migration 0011 adds client_account.api_version; accounts saved before it keep
+  interactive_1.0.2, the version they logged in with.
 
 ### Fixed
 - The first real Interactive login was refused: "HostLookUp failed, Specified interactive_1.0.2
   not found". The app sent the version interactive_1.0.2, fixed in its code (known issue K-24);
   the version is now the account's own, interactive_1.0.1 by default.
-- Database: migration 0011 adds client_account.api_version; accounts saved before it keep
-  interactive_1.0.2, the version they logged in with.
 
 ## 0.3.0 - 2026-12-18
 ### Added

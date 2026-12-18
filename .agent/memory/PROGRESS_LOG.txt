@@ -985,3 +985,21 @@ NOTES: On the owner's PC after the release: Client accounts > Add again (his ref
   upgrade is a change in Edit. The other K-24 items (the login page under the connectionString,
   the token's form, the session answer) are settled by the first login that gets past the host
   lookup.
+
+DATE: 2026-12-18   AGENT/PERSON: Claude   TASKS: release 0.3.1 (ALG-12)
+DONE: On the owner's word (2026-12-18 06:40 UTC, card "Commit, push and make 0.3.1"): version
+  0.3.1 with the API version on the client account form and the fix of the refused login (a
+  patch version, as the card named it); the CHANGELOG's notes moved under "## 0.3.1 -
+  2026-12-18", the database line under Changed as in 0.3.0 (migration 0011 adds
+  client_account.api_version); Cargo.toml's workspace version 0.3.1 and Cargo.lock's workspace
+  entries (runbook INSTALL_AND_RELEASE section 4, step 1); just check passes; committed and
+  pushed to main.
+IN PROGRESS: nothing.
+NEXT STEP: the owner makes the tag v0.3.1 on the release commit on GitHub's website (runbook
+  section 4, step 2); the Installers run then builds both installers, smoke-tests them and makes
+  the draft release v0.3.1. On his PC: install 0.3.1 (migration 0011 runs when it first opens its
+  database), add CLIENT-04 again with the API version his broker takes, then Log in (K-24, Q-25).
+BLOCKERS / WAITING ON: the owner's tag.
+DECISIONS MADE: none.
+NOTES: The end-to-end test's four steps stale since 9a and 9b (K-56) are not fixed in 0.3.1; the
+  app is not affected.
