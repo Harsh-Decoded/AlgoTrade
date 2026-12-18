@@ -37,3 +37,26 @@ differences (known issue K-26):
 Fixed to match the preview after the comparison: the account name's weight, full-width client
 rows in the dealer pick with the picked one outlined, and the plain closing note of "How the
 daily login works".
+
+VERSION 2: THE API VERSION BESIDE THE SERVER (ALG-12)
+Version 2 | Approved 2026-12-18 by Smit (owner) | Task ALG-12 | Standard 17.0 | Decision 0041
+
+FILE
+2026-12-18_v2_preview.html: the clickable preview the owner approved on 2026-12-18 at 05:41 UTC
+("Approve all (ALG-12)") with the brief .agent/briefs/ALG-12_API_VERSION.txt (rules V1 to V10,
+PICK 138 to 146), saved unchanged as the full page; in the chat it was shown as a widget with its
+unused styles and icons left out, and both render the same. Open it in a browser; fonts load from
+a public CDN and fall back to system fonts offline. Throwaway mockup code: the app does not reuse
+it.
+
+WHAT WAS APPROVED
+Views: Add a client account (API version beside Interactive API server, filled with
+interactive_1.0.1, with the help text "From your broker. Leave it empty to send none."); refused at
+the host lookup (the owner's case of 18 Dec: both fields marked, "Check the server address and the
+API version."); Add with an http:// server (the amber line under the whole row); Edit after a
+broker upgrade (interactive_1.0.3, a made-up later name, with the Live trading section of
+docs/design/screens/live-trading); the account history ("Account added ... API version
+interactive_1.0.1", "Account changed: API version interactive_1.0.1 → interactive_1.0.3"). Every
+other part of the screen stays as in version 1 and the previews named there.
+Sample: Fri 18 Dec 2026, a first account CLIENT-01 on https://xts.examplebroker.in. All data in it
+is fake.

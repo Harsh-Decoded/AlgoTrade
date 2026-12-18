@@ -1,0 +1,44 @@
+DECISION 0041: The XTS API version is a setting of each client account (ALG-12)
+DATE: 2026-12-18
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+Owner's word, 2026-12-18 05:22 UTC, after his first real Interactive login was refused: "So we
+should make it dynamic so wheever upgrade comes we can quickly change from ui"; the brief
+.agent/briefs/ALG-12_API_VERSION.txt (rules V1 to V10, PICK 138 to 146, the preview in
+docs/design/screens/client-accounts, version 2) approved 2026-12-18 05:41 UTC ("Approve all
+(ALG-12)").
+  - Every host lookup of a client account (before the broker's login page and again after it)
+    sends the account's own API version, typed on its form beside the server ("API version", in
+    Add, Edit and Link again). No version is written in the code.
+  - A new account's form starts with interactive_1.0.1, the XTS document's request example. An
+    empty field sends the host lookup without a version. The field takes letters, digits, dots,
+    underscores and hyphens, at most 40; anything else is refused under it before any call.
+  - Edit saves a new version straight away, with an audit entry of before and after; the open
+    session stays and the next login sends it. Add and Link again send the typed version and keep
+    it with the account once the login works.
+  - A host lookup the broker refuses says "Login refused. The broker said: “...”. Nothing was
+    kept. Check the server address and the API version." (code accounts.host_lookup_refused) and
+    marks those two fields, not the key and secret; the session log and the app log name the
+    version sent.
+  - An account saved before this change keeps interactive_1.0.2, the version it logged in with
+    (migration 0011). The account history names the version and its changes.
+  - Market Data's login is unchanged (key and secret, no version); the host lookup's access
+    password stays the document's fixed value.
+Replaces the fixed version interactive_1.0.2 of the ALG-6 build (rule B1, decision 0028; known
+issue K-24's version part).
+
+WHY / SOURCE:
+The XTS document gives two version names (its request example interactive_1.0.1, its code
+examples interactive_1.0.2). The app sent interactive_1.0.2, and the owner's broker refused it on
+2026-12-18: "HostLookUp failed, Specified interactive_1.0.2 not found" (trace id
+921170e2fae44954ab67f9c3a93ed421). The name belongs to the broker's server and can change at any of
+its upgrades; with the version on the account's form such an upgrade is a typed change, with no
+new release. One version per account (not one in Settings), because the server is set per account
+and two brokers can need two names. The app still never guesses a broker's API fields (addendum
+D.7 and H): the owner types what his broker gives.
+
+REVISIT WHEN:
+A broker upgrade changes more than the version name (other calls or fields), or the owner's curl
+test (open question Q-25) shows that his broker needs another default.

@@ -1,0 +1,233 @@
+FEATURE BRIEF (Standard 2.7) WITH ITS VERDICT RECORD (Standard 2.4)
+FEATURE: The XTS Interactive API version becomes a setting of each client account ("API version"
+on the client account form), so a broker's upgrade needs no new release | ALG-12.
+STATUS: APPROVED by the owner on 2026-12-18 at 05:41 UTC ("Approve all (ALG-12)"): this brief (v1),
+its preview (docs/design/screens/client-accounts, version 2), PICK 138 to 146 and decision 0041.
+Started on the owner's word of 2026-12-18 05:22 UTC, after his first real Interactive login was
+refused: "So we should make it dynamic so wheever upgrade comes we can quickly change from ui".
+Written to the owner's rules of 16 Dec ("Do not over engineer") and 18 Dec ("ensure to follow
+software enginnering standard instruction and artifact of AlgoTrade to be reffered when needed").
+Committed only on the owner's word. The text below speaks to the owner as "you".
+SOURCE: the XTS Interactive API document v2.0 (User section, the host lookup request), as read in
+docs/xts/XTS_INTERACTIVE_NOTES.txt (THE LOGIN, step 1); your first real login, 2026-12-18 (trace
+id 921170e2fae44954ab67f9c3a93ed421): "Login refused. The broker said: “HostLookUp failed,
+Specified interactive_1.0.2 not found”"; the plan "Algo Trading App: Final Plan" (the artifact),
+App screens: Client accounts "Add accounts, see login status", XTS Interactive "Connect,
+reconnect": it says nothing about the version; the screen flow of 14 Dec (A3.5 and C5: an
+account's broker details are typed on its form); the approved ALG-6 brief (rules A3, A8, B1;
+decision 0028), ALG-9 brief (D1: Edit's Live trading section) and ALG-11 brief (H4: the amber line
+of an http:// server; decision 0040); addendum B.1, B.2, C.13, D.3, D.7, H; standard 2.3, 2.7,
+4.3, 8.4, 9.10, 10.3, 11.1, 17.0.
+
+------------------------------------------------------------------------------------------------
+VERDICT RECORD
+------------------------------------------------------------------------------------------------
+VERDICT: ASK
+RISK LEVEL: R3 (addendum B.1: client account linking and XTS session handling), with a database
+  change (migration 0011).
+REQUEST: "So we should make it dynamic so wheever upgrade comes we can quickly change from ui"
+  (2026-12-18), after "is it possible without version name?"
+WHAT CHANGES: the client account form (Add, Edit, Link again) gets an "API version" field beside
+  the server; each account keeps its own; every host lookup of that account sends it; a refused
+  host lookup marks the server and the version and says to check both; the account history shows a
+  changed version.
+WHY THIS VERDICT: a changed screen (standard 2.7, 17.0), a database change, the broker login
+  (addendum B.1).
+OPTIONS:
+  A (recommended): this brief: the version per account, typed on the form, interactive_1.0.1 by
+    default (the document's request example); an empty field sends none. A broker upgrade is then
+    a typed change in Edit, with no release.
+  B: a one-line fix in code: send interactive_1.0.1 instead of interactive_1.0.2. Smaller, but the
+    next upgrade needs a new release again.
+  C: one version for every account, in Settings. One field fewer per account, but the version
+    belongs to the broker's server, which is set per account: two brokers can need two versions.
+QUESTION: Approve this brief with its preview and PICK 138 to 146?
+IF APPROVED, VERIFICATION PLAN: the TEST PLAN below; then on your PC with version 0.3.1, Add your
+  account with the version your broker takes and log in.
+
+------------------------------------------------------------------------------------------------
+WHY
+------------------------------------------------------------------------------------------------
+The first login step, the host lookup (POST <server>/hostlookup), sends a fixed access password and
+a version name. The XTS document gives two names: its request example says interactive_1.0.1, its
+code examples interactive_1.0.2. The app sends interactive_1.0.2, written into the code and marked
+UNVERIFIED until your first real login (known issue K-24). On 18 Dec your broker's server refused
+it: "HostLookUp failed, Specified interactive_1.0.2 not found". The name can change again whenever
+your broker upgrades its XTS server. Today every change needs a new release; with this you type the
+new name on the account's form.
+
+------------------------------------------------------------------------------------------------
+WHO USES IT
+------------------------------------------------------------------------------------------------
+You, the owner and operator: you add the client accounts and change their details.
+
+------------------------------------------------------------------------------------------------
+USER FLOW
+------------------------------------------------------------------------------------------------
+  1. Client accounts > Add account: "API version" sits beside "Interactive API server", filled with
+     interactive_1.0.1. Keep it, or type the name your broker gives you, then Log in.
+  2. The broker takes it: the login goes on as today (the broker's page, then the session), and the
+     account is kept with its version.
+  3. The broker refuses it: "Login refused. The broker said: “HostLookUp failed, Specified ... not
+     found”. Nothing was kept. Check the server address and the API version." Both fields are
+     marked red. Change the version and press Log in again.
+  4. Your broker upgrades later: Client accounts > the account's menu > Edit > API version > Save.
+     It is saved at once; today's session stays; the next login uses it. The account history shows
+     "API version interactive_1.0.1 → interactive_1.0.3" (a made-up later name).
+  5. Link again (an unlinked account) shows the field filled with the account's version; its login
+     uses what is typed.
+
+------------------------------------------------------------------------------------------------
+SCREENS (one preview, shown in the chat as a widget; saved on approval as version 2 in
+docs/design/screens/client-accounts)
+------------------------------------------------------------------------------------------------
+  Views: 1. Add a client account with the new field. 2. Refused at the host lookup (your 18 Dec
+  case). 3. An http:// server: the amber line (ALG-11 H4) shows under the server and version row.
+  4. Edit after a broker upgrade (with the Live trading section approved in ALG-9). 5. The account
+  history with the change.
+  Unchanged: every other part of Client accounts and Interactive API, as in their approved previews
+  (docs/design/screens/client-accounts, interactive-api, live-trading, http-server-addresses).
+  Sample: Fri 18 Dec 2026, a first account CLIENT-01 on a made-up broker server,
+  https://xts.examplebroker.in (as in the ALG-6 preview). Made-up data only.
+
+------------------------------------------------------------------------------------------------
+BUSINESS RULES
+------------------------------------------------------------------------------------------------
+  V1 [XTS document; your login of 18 Dec] Every host lookup of an account (before the broker's page,
+     and again after it, as today) sends that account's API version. No version is written in the
+     code any more.
+  V2 [PICK 138] The API version belongs to the account, beside its server: the version is the
+     server's, and each account has its own server, so two accounts at two brokers can differ.
+  V3 [PICK 139] A new account's form starts with interactive_1.0.1, the document's request example
+     (your broker refused interactive_1.0.2, its code examples' name). If your test with curl shows
+     that your broker takes another name, that name is the default instead.
+  V4 [PICK 140; your question "is it possible without version name?"] An empty field sends the host
+     lookup without a version. Whether a broker takes that is up to the broker: a refusal shows its
+     words as in V7.
+  V5 [PICK 141] The field takes letters, digits, dots, underscores and hyphens, up to 40 characters;
+     spaces at either end are dropped. Anything else is refused under the field before any call:
+     "Use only letters, digits, dots, underscores and hyphens, such as interactive_1.0.1."
+  V6 [rule A8; PICK 142] Edit saves a new API version straight away, as it does a new name or return
+     URL, with an audit entry of before and after (addendum D.3). Today's session stays, as it is
+     already open; the next login uses the new version. Add and Link again use the typed version for
+     their login and keep it with the account once the login works, as they do the server.
+  V7 [PICK 143] A host lookup the broker refuses marks the server and API version fields red (not the
+     key and secret: the host lookup does not send them) and says "Login refused. The broker said:
+     “...”. Nothing was kept. Check the server address and the API version." "Log in" from the
+     list, the header or Interactive API shows the same words. The session log and the app log name
+     the version sent (it is not a secret).
+  V8 [PICK 144] An account saved before this change keeps interactive_1.0.2, the version it has
+     logged in with (fail-safe: an account that works keeps working). Your installed copy has none:
+     the refused login kept nothing.
+  V9 [PICK 145] Account history: "Account added" names the version ("XTS,
+     https://xts.examplebroker.in, API version interactive_1.0.1"); "Account changed" shows "API
+     version interactive_1.0.1 → interactive_1.0.3" (an empty version shows as "none").
+  V10 [PICK 146] The pretend XTS (just fake-xts) takes interactive_1.0.1 and answers any other name
+     with your broker's words, "HostLookUp failed, Specified <name> not found". It takes a host
+     lookup without a version, as nobody knows yet what a real broker answers to that.
+
+------------------------------------------------------------------------------------------------
+EDGE CASES AND ERRORS
+------------------------------------------------------------------------------------------------
+  - A space inside, or any other character: refused under the field (V5); nothing is sent.
+  - An empty field: the host lookup goes without a version (V4).
+  - Edit while a login to that account is under way: refused as today ("A login to CLIENT-01 is
+    under way. Finish or cancel it first.").
+  - Edit of an unlinked account: the version is saved, as its name and return URL are (V6).
+  - A new server and a new version together in Edit: the version is saved at once and the login
+    for the new server uses it; if that login fails, the server stays as it was and the words end
+    "The other changes were saved." (as today for a new name).
+  - The broker refuses at the second host lookup, after its page: the same words and marks (V7);
+    nothing is kept.
+  - The broker's server cannot be reached: unchanged ("Could not reach the broker ... Check the
+    server address and the internet connection.").
+  - An upgrade that changes more than the version name (other calls or fields): the field cannot
+    cover that. The app's calls follow the XTS document as read (K-24, K-28, K-52); the broker's
+    words show where a call fails, and that change needs a new release.
+
+------------------------------------------------------------------------------------------------
+IN SCOPE / OUT OF SCOPE
+------------------------------------------------------------------------------------------------
+  IN: the field in Add, Edit and Link again; the version kept per account; every host lookup of
+    the account sends it; the refusal words and marks; the audit and history words; the pretend XTS
+    checks it; the XTS notes, the rules list, decision 0041, the CHANGELOG and the project records.
+  OUT: Market Data (its login sends no version: key and secret only); the host lookup's access
+    password (one fixed value in the document, and your broker took it: its refusal named only the
+    version); showing the version on the accounts list or Interactive API (it shows on the form and
+    in the history); finding the version by itself (the app never guesses a broker's API fields,
+    addendum D.7 and H); anything else a broker upgrade may change.
+
+------------------------------------------------------------------------------------------------
+TECHNICAL IMPACT
+------------------------------------------------------------------------------------------------
+  - Database: migration 0011: client_account.api_version (text with the check of V5; null when
+    the field was left empty, so none is sent); rows saved before it get interactive_1.0.2 (V8).
+    No other table changes.
+  - Engine: brokers/xts/interactive.rs: the host lookup takes the account's version (the fixed one
+    goes); a small pure function builds the request (tested). accounts/: Add, Edit and Link again
+    take the version; the account row, its audit description and history words; a refused host
+    lookup gets its own code, accounts.host_lookup_refused, with the words of V7.
+  - Desktop shell: the add, edit and link-again commands carry the version.
+  - Screen: the client account form (the field, its default, the marks, Edit's description).
+  - Pretend XTS: checks the version (V10).
+  - No new dependency, service, setting file or audit event: client_account.added and .changed
+    carry the version; the log line broker_login.failed names it.
+  - Docs: docs/xts/XTS_INTERACTIVE_NOTES.txt (the version is now the account's; your broker refused
+    interactive_1.0.2 on 18 Dec), docs/rules/trading-rules.txt section M, decision 0041, CHANGELOG,
+    the preview and its README, .agent/memory (tracker ALG-12, K-24, progress log, project context,
+    glossary, open question Q-25 for your curl test).
+
+------------------------------------------------------------------------------------------------
+ACCEPTANCE CRITERIA
+------------------------------------------------------------------------------------------------
+  - Given Add a client account, when it opens, then API version shows interactive_1.0.1 beside the
+    server.
+  - Given API version interactive_1.0.1, when Log in is pressed, then the host lookup sends version
+    interactive_1.0.1; given an empty field, it sends no version.
+  - Given "interactive 1.0.1" (with a space), when Log in is pressed, then the field says what it
+    takes and nothing is sent.
+  - Given the broker answers "HostLookUp failed, Specified interactive_1.0.2 not found", then the
+    form shows those words and "Check the server address and the API version", marks those two
+    fields, and nothing is kept.
+  - Given CLIENT-01 logged in, when Edit changes its API version and Save is pressed, then the
+    version is saved at once with an audit entry, the session stays, and the next login sends it.
+  - Given an account saved before this change, then its API version is interactive_1.0.2.
+  - The account history shows "API version interactive_1.0.1 → interactive_1.0.3".
+
+------------------------------------------------------------------------------------------------
+TEST PLAN
+------------------------------------------------------------------------------------------------
+  - Unit: the request with and without a version; the field's check (V5); the refusal's words and
+    code (V7); the history words (V9).
+  - Engine against the pretend XTS: Add with the default; a refused name keeps nothing, has the new
+    code, and the session log names the version; an empty version; Edit saves a new version at once
+    with its audit entry and the next login sends it; Link again sends the typed version; migration
+    0011 gives an older account interactive_1.0.2.
+  - Screen: the field, its default, Edit and Link again filled from the account, the marks after a
+    refused host lookup.
+  - End to end (just e2e): adding an account against the pretend XTS, as today.
+  - "just check" before the commit. Addendum B.2's run of the changed path: your next login on your
+    PC.
+
+SIZE ESTIMATE: small, about 20 files, most of them one field passing through. The main uncertainty
+is the default name, which your curl test settles.
+
+------------------------------------------------------------------------------------------------
+APPROVAL LINES
+------------------------------------------------------------------------------------------------
+  "Approve all (ALG-12)": this brief, its preview and PICK 138 to 146; decision 0041 records them.
+
+------------------------------------------------------------------------------------------------
+QUESTIONS FOR THE OWNER
+------------------------------------------------------------------------------------------------
+  Q-25 (does not block the build): the two curl replies asked in the other thread, one with
+  interactive_1.0.1 and one with no version. They settle V3's default. Recommended:
+  interactive_1.0.1 if your broker takes it.
+
+------------------------------------------------------------------------------------------------
+AFTER APPROVAL
+------------------------------------------------------------------------------------------------
+  Build, "just check", then a "commit?" card (your rule: commit only on your word). Then release
+  0.3.1 on your word: you make the tag v0.3.1 on GitHub and the Installers run makes the draft
+  release (runbook docs/runbooks/INSTALL_AND_RELEASE.txt section 4). Known issue K-24: its version
+  part is settled by this change.
