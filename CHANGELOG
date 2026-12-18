@@ -1,11 +1,14 @@
 CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Security)
 
 ## Unreleased
+
+## 0.3.2 - 2026-12-18
 ### Fixed
 - The Interactive login stopped at a host lookup the broker had accepted: "Login refused. The
   broker said: “Hostlookup successful”". The owner's broker answers with "type": true, and the
   app took only the XTS document's "type": "success" as success. Every XTS answer is now a success
   when its type is "success" or true; anything else, "error" and false included, stays a refusal.
+- Database: no change since 0.3.1 (no new migration).
 
 ## 0.3.1 - 2026-12-18
 ### Added

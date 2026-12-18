@@ -115,7 +115,9 @@ each client account, typed beside the server on Add, Edit and Link again: intera
 start, empty sends none, accounts saved before keep interactive_1.0.2 (migration 0011); a refused
 host lookup says to check the server address and the API version (rules list section V).
 Committed on the owner's word (2026-12-18) and made version 0.3.1 for a release on the same word;
-its tag v0.3.1 is made by the owner on GitHub (migration 0011 changes the database).
+its tag v0.3.1 is made by the owner on GitHub (migration 0011 changes the database). With 0.3.1 the
+owner's broker took interactive_1.0.1 but answers "type": true (the XTS document: "success"), which
+the app read as a refusal; version 0.3.2 (2026-12-18, owner's word) reads both as success.
 
 STACK (decisions 0005-0008, 0019)
 Rust engine (stable 1.100.x, edition 2024) in a Tauri 2 desktop shell; UI Vite + React 19

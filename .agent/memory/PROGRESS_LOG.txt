@@ -1021,3 +1021,16 @@ IN PROGRESS: nothing.
 NEXT STEP: version 0.3.2 on the same word; the owner makes the tag v0.3.2 on GitHub.
 BLOCKERS / WAITING ON: none.
 DECISIONS MADE: none (a fix to read the broker's answer; decision 0041 stands).
+
+DATE: 2026-12-18   AGENT/PERSON: Claude   TASKS: release 0.3.2 (ALG-12 follow-up)
+DONE: On the owner's word (08:03 UTC, card "Commit, push and make 0.3.2"): version 0.3.2 (a fix:
+  an XTS answer whose type is true is a success); the CHANGELOG's notes moved under "## 0.3.2 -
+  2026-12-18" with a line that the database has not changed since 0.3.1; Cargo.toml's workspace
+  version 0.3.2 and Cargo.lock's workspace entries (runbook INSTALL_AND_RELEASE section 4, step
+  1); checks pass; committed and pushed to main.
+IN PROGRESS: nothing.
+NEXT STEP: the owner makes the tag v0.3.2 on GitHub; the Installers run makes the draft release.
+  On his PC: install 0.3.2, add CLIENT-04 again (API version interactive_1.0.1, his http://
+  server), Log in; the other K-24 items are settled by that login.
+BLOCKERS / WAITING ON: the owner's tag.
+DECISIONS MADE: none.
