@@ -8,7 +8,8 @@ API screen: crates/engine/src/brokers/xts/book.rs, crates/engine/src/accounts/re
 runs: crates/engine/src/brokers/xts/orders.rs, crates/engine/src/runs/live.rs (the live order route)
 and crates/engine/src/runs/broker.rs (the match with the broker's positions). ALG-12 (2026-12-18, brief
 .agent/briefs/ALG-12_API_VERSION.txt, decision 0041) makes the host lookup's version a setting of each
-client account.
+client account. ALG-13 (approved 2026-12-18, brief .agent/briefs/ALG-13_KEY_AND_SECRET_LOGIN.txt,
+decision 0042; built in its own thread) adds the key-and-secret login.
 
 SOURCES
 - The owner's copy of the XTS API documents (folder RISHI-STE/XTS-API-Docs on Smit's PC):
@@ -18,6 +19,11 @@ SOURCES
 - SEBI's retail algo framework (in force 2026-04-01) as brokers describe it: API access needs an
   OAuth login with two-factor authentication, sessions end before the next trading day, and the
   key works only from the static IP registered with the broker (brief rule B1a).
+- Read again 2026-12-18 for the owner's "Vendor not found": the v2 document as published at
+  symphonyfintech.com/xts-trading-front-end-api-v2; the older document
+  (symphonyfintech.com/xts-trading-front-end-api, its OpenAPI file: Session Login with secretKey,
+  appKey and source, default "WebAPI"); Symphony's SDKs (source WEBAPI); and, read only with no
+  login made, the code of XTS's own login page on Symphony's demo server.
 - Items marked UNVERIFIED are not settled by the documents. The owner's first real login (on his
   PC, with his own key) settles them; nothing from that login comes into this repository.
 
@@ -65,7 +71,12 @@ THE LOGIN (rules B1, B2, B7, B8; the document's "OAuth Login Flow")
      <connectionString>/thirdparty?appKey=<key>&returnURL=<the account's return URL>
    The document's own example is https://developers.symphonyfintech.in/1interactive/thirdparty?...,
    under the same path as its connectionString, so the app builds the page address from it.
-   UNVERIFIED: that every broker's page lives there; the owner's first login shows it.
+   The owner's broker's page opened there (release 0.3.2, 2026-12-18). Its first step (the user ID
+   and VALIDATE) posts <connectionString>/auth/validateuser {appKey, userID, source "WebAPI",
+   vendorCode, vendorUniqueKey} with the authorization "guest"; vendorCode and vendorUniqueKey
+   (and a postBackUrl) come from the page's own address, and no XTS document names them. A key
+   the broker has not registered as its third-party (OAuth) app gets "Vendor not found": the
+   owner's key (Q-26), which logs in with the key and secret instead (decision 0042, ALG-13).
    The person types the user ID, the password (with the secure image) and the TOTP or OTP on the
    broker's page. The app adds nothing to the page and reads nothing typed there (rule B3).
 3. The broker sends the window to the return URL with the access token. The app catches that
@@ -75,9 +86,11 @@ THE LOGIN (rules B1, B2, B7, B8; the document's "OAuth Login Flow")
      - the query parameter accessToken (the document's words), or
      - a "session" value holding JSON with accessToken (the document's screenshot), or
      - the query after a "#!/..." fragment (the document's example return URL ends in #!/logIn).
-   UNVERIFIED which form the owner's broker sends (rule B8). Without a token the app shows the
-   broker's words (error_description, description, message or error) or the names of the parts it
-   found, never their values.
+   XTS's own page (its code, read 2026-12-18) posts a form after the TOTP instead, to the
+   postBackUrl or the return URL, with one hidden field "session" (JSON with accessToken and
+   UserID); the login window sees addresses only, so it cannot read it (rule B8, known issue K-57).
+   Without a token the app shows the broker's words (error_description, description, message or
+   error) or the names of the parts it found, never their values.
 4. A fresh host lookup (the document: "After retrieving accessToken from Oauth login flow,
    proceed with Hostlookup"), then the session login:
      POST <connectionString>/user/session {"appKey", "secretKey", "uniqueKey", "accessToken"}
@@ -86,6 +99,12 @@ THE LOGIN (rules B1, B2, B7, B8; the document's "OAuth Login Flow")
    The token goes in the authorization header of every later call and lasts at most 24 hours.
    The document's table marks only appKey and secretKey as mandatory while its example sends all
    four (Q-2); the app sends all four.
+   The owner's broker also takes the session login with no page and no access token (his test,
+   2026-12-18): {"appKey", "secretKey", "source": "WEBAPI", "uniqueKey"} -> "Valid User." (code
+   s-user-0001) with the same result fields, as the older document's Session Login (secretKey,
+   appKey, source, default "WebAPI") and Symphony's SDKs ("WEBAPI") do. ALG-13 builds it as an
+   account's "Key and secret" login (decision 0042). His key is a dealer key (isInvestorClient
+   false) with one client code, on the segments NSECM and NSEFO.
    UNVERIFIED: without isInvestorClient, one client code is read as an investor key; an investor
    answer without clientCodes uses the user ID as the client code.
    exchangeSegmentArray: the document's example pairs "key": "BSEFO" with "value": "MCXFO", so the
@@ -208,6 +227,9 @@ THE MARGIN CALCULATOR (ALG-8 part 8a, brief rule C6, PICK 11; decision 0031)
 LOG OUT (rules A9, B1)
 - DELETE <connectionString>/user/session with the session token. It ends the API session only, not
   the person's login in the broker's own trading terminal. Done on "Log out" and "Unlink".
+- The owner's broker refused it in his direct-login test (2026-12-18: "invalid credentials",
+  e-user-0008; known issue K-58). A refused logout is harmless: the app forgets the session, warns
+  in the app log, and the broker's session ends by itself before the next trading day.
 
 THE PRETEND XTS (tests/fake-xts, "just fake-xts")
 - Host lookup, the login page, the session login, the balance, the order book, the positions, the

@@ -69,3 +69,25 @@ red and shows the broker's words under the form with "Login refused." in bold an
 The preview's Edit leaves out the Return URL row and the closing note to fit its frame; the built
 Edit keeps them, as version 1 approved. After Save in Edit, the toast says "The changes are in
 use." (it said "The new name and return URL are in use.").
+
+VERSION 3: "LOG IN WITH" THE KEY AND SECRET (ALG-13)
+Version 3 | Approved 2026-12-18 by Smit (owner) | Task ALG-13 | Standard 17.0 | Decision 0042
+
+FILE
+2026-12-18_v3_preview.html: the clickable preview the owner approved on 2026-12-18 at 11:39 UTC
+("Approved all") with the brief .agent/briefs/ALG-13_KEY_AND_SECRET_LOGIN.txt (rules W1 to W12,
+PICK 147 to 149), saved unchanged as the full page; in the chat it was shown as a widget with its
+unused styles and icons left out, and both render the same. Open it in a browser; fonts load from
+a public CDN and fall back to system fonts offline. Throwaway mockup code: the app does not reuse
+it.
+
+WHAT WAS APPROVED
+Views: Add a client account with "Log in with" ("Key and secret" picked, no Return URL); Logging
+in with the key and secret (no login window opens); Pick the client (a dealer key with one
+client); Logged in (a key without BSE F&O: "Cannot trade: BSE F&O"); Refused (the key and secret
+marked); "Broker's login page" picked (the Return URL and the note that the app cannot read that
+page's answer yet, K-57); Edit (a changed choice is saved at once). Every other part of the screen
+stays as in versions 1 and 2 and the previews named there.
+Sample: Fri 18 Dec 2026, a first account CLIENT-01 on https://xts.examplebroker.in, client DEMO101.
+All data in it is fake.
+Not built yet (2026-12-18): ALG-13 is built in its own project thread; its AS BUILT note goes here.

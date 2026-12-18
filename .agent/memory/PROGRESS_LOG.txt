@@ -1034,3 +1034,36 @@ NEXT STEP: the owner makes the tag v0.3.2 on GitHub; the Installers run makes th
   server), Log in; the other K-24 items are settled by that login.
 BLOCKERS / WAITING ON: the owner's tag.
 DECISIONS MADE: none.
+
+DATE: 2026-12-18   AGENT/PERSON: Claude   TASKS: ALG-12 (0.3.2 and the login page), ALG-13 brief
+DONE: The owner made the tag v0.3.2 on GitHub (08:12 UTC); Installers run 50254697763 passed every
+  job (draft release v0.3.2). Checks on main passed (50254136211); the branch's run 50254132428
+  failed once in the Windows own database test (K-59; the same commit passed in the other two).
+  With 0.3.2 the owner's login got past the host lookup (ALG-12 done) and the login window opened
+  his broker's page, which said "Vendor not found" after the user ID (10:12 UTC). Read again: his
+  XTS documents, the older document and Symphony's SDKs, and, read only with no login made, the
+  code of XTS's own login page on Symphony's demo server: the page checks the key as the broker's
+  registered third-party (vendor) app, with vendorCode and vendorUniqueKey from its own address
+  (no document names them), and after the TOTP it posts the token as a form (K-57). The owner's
+  answers (11:15 UTC, Q-26): his key is not a registered third-party app; his broker's way is the
+  standard host lookup login; the direct login is allowed. His test (11:19 UTC, PowerShell, values
+  hidden): the host lookup, then POST <connectionString>/user/session with appKey, secretKey,
+  source WEBAPI and uniqueKey: "Valid User.", a dealer key with one client code, segments NSECM
+  and NSEFO (no BSE F&O on this key: SENSEX runs need his broker to add it; the app already warns
+  "Cannot trade"); the logout was refused (K-58). Brief ALG-13 (rules W1-W12, options A-C) and its
+  preview (client-accounts version 3, seven views) APPROVED 11:39 UTC with PICK 147-149, decision
+  0042; the owner asked for the build in a new thread later. He asked what the dealer key's client
+  pick is for: told him it is how a pro (dealer) login names the client on every order and read
+  (clientID), from the broker's list only; orders on the pro account itself only if the broker
+  lists its code (the XTS documents read say nothing about PRO orders).
+  Records only, no code change: the brief, decision 0042, preview version 3, the XTS notes, the
+  tracker (ALG-12 done, ALG-13 todo), Q-2, Q-26, K-24, K-57, K-58, K-59, PROJECT_CONTEXT.
+IN PROGRESS: nothing.
+NEXT STEP: ALG-13 in its own project thread when the owner asks (migration 0012
+  client_account.login_method; the session login with source WEBAPI; the form's "Log in with"; the
+  dealer pick's words; the pretend XTS; rules list section W and its tests), then release 0.3.3 on
+  his word. On his PC: add CLIENT-04 again with "Key and secret", log in, pick its client.
+BLOCKERS / WAITING ON: the owner's word to start ALG-13.
+DECISIONS MADE: 0042.
+NOTES: Nothing from the owner's test is kept but the words and counts above (no key, code or
+  server).

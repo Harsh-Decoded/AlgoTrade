@@ -27,7 +27,7 @@ NUMBER | DATE | TITLE | STATUS
 0025 | 2026-12-14 | dependencies pre-approved | accepted
 0026 | 2026-12-14 | trading rules core: plan readings, answers, tie-breaks | accepted
 0027 | 2026-12-14 | Market Data, instrument list and trading calendar: special sessions, 2026 holiday file, picks | accepted; rule K6's http only for 127.0.0.1 superseded by 0040 (2026-12-17)
-0028 | 2026-12-15 | client account and broker login: daily login in an app window, picks | accepted; its "https only" (B7, E2, PICK 8) superseded by 0040 (2026-12-17)
+0028 | 2026-12-15 | client account and broker login: daily login in an app window, picks | accepted; its "https only" (B7, E2, PICK 8) superseded by 0040 (2026-12-17); its login window as the only way to log in amended by 0042 (2026-12-18)
 0029 | 2026-12-15 | strategies and alert mapping: late limit, script version, certificate, picks | accepted
 0030 | 2026-12-15 | TradingView alerts straight to this PC on the owner's domain (replaces 0012's tunnel) | accepted
 0031 | 2026-12-15 | strategy runs with paper trading (8a): paper fill price, 10 seconds for fresh prices, picks | accepted
@@ -41,3 +41,4 @@ NUMBER | DATE | TITLE | STATUS
 0039 | 2026-12-17 | live rows in the records screens (ALG-9 part 9b): paper and live together with a Mode filter, money never added across modes, live rows from what the app stored | accepted
 0040 | 2026-12-17 | plain http:// server addresses for Market Data and the Interactive API (ALG-11), used as typed and marked Not encrypted; an https server never moved to http | accepted
 0041 | 2026-12-18 | the XTS API version is a setting of each client account (ALG-12): typed beside the server, sent by every host lookup, interactive_1.0.1 for a new account, none when empty | accepted
+0042 | 2026-12-18 | each client account chooses how it logs in (ALG-13): "Key and secret" (the host lookup, then the session login with source WEBAPI, no login page) or "Broker's login page"; a new account starts on the key and secret | accepted
