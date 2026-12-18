@@ -44,6 +44,16 @@ allow-wildcard-paths = true
 
 [advisories]
 yanked = "deny"
+# Notices that a crate is no longer kept up on its own, with no safe upgrade (K-60): zvariant, zbus_names and
+# zvariant_derive were merged into zbus 6, while the key store (secret-service 5) and Tauri's notification and opener
+# plugins still use zbus 5 at their latest releases. No security hole is reported. Only these three ids are ignored,
+# so any other notice, a vulnerability in these crates included, still fails the check. Drop them once those crates
+# move to zbus 6 (on the owner's word, 2026-12-18).
+ignore = [
+    { id = "RUSTSEC-2026-0370", reason = "zvariant merged into zbus 6; no safe upgrade yet (K-60)" },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names merged into zbus 6; no safe upgrade yet (K-60)" },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive merged into zbus 6; no safe upgrade yet (K-60)" },
+]
 
 [sources]
 unknown-registry = "deny"
