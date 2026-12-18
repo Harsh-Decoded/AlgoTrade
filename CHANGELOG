@@ -1,6 +1,8 @@
 CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Security)
 
 ## Unreleased
+
+## 0.3.0 - 2026-12-18
 ### Added
 - Live rows in the records screens, part 9b (ALG-9, decision 0039). Positions, Orders, Trades and
   Trade history show live runs beside paper ones, each with its badge, and a Mode filter (All
@@ -31,6 +33,11 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
   and 0028). The address is used as typed: http:// means plain HTTP for the calls and a plain
   WebSocket (ws://) for the price stream; https:// works as before, its certificate always
   checked. An https:// server is never moved to plain http by the broker's host lookup.
+- Database: no change since 0.2.0 (no new migration).
+
+### Removed
+- The "Paper runs only" note on Positions, Orders, Trades and Trade history (K-54): they show live
+  runs now.
 
 ### Security
 - With an http:// server, the key, the secret, the session, the broker's login page (user ID,
@@ -41,10 +48,6 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
   login window opens plain http pages only on the login page's own server. A development build
   still sends live orders only to the pretend XTS on 127.0.0.1, and the TradingView alert address
   stays https.
-
-### Removed
-- The "Paper runs only" note on Positions, Orders, Trades and Trade history (K-54): they show live
-  runs now.
 
 ## 0.2.0 - 2026-12-17
 ### Added

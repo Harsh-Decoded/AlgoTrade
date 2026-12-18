@@ -921,3 +921,21 @@ NOTES: Judgement calls the owner may reverse (K-55 and the AS BUILT notes list t
     failed read, or no match the next minute) show dimmed with why; in market hours the broker
     lamp turns amber when the next minute's match does not come.
   Only on the owner's PC: the records with real live orders (his first live day with 1 lot, K-52).
+
+DATE: 2026-12-18   AGENT/PERSON: Claude   TASKS: release 0.3.0 (ALG-9 part 9b, ALG-11)
+DONE: GitHub's checks on the part 9b commit passed on Ubuntu and Windows (runs 50118063110 on main
+  and 50118057150 on the branch, 2026-12-17). On the owner's word (2026-12-18 01:44 UTC: "Give me
+  release of ,0.3.0"): version 0.3.0 (new features: SemVer minor); the CHANGELOG's notes moved
+  under "## 0.3.0 - 2026-12-18" (groups in the header's order; a line that the database has not
+  changed since 0.2.0: no new migration); Cargo.toml's workspace version 0.3.0 and Cargo.lock's
+  workspace entries (runbook INSTALL_AND_RELEASE section 4, step 1); just check passes;
+  committed and pushed to main.
+IN PROGRESS: nothing.
+NEXT STEP: the owner makes the tag v0.3.0 on the release commit on GitHub's website (this
+  session's proxy refuses tags; runbook section 4, step 2); the Installers run then builds both
+  installers, smoke-tests them and makes the draft release v0.3.0; the owner downloads, tries,
+  and publishes it or not.
+BLOCKERS / WAITING ON: the owner's tag.
+DECISIONS MADE: none.
+NOTES: On the owner's PC with 0.3.0: the records with live rows (part 9b) and, if his broker gives
+  them, plain http:// server addresses (ALG-11); his first live day with 1 lot still settles K-52.

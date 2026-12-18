@@ -1,5 +1,5 @@
 PROJECT CONTEXT: ALGOTRADE APP
-Updated: 2026-12-17
+Updated: 2026-12-18
 
 WHAT IT IS
 A desktop app that receives each strategy's current side (Long/Short/Flat) from
@@ -105,6 +105,9 @@ Part 9b built next and committed on the owner's word (2026-12-17): Positions, Or
 Trade history show live runs beside paper ones with a Mode filter, never adding paper and live
 money; each try of a live order is its own row with the broker's numbers, each execution its own
 fill, and Positions shows what the broker held at the last minute match (rules list section U).
+Both go out in version 0.3.0, made for a release on the owner's word (2026-12-18); its tag v0.3.0
+is made by the owner on GitHub and the Installers run makes the draft release (no database change
+since 0.2.0).
 
 STACK (decisions 0005-0008, 0019)
 Rust engine (stable 1.100.x, edition 2024) in a Tauri 2 desktop shell; UI Vite + React 19
