@@ -1003,3 +1003,21 @@ BLOCKERS / WAITING ON: the owner's tag.
 DECISIONS MADE: none.
 NOTES: The end-to-end test's four steps stale since 9a and 9b (K-56) are not fixed in 0.3.1; the
   app is not affected.
+
+DATE: 2026-12-18   AGENT/PERSON: Claude   TASKS: ALG-12 follow-up (host lookup answer)
+DONE: The owner made the tag v0.3.1 (07:04 UTC); Installers run 50245039510 passed every job and made
+  the draft release v0.3.1. With 0.3.1 his login stopped at the first host lookup: "Login refused.
+  The broker said: “Hostlookup successful”" (trace id 8b207635dbcc4283815c494fc614aa15). His host
+  lookup by hand showed why: his broker answers "type": true (the document: "type": "success"),
+  "uniqueKey" in lower case, timeStamp 0 and an http:// connectionString. Fixed in
+  crates/engine/src/brokers/xts/rest.rs: an answer is a success when its type is "success" or
+  true (shared by every XTS call; "error" and false stay refusals); tests for his answer's
+  envelope and result; XTS notes; CHANGELOG Unreleased; Q-25 answered (interactive_1.0.1 works).
+  Checks: just check passes (fmt, clippy, 794 Rust tests with own_database run as a non-root user;
+  the UI, its build, licences and advisories unchanged since 0.3.1's run; gitleaks).
+  Committed and pushed to main on the owner's word (2026-12-18 08:03 UTC, card "Commit, push and
+  make 0.3.2"): "fix(brokers): read an XTS answer whose type is true as success".
+IN PROGRESS: nothing.
+NEXT STEP: version 0.3.2 on the same word; the owner makes the tag v0.3.2 on GitHub.
+BLOCKERS / WAITING ON: none.
+DECISIONS MADE: none (a fix to read the broker's answer; decision 0041 stands).

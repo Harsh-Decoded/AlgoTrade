@@ -54,8 +54,13 @@ THE LOGIN (rules B1, B2, B7, B8; the document's "OAuth Login Flow")
    server and the API version on the form and says to check both (V7); the session log and the
    app log name the version sent. A broker's upgrade that renames the version is a typed change
    in Edit, with no new release.
-   UNVERIFIED: which name the owner's broker takes, and whether it takes a host lookup without a
-   version (open question Q-25: his curl test).
+   The owner's broker (2026-12-18, his host lookup with interactive_1.0.1, by hand) answers
+     {"type": true, "description": "Hostlookup successful", "result": {"uniqueKey", "connectionString":
+     "http://<server>/3hostlookup", "timeStamp": 0, "remarks": ""}}
+   so "type" true counts as success as well as "success" (0.3.1 refused it), the unique key is read
+   in either case, and the API address comes back http:// (followed only when the account's
+   server is http:// too, decision 0040).
+   UNVERIFIED: whether it takes a host lookup without a version (open question Q-25).
 2. The login window opens the broker's page:
      <connectionString>/thirdparty?appKey=<key>&returnURL=<the account's return URL>
    The document's own example is https://developers.symphonyfintech.in/1interactive/thirdparty?...,

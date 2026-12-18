@@ -279,10 +279,17 @@ fn envelope(status: StatusCode, body: &[u8]) -> Result<Value, XtsError> {
         other => other,
     };
     let field = |name: &str| answer.get(name).and_then(Value::as_str).unwrap_or_default().to_owned();
-    if status.is_success() && field("type") == "success" {
+    if status.is_success() && says_success(answer.get("type")) {
         return Ok(answer.get("result").cloned().unwrap_or(Value::Null));
     }
     Err(refused(status, &field("code"), &field("description")))
+}
+
+/// Whether the answer's `type` says success: the document writes `"type": "success"`; the owner's broker answered its
+/// host lookup with `"type": true` (2026-12-18, "Hostlookup successful"). Anything else, `"error"` and `false`
+/// included, is a refusal.
+fn says_success(kind: Option<&Value>) -> bool {
+    matches!(kind, Some(Value::Bool(true))) || kind.and_then(Value::as_str) == Some("success")
 }
 
 fn refused(status: StatusCode, code: &str, description: &str) -> XtsError {
@@ -391,6 +398,18 @@ mod tests {
     fn reads_a_success_answer_inside_a_one_element_list() {
         let body = br#"[{"type":"success","code":"s-response-0001","description":"ok","result":{"token":"t"}}]"#;
         assert_eq!(envelope(StatusCode::OK, body).unwrap(), json!({"token": "t"}));
+    }
+
+    #[test]
+    fn reads_a_success_answer_whose_type_is_true_as_the_owners_broker_sends_it() {
+        // the owner's broker's host lookup answer, 2026-12-18 (the unique key made up)
+        let body = br#"{"type":true,"description":"Hostlookup successful","result":{"uniqueKey":"k","connectionString":"http://xts.example.in/3hostlookup","timeStamp":0,"remarks":""}}"#;
+        let result = envelope(StatusCode::OK, body).unwrap();
+        assert_eq!(result["uniqueKey"], "k");
+        let refused = envelope(StatusCode::OK, br#"{"type":false,"description":"no"}"#).unwrap_err();
+        assert_eq!(refused, XtsError::Refused { status: 200, code: String::new(), description: "no".to_owned() });
+        let error = envelope(StatusCode::OK, br#"{"type":"error","description":"no"}"#).unwrap_err();
+        assert!(matches!(error, XtsError::Refused { .. }));
     }
 
     #[test]

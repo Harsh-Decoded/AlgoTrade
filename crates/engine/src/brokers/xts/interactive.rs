@@ -546,6 +546,21 @@ mod tests {
     }
 
     #[test]
+    fn b1_reads_the_owners_brokers_host_lookup_answer() {
+        // 2026-12-18: uniqueKey in lower case, timeStamp a number, an http:// address for an http:// server
+        let result = json!({
+            "uniqueKey": "pretend-unique-key",
+            "connectionString": "http://xts.example.in/3hostlookup",
+            "timeStamp": 0,
+            "remarks": ""
+        });
+        let plain = ServerAddress::parse("http://xts.example.in").unwrap();
+        let lookup = read_host_lookup(&result, &plain).unwrap();
+        assert_eq!(lookup.unique_key.expose(), "pretend-unique-key");
+        assert_eq!(lookup.api.join("/user/session").as_str(), "http://xts.example.in/3hostlookup/user/session");
+    }
+
+    #[test]
     fn v1_v4_the_host_lookup_sends_the_accounts_version_or_none() {
         let version = ApiVersion::parse("interactive_1.0.1").unwrap();
         assert_eq!(
