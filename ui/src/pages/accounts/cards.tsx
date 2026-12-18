@@ -67,7 +67,7 @@ export function NoAccountCard({ onAdd, disabled }: { onAdd: () => void; disabled
           </EmptyMedia>
           <EmptyTitle>No client account yet</EmptyTitle>
           <EmptyDescription>
-            Each strategy run trades for one client account. Add one with its Interactive API key and secret from your broker, then log in on the broker’s page.
+            Each strategy run trades for one client account. Add one with its Interactive API key and secret from your broker.
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
@@ -279,9 +279,12 @@ export function HowCard() {
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <ol className="flex list-decimal flex-col gap-1.5 pl-4">
-          <li>“Log in” opens your broker’s login page in {brand.product}’s login window. Its title shows the page’s address.</li>
-          <li>You type your user ID, password and TOTP there. {brand.product} reads nothing you type.</li>
-          <li>The broker returns an access token. {brand.product} takes it, closes the window and finishes the login.</li>
+          <li>“Log in” asks your broker for the day’s API session. With “Key and secret”, {brand.product} sends the saved key and secret: no login page, nothing to type.</li>
+          <li>
+            With “Broker’s login page”, “Log in” opens your broker’s login page in {brand.product}’s login window. Its title shows the page’s address. You type your user ID,
+            password and TOTP there. {brand.product} reads nothing you type.
+          </li>
+          <li>On the page, the broker returns an access token. {brand.product} takes it, closes the window and finishes the login.</li>
           <li>The broker ends every API session before the next trading day, so you log in each trading morning before 09:15 IST. A restart during the day needs no new login.</li>
         </ol>
         <p className="text-xs text-muted-foreground">The key and secret stay in this computer’s key store. Your password and TOTP are never kept.</p>

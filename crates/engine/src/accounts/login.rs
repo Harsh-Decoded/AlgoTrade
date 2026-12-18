@@ -1,8 +1,9 @@
-//! The broker login (rules A3, A5-A9, B1-B3, B7, B8 and C7): "Add account", "Log in", "Link again" and an Edit with a
-//! new server, key or secret start a login on the broker's own page; the address the broker returns to gives the
-//! access token; a fresh host lookup and the session login finish it; and only then are the key, secret and day's
-//! session kept in the key store and the account in the database, with audit entries that never hold them. Any
-//! failure keeps nothing new.
+//! The broker login (rules A3, A5-A9, B1-B3, B7, B8 and C7; brief ALG-13 W1-W11): "Add account", "Log in", "Link
+//! again" and an Edit with a new server, key or secret start a login in the account's way. On the broker's own page:
+//! the address the broker returns to gives the access token, and a fresh host lookup and the session login finish it.
+//! With the key and secret: the host lookup and the session login follow at once, with no page. Only then are the
+//! key, secret and day's session kept in the key store and the account in the database, with audit entries that never
+//! hold them. Any failure keeps nothing new.
 
 use jiff::{SignedDuration, Timestamp};
 use serde_json::json;
@@ -12,7 +13,7 @@ use uuid::Uuid;
 use domain::accounts::AccountName;
 
 use super::reads::ReadKind;
-use super::records::{self, AccountRow, AlgoChoice, Audit, Change};
+use super::records::{self, AccountRow, AlgoChoice, Audit, Change, LoginMethod};
 use super::service::{Account, Service, Session};
 use super::session::{keys_entry, not_found, saved_session_text, session_entry};
 use super::status::{CancelReason, LoginOutcome, LoginResult, LoginStage, LoginView, Purpose};
@@ -34,6 +35,9 @@ const LOGIN_TIME_LIMIT: SignedDuration = SignedDuration::from_mins(10);
 const MAX_KEY_CHARS: usize = 200;
 /// The longest return URL the database keeps.
 const MAX_RETURN_URL_CHARS: usize = 500;
+/// The return URL a new account keeps when it logs in with the key and secret (brief ALG-13 W5), in case it is switched
+/// to the broker's page later: the form's suggestion for a key with none registered, a name that can never exist.
+const SUGGESTED_RETURN_URL: &str = "https://broker-login.invalid/return";
 
 /// The login under way (one at a time, rule B7).
 #[derive(Debug)]
@@ -47,18 +51,20 @@ pub(super) struct Login {
     /// The key and secret were typed for this login, so they are saved when it works.
     pub new_keys: bool,
     pub client: InteractiveClient,
-    pub page_host: String,
+    /// The broker's page, host and path; none for a login with the key and secret (brief ALG-13 W5).
+    pub page_host: Option<String>,
     pub started_at: Timestamp,
     pub deadline: Timestamp,
     pub stage: Stage,
     pub page_opened: bool,
 }
 
-/// What the Edit dialog saves straight away (rule A8; brief ALG-9 D1; brief ALG-12 V6).
+/// What the Edit dialog saves straight away (rule A8; brief ALG-9 D1; brief ALG-12 V6; brief ALG-13 W7).
 struct Details {
     name: AccountName,
     return_url: Url,
     api_version: Option<ApiVersion>,
+    login_method: LoginMethod,
     algo: AlgoChoice,
 }
 
@@ -73,6 +79,8 @@ pub(super) struct Draft {
     pub server: ServerAddress,
     /// What every host lookup of this login sends (brief ALG-12 V1).
     pub api_version: Option<ApiVersion>,
+    /// The way this login goes (brief ALG-13 W1).
+    pub login_method: LoginMethod,
     pub return_url: Url,
 }
 
@@ -85,13 +93,26 @@ impl Draft {
             provider: row.provider,
             server: row.server.clone(),
             api_version: row.api_version.clone(),
+            login_method: row.login_method,
             return_url: row.return_url.clone(),
         }
     }
 }
 
+/// How a login that started goes on (brief ALG-13 W4 and W5).
+#[derive(Debug)]
+pub(super) enum Begun {
+    /// The login window opens the broker's page (decision 0028). Boxed: the start is large and the other way carries
+    /// nothing.
+    Window(Box<LoginStart>),
+    /// A login with the key and secret: [`Service::log_in_with_keys`] makes its calls right after the answer.
+    KeyAndSecret,
+}
+
 #[derive(Debug)]
 pub(super) enum Stage {
+    /// A login with the key and secret (brief ALG-13 W4): its host lookup and session login, with no window.
+    LoggingIn,
     /// The login window shows the broker's page.
     Waiting,
     /// The access token is back: the host lookup and the session login are running.
@@ -121,6 +142,7 @@ impl Login {
             account_name: self.draft.name.as_str().to_owned(),
             purpose: self.purpose,
             stage: match &self.stage {
+                Stage::LoggingIn => LoginStage::LoggingIn { server: self.draft.server.describe() },
                 Stage::Waiting => LoginStage::Waiting,
                 Stage::Finishing => LoginStage::Finishing,
                 Stage::PickClient { opened } => {
@@ -164,9 +186,9 @@ enum Step<'a> {
 }
 
 impl Service {
-    /// "Add account" (rules A3, A6 and A7): checks the details, asks the broker where its login page is, and starts
-    /// the login. Nothing is kept until the login works.
-    pub async fn add(&mut self, request: AddAccount, trace_id: Uuid) -> Result<LoginStart, Problem> {
+    /// "Add account" (rules A3, A6 and A7): checks the details and starts the login in the way picked (brief ALG-13
+    /// W2). Nothing is kept until the login works.
+    pub async fn add(&mut self, request: AddAccount, trace_id: Uuid) -> Result<Begun, Problem> {
         self.no_login_under_way(trace_id)?;
         let provider = Provider::parse(request.provider.trim()).ok_or_else(|| {
             bad(trace_id, "accounts.unknown_provider", "Choose the provider: XTS is the only one so far.")
@@ -175,17 +197,19 @@ impl Service {
         self.name_free(&name, None, trace_id)?;
         let server = parse_server(&request.server, trace_id)?;
         let api_version = parse_api_version(&request.api_version, trace_id)?;
+        let login_method = parse_login_method(&request.login_method, trace_id)?;
         let keys = typed_keys(&request.key, &request.secret, trace_id)?;
-        let return_url = parse_return_url(&request.return_url, trace_id)?;
+        let return_url = return_url_for(login_method, &request.return_url, None, trace_id)?;
         self.key_free(&keys.key, None, trace_id)?;
         let account_id = Uuid::new_v4();
         self.probe_key_store(account_id, trace_id).await?;
-        let draft = Draft { account_id, existing: false, name, provider, server, api_version, return_url };
+        let draft =
+            Draft { account_id, existing: false, name, provider, server, api_version, login_method, return_url };
         self.begin(draft, keys, true, Purpose::Add, trace_id).await
     }
 
-    /// "Log in" or "Log in again" with the saved key and secret (rule B5).
-    pub async fn log_in(&mut self, account_id: Uuid, trace_id: Uuid) -> Result<LoginStart, Problem> {
+    /// "Log in" or "Log in again" with the saved key and secret (rule B5), in the account's way (brief ALG-13 W1).
+    pub async fn log_in(&mut self, account_id: Uuid, trace_id: Uuid) -> Result<Begun, Problem> {
         self.no_login_under_way(trace_id)?;
         let index = self.index_of(account_id).ok_or_else(|| not_found(trace_id))?;
         let account = &self.accounts[index];
@@ -210,8 +234,9 @@ impl Service {
         self.begin(draft, keys, false, Purpose::LogIn, trace_id).await
     }
 
-    /// "Link again" (rule A9): the key and secret typed again, and a new login.
-    pub async fn link_again(&mut self, request: LinkAgain, trace_id: Uuid) -> Result<LoginStart, Problem> {
+    /// "Link again" (rule A9): the key and secret typed again, and a new login in the way picked; the account keeps that
+    /// way once the login works (brief ALG-13 W7).
+    pub async fn link_again(&mut self, request: LinkAgain, trace_id: Uuid) -> Result<Begun, Problem> {
         self.no_login_under_way(trace_id)?;
         let index = self.index_of(request.account_id).ok_or_else(|| not_found(trace_id))?;
         if self.accounts[index].is_linked() {
@@ -220,21 +245,24 @@ impl Service {
         }
         let server = parse_server(&request.server, trace_id)?;
         let api_version = parse_api_version(&request.api_version, trace_id)?;
+        let login_method = parse_login_method(&request.login_method, trace_id)?;
         let keys = typed_keys(&request.key, &request.secret, trace_id)?;
-        let return_url = parse_return_url(&request.return_url, trace_id)?;
+        let saved_return_url = &self.accounts[index].row.return_url;
+        let return_url = return_url_for(login_method, &request.return_url, Some(saved_return_url), trace_id)?;
         self.key_free(&keys.key, Some(request.account_id), trace_id)?;
         self.probe_key_store(request.account_id, trace_id).await?;
         let mut draft = Draft::of(&self.accounts[index].row);
         draft.server = server;
         draft.api_version = api_version;
+        draft.login_method = login_method;
         draft.return_url = return_url;
         self.begin(draft, keys, true, Purpose::LinkAgain, trace_id).await
     }
 
-    /// "Save" in the Edit dialog (rule A8, PICK 3): a new name, return URL or API version (brief ALG-12 V6) is saved
-    /// straight away; a new server, key or secret starts a login, and the account keeps its old keys and session until
-    /// it works.
-    pub async fn edit(&mut self, request: EditAccount, trace_id: Uuid) -> Result<Option<LoginStart>, Problem> {
+    /// "Save" in the Edit dialog (rule A8, PICK 3): a new name, return URL, API version (brief ALG-12 V6) or way to log
+    /// in (brief ALG-13 W7) is saved straight away; a new server, key or secret starts a login, in the way now saved, and
+    /// the account keeps its old keys and session until it works.
+    pub async fn edit(&mut self, request: EditAccount, trace_id: Uuid) -> Result<Option<Begun>, Problem> {
         let account_id = request.account_id;
         let index = self.index_of(account_id).ok_or_else(|| not_found(trace_id))?;
         if self.login.as_ref().is_some_and(|login| login.saved_account_id() == Some(account_id)) {
@@ -253,7 +281,12 @@ impl Service {
             Some(text) => parse_api_version(text, trace_id)?,
             None => self.accounts[index].row.api_version.clone(),
         };
-        let return_url = parse_return_url(&request.return_url, trace_id)?;
+        let login_method = match &request.login_method {
+            Some(text) => parse_login_method(text, trace_id)?,
+            None => self.accounts[index].row.login_method,
+        };
+        let saved_return_url = &self.accounts[index].row.return_url;
+        let return_url = return_url_for(login_method, &request.return_url, Some(saved_return_url), trace_id)?;
         fn typed(text: &Option<Secret>) -> Option<&Secret> {
             text.as_ref().filter(|text| !text.expose().trim().is_empty())
         }
@@ -304,12 +337,13 @@ impl Service {
                 .map_err(|words| bad(trace_id, "accounts.invalid_algo", words))?,
             None => self.accounts[index].row.algo.clone(),
         };
-        let saved = self.save_details(index, Details { name, return_url, api_version, algo }, trace_id).await?;
+        let details = Details { name, return_url, api_version, login_method, algo };
+        let saved = self.save_details(index, details, trace_id).await?;
         let Some(keys) = login_keys else { return Ok(None) };
         let mut draft = Draft::of(&self.accounts[index].row);
         draft.server = server;
         match self.begin(draft, keys, key_changed || secret_changed, Purpose::ChangeKeys, trace_id).await {
-            Ok(start) => Ok(Some(start)),
+            Ok(begun) => Ok(Some(begun)),
             Err(mut problem) => {
                 if saved {
                     problem.detail.push_str(" The other changes were saved.");
@@ -319,24 +353,27 @@ impl Service {
         }
     }
 
-    /// Rule A8: a new name, return URL or API version (brief ALG-12 V6) is saved at once, with its audit entry; so is a
-    /// new algo ID choice, with its own (brief ALG-9 D1, H2). Whether anything changed.
+    /// Rule A8: a new name, return URL, API version (brief ALG-12 V6) or way to log in (brief ALG-13 W7) is saved at
+    /// once, with its audit entry; so is a new algo ID choice, with its own (brief ALG-9 D1, H2). Today's session stays.
+    /// Whether anything changed.
     async fn save_details(&mut self, index: usize, details: Details, trace_id: Uuid) -> Result<bool, Problem> {
         let before = self.accounts[index].row.clone();
-        let Details { name, return_url, api_version, algo } = details;
+        let Details { name, return_url, api_version, login_method, algo } = details;
         let renamed = before.name != name || before.return_url != return_url;
         let version_changed = before.api_version != api_version;
+        let method_changed = before.login_method != login_method;
         let algo_changed = before.algo != algo;
-        if !renamed && !version_changed && !algo_changed {
+        if !renamed && !version_changed && !method_changed && !algo_changed {
             return Ok(false);
         }
         let mut after = before.clone();
         after.name = name;
         after.return_url = return_url;
         after.api_version = api_version;
+        after.login_method = login_method;
         after.algo = algo;
         let mut audits = Vec::new();
-        if renamed || version_changed {
+        if renamed || version_changed || method_changed {
             let details = json!({
                 "account_id": after.account_id,
                 "name": after.name.as_str(),
@@ -366,12 +403,14 @@ impl Service {
                 )
             },
         )?;
-        tracing::info!(event = "client_account.changed", trace_id = %trace_id.simple(), account_id = %after.account_id, renamed, version_changed, algo_changed, "Client account changed");
+        tracing::info!(event = "client_account.changed", trace_id = %trace_id.simple(), account_id = %after.account_id, renamed, version_changed, method_changed, algo_changed, "Client account changed");
         self.accounts[index].row = after;
-        Ok(renamed || version_changed || algo_changed)
+        Ok(renamed || version_changed || method_changed || algo_changed)
     }
 
-    /// Asks the broker where its login page is (the host lookup) and starts the login.
+    /// Starts the login in the draft's way (brief ALG-13 W1). For the broker's page, the host lookup says where the
+    /// page is, and the login window opens it. With the key and secret, nothing more happens here: its calls follow the
+    /// answer ([`Service::log_in_with_keys`]).
     async fn begin(
         &mut self,
         draft: Draft,
@@ -379,7 +418,7 @@ impl Service {
         new_keys: bool,
         purpose: Purpose,
         trace_id: Uuid,
-    ) -> Result<LoginStart, Problem> {
+    ) -> Result<Begun, Problem> {
         let account_id = draft.existing.then_some(draft.account_id);
         let name = draft.name.as_str().to_owned();
         let tls = self.deps.tls.clone().map_err(|e| {
@@ -391,42 +430,52 @@ impl Service {
             let failure = broker_failure(&e, step);
             Problem::new(failure.status, failure.code, failure.detail, trace_id)
         })?;
-        let lookup = match client.host_lookup(draft.api_version.as_ref()).await {
-            Ok(lookup) => lookup,
-            Err(error) => {
-                let failure = broker_failure(&error, step);
-                self.log(account_id, &name, "broker_login.failed", &failure.log, trace_id).await;
-                let sent = words::api_version_words(draft.api_version.as_ref());
-                tracing::warn!(event = "broker_login.failed", trace_id = %trace_id.simple(), account_id = %draft.account_id, purpose = purpose.as_str(), step = "host_lookup", api_version = %sent, reason = error.code(), error = %error, "The broker login could not start");
-                return Err(Problem::new(failure.status, failure.code, failure.detail, trace_id));
-            }
-        };
-        let page = lookup.api.login_page(&keys.key, &draft.return_url);
+        let login_id = Uuid::new_v4();
         let now = self.now();
         let deadline = now.checked_add(LOGIN_TIME_LIMIT).unwrap_or(now);
-        let start = LoginStart {
-            login_id: Uuid::new_v4(),
-            account_name: name.clone(),
-            plain_origin: (page.scheme() == "http").then(|| page.origin()),
-            page,
-            return_url: draft.return_url.clone(),
-            deadline,
+        let (begun, page_host) = match draft.login_method {
+            LoginMethod::KeyAndSecret => (Begun::KeyAndSecret, None),
+            LoginMethod::BrokerPage => {
+                let lookup = match client.host_lookup(draft.api_version.as_ref()).await {
+                    Ok(lookup) => lookup,
+                    Err(error) => {
+                        let failure = broker_failure(&error, step);
+                        self.log(account_id, &name, "broker_login.failed", &failure.log, trace_id).await;
+                        let sent = words::api_version_words(draft.api_version.as_ref());
+                        tracing::warn!(event = "broker_login.failed", trace_id = %trace_id.simple(), account_id = %draft.account_id, purpose = purpose.as_str(), step = "host_lookup", api_version = %sent, reason = error.code(), error = %error, "The broker login could not start");
+                        return Err(Problem::new(failure.status, failure.code, failure.detail, trace_id));
+                    }
+                };
+                let page = lookup.api.login_page(&keys.key, &draft.return_url);
+                let start = LoginStart {
+                    login_id,
+                    account_name: name.clone(),
+                    plain_origin: (page.scheme() == "http").then(|| page.origin()),
+                    page,
+                    return_url: draft.return_url.clone(),
+                    deadline,
+                };
+                if start.is_return_address(start.page()) {
+                    return Err(bad(
+                        trace_id,
+                        "accounts.invalid_return_url",
+                        "The return URL cannot be the broker’s login page itself. Keep the suggested one if the key \
+                         has none registered.",
+                    ));
+                }
+                (Begun::Window(Box::new(start)), Some(lookup.api.describe()))
+            }
         };
-        if start.is_return_address(start.page()) {
-            return Err(bad(
-                trace_id,
-                "accounts.invalid_return_url",
-                "The return URL cannot be the broker’s login page itself. Keep the suggested one if the key has none \
-                 registered.",
-            ));
-        }
-        let page_host = lookup.api.describe();
-        let detail = format!("for {name}; the broker’s page at {page_host}");
+        let detail = words::login_started(&name, draft.login_method, page_host.as_deref());
         self.log(account_id, &name, "broker_login.started", &detail, trace_id).await;
-        tracing::info!(event = "broker_login.started", trace_id = %trace_id.simple(), login_id = %start.login_id, account_id = %draft.account_id, purpose = purpose.as_str(), page = %page_host, "A broker login started");
+        tracing::info!(event = "broker_login.started", trace_id = %trace_id.simple(), login_id = %login_id, account_id = %draft.account_id, purpose = purpose.as_str(), login_method = draft.login_method.as_str(), server = %draft.server.describe(), page = page_host.as_deref().unwrap_or("none"), "A broker login started");
+        let stage = match begun {
+            Begun::Window(_) => Stage::Waiting,
+            Begun::KeyAndSecret => Stage::LoggingIn,
+        };
         self.last_login = None;
         self.login = Some(Login {
-            login_id: start.login_id,
+            login_id,
             trace_id,
             purpose,
             draft,
@@ -436,10 +485,18 @@ impl Service {
             page_host,
             started_at: now,
             deadline,
-            stage: Stage::Waiting,
+            stage,
             page_opened: false,
         });
-        Ok(start)
+        Ok(begun)
+    }
+
+    /// Brief ALG-13 W4: a login with the key and secret makes its calls right after the answer that started it, so the
+    /// screen already shows it under way. Does nothing unless such a login has just started.
+    pub async fn log_in_with_keys(&mut self) {
+        if self.login.as_ref().is_some_and(|login| matches!(login.stage, Stage::LoggingIn)) {
+            self.finish(None).await;
+        }
     }
 
     /// The login window has shown the broker's page (logged once per login).
@@ -492,20 +549,28 @@ impl Service {
         // the address holds the token: it is not kept
         drop(returned);
         login.stage = Stage::Finishing;
-        let (client, keys, api_version) = (login.client.clone(), login.keys.clone(), login.draft.api_version.clone());
         self.publish();
+        self.finish(Some(&token)).await;
+        Ok(())
+    }
+
+    /// The calls that finish a login (rule B1): a host lookup with the account's API version, then the session login,
+    /// with the access token from the broker's page or, with `None`, with the key and secret alone (brief ALG-13 W4).
+    /// Each call has its time limit (15 s, one try, W6); then the client choice and the keeping, or the failure.
+    async fn finish(&mut self, access_token: Option<&Secret>) {
+        let Some(login) = self.login.as_ref() else { return };
+        let (client, keys, api_version) = (login.client.clone(), login.keys.clone(), login.draft.api_version.clone());
         let lookup = match client.host_lookup(api_version.as_ref()).await {
             Ok(lookup) => lookup,
             Err(error) => {
                 self.fail(broker_failure(&error, Step::HostLookup(api_version.as_ref()))).await;
-                return Ok(());
+                return;
             }
         };
-        match client.open_session(&lookup, &keys.key, &keys.secret, &token).await {
+        match client.open_session(&lookup, &keys.key, &keys.secret, access_token).await {
             Ok(login) => self.choose_client(Opened { api: lookup.api, login }).await,
             Err(error) => self.fail(broker_failure(&error, Step::Session)).await,
         }
-        Ok(())
     }
 
     /// Rule A6: the client code from the login. An investor key has one; a dealer key's list is offered for a new
@@ -635,6 +700,7 @@ impl Service {
             provider: draft.provider,
             server: draft.server.clone(),
             api_version: draft.api_version.clone(),
+            login_method: draft.login_method,
             return_url: draft.return_url.clone(),
             client_code: client_code.clone(),
             key_kind: kind,
@@ -729,7 +795,7 @@ impl Service {
         let name = login.draft.name.as_str().to_owned();
         self.log(login.saved_account_id(), &name, "broker_login.failed", &failure.log, trace_id).await;
         let sent = words::api_version_words(login.draft.api_version.as_ref());
-        tracing::warn!(event = "broker_login.failed", trace_id = %trace_id.simple(), login_id = %login.login_id, account_id = %login.draft.account_id, purpose = login.purpose.as_str(), api_version = %sent, code = failure.code, status = failure.status, "The broker login failed; nothing was kept");
+        tracing::warn!(event = "broker_login.failed", trace_id = %trace_id.simple(), login_id = %login.login_id, account_id = %login.draft.account_id, purpose = login.purpose.as_str(), login_method = login.draft.login_method.as_str(), api_version = %sent, code = failure.code, status = failure.status, "The broker login failed; nothing was kept");
         self.last_login = Some(LoginOutcome {
             login_id: login.login_id,
             account_id: login.saved_account_id(),
@@ -911,6 +977,30 @@ fn parse_name(text: &str, trace_id: Uuid) -> Result<AccountName, Problem> {
 fn parse_server(text: &str, trace_id: Uuid) -> Result<ServerAddress, Problem> {
     ServerAddress::parse(text.trim())
         .map_err(|e| bad(trace_id, "accounts.invalid_server", format!("Server address: {e}.")))
+}
+
+/// Brief ALG-13 W1: the form's "Log in with", "key_and_secret" or "broker_page".
+fn parse_login_method(text: &str, trace_id: Uuid) -> Result<LoginMethod, Problem> {
+    LoginMethod::parse(text.trim()).ok_or_else(|| {
+        bad(
+            trace_id,
+            "accounts.invalid_login_method",
+            "Choose how to log in: with the key and secret, or on the broker’s login page.",
+        )
+    })
+}
+
+/// The return URL a login keeps: for the broker's page, the one typed (rule B7). A login with the key and secret has
+/// none (brief ALG-13 W5), so the typed one, from a field the form hides, is not read: an account keeps its saved one,
+/// and a new account the suggested one, for a later switch to the page.
+fn return_url_for(method: LoginMethod, typed: &str, saved: Option<&Url>, trace_id: Uuid) -> Result<Url, Problem> {
+    match (method, saved) {
+        (LoginMethod::BrokerPage, _) => parse_return_url(typed, trace_id),
+        (LoginMethod::KeyAndSecret, Some(saved)) => Ok(saved.clone()),
+        (LoginMethod::KeyAndSecret, None) => {
+            Ok(Url::parse(SUGGESTED_RETURN_URL).expect("the suggested return URL is a full address"))
+        }
+    }
 }
 
 /// Brief ALG-12 V4 and V5: the typed API version, `None` when the field is empty. The words show under the field.
@@ -1146,6 +1236,32 @@ mod tests {
         );
         let unreachable = broker_failure(&XtsError::TooManyRequests, Step::HostLookup(None));
         assert_eq!(unreachable.log, "host lookup with no API version: the broker answered “too many requests”");
+    }
+
+    #[test]
+    fn w1_the_way_to_log_in_is_one_of_the_two_choices() {
+        assert_eq!(parse_login_method("key_and_secret", Uuid::nil()).unwrap(), LoginMethod::KeyAndSecret);
+        assert_eq!(parse_login_method(" broker_page ", Uuid::nil()).unwrap(), LoginMethod::BrokerPage);
+        for refused in ["", "oauth", "Key and secret"] {
+            let problem = parse_login_method(refused, Uuid::nil()).unwrap_err();
+            assert_eq!(problem.code, "accounts.invalid_login_method", "{refused}");
+        }
+    }
+
+    #[test]
+    fn w5_a_key_and_secret_login_does_not_read_the_hidden_return_url() {
+        let trace_id = Uuid::nil();
+        let saved = Url::parse("https://saved.invalid/return").unwrap();
+        let key = LoginMethod::KeyAndSecret;
+        assert_eq!(return_url_for(key, "not an address", Some(&saved), trace_id).unwrap(), saved);
+        assert_eq!(return_url_for(key, "", None, trace_id).unwrap().as_str(), SUGGESTED_RETURN_URL);
+        let page = LoginMethod::BrokerPage;
+        assert_eq!(
+            return_url_for(page, "https://typed.invalid/r", Some(&saved), trace_id).unwrap().as_str(),
+            "https://typed.invalid/r"
+        );
+        let refused = return_url_for(page, "not an address", Some(&saved), trace_id).unwrap_err();
+        assert_eq!(refused.code, "accounts.invalid_return_url", "the page's return URL is checked as before (B7)");
     }
 
     #[test]

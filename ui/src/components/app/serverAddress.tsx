@@ -13,10 +13,12 @@ export function isPlainHttp(address: string): boolean {
   return address.trim().toLowerCase().startsWith('http://')
 }
 
-/** What goes over the network unencrypted with a plain http:// server, for each API (rule H4). */
+/** What goes over the network unencrypted with a plain http:// server, for each API (rule H4); a client account that
+ *  logs in with its key and secret has no login page (brief ALG-13 W5). */
 export const TRAVELS = {
   marketData: 'the key, the secret, the session and every price',
   interactive: 'the key, the secret, the session, the broker’s login page (your user ID, password and TOTP) and every order',
+  interactiveKeys: 'the key, the secret, the session and every order',
 } as const
 
 /** The amber line under a server field with http:// typed, in place of the field's help text (rule H4). */

@@ -1,5 +1,6 @@
 //! The pretend XTS Interactive login (brief ALG-6, addendum G.3): the host lookup, a pretend login page with made-up
-//! users, the API session, its logout, the balance, order book, trade book and positions reads, the margin calculator
+//! users, the API session (after the page, or with the key and secret alone and source WEBAPI, brief ALG-13 W12), its
+//! logout, the balance, order book, trade book and positions reads, the margin calculator
 //! (brief ALG-8 C6), and Place Order and Cancel Order on a pretend exchange (brief ALG-9, in `orders`), in the shapes of
 //! the owner's Interactive API document. Every order call is counted, so a paper trading test can check that none came
 //! (ALG-8 rule H1); changing an order is refused. The order book shows the made-up orders below (none placed by the
@@ -29,6 +30,8 @@ const HOST_LOOKUP_PASSWORD: &str = "2021HostLookUpAccess";
 pub const API_VERSION: &str = "interactive_1.0.1";
 /// The pretend users' password. Made up: it opens nothing but this pretend server.
 pub const PASSWORD: &str = "pretend-password";
+/// The source of the session login with the key and secret alone (brief ALG-13 W4), as Symphony's clients send it.
+const KEY_AND_SECRET_SOURCE: &str = "WEBAPI";
 
 /// A made-up Interactive API key and the user who logs in with it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,7 +62,16 @@ pub const DEALER: PretendKey = PretendKey {
     dealer: true,
 };
 
-const KEYS: [PretendKey; 2] = [INVESTOR, DEALER];
+/// A dealer key with one client, as the owner's broker gave his key (brief ALG-13 W10).
+pub const ONE_CLIENT_DEALER: PretendKey = PretendKey {
+    key: "pretend-pro-key",
+    secret: "pretend-pro-secret",
+    user_id: "PRETENDPRO",
+    clients: &["PRETEND03"],
+    dealer: true,
+};
+
+const KEYS: [PretendKey; 3] = [INVESTOR, DEALER, ONE_CLIENT_DEALER];
 
 /// How the login page sends the access token back (rule B8: the document names a query parameter, its screenshot a
 /// "session" value, some pages a `#!/...` fragment).
@@ -99,6 +111,8 @@ pub struct InteractiveStats {
     pub host_lookup_versions: Vec<Option<String>>,
     pub login_pages: u32,
     pub page_logins: u32,
+    /// What each session login sent, without its values (brief ALG-13 W12).
+    pub session_requests: Vec<SessionRequest>,
     pub sessions_opened: u32,
     pub refused_sessions: u32,
     pub logouts: u32,
@@ -119,6 +133,22 @@ pub struct InteractiveStats {
     /// Cancel Order calls (brief ALG-9 C6).
     pub cancels: u32,
     pub trade_book_reads: u32,
+}
+
+/// What one session login request sent, without its values (brief ALG-13 W12): its field names, sorted, and its source.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionRequest {
+    pub fields: Vec<String>,
+    pub source: Option<String>,
+}
+
+impl SessionRequest {
+    fn of(request: &Value) -> Self {
+        let mut fields: Vec<String> =
+            request.as_object().map(|object| object.keys().cloned().collect()).unwrap_or_default();
+        fields.sort();
+        Self { fields, source: request.get("source").and_then(Value::as_str).map(str::to_owned) }
+    }
 }
 
 /// How the pretend margin calculator answers (brief ALG-8 C6).
@@ -334,8 +364,8 @@ fn page_with(app_key: &str, return_url: &str, problem: Option<&str>, script: &st
          input{{width:100%;box-sizing:border-box;padding:8px;border:1px solid #d0d7de;border-radius:6px;font-size:14px}}\
          button{{margin-top:16px;width:100%;padding:9px;border:0;border-radius:6px;background:#1f6feb;color:#fff;font-size:14px}}\
          .err{{color:#cf222e}}</style></head><body><main><h1>Pretend broker login</h1>\
-         <p>The pretend XTS for development and tests. Made-up users only: PRETEND01 (investor key) or PRETENDDLR (dealer \
-         key), password {PASSWORD}, any 6-digit TOTP.</p>{problem}\
+         <p>The pretend XTS for development and tests. Made-up users only: PRETEND01 (investor key), PRETENDDLR (dealer \
+         key) or PRETENDPRO (dealer key with one client), password {PASSWORD}, any 6-digit TOTP.</p>{problem}\
          <form method=\"post\" action=\"/interactive/thirdparty/login\">\
          <input type=\"hidden\" name=\"appKey\" value=\"{key}\"><input type=\"hidden\" name=\"returnURL\" value=\"{back}\">\
          <label for=\"user\">User ID</label><input id=\"user\" name=\"userID\" autocomplete=\"off\">\
@@ -360,6 +390,7 @@ async fn open_session(State(shared): State<Shared>, body: Bytes) -> Response {
     let text = |name: &str| request[name].as_str().unwrap_or_default().to_owned();
     let mut world = lock(&shared);
     let desk = &mut world.interactive;
+    desk.stats.session_requests.push(SessionRequest::of(&request));
     let Some(pretend) =
         KEYS.into_iter().find(|pretend| pretend.key == text("appKey") && pretend.secret == text("secretKey"))
     else {
@@ -370,7 +401,9 @@ async fn open_session(State(shared): State<Shared>, body: Bytes) -> Response {
         desk.stats.refused_sessions += 1;
         return error(400, "e-user-0011", "Invalid uniqueKey");
     }
-    if desk.access_tokens.remove(&text("accessToken")) != Some(pretend.key) {
+    // brief ALG-13 W12: the key and secret alone, with source WEBAPI and no access token, as the owner's broker took it
+    let key_and_secret = text("accessToken").is_empty() && text("source") == KEY_AND_SECRET_SOURCE;
+    if !key_and_secret && desk.access_tokens.remove(&text("accessToken")) != Some(pretend.key) {
         desk.stats.refused_sessions += 1;
         return error(400, "e-user-0012", "Invalid accessToken");
     }

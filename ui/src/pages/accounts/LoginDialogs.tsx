@@ -1,8 +1,10 @@
 // The dialogs of a login under way and of its end (approved preview, states Login window, Dealer key and Login
 // finished; rules A6, B2 and B7), the end of a "Log in" with the saved keys that did not work, and the Log out (part 6b
-// preview, state Log out) and Unlink (rule A9) confirmations. The login window itself is the desktop's second window holding the broker's own page; this
-// dialog only waits for it.
-import { useState } from 'react'
+// preview, state Log out) and Unlink (rule A9) confirmations. The login window itself is the desktop's second window
+// holding the broker's own page; this dialog only waits for it. A login with the key and secret has no window: the
+// dialog waits for the broker's server (brief ALG-13 W4-W6, preview client-accounts v3, states Logging in and Pick the
+// client).
+import { useState, type ReactNode } from 'react'
 import { AppWindowIcon, ArrowRightIcon, CheckIcon, CircleCheckIcon, CircleXIcon, GlobeIcon, InfoIcon, LockIcon, LogInIcon, LogOutIcon, TriangleAlertIcon, UnlinkIcon } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -11,15 +13,16 @@ import { FieldLabel } from '@/components/ui/field'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Spinner } from '@/components/ui/spinner'
 import { KeyValues } from '@/components/app/data'
-import { cancelledWords, keyKindWord, nextLoginWords, pageServer, segmentsText, sessionDayWords, stageWords } from '@/components/app/accountWords'
+import { cancelledWords, keyKindWord, nextLoginWords, pageServer, pickClientWords, segmentsText, sessionDayWords, stageWords } from '@/components/app/accountWords'
 import { DangerAlert, WarningAlert } from '@/components/app/surfaces'
 import { brand } from '@/lib/brand'
-import type { AccountsStatus, LoginOutcome, LoginView } from '@/lib/engine/types'
+import type { AccountsStatus, LoginMethod, LoginOutcome, LoginView } from '@/lib/engine/types'
 
 /** Dialogs that wait for the person elsewhere do not close on Escape or a click outside. */
 const keepOpen = () => undefined
 
-/** The login under way: waiting for the broker's page, finishing, or a dealer key's client choice. */
+/** The login under way: with the key and secret, waiting for the broker's page, finishing, or a dealer key's client
+ *  choice. Only the page's wait can be cancelled; the other stages end by themselves within seconds (rule W6). */
 export function LoginDialog({
   login,
   onShowWindow,
@@ -61,6 +64,19 @@ export function LoginDialog({
   )
 }
 
+/** `text` with `piece` in mono type, such as the server's address inside the sentence. */
+function withMono(text: string, piece: string): ReactNode {
+  const at = piece ? text.indexOf(piece) : -1
+  if (at < 0) return text
+  return (
+    <>
+      {text.slice(0, at)}
+      <span className="font-mono">{piece}</span>
+      {text.slice(at + piece.length)}
+    </>
+  )
+}
+
 /** What the waiting dialog says: the stage, and which server the login window's title should show (rule B7). */
 export function WaitBody({ login }: { login: LoginView }) {
   const words = stageWords(login.stage, brand.product)
@@ -69,9 +85,9 @@ export function WaitBody({ login }: { login: LoginView }) {
       <div role="status" className="flex flex-col items-center gap-2 py-3 text-center">
         <Spinner className="size-6" aria-hidden="true" />
         <b>{words.title}</b>
-        <p className="text-muted-foreground">{words.text}</p>
+        <p className="text-muted-foreground">{login.stage.stage === 'logging_in' ? withMono(words.text, login.stage.server) : words.text}</p>
       </div>
-      {login.stage.stage === 'waiting' && (
+      {login.stage.stage === 'waiting' && login.page_host && (
         <Alert>
           <GlobeIcon />
           <AlertDescription>
@@ -94,9 +110,7 @@ function DealerDialog({ login, codes, busy, onCancel, onPick }: { login: LoginVi
       <DialogContent showCloseButton={false}>
         <DialogHeader>
           <DialogTitle>Pick the client for {name}</DialogTitle>
-          <DialogDescription>
-            The login worked with a dealer key, which trades for several clients. Pick the one {name} trades for: every read, and from step 5 every order, names this client.
-          </DialogDescription>
+          <DialogDescription>{pickClientWords(name)}</DialogDescription>
         </DialogHeader>
         <RadioGroup value={picked} onValueChange={(v) => setPicked(String(v))} aria-label="Client code" className="gap-1.5">
           {codes.map((code) => (
@@ -254,8 +268,9 @@ export function OutcomeDialog({ outcome, onTryAgain, onClose }: { outcome: Login
 }
 
 /** Unlink asks first (rule A9, PICK 4): what goes and what stays. */
-/** "Log out" asks first and names what stops (rule B4; Interactive API preview, state Log out). */
-export function LogOutDialog({ name, onLogOut, onCancel }: { name: string; onLogOut: () => Promise<void>; onCancel: () => void }) {
+/** "Log out" asks first and names what stops (rule B4; Interactive API preview, state Log out); the next login is the
+ *  account's way to log in (brief ALG-13 W1). */
+export function LogOutDialog({ name, loginMethod, onLogOut, onCancel }: { name: string; loginMethod: LoginMethod; onLogOut: () => Promise<void>; onCancel: () => void }) {
   const [busy, setBusy] = useState(false)
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onCancel()}>
@@ -263,8 +278,9 @@ export function LogOutDialog({ name, onLogOut, onCancel }: { name: string; onLog
         <DialogHeader>
           <DialogTitle>Log out of {name}?</DialogTitle>
           <DialogDescription>
-            {brand.product} ends its API session with the broker now and removes it from this computer’s key store. Nothing can trade on {name} until you log in again,
-            which needs your password and TOTP. Your login in the broker’s own trading terminal stays as it is.
+            {brand.product} ends its API session with the broker now and removes it from this computer’s key store. Nothing can trade on {name} until you log in again
+            {loginMethod === 'key_and_secret' ? ' with its key and secret' : ', which needs your password and TOTP'}. Your login in the broker’s own trading terminal stays as it
+            is.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>

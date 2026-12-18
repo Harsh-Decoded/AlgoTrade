@@ -1,7 +1,8 @@
 //! Client accounts and the daily broker login (brief ALG-6, rules A1-A9, B1-B8, C1-C7, D1-D3 and E1-E3; decision
 //! 0028): the accounts the app trades for, each with its own Interactive API key and its own broker session, the daily
-//! login on the broker's own page in the app's login window, the session checks, reminders and alerts, the Broker
-//! light (part 6a), and each account's margin, order book and positions at the broker, read-only (part 6b).
+//! login, the session checks, reminders and alerts, the Broker light (part 6a), and each account's margin, order book
+//! and positions at the broker, read-only (part 6b). Each account logs in its own way (brief ALG-13, decision 0042):
+//! with the key and secret alone, or on the broker's own page in the app's login window.
 //!
 //! One service task owns the accounts and their sessions, so every change happens in one place and in order
 //! (standard 5.24). The desktop shell opens the login window for a [`LoginStart`] and tells the service where the
@@ -29,7 +30,7 @@ use url::Url;
 use uuid::Uuid;
 
 pub use reads::{CheckResult, LastCheck, ReadKind};
-pub use records::{AlgoChoice, HistoryRow, SessionLogRow};
+pub use records::{AlgoChoice, HistoryRow, LoginMethod, SessionLogRow};
 pub use status::{
     AccountState, AccountView, AccountsStatus, CancelReason, CheckFailed, LoginOutcome, LoginResult, LoginStage,
     LoginView, Purpose,
@@ -76,14 +77,17 @@ pub struct AddAccount {
     pub server: String,
     /// The API version the login sends, as typed; empty sends none (brief ALG-12 V1-V5).
     pub api_version: String,
+    /// "Log in with": `key_and_secret` or `broker_page` (brief ALG-13 W1, W2).
+    pub login_method: String,
     pub key: Secret,
     pub secret: Secret,
+    /// Read only for the broker's page (W5).
     pub return_url: String,
 }
 
-/// "Save" in the Edit dialog (rule A8). A new name, return URL, API version (brief ALG-12 V6) or algo ID (brief ALG-9
-/// D1) is saved straight away; a new server, key or secret starts a login, and the account keeps its old keys and
-/// session until that login works. An empty key or secret keeps the saved one.
+/// "Save" in the Edit dialog (rule A8). A new name, return URL, API version (brief ALG-12 V6), way to log in (brief
+/// ALG-13 W7) or algo ID (brief ALG-9 D1) is saved straight away; a new server, key or secret starts a login, and the
+/// account keeps its old keys and session until that login works. An empty key or secret keeps the saved one.
 #[derive(Debug, Clone)]
 pub struct EditAccount {
     pub account_id: Uuid,
@@ -91,8 +95,11 @@ pub struct EditAccount {
     pub server: String,
     /// The API version as typed, empty for none (ALG-12 V6); `None` keeps what is saved.
     pub api_version: Option<String>,
+    /// "Log in with" (ALG-13 W7); `None` keeps what is saved.
+    pub login_method: Option<String>,
     pub key: Option<Secret>,
     pub secret: Option<Secret>,
+    /// Read only for the broker's page (ALG-13 W5).
     pub return_url: String,
     /// The Live trading section's algo ID, category and "not needed" (D1); `None` keeps what is saved.
     pub algo: Option<AlgoInput>,
@@ -113,9 +120,22 @@ pub struct LinkAgain {
     pub server: String,
     /// The API version the login sends, as typed; empty sends none (brief ALG-12 V6).
     pub api_version: String,
+    /// "Log in with", kept once the login works (brief ALG-13 W7).
+    pub login_method: String,
     pub key: Secret,
     pub secret: Secret,
+    /// Read only for the broker's page (ALG-13 W5).
     pub return_url: String,
+}
+
+/// A login that started (rules B2 and B7; brief ALG-13 W4 and W5).
+#[derive(Debug, Clone)]
+pub struct Started {
+    /// The broker's page for the login window; `None` for a login with the key and secret, which opens no window.
+    pub window: Option<LoginStart>,
+    /// The status as the service answered, with this login under way in it: a login with the key and secret goes on at
+    /// once and can end before the screen reads the status again.
+    pub status: AccountsStatus,
 }
 
 /// A login that waits for the broker's page: what the desktop shell needs to open the login window (rules B2 and B7).
@@ -220,22 +240,22 @@ pub(crate) enum Command {
     Add {
         request: AddAccount,
         trace_id: Uuid,
-        reply: oneshot::Sender<Result<LoginStart, Problem>>,
+        reply: oneshot::Sender<Result<Started, Problem>>,
     },
     LogIn {
         account_id: Uuid,
         trace_id: Uuid,
-        reply: oneshot::Sender<Result<LoginStart, Problem>>,
+        reply: oneshot::Sender<Result<Started, Problem>>,
     },
     LinkAgain {
         request: LinkAgain,
         trace_id: Uuid,
-        reply: oneshot::Sender<Result<LoginStart, Problem>>,
+        reply: oneshot::Sender<Result<Started, Problem>>,
     },
     Edit {
         request: EditAccount,
         trace_id: Uuid,
-        reply: oneshot::Sender<Result<Option<LoginStart>, Problem>>,
+        reply: oneshot::Sender<Result<Option<Started>, Problem>>,
     },
     PageOpened {
         login_id: Uuid,
@@ -303,24 +323,24 @@ impl Accounts {
         self.published.clone()
     }
 
-    /// "Add account": checks the details, asks the broker where its login page is and starts the login. The login
-    /// window then opens [`LoginStart::page`].
-    pub async fn add(&self, request: AddAccount) -> Result<LoginStart, Problem> {
+    /// "Add account": checks the details and starts the login. For the broker's page, the login window then opens
+    /// [`LoginStart::page`]; a login with the key and secret goes on by itself (brief ALG-13 W4).
+    pub async fn add(&self, request: AddAccount) -> Result<Started, Problem> {
         self.ask_start(|trace_id, reply| Command::Add { request, trace_id, reply }).await
     }
 
-    /// "Log in" or "Log in again" with the saved keys (rule B5).
-    pub async fn log_in(&self, account_id: Uuid) -> Result<LoginStart, Problem> {
+    /// "Log in" or "Log in again" with the saved keys (rule B5), in the account's way.
+    pub async fn log_in(&self, account_id: Uuid) -> Result<Started, Problem> {
         self.ask_start(|trace_id, reply| Command::LogIn { account_id, trace_id, reply }).await
     }
 
     /// "Link again" (rule A9).
-    pub async fn link_again(&self, request: LinkAgain) -> Result<LoginStart, Problem> {
+    pub async fn link_again(&self, request: LinkAgain) -> Result<Started, Problem> {
         self.ask_start(|trace_id, reply| Command::LinkAgain { request, trace_id, reply }).await
     }
 
     /// "Save" in the Edit dialog (rule A8): a login when the server, key or secret changed.
-    pub async fn edit(&self, request: EditAccount) -> Result<Option<LoginStart>, Problem> {
+    pub async fn edit(&self, request: EditAccount) -> Result<Option<Started>, Problem> {
         let trace_id = Uuid::new_v4();
         let (reply, answer) = oneshot::channel();
         self.send(Command::Edit { request, trace_id, reply }, trace_id).await?;
@@ -431,8 +451,8 @@ impl Accounts {
 
     async fn ask_start(
         &self,
-        command: impl FnOnce(Uuid, oneshot::Sender<Result<LoginStart, Problem>>) -> Command,
-    ) -> Result<LoginStart, Problem> {
+        command: impl FnOnce(Uuid, oneshot::Sender<Result<Started, Problem>>) -> Command,
+    ) -> Result<Started, Problem> {
         let trace_id = Uuid::new_v4();
         let (reply, answer) = oneshot::channel();
         self.send(command(trace_id, reply), trace_id).await?;

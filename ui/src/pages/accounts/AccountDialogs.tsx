@@ -1,7 +1,7 @@
 // The client account dialogs, in the shell so that they work from any page (brief ALG-6 part 6a, approved preview of
 // Client accounts): Add, Edit and Link again, the login under way, its end, Log out (asked first, as the part 6b
-// preview shows) and Unlink. What shows follows the
-// engine's status for the login the dialog started (lib/engine/accounts.ts): waiting for the broker's page, a dealer
+// preview shows) and Unlink. What shows follows the engine's status for the login the dialog started
+// (lib/engine/accounts.ts): logging in with the key and secret (brief ALG-13), waiting for the broker's page, a dealer
 // key's client choice, logged in, or refused and cancelled with the form as typed.
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { accountDialog, failed, logIn, useAccountDialog, type FormError, type FormField } from '@/lib/accountDialog'
@@ -88,6 +88,7 @@ export function AccountDialogs() {
     return (
       <LogOutDialog
         name={state.accountName}
+        loginMethod={status.accounts.find((a) => a.account_id === state.accountId)?.login_method ?? 'broker_page'}
         onCancel={accountDialog.close}
         onLogOut={async () => {
           await logOut(qc, { account_id: state.accountId, name: state.accountName })

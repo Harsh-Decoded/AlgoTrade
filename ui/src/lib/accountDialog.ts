@@ -1,9 +1,10 @@
 // Which client account dialog is open (brief ALG-6 part 6a, approved preview of Client accounts; part 6b adds the Log
 // out confirmation). The dialogs sit in the shell, so a login can start from the header's picker, the Client accounts
 // page or the Interactive API page alike. A login the dialogs started is followed by its id: the engine's status says
-// whether it waits for the broker's page, asks for a dealer key's client, or how it ended. The form's values stay here
-// while its login runs, so a refused or cancelled login shows the form again as it was typed; they are dropped when the
-// dialog closes.
+// whether it logs in with the key and secret, waits for the broker's page, asks for a dealer key's client, or how it
+// ended (brief ALG-13: each account logs in one of the two ways, a new one with the key and secret). The form's values
+// stay here while its login runs, so a refused or cancelled login shows the form again as it was typed; they are dropped
+// when the dialog closes.
 import type { QueryClient } from '@tanstack/react-query'
 import { acceptAccounts } from '@/lib/engine/accounts'
 import { EngineError, engine, type AccountForm, type AlgoForm } from '@/lib/engine/api'
@@ -45,10 +46,29 @@ export const SUGGESTED_API_VERSION = 'interactive_1.0.1'
 
 const store = createStore<DialogState>({ kind: 'closed' })
 
-const blank = (): AccountForm => ({ provider: 'xts', name: '', server: '', apiVersion: SUGGESTED_API_VERSION, key: '', secret: '', returnUrl: SUGGESTED_RETURN_URL })
+/** A new account's form: "Log in with" starts on the key and secret (brief ALG-13 W2, PICK 147). */
+const blank = (): AccountForm => ({
+  provider: 'xts',
+  name: '',
+  server: '',
+  apiVersion: SUGGESTED_API_VERSION,
+  loginMethod: 'key_and_secret',
+  key: '',
+  secret: '',
+  returnUrl: SUGGESTED_RETURN_URL,
+})
 
 /** A saved account's details as the form's fields; the key and secret are never shown. */
-const valuesOf = (a: AccountView): AccountForm => ({ provider: a.provider, name: a.name, server: a.server, apiVersion: a.api_version ?? '', key: '', secret: '', returnUrl: a.return_url })
+const valuesOf = (a: AccountView): AccountForm => ({
+  provider: a.provider,
+  name: a.name,
+  server: a.server,
+  apiVersion: a.api_version ?? '',
+  loginMethod: a.login_method,
+  key: '',
+  secret: '',
+  returnUrl: a.return_url,
+})
 
 /** An account's algo ID choice as Edit's fields (brief ALG-9 D1). */
 export function algoFormOf(a: AccountView): AlgoForm {
@@ -106,7 +126,8 @@ export function failed(what: string, error: unknown) {
   toast.push({ tone: 'bad', title: what, body })
 }
 
-/** "Log in" with the saved keys: the login window opens and the dialog waits for it. */
+/** "Log in" with the saved keys: the login starts, with the key and secret or in the login window on the broker's page,
+ *  and the dialog follows it. */
 export async function logIn(qc: QueryClient, account: Pick<AccountView, 'account_id' | 'name'>) {
   try {
     const status = await engine.logInAccount(account.account_id)

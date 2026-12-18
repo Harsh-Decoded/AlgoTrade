@@ -90,4 +90,20 @@ page's answer yet, K-57); Edit (a changed choice is saved at once). Every other 
 stays as in versions 1 and 2 and the previews named there.
 Sample: Fri 18 Dec 2026, a first account CLIENT-01 on https://xts.examplebroker.in, client DEMO101.
 All data in it is fake.
-Not built yet (2026-12-18): ALG-13 is built in its own project thread; its AS BUILT note goes here.
+AS BUILT (2026-12-18, ALG-13)
+The form follows the preview: "Log in with" sits under the key and secret, its two choices side by
+side with their lines, in the app's choice boxes (as "Start from" on the strategy form). With "Key
+and secret" there is no Return URL; the description, the footer line ("Logs in with the key and
+secret: no login page.") and the closing note say what Log in does. With "Broker's login page" the
+Return URL shows with the amber note (K-57), and the closing note keeps its sentence on the password
+and TOTP, as the preview's note on that view says. Logging in shows the preview's dialog (the
+server in mono type, Cancel login greyed); the pick and the finished login are as built before,
+with the pick's new words (W10). Not drawn in the preview, built to fit it:
+- Edit and Link again show the account's own choice; Edit with the broker's page shows the Return
+  URL and the note, as Add does.
+- While the press is answered the Log in button says "Logging in" (the broker's page: "Opening the
+  broker's page", as before).
+- Words that assumed the page now follow the account's choice: the empty page's line drops "then
+  log in on the broker's page" (the preview's empty page); "How the daily login works" names both
+  ways; the banners, the Log out question and the 09:15 reminder say "with its key and secret" in
+  place of the password and TOTP; with an http:// server the amber line names no login page.

@@ -2,9 +2,10 @@
 // and port. It receives one alert and shows its row on the Dashboard with the decision id (brief ALG-3 test plan),
 // Market Data is set up on its screen against the pretend XTS (brief ALG-5 test plan), with the keys in memory only,
 // and the live prices show in the Spot prices card and the header, and Check now runs every check (part 5c). A client
-// account is added and logs in through the login window on the pretend broker page, logs out and logs in again (brief
-// ALG-6 part 6a). The login window is a private window, which WebDriver cannot reach on Linux, so the pretend page logs
-// in by itself (fake-xts --auto-login) as a person would type: the test sees the app catch the broker's return. The
+// account is added, logs in with its key and secret with no login window, logs out and logs in again (brief ALG-6 part
+// 6a, ALG-13), then switches to the broker's login page in Edit and logs in again through the login window on the
+// pretend broker page. The login window is a private window, which WebDriver cannot reach on Linux, so the pretend page
+// logs in by itself (fake-xts --auto-login) as a person would type: the test sees the app catch the broker's return. The
 // Interactive API page then shows that account's margin, the broker's order book and positions from the pretend broker,
 // the Dashboard's Interactive API signal says it is logged in, and Log out asks first (part 6b). On Strategies, ADC TF
 // is added from its preset with a NIFTY alert; a message with a wrong secret code and one for an instrument without
@@ -361,11 +362,17 @@ test('Live prices: the spot prices card and the header tickers, and Check now ru
 const accountRow = (name) =>
   browser.script("return [...document.querySelectorAll('tbody tr')].map((r) => r.innerText).find((t) => t.startsWith(arguments[0])) ?? null", [name])
 
-test('Client accounts: CLIENT-04 added against the pretend XTS logs in through the login window, logs out and logs in again; the keys never shown', async (t) => {
+/** The way to log in picked in the open dialog's "Log in with" (brief ALG-13 W1), or null. */
+const loginMethodPicked = () => browser.script("return document.querySelector('[role=dialog] input[type=radio]:checked')?.value ?? null")
+
+test('Client accounts: CLIENT-04 added against the pretend XTS logs in with the key and secret, logs out and logs in again, then on the broker’s page through the login window; the keys never shown', async (t) => {
   await openPage(4)
   await waitFor('the empty Client accounts page', async () => (await browser.script(pageText)).includes('No client account yet'))
   assert.ok(await pressButton('Add account'), 'the empty page offers Add account')
   await waitFor('the Add dialog', async () => (await browser.script(dialogText)).includes('Add a client account'))
+  // "Log in with" starts on the key and secret, which needs no return URL (brief ALG-13 W2, W5)
+  assert.equal(await loginMethodPicked(), 'key_and_secret', 'a new account starts on Key and secret')
+  assert.ok(await browser.script("return !document.querySelector('#account-return-url')"), 'no Return URL with the key and secret')
   await browser.type('#account-name', 'CLIENT-04')
   await browser.type('#account-server', `http://127.0.0.1:${fakeXtsPort}`)
   const version = await browser.script("return document.querySelector('#account-api-version').value")
@@ -374,7 +381,7 @@ test('Client accounts: CLIENT-04 added against the pretend XTS logs in through t
   await browser.type('#account-secret', FAKE_INTERACTIVE_SECRET)
   assert.ok(await pressButton('Log in'), 'the Add dialog has its Log in button')
 
-  // the login window opens the pretend broker page, which logs in; the app catches the return and finishes
+  // no login window: the app asks the pretend broker for the session with the key and secret and finishes (W4)
   let last = ''
   const done = await waitFor('the finished login', async () => {
     last = await browser.script(dialogText)
@@ -398,7 +405,7 @@ test('Client accounts: CLIENT-04 added against the pretend XTS logs in through t
   assert.ok(await browser.script("return !!document.querySelector('[aria-label=\"Client account: CLIENT-04\"]')"), 'the header picks CLIENT-04')
   const page = await browser.script(pageText)
   assert.doesNotMatch(page, new RegExp(`${FAKE_INTERACTIVE_KEY}|${FAKE_INTERACTIVE_SECRET}|pretend-access|pretend-session`), 'no key, secret or token is shown')
-  assert.match(page, /Account history[\s\S]*Logged in[\s\S]*Account added[\s\S]*API version interactive_1\.0\.1/)
+  assert.match(page, /Account history[\s\S]*Logged in[\s\S]*Account added[\s\S]*API version interactive_1\.0\.1; log in with key and secret/)
 
   // Log out from the row's menu, which asks first (part 6b), then Log in again with the saved keys. The menu opens from
   // the keyboard: a WebDriver element click reaches no pointer event on this button in WebKitGTK, while key presses do.
@@ -416,6 +423,29 @@ test('Client accounts: CLIENT-04 added against the pretend XTS logs in through t
   await waitFor('the second finished login', async () => (await browser.script(dialogText)).includes('CLIENT-04 is logged in'))
   assert.ok(await pressButton('Done'), 'the second finished login has Done')
   await waitFor('CLIENT-04 logged in again', async () => /Logged in/.test((await accountRow('CLIENT-04')) ?? ''))
+
+  // Edit: the broker's login page is saved at once (W7), with the Return URL and the note on its answer (W9); Log in
+  // again then opens the login window on the pretend broker page, which logs in by itself
+  await browser.type('[aria-label^="More for CLIENT-04"]', ENTER)
+  await waitFor('the account menu', async () => (await browser.script(pageText)).includes('Log in again'))
+  assert.ok(await pressMenuItem('Edit'), 'the menu has Edit')
+  await waitFor('the Edit dialog', async () => (await browser.script(dialogText)).includes('Edit CLIENT-04'))
+  assert.equal(await loginMethodPicked(), 'key_and_secret', 'Edit shows the account’s way to log in')
+  assert.ok(await browser.script("const r = document.querySelector('label[for=\"login-method-broker_page\"] [role=radio]'); r?.click(); return !!r"), 'Log in with has the broker’s page')
+  const edit = await waitFor('the Return URL and its note', async () => {
+    const text = await browser.script(dialogText)
+    return text.includes('Return URL') && text.includes('cannot read this page’s answer yet (K-57)') ? text : null
+  })
+  assert.equal(await loginMethodPicked(), 'broker_page', edit)
+  assert.ok(await pressDialogButton('Save'), 'Edit has Save')
+  await waitFor('the Edit dialog closed', async () => (await browser.script(dialogText)) === '')
+  await waitFor('the change in the account history', async () => (await browser.script(pageText)).includes('log in with key and secret → the broker’s page'))
+  await browser.type('[aria-label^="More for CLIENT-04"]', ENTER)
+  await waitFor('the account menu', async () => (await browser.script(pageText)).includes('Log in again'))
+  assert.ok(await pressMenuItem('Log in again'), 'the menu has Log in again')
+  await waitFor('the login through the login window', async () => (await browser.script(dialogText)).includes('CLIENT-04 is logged in'))
+  assert.ok(await pressButton('Done'), 'the login on the broker’s page has Done')
+  await waitFor('CLIENT-04 logged in on the broker’s page', async () => /Logged in/.test((await accountRow('CLIENT-04')) ?? ''))
   t.diagnostic(`row: ${(await accountRow('CLIENT-04')).replace(/\s+/g, ' ')}`)
 })
 

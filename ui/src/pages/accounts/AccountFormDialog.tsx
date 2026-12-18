@@ -1,20 +1,24 @@
 // "Add a client account", "Edit CLIENT-04" and "Link CLIENT-04 again" (approved preview, states Add account, Login
 // refused, Login cancelled and Edit; rules A3, A6-A9, B2 and B7). Edit also holds the account's live trading details:
-// the algo ID and category its live orders carry, or that the broker needs none (brief ALG-9 D1; live preview, Edit). The engine checks the details, then the login window
-// opens on the broker's page; the key and secret are kept only once that login works. A refusal of a field shows under
-// it; the broker's refusal, or a cancelled login, shows under the form with the details still typed. With an http://
-// server typed, an amber line says what goes unencrypted, in place of the field's help text (brief ALG-11 rule H4).
-// Beside the server sits the account's API version, which every host lookup of its logins sends (brief ALG-12; preview
-// docs/design/screens/client-accounts v2): a host lookup the broker refuses marks both.
+// the algo ID and category its live orders carry, or that the broker needs none (brief ALG-9 D1; live preview, Edit).
+// The engine checks the details, then the login starts; the key and secret are kept only once that login works. A
+// refusal of a field shows under it; the broker's refusal, or a cancelled login, shows under the form with the details
+// still typed. With an http:// server typed, an amber line says what goes unencrypted, in place of the field's help text
+// (brief ALG-11 rule H4). Beside the server sits the account's API version, which every host lookup of its logins sends
+// (brief ALG-12; preview docs/design/screens/client-accounts v2): a host lookup the broker refuses marks both.
+// Under the key and secret, "Log in with" picks how the account logs in (brief ALG-13 W1-W9; preview client-accounts
+// v3): with the key and secret, the session asked for straight away, or on the broker's page in the login window; the
+// Return URL, with the note that the app cannot read that page's answer yet (K-57), shows only for the page.
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { CheckIcon, CircleXIcon, EyeIcon, EyeOffIcon, GlobeIcon, InfoIcon, KeyRoundIcon, LockIcon, LogInIcon, ServerIcon, ShieldCheckIcon, TagIcon, TriangleAlertIcon } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet, FieldTitle } from '@/components/ui/field'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Spinner } from '@/components/ui/spinner'
 import { cancelledWords, sentence } from '@/components/app/accountWords'
 import { CheckboxLabel } from '@/components/app/form'
@@ -22,7 +26,7 @@ import { PlainHttpWarning, TRAVELS, isPlainHttp } from '@/components/app/serverA
 import { DangerAlert, WarningAlert } from '@/components/app/surfaces'
 import { brand } from '@/lib/brand'
 import type { AccountForm, AlgoForm } from '@/lib/engine/api'
-import type { AccountsStatus, LoginOutcome } from '@/lib/engine/types'
+import type { AccountsStatus, LoginMethod, LoginOutcome } from '@/lib/engine/types'
 import type { FormError, FormField, FormMode } from '@/lib/accountDialog'
 
 const TITLE: Record<FormMode, (name: string) => string> = {
@@ -177,6 +181,8 @@ export type ServerRowProps = {
   mode: FormMode
   server: string
   apiVersion: string
+  /** how the account logs in: the amber line of an http:// server names the login page only for the page (ALG-13 W5) */
+  loginMethod: LoginMethod
   onServerChange: (v: string) => void
   onApiVersionChange: (v: string) => void
   disabled: boolean
@@ -189,7 +195,7 @@ export type ServerRowProps = {
 /** The Interactive API server (rule A3) and, beside it, the API version its logins send (brief ALG-12 V1-V5), with their
  *  help texts while adding. With http:// typed, in Add, Edit and Link again alike, the amber line of what goes
  *  unencrypted runs under the whole row, in place of the server's help text (brief ALG-11 rule H4). */
-export function ServerRow({ mode, server, apiVersion, onServerChange, onApiVersionChange, disabled, serverError, apiVersionError, refused = false }: ServerRowProps) {
+export function ServerRow({ mode, server, apiVersion, loginMethod, onServerChange, onApiVersionChange, disabled, serverError, apiVersionError, refused = false }: ServerRowProps) {
   const plain = isPlainHttp(server)
   return (
     <div className="flex flex-col gap-2">
@@ -219,7 +225,7 @@ export function ServerRow({ mode, server, apiVersion, onServerChange, onApiVersi
           help={mode === 'add' ? 'From your broker. Leave it empty to send none.' : undefined}
         />
       </div>
-      {plain && !serverError && <PlainHttpWarning travels={TRAVELS.interactive} />}
+      {plain && !serverError && <PlainHttpWarning travels={loginMethod === 'key_and_secret' ? TRAVELS.interactiveKeys : TRAVELS.interactive} />}
     </div>
   )
 }
@@ -248,10 +254,72 @@ function LiveTradingFields({ accountName, algo, onChange, error, disabled }: { a
   )
 }
 
+/** The two ways an account logs in (brief ALG-13 W1), as "Log in with" shows them; `product` is the app's name. */
+const LOGIN_METHODS: { method: LoginMethod; title: string; line: (product: string) => string }[] = [
+  { method: 'key_and_secret', title: 'Key and secret', line: (product) => `${product} logs in with the key and secret. No login page.` },
+  { method: 'broker_page', title: 'Broker’s login page', line: () => 'You type your user ID, password and TOTP on the broker’s own page.' },
+]
+
+/** "Log in with" (brief ALG-13 W1, W2): two choices side by side, under the key and secret. */
+export function LoginMethodField({ value, onChange, disabled }: { value: LoginMethod; onChange: (method: LoginMethod) => void; disabled: boolean }) {
+  return (
+    <FieldSet>
+      <FieldLegend variant="label">Log in with</FieldLegend>
+      <RadioGroup value={value} onValueChange={(v) => onChange(v as LoginMethod)} aria-label="Log in with" className="gap-2 sm:grid-cols-2">
+        {LOGIN_METHODS.map((m) => (
+          <FieldLabel key={m.method} htmlFor={`login-method-${m.method}`}>
+            <Field orientation="horizontal">
+              <RadioGroupItem value={m.method} id={`login-method-${m.method}`} disabled={disabled} />
+              <FieldContent>
+                <FieldTitle>{m.title}</FieldTitle>
+                <FieldDescription className="text-xs">{m.line(brand.product)}</FieldDescription>
+              </FieldContent>
+            </Field>
+          </FieldLabel>
+        ))}
+      </RadioGroup>
+    </FieldSet>
+  )
+}
+
+/** Under the Return URL when the broker's page is picked (brief ALG-13 W9, PICK 149). */
+export function PageNote() {
+  return (
+    <WarningAlert role="note">
+      <TriangleAlertIcon />
+      <AlertDescription>
+        For a key your broker registered as its third-party (OAuth) app. Not finished: {brand.product} cannot read this page’s answer yet (K-57).
+      </AlertDescription>
+    </WarningAlert>
+  )
+}
+
+/** What the form shows, asks for and says with each way to log in (brief ALG-13 W2, W5, W7, W9): the Return URL, and
+ *  its note, only for the broker's page; the description, the footer line and the busy button say what Log in does. */
+export function formParts(mode: FormMode, loginMethod: LoginMethod, accountName: string) {
+  const page = loginMethod === 'broker_page'
+  const typed: (keyof AccountForm & FormField)[] = mode === 'edit' ? ['name', 'server'] : mode === 'link_again' ? ['server', 'key', 'secret'] : ['name', 'server', 'key', 'secret']
+  const details = 'Enter the Interactive API details your broker gave you (not the Market Data ones).'
+  return {
+    returnUrl: page,
+    needed: page ? [...typed, 'returnUrl' as const] : typed,
+    description:
+      mode === 'edit'
+        ? `A new name, API version, way to log in, return URL or live trading detail is saved straight away. A new server, key or secret needs a new login; until it works, ${accountName} keeps its current keys and session.`
+        : page
+          ? `${details} Logging in opens the broker’s own page, where you type your user ID, password and TOTP.`
+          : `${details} With the key and secret, Log in asks your broker for the session straight away.`,
+    footer: mode === 'edit' ? null : page ? 'Opens your broker’s login page in a login window.' : 'Logs in with the key and secret: no login page.',
+    busy: mode === 'edit' ? 'Saving' : page ? 'Opening the broker’s page' : 'Logging in',
+  }
+}
+
 export function AccountFormDialog({ mode, accountName, clientCode, values, algo = null, onAlgoChange, keyStore, error, outcome, onChange, onSubmit, onCancel }: AccountFormProps) {
   const [busy, setBusy] = useState(false)
   const [missing, setMissing] = useState<Partial<Record<FormField, string>>>({})
   const editing = mode === 'edit'
+  const parts = formParts(mode, values.loginMethod, accountName)
+  const page = parts.returnUrl
   const noKeyStore = keyStore.problem !== null
   const set = (field: keyof AccountForm) => (v: string) => {
     onChange({ ...values, [field]: v })
@@ -271,9 +339,8 @@ export function AccountFormDialog({ mode, accountName, clientCode, values, algo 
       key: values.key.trim(),
       returnUrl: values.returnUrl.trim(),
     }
-    const needed: (keyof AccountForm & FormField)[] = editing ? ['name', 'server', 'returnUrl'] : mode === 'link_again' ? ['server', 'key', 'secret', 'returnUrl'] : ['name', 'server', 'key', 'secret', 'returnUrl']
     const empty: Partial<Record<FormField, string>> = {}
-    for (const field of needed) if (!trimmed[field]) empty[field] = EMPTY[field]
+    for (const field of parts.needed) if (!trimmed[field]) empty[field] = EMPTY[field]
     setMissing(empty)
     if (Object.keys(empty).length) return
     setBusy(true)
@@ -284,16 +351,13 @@ export function AccountFormDialog({ mode, accountName, clientCode, values, algo 
     }
   }
 
-  const description = editing
-    ? `A new name, return URL, API version or live trading detail is saved straight away. A new server, key or secret needs a new login; until it works, ${accountName} keeps its current keys and session.`
-    : 'Enter the Interactive API details your broker gave you (not the Market Data ones). Logging in opens the broker’s own page, where you type your user ID, password and TOTP.'
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onCancel()}>
       <DialogContent className="sm:max-w-xl" showCloseButton={false}>
         <form onSubmit={(e) => void submit(e)} noValidate className="flex flex-col gap-4">
           <DialogHeader>
             <DialogTitle>{TITLE[mode](accountName)}</DialogTitle>
-            <DialogDescription>{description}</DialogDescription>
+            <DialogDescription>{parts.description}</DialogDescription>
           </DialogHeader>
           <FieldGroup className="gap-3.5">
             <div className="grid gap-3.5 sm:grid-cols-2">
@@ -328,6 +392,7 @@ export function AccountFormDialog({ mode, accountName, clientCode, values, algo 
               mode={mode}
               server={values.server}
               apiVersion={values.apiVersion}
+              loginMethod={values.loginMethod}
               onServerChange={set('server')}
               onApiVersionChange={set('apiVersion')}
               disabled={busy}
@@ -360,20 +425,26 @@ export function AccountFormDialog({ mode, accountName, clientCode, values, algo 
                 secret
               />
             </div>
-            <TextField
-              id="account-return-url"
-              label="Return URL"
-              icon={<GlobeIcon />}
-              value={values.returnUrl}
-              onChange={set('returnUrl')}
-              disabled={busy}
-              error={fieldError('returnUrl')}
-              help={
-                mode === 'add'
-                  ? 'The return URL registered with this key on the broker’s API dashboard. With none registered, keep this one: the app catches the broker’s return before any page loads.'
-                  : undefined
-              }
-            />
+            <LoginMethodField value={values.loginMethod} onChange={(loginMethod) => onChange({ ...values, loginMethod })} disabled={busy} />
+            {page && (
+              <>
+                <TextField
+                  id="account-return-url"
+                  label="Return URL"
+                  icon={<GlobeIcon />}
+                  value={values.returnUrl}
+                  onChange={set('returnUrl')}
+                  disabled={busy}
+                  error={fieldError('returnUrl')}
+                  help={
+                    mode === 'add'
+                      ? 'The return URL registered with this key on the broker’s API dashboard. With none registered, keep this one: the app catches the broker’s return before any page loads.'
+                      : undefined
+                  }
+                />
+                <PageNote />
+              </>
+            )}
             {editing && algo && onAlgoChange && <LiveTradingFields accountName={accountName} algo={algo} onChange={onAlgoChange} error={fieldError('algo')} disabled={busy} />}
           </FieldGroup>
           {outcome ? (
@@ -409,7 +480,8 @@ export function AccountFormDialog({ mode, accountName, clientCode, values, algo 
             <Alert>
               <ShieldCheckIcon />
               <AlertDescription>
-                {keyStoreWords(keyStore.kind)} Your password and TOTP are typed only on the broker’s page; {brand.product} never reads or keeps them.
+                {keyStoreWords(keyStore.kind)}
+                {page && ` Your password and TOTP are typed only on the broker’s page; ${brand.product} never reads or keeps them.`}
               </AlertDescription>
             </Alert>
           )}
@@ -422,13 +494,13 @@ export function AccountFormDialog({ mode, accountName, clientCode, values, algo 
             </DangerAlert>
           )}
           <DialogFooter className="items-center">
-            {!editing && <span className="mr-auto text-muted-foreground">Opens your broker’s login page in a login window.</span>}
+            {parts.footer && <span className="mr-auto text-muted-foreground">{parts.footer}</span>}
             <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>
               Cancel
             </Button>
             <Button type="submit" disabled={busy || noKeyStore}>
               {busy ? <Spinner data-icon="inline-start" /> : editing ? <CheckIcon data-icon="inline-start" /> : <LogInIcon data-icon="inline-start" />}
-              {busy ? (editing ? 'Saving' : 'Opening the broker’s page') : editing ? 'Save' : 'Log in'}
+              {busy ? parts.busy : editing ? 'Save' : 'Log in'}
             </Button>
           </DialogFooter>
         </form>

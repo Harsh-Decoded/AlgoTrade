@@ -1849,6 +1849,86 @@ V. THE API VERSION OF A CLIENT ACCOUNT (ALG-12; addendum B.1: client account lin
       "HostLookUp failed, Specified <name> not found" [PICK 146].
       service: v7_... and v6_... (refused names), v4_... (no version)
 
+W. HOW A CLIENT ACCOUNT LOGS IN: KEY AND SECRET, OR THE BROKER'S PAGE (ALG-13; addendum B.1:
+   credentials, client account linking and XTS sessions; rules W1-W12 of the brief
+   .agent/briefs/ALG-13_KEY_AND_SECRET_LOGIN.txt; decision 0042, which changes 0028's login)
+  Where the tests are: engine brokers::xts::interactive::tests (the session request),
+  brokers::tests (the server named in words), accounts::login::tests and accounts::words::tests,
+  and crates/engine/tests/accounts_service.rs, module key_and_secret (logins against the pretend
+  XTS and migration 0012); UI: AccountsView.test.tsx ("Log in with" (brief ALG-13)),
+  accountWords.test.ts, brokerWords.test.ts; end-to-end: Client accounts: CLIENT-04 added against
+  the pretend XTS.
+  Not provable here: that the reads after a key-and-secret login (balance, order book, positions
+  with the client's code) work at the owner's broker as they do for a page login (his PC, 0.3.3).
+  W1  Each client account logs in one of two ways, "Key and secret" (the session login with the
+      key and secret only) or "Broker's login page" (the login window of decision 0028); the
+      engine takes nothing else, nor does the database [owner's answers and test 2026-12-18].
+      engine accounts::login::tests::w1_the_way_to_log_in_is_one_of_the_two_choices
+      service: w7_edit_switches_... (another word refused), w3_... (the database's check)
+      UI: w1 shows the two ways side by side, each with what it does, the account's one picked
+  W2  A new account's form starts on "Key and secret" [PICK 147].
+      UI: w2 a new form starts on the key and secret; Edit and Link again show the account's own
+      choice; end-to-end: a new account starts on Key and secret
+  W3  An account saved before this change keeps the broker's page, the login it was made with;
+      from migration 0012 on every account saved names its way [PICK 148].
+      service: w3_an_account_saved_before_alg_13_keeps_the_brokers_page
+  W4  "Key and secret": one host lookup with the account's server and API version (V1), then
+      POST <connectionString>/user/session with appKey, secretKey, source "WEBAPI" and uniqueKey,
+      no access token; the answer is read and kept as for the page (B1, B4, A4, A6, C7). Its calls
+      run after the press's answer, so the dialog follows the login by its id from "Logging in
+      with the key and secret" to its end. Each trading day's login is still a press of yours.
+      engine brokers::xts::interactive::tests::w4_the_key_and_secret_login_sends_source_webapi_...
+      service: w1_w4_add_logs_in_with_the_key_and_secret_and_source_webapi_with_no_window_and_...
+      UI: w4 w5 logging in with the key and secret: the broker's server, no login window to
+      check; w4 the form says what Log in does with each way
+  W5  No login window and no return URL for "Key and secret": the Return URL shows only for the
+      page, and an account's saved return URL is kept for it (a new account keeps the suggested
+      one).
+      engine accounts::login::tests::w5_a_key_and_secret_login_does_not_read_the_hidden_return_url
+      service: w1_w4_... (no window, the suggested return URL kept), w7_edit_switches_...
+      UI: w5 w9 the Return URL, and the note that the page's answer cannot be read yet, show only
+      for the broker's page; end-to-end: no Return URL with the key and secret
+  W6  15 s for the host lookup and 15 s for the session login, one try each, as for the page; a
+      refused or failed login keeps nothing and says why in today's words (B1a; V7 for a refused
+      host lookup), and a refused session login marks the key and secret.
+      service: w6_a_refused_key_or_version_says_why_after_the_answer_and_keeps_nothing
+      UI: v7 a refused host lookup marks the server and the API version, not the key and secret
+      (the outcome's codes)
+  W7  Edit saves a changed "Log in with" straight away with an audit entry of before and after
+      (client_account.changed); today's session stays and the next login uses it. Add and Link
+      again keep the choice once their login works [rule A8].
+      service: w7_edit_switches_the_way_at_once_with_an_audit_entry_the_session_stays_and_the_...
+      service: w7_link_again_keeps_the_way_once_its_login_works
+      end-to-end: Edit switches CLIENT-04 to the broker's page, then Log in again opens the login
+      window
+  W8  Unchanged: one login at a time (B7); a login is always your press (decision 0028); the
+      reminders, the minute session check and the Broker light (B5, B6).
+      By construction: the same login service and checks; service: b7_one_login_at_a_time
+  W9  "Broker's login page" stays as built, with the note under its Return URL: "For a key your
+      broker registered as its third-party (OAuth) app. Not finished: AlgoTrade cannot read this
+      page's answer yet (K-57)." [PICK 149].
+      UI: w5 w9 ...; end-to-end: the Return URL and its note
+  W10 The dealer client dialog says: "The login worked with a dealer key. Pick the client <name>
+      trades for: every read, and every live order, names it."
+      UI accountWords: w10 the dealer key's client choice fits a key with one client
+      service: w10_a_dealer_key_with_one_client_lists_it_and_save_account_keeps_it
+  W11 The session log's "Login started" names the way ("for CLIENT-01; with the key and secret",
+      or "the broker's page at <server>"); "Account added" ends "; log in with key and secret" or
+      "; log in with the broker's page" and "Account changed" shows "log in with <old> → <new>";
+      the audit entries carry login_method. The words that say how to log in follow the account's
+      way: the 09:15 reminder, the banners, the Log out question, the http:// line. The key,
+      secret, session token and unique key are never logged or shown (E3).
+      engine accounts::words::tests::w11_the_session_log_and_the_history_name_the_way_to_log_in
+      engine accounts::words::tests::w11_the_market_open_reminder_says_what_the_accounts_login_...
+      engine brokers::tests::w11_the_server_is_described_by_its_host_and_a_typed_port
+      service: w1_w4_... (the audit, the session log and the history read back, no secrets)
+      UI: w1 says how the account logs in (accountWords), w1 an account that logs in with its key
+      and secret (brokerWords), the server row's http:// line
+  W12 The pretend XTS takes the key-and-secret session login (source WEBAPI, no access token),
+      records each session request's field names, keeps its page, and has a dealer key with one
+      client (pretend-pro-key, PRETENDPRO, client PRETEND03).
+      service: w1_w4_... and w10_...; fake-xts unit tests
+
 FAILURE HANDLING ACROSS RULES (safety rules 1, 3-5; addendum C.9, C.13)
   Safety rule 1, margin short before an entry, a reverse, a roll or a hedge: nothing is sent,
   the run pauses and alerts. A margin report for a plain square-off is unexpected: needs

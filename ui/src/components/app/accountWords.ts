@@ -1,9 +1,10 @@
 // What the client accounts' states mean, in words (brief ALG-6 part 6a, approved preview of Client accounts): each
 // account's login and session columns, the banners of an account that needs its login, the login dialogs, the
-// account history and the session log lines of the status bar. Pure, unit-tested.
+// account history and the session log lines of the status bar. Pure, unit-tested. An account logs in with its key and
+// secret or on the broker's page (brief ALG-13 W1): the words that say how to log in follow its choice.
 import type { Tone } from './badges'
 import { fmtClock, fmtShortDate, fmtTime, istDay } from '@/lib/format'
-import type { AccountView, AlgoChoice, CancelReason, Day, KeyKind, Light, LoginStage, Provider, SessionLogRow } from '@/lib/engine/types'
+import type { AccountView, AlgoChoice, CancelReason, Day, KeyKind, Light, LoginMethod, LoginStage, Provider, SessionLogRow } from '@/lib/engine/types'
 
 export type Badge = { tone: Tone; word: string }
 
@@ -92,21 +93,29 @@ export function rowAction(account: AccountView): RowAction {
   }
 }
 
+/** How an account's login is made, to end "until you log in …" (brief ALG-13 W1): with the saved key and secret, or
+ *  with the password and TOTP typed on the broker's page (`onPage` names the page). */
+export function loginHow(method: LoginMethod, onPage = true): string {
+  if (method === 'key_and_secret') return 'with its key and secret'
+  return onPage ? 'on the broker’s page with your password and TOTP' : 'with your password and TOTP'
+}
+
 /** A banner over the list for an account that needs its login (rules B5, B6): title, text and its tone. */
 export function accountBanner(account: AccountView, light: Light): { tone: 'warning' | 'destructive'; title: string; text: string } | null {
   const name = account.name
   const s = account.state
   if (s.state === 'log_in_needed') {
+    const how = loginHow(account.login_method)
     if (light.level === 'error')
       return {
         tone: 'destructive',
         title: `${name} is not logged in and the market is open.`,
-        text: `Nothing can trade on ${name} until you log in on the broker’s page with your password and TOTP.`,
+        text: `Nothing can trade on ${name} until you log in ${how}.`,
       }
     return {
       tone: 'warning',
       title: `${name} needs today’s login: the broker ends every API session before the next trading day.`,
-      text: `The market opens at 09:15 IST. Nothing can trade on ${name} until you log in on the broker’s page with your password and TOTP. Reminders at 08:45 and 09:05; at 09:15 the Broker light turns red.`,
+      text: `The market opens at 09:15 IST. Nothing can trade on ${name} until you log in ${how}. Reminders at 08:45 and 09:05; at 09:15 the Broker light turns red.`,
     }
   }
   if (s.state === 'ended')
@@ -124,6 +133,11 @@ export const pageServer = (pageHost: string) => pageHost.split('/')[0] ?? pageHo
 /** The waiting dialog's heading and line for each stage of the login; `product` is the app's name (brand file). */
 export function stageWords(stage: LoginStage, product: string): { title: string; text: string } {
   switch (stage.stage) {
+    case 'logging_in':
+      return {
+        title: 'Logging in with the key and secret',
+        text: `${product} is asking your broker’s server, ${stage.server}, for today’s API session. No login page, nothing to type at the broker.`,
+      }
     case 'waiting':
       return {
         title: 'Waiting for your login on the broker’s page',
@@ -135,6 +149,9 @@ export function stageWords(stage: LoginStage, product: string): { title: string;
       return { title: 'Pick the client', text: 'The login worked with a dealer key.' }
   }
 }
+
+/** The dealer key's client choice (brief ALG-13 W10): words that fit a key with one client as well as several. */
+export const pickClientWords = (name: string) => `The login worked with a dealer key. Pick the client ${name} trades for: every read, and every live order, names it.`
 
 /** Why a login was cancelled, for the dialog it was started from. */
 export function cancelledWords(reason: CancelReason): string {

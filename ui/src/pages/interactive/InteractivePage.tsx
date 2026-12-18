@@ -1,7 +1,7 @@
 // Interactive API (brief ALG-6 part 6b, approved preview docs/design/screens/interactive-api): the broker session,
 // margin, order book and positions of the client account picked in the header, read-only, with the session log.
-// "Check margin" reads the margin now; "Log in" and "Log in again" open the broker's page (each login needs the
-// password and TOTP); "Log out" asks first. While the page is open the engine reads the margin every 15 s and the
+// "Check margin" reads the margin now; "Log in" and "Log in again" log in the account's way (with the key and secret,
+// or on the broker's page with the password and TOTP; brief ALG-13); "Log out" asks first. While the page is open the engine reads the margin every 15 s and the
 // order book and positions every 10 s (rules C2 and C3); nothing here can place, change or cancel an order (rule E1).
 // Brief ALG-9: the Position match card shows the account's last match of its live runs with these positions (E6), and
 // the order book and positions name the live run behind each row (E4).

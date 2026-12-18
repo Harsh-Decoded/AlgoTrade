@@ -82,6 +82,15 @@ impl ServerAddress {
         self.url.scheme() == "https"
     }
 
+    /// The host, with the port when one was typed, such as `xts.example.com` or `127.0.0.1:18080`: safe to log and show.
+    pub fn describe(&self) -> String {
+        let host = self.url.host_str().unwrap_or_default();
+        match self.url.port() {
+            Some(port) => format!("{host}:{port}"),
+            None => host.to_owned(),
+        }
+    }
+
     /// Host and port, such as `xts.example.com:443`.
     pub fn host_and_port(&self) -> (String, u16) {
         let host = self.url.host_str().unwrap_or_default().trim_start_matches('[').trim_end_matches(']').to_owned();
@@ -150,6 +159,14 @@ mod tests {
             "https://xts.example.com/apibinarymarketdata/auth/login"
         );
         assert_eq!(ServerAddress::parse("https://xts.example.com:3000/").unwrap().host_and_port().1, 3000);
+    }
+
+    #[test]
+    fn w11_the_server_is_described_by_its_host_and_a_typed_port() {
+        assert_eq!(ServerAddress::parse("https://xts.example.com").unwrap().describe(), "xts.example.com");
+        assert_eq!(ServerAddress::parse("https://xts.example.com:443").unwrap().describe(), "xts.example.com");
+        assert_eq!(ServerAddress::parse("http://127.0.0.1:18080").unwrap().describe(), "127.0.0.1:18080");
+        assert_eq!(ServerAddress::parse("http://[::1]:18080").unwrap().describe(), "[::1]:18080");
     }
 
     #[test]

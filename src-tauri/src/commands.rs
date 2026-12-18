@@ -4,7 +4,7 @@
 use domain::instruments::{Exchange, InstrumentKey};
 use engine::accounts::view::BrokerView;
 use engine::accounts::{
-    AccountsStatus, AddAccount, AlgoInput, CancelReason, EditAccount, HistoryRow, LinkAgain, LoginStart, SessionLogRow,
+    AccountsStatus, AddAccount, AlgoInput, CancelReason, EditAccount, HistoryRow, LinkAgain, SessionLogRow, Started,
 };
 use engine::alert_address::view::{AlertAddressStatus, AlertAddressView};
 use engine::alert_address::{AddressForm, CertificateForm, SendersForm};
@@ -210,15 +210,18 @@ pub async fn accounts_log(shared: State<'_, Shared>) -> Result<Vec<SessionLogRow
     shared.engine().ok_or_else(not_running)?.accounts_log().await
 }
 
-/// Opens the login window for a login that waits for the broker's page, then answers with the status that shows it.
-fn opened(app: &AppHandle, shared: &State<'_, Shared>, start: LoginStart) -> Result<AccountsStatus, Problem> {
+/// Opens the login window for a login that waits for the broker's page, then answers with the status that shows it. A
+/// login with the key and secret opens no window (brief ALG-13 W5): the status of the service's answer shows it under
+/// way, even if it has ended since.
+fn opened(app: &AppHandle, shared: &State<'_, Shared>, started: Started) -> Result<AccountsStatus, Problem> {
+    let Some(start) = started.window else { return Ok(started.status) };
     let engine = shared.engine().ok_or_else(not_running)?;
     login_window::open(app, engine.accounts(), start)?;
     Ok(engine.accounts().status())
 }
 
-/// "Log in" in the Add account dialog (rules A3 and B2): the key and secret go straight into the engine's `Secret`,
-/// which never shows them; they are kept only once the login works.
+/// "Log in" in the Add account dialog (rules A3 and B2; brief ALG-13 W1 and W2): the key and secret go straight into
+/// the engine's `Secret`, which never shows them; they are kept only once the login works.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)] // one argument per field of the dialog, as the window sends them
 pub async fn account_add(
@@ -228,15 +231,16 @@ pub async fn account_add(
     name: String,
     server: String,
     api_version: String,
+    login_method: String,
     key: String,
     secret: String,
     return_url: String,
 ) -> Result<AccountsStatus, Problem> {
     let engine = shared.engine().ok_or_else(not_running)?;
     let (key, secret) = (Secret::new(key), Secret::new(secret));
-    let request = AddAccount { provider, name, server, api_version, key, secret, return_url };
-    let start = engine.accounts().add(request).await?;
-    opened(&app, &shared, start)
+    let request = AddAccount { provider, name, server, api_version, login_method, key, secret, return_url };
+    let started = engine.accounts().add(request).await?;
+    opened(&app, &shared, started)
 }
 
 /// "Log in" or "Log in again" with the saved keys (rule B5).
@@ -247,8 +251,8 @@ pub async fn account_log_in(
     account_id: Uuid,
 ) -> Result<AccountsStatus, Problem> {
     let engine = shared.engine().ok_or_else(not_running)?;
-    let start = engine.accounts().log_in(account_id).await?;
-    opened(&app, &shared, start)
+    let started = engine.accounts().log_in(account_id).await?;
+    opened(&app, &shared, started)
 }
 
 /// "Link again" for an unlinked account (rule A9): the keys typed again and a new login.
@@ -260,15 +264,16 @@ pub async fn account_link_again(
     account_id: Uuid,
     server: String,
     api_version: String,
+    login_method: String,
     key: String,
     secret: String,
     return_url: String,
 ) -> Result<AccountsStatus, Problem> {
     let engine = shared.engine().ok_or_else(not_running)?;
     let (key, secret) = (Secret::new(key), Secret::new(secret));
-    let request = LinkAgain { account_id, server, api_version, key, secret, return_url };
-    let start = engine.accounts().link_again(request).await?;
-    opened(&app, &shared, start)
+    let request = LinkAgain { account_id, server, api_version, login_method, key, secret, return_url };
+    let started = engine.accounts().link_again(request).await?;
+    opened(&app, &shared, started)
 }
 
 /// The Edit dialog's Live trading section (brief ALG-9 D1): the algo ID, its category and "not needed".
@@ -280,9 +285,9 @@ pub struct AlgoForm {
     pub not_needed: bool,
 }
 
-/// "Save" in the Edit dialog (rule A8): a new name, return URL or API version (brief ALG-12 V6) is saved at once; a new
-/// server, key or secret opens the login window. An empty key or secret keeps the saved one; an empty API version
-/// sends none.
+/// "Save" in the Edit dialog (rule A8): a new name, return URL, API version (brief ALG-12 V6) or way to log in (brief
+/// ALG-13 W7) is saved at once; a new server, key or secret starts a login in the account's way. An empty key or secret
+/// keeps the saved one; an empty API version sends none.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)] // one argument per field of the dialog, as the window sends them
 pub async fn account_edit(
@@ -292,6 +297,7 @@ pub async fn account_edit(
     name: String,
     server: String,
     api_version: String,
+    login_method: String,
     key: String,
     secret: String,
     return_url: String,
@@ -300,10 +306,10 @@ pub async fn account_edit(
     let engine = shared.engine().ok_or_else(not_running)?;
     let typed = |text: String| (!text.trim().is_empty()).then(|| Secret::new(text));
     let algo = algo.map(|form| AlgoInput { id: form.id, category: form.category, not_needed: form.not_needed });
-    let (key, secret, api_version) = (typed(key), typed(secret), Some(api_version));
-    let request = EditAccount { account_id, name, server, api_version, key, secret, return_url, algo };
+    let (key, secret, api_version, login_method) = (typed(key), typed(secret), Some(api_version), Some(login_method));
+    let request = EditAccount { account_id, name, server, api_version, login_method, key, secret, return_url, algo };
     match engine.accounts().edit(request).await? {
-        Some(start) => opened(&app, &shared, start),
+        Some(started) => opened(&app, &shared, started),
         None => Ok(engine.accounts().status()),
     }
 }

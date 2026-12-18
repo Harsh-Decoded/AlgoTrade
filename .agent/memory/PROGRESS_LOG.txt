@@ -1067,3 +1067,39 @@ BLOCKERS / WAITING ON: the owner's word to start ALG-13.
 DECISIONS MADE: 0042.
 NOTES: Nothing from the owner's test is kept but the words and counts above (no key, code or
   server).
+
+DATE: 2026-12-18   AGENT/PERSON: Claude   TASKS: ALG-13
+DONE: Built ALG-13 on the owner's word (12:19 UTC, "Continue from where we left of"), as the
+  approved brief, preview version 3 and PICK 147-149 say (decision 0042). Engine: migration 0012
+  (client_account.login_method, key_and_secret or broker_page; rows saved before get
+  broker_page; every insert names it); LoginMethod; Add, Edit and Link again carry the choice
+  (Edit saves a change at once with client_account.changed; Add and Link again keep it once the
+  login works); the key-and-secret login makes one host lookup and the session login with appKey,
+  secretKey, source WEBAPI and uniqueKey, no access token, no window and no return URL, its calls
+  after the press's answer (the answer carries the status with the login under way, stage
+  logging_in, so the dialog follows its id); the page login unchanged; the session log, the
+  history, the audit entries and the 09:15 reminder name the way. Desktop shell: the commands carry
+  the choice; the login window opens only for the page. Screens: "Log in with" under the key and
+  secret, the Return URL with the K-57 note only for the page, the Logging in dialog, the dealer
+  pick's words (W10), and the words that assumed the page (banners, Log out question, the daily
+  login card, the empty page, the http:// line). Pretend XTS: the session login with source
+  WEBAPI, the request's field names recorded, a dealer key with one client. Records: rules list
+  section W, the XTS notes, the preview README's AS BUILT, CHANGELOG, README, glossary.
+  Checks: cargo fmt, clippy -D warnings, every Rust test (the own database tests as a user that
+  may run PostgreSQL), oxlint, tsc, 591 UI tests, the UI build, the licence list and gitleaks
+  pass; cargo deny's advisories step failed on three notices new since main's last checks, none
+  from ALG-13's code (K-60), and passes since deny.toml ignores those three; just e2e: 7 of 10
+  (the Client accounts step passes; K-56). Committed and pushed on the owner's word (13:52 UTC,
+  card "Commit, push and make 0.3.3"), after the deny.toml ignore as its own commit.
+IN PROGRESS: nothing.
+NEXT STEP: version 0.3.3 on the same word; the owner makes the tag v0.3.3 on GitHub. On his PC:
+  add CLIENT-04 again with "Key and secret", log in, pick its client, open Interactive API (the
+  reads after this login are UNVERIFIED until then).
+BLOCKERS / WAITING ON: none.
+DECISIONS MADE: none (0042 was made with the brief).
+NOTES: Judgement calls for the owner: the words that assumed the page now follow the account's
+  way (listed in the preview README's AS BUILT); the Log in button says "Logging in" while the
+  press is answered; a key-and-secret login cannot be cancelled (it ends within 30 s, W6); an
+  account switched to the page in Edit keeps the suggested return URL it was added with.
+  Reading the page's posted answer (K-57) was suggested again when the build started: left out,
+  as the approved brief puts it out of scope.

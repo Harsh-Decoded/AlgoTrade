@@ -6,8 +6,10 @@ import {
   cancelledWords,
   historyBadge,
   loginBadge,
+  loginHow,
   nextLoginWords,
   pageServer,
+  pickClientWords,
   rowAction,
   segmentsText,
   sessionDayWords,
@@ -25,6 +27,7 @@ function account(state: AccountView['state'], extra: Partial<AccountView> = {}):
     provider: 'xts',
     server: 'https://xts.examplebroker.in',
     api_version: 'interactive_1.0.1',
+    login_method: 'broker_page',
     return_url: 'https://broker-login.invalid/return',
     client_code: 'DEMO412',
     key_kind: 'investor',
@@ -111,11 +114,33 @@ describe('the banners over the list', () => {
   it('shows nothing for an account that is logged in', () => {
     expect(accountBanner(account({ state: 'logged_in' }), amber)).toBeNull()
   })
+
+  it('w1 says how the account logs in: with its key and secret, or on the broker’s page with the password and TOTP', () => {
+    const keys = account({ state: 'log_in_needed' }, { login_method: 'key_and_secret' })
+    expect(accountBanner(keys, red)?.text).toBe('Nothing can trade on CLIENT-04 until you log in with its key and secret.')
+    expect(accountBanner(keys, amber)?.text).toBe(
+      'The market opens at 09:15 IST. Nothing can trade on CLIENT-04 until you log in with its key and secret. Reminders at 08:45 and 09:05; at 09:15 the Broker light turns red.',
+    )
+    expect(accountBanner(account({ state: 'log_in_needed' }), red)?.text).toBe('Nothing can trade on CLIENT-04 until you log in on the broker’s page with your password and TOTP.')
+    expect(loginHow('key_and_secret', false)).toBe('with its key and secret')
+    expect(loginHow('broker_page', false)).toBe('with your password and TOTP')
+  })
 })
 
 describe('the login dialogs', () => {
   it('b7 names the server the login window’s title should show', () => {
     expect(pageServer('xts.examplebroker.in/interactive/thirdparty')).toBe('xts.examplebroker.in')
+  })
+
+  it('w4 w5 a login with the key and secret: no page, the broker’s server asked for the session', () => {
+    expect(stageWords({ stage: 'logging_in', server: 'xts.examplebroker.in' }, 'TestApp')).toEqual({
+      title: 'Logging in with the key and secret',
+      text: 'TestApp is asking your broker’s server, xts.examplebroker.in, for today’s API session. No login page, nothing to type at the broker.',
+    })
+  })
+
+  it('w10 the dealer key’s client choice fits a key with one client', () => {
+    expect(pickClientWords('CLIENT-01')).toBe('The login worked with a dealer key. Pick the client CLIENT-01 trades for: every read, and every live order, names it.')
   })
 
   it('b2 tells what happens while the broker’s page waits and after it returns', () => {

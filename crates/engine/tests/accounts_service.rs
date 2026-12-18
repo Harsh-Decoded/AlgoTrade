@@ -6,6 +6,7 @@
 //! while it shows the account, a failed read that keeps the last values and is tried again, a read that finds the
 //! session refused, "Check margin" and "Try now", a session check covered by a margin read under way, the day's last
 //! margin in the session log, and no order call. The clock is a test clock, so every timer runs when the test moves it.
+//! ALG-12: the API version of each account. ALG-13: the login with the key and secret alone, with no page.
 //! Needs `just db-up`; `just test` loads APP_DB_PASSWORD from .env.
 
 use std::sync::Arc;
@@ -15,7 +16,7 @@ use domain::market_time::ist_timestamp;
 use engine::accounts::view::{ReadsSnapshot, broker_view};
 use engine::accounts::{
     AccountState, Accounts, AccountsDeps, AccountsStatus, AddAccount, CancelReason, CheckResult, EditAccount,
-    LinkAgain, LoginResult, LoginStage, LoginStart, ReadKind,
+    LinkAgain, LoginMethod, LoginResult, LoginStage, LoginStart, ReadKind, Started,
 };
 use engine::brokers::xts::interactive::KeyKind;
 use engine::clock::{Clock, ManualClock};
@@ -26,7 +27,8 @@ use engine::platform::config::{Secret, TradingMode};
 use engine::platform::keystore::{KeyStore, KeyStoreKind};
 use engine::platform::{db, tls};
 use fake_xts::{
-    API_VERSION, Book, Call, DEALER, Dataset, Failure, FakeXts, INVESTOR, InteractiveStats, PretendKey, ReturnForm,
+    API_VERSION, Book, Call, DEALER, Dataset, Failure, FakeXts, INVESTOR, InteractiveStats, ONE_CLIENT_DEALER,
+    PretendKey, ReturnForm, SessionRequest,
 };
 use jiff::civil::{Date, date, time};
 use jiff::{SignedDuration, Timestamp};
@@ -130,21 +132,33 @@ impl Harness {
         drop_database(&mut admin, &self.database).await;
     }
 
+    /// "Add account" with the broker's page: most tests here are of that login (decision 0028). The login with the key
+    /// and secret alone (brief ALG-13) has [`Harness::key_request`].
     fn request(&self, name: &str, key: PretendKey, secret: &str) -> AddAccount {
         AddAccount {
             provider: "xts".to_owned(),
             name: name.to_owned(),
             server: self.fake.server_address(),
             api_version: API_VERSION.to_owned(),
+            login_method: "broker_page".to_owned(),
             key: Secret::new(key.key),
             secret: Secret::new(secret),
             return_url: RETURN_URL.to_owned(),
         }
     }
 
+    /// "Add account" with "Log in with: Key and secret" (brief ALG-13 W1, W2): no return URL typed (W5).
+    fn key_request(&self, name: &str, key: PretendKey, secret: &str) -> AddAccount {
+        AddAccount {
+            login_method: "key_and_secret".to_owned(),
+            return_url: String::new(),
+            ..self.request(name, key, secret)
+        }
+    }
+
     /// "Add account", then the person's login on the pretend broker page.
     async fn add(&self, name: &str, key: PretendKey) -> AccountsStatus {
-        let start = self.accounts.add(self.request(name, key, key.secret)).await.unwrap();
+        let start = window(self.accounts.add(self.request(name, key, key.secret)).await.unwrap());
         self.return_from(&start, key).await
     }
 
@@ -198,7 +212,7 @@ impl Harness {
 
     /// "Add account" with the dealer key, then the login and the choice of client PRETEND02.
     async fn add_dealer(&self, name: &str) -> Uuid {
-        let start = self.accounts.add(self.request(name, DEALER, DEALER.secret)).await.unwrap();
+        let start = window(self.accounts.add(self.request(name, DEALER, DEALER.secret)).await.unwrap());
         self.return_from(&start, DEALER).await;
         let status = self.accounts.pick_client(start.login_id, "PRETEND02".to_owned()).await.unwrap();
         status.accounts[0].account_id
@@ -245,6 +259,11 @@ impl Harness {
         self.clock.advance(SignedDuration::from_secs(seconds));
         self.accounts.keep_reading(id);
     }
+}
+
+/// The login window's page of a login on the broker's page.
+fn window(started: Started) -> LoginStart {
+    started.window.expect("a login on the broker's page opens the login window")
 }
 
 fn start_service(
@@ -302,7 +321,7 @@ async fn a4_b2_add_logs_in_on_the_broker_page_and_keeps_keys_and_session_only_in
     let h = Harness::start(ist(monday(), 16, 18)).await;
     assert_eq!(h.accounts.status().light.text, "Broker: no client account yet");
 
-    let start = h.accounts.add(h.request("CLIENT-04", INVESTOR, INVESTOR.secret)).await.unwrap();
+    let start = window(h.accounts.add(h.request("CLIENT-04", INVESTOR, INVESTOR.secret)).await.unwrap());
     assert_eq!(start.page().path(), "/interactive/thirdparty", "the broker's page from the host lookup");
     let waiting = h.accounts.status();
     let login = waiting.login.as_ref().expect("a login waits for the broker's page");
@@ -355,7 +374,7 @@ async fn h1_h3_an_http_server_typed_by_name_logs_in_on_its_plain_http_login_page
     let h = Harness::start_on(ist(monday(), 16, 18), fake).await;
     let server = h.fake.server_address_by_name();
     let request = AddAccount { server: server.clone(), ..h.request("CLIENT-01", INVESTOR, INVESTOR.secret) };
-    let start = h.accounts.add(request).await.unwrap();
+    let start = window(h.accounts.add(request).await.unwrap());
     assert_eq!((start.page().scheme(), start.page().path()), ("http", "/interactive/thirdparty"));
     assert!(start.may_open(start.page()), "the login window opens the plain http page on its own server");
     let status = h.return_from(&start, INVESTOR).await;
@@ -369,7 +388,7 @@ async fn h1_h3_an_http_server_typed_by_name_logs_in_on_its_plain_http_login_page
 #[tokio::test]
 async fn edge_a_wrong_secret_is_refused_with_the_brokers_words_and_nothing_is_kept() {
     let h = Harness::start(ist(monday(), 16, 18)).await;
-    let start = h.accounts.add(h.request("CLIENT-04", INVESTOR, "not-the-secret")).await.unwrap();
+    let start = window(h.accounts.add(h.request("CLIENT-04", INVESTOR, "not-the-secret")).await.unwrap());
     let status = h.return_from(&start, INVESTOR).await;
     let (code, detail) = failed_code(&status);
     assert_eq!(code, "accounts.login_refused");
@@ -390,7 +409,7 @@ async fn edge_a_wrong_secret_is_refused_with_the_brokers_words_and_nothing_is_ke
 async fn edge_the_ip_refusal_suggests_checking_the_static_ip() {
     let h = Harness::start(ist(monday(), 16, 18)).await;
     h.fake.fail_next(Call::InteractiveSession, Failure::Refused("Request from unregistered IP"), 1);
-    let start = h.accounts.add(h.request("CLIENT-04", INVESTOR, INVESTOR.secret)).await.unwrap();
+    let start = window(h.accounts.add(h.request("CLIENT-04", INVESTOR, INVESTOR.secret)).await.unwrap());
     let (_, detail) = failed_code(&h.return_from(&start, INVESTOR).await);
     assert!(detail.ends_with("Check that this PC’s public IP is the static IP registered with the key."), "{detail}");
     h.stop().await;
@@ -399,7 +418,7 @@ async fn edge_the_ip_refusal_suggests_checking_the_static_ip() {
 #[tokio::test]
 async fn edge_closing_the_login_window_or_waiting_ten_minutes_cancels_and_keeps_nothing() {
     let h = Harness::start(ist(monday(), 16, 18)).await;
-    let start = h.accounts.add(h.request("CLIENT-04", INVESTOR, INVESTOR.secret)).await.unwrap();
+    let start = window(h.accounts.add(h.request("CLIENT-04", INVESTOR, INVESTOR.secret)).await.unwrap());
     let status = h.accounts.cancel_login(start.login_id, CancelReason::WindowClosed).await.unwrap();
     assert!(matches!(
         status.last_login.as_ref().map(|outcome| &outcome.result),
@@ -410,7 +429,7 @@ async fn edge_closing_the_login_window_or_waiting_ten_minutes_cancels_and_keeps_
         h.accounts.login_returned(start.login_id, h.fake.return_address(start.page(), "PRETEND01").unwrap()).await;
     assert_eq!(late.unwrap_err().code, "accounts.no_login", "a return after the cancel is refused");
 
-    let again = h.accounts.add(h.request("CLIENT-04", INVESTOR, INVESTOR.secret)).await.unwrap();
+    let again = window(h.accounts.add(h.request("CLIENT-04", INVESTOR, INVESTOR.secret)).await.unwrap());
     h.clock.advance(SignedDuration::from_mins(10));
     let status = h
         .wait_for("timed out", |s| {
@@ -434,7 +453,7 @@ async fn b8_the_token_is_read_from_the_query_the_session_value_and_the_fragment(
     let id = status.accounts[0].account_id;
     for form in [ReturnForm::Session, ReturnForm::Fragment, ReturnForm::Query] {
         h.fake.set_return_form(form);
-        let start = h.accounts.log_in(id).await.unwrap();
+        let start = window(h.accounts.log_in(id).await.unwrap());
         let status = h.return_from(&start, INVESTOR).await;
         assert!(
             matches!(status.last_login.as_ref().map(|o| &o.result), Some(LoginResult::LoggedIn { .. })),
@@ -443,12 +462,12 @@ async fn b8_the_token_is_read_from_the_query_the_session_value_and_the_fragment(
         );
     }
     h.fake.set_return_form(ReturnForm::BrokerError);
-    let start = h.accounts.log_in(id).await.unwrap();
+    let start = window(h.accounts.log_in(id).await.unwrap());
     let (code, detail) = failed_code(&h.return_from(&start, INVESTOR).await);
     assert_eq!(code, "accounts.login_refused");
     assert!(detail.contains("“Login not allowed for this app”"), "{detail}");
     h.fake.set_return_form(ReturnForm::NoToken);
-    let start = h.accounts.log_in(id).await.unwrap();
+    let start = window(h.accounts.log_in(id).await.unwrap());
     let (code, detail) = failed_code(&h.return_from(&start, INVESTOR).await);
     assert_eq!(
         (code.as_str(), detail.as_str()),
@@ -462,7 +481,7 @@ async fn b8_the_token_is_read_from_the_query_the_session_value_and_the_fragment(
 #[tokio::test]
 async fn a6_a_dealer_key_asks_for_the_client_and_every_read_names_it() {
     let h = Harness::start(ist(monday(), 15, 40)).await;
-    let start = h.accounts.add(h.request("CLIENT-04", DEALER, DEALER.secret)).await.unwrap();
+    let start = window(h.accounts.add(h.request("CLIENT-04", DEALER, DEALER.secret)).await.unwrap());
     let status = h.return_from(&start, DEALER).await;
     let login = status.login.as_ref().expect("the login waits for the client choice");
     assert_eq!(
@@ -505,7 +524,7 @@ async fn a7_one_key_belongs_to_one_account_and_names_are_unique() {
 async fn b7_one_login_at_a_time() {
     let h = Harness::start(ist(monday(), 16, 18)).await;
     let status = h.add("CLIENT-04", INVESTOR).await;
-    let _waiting = h.accounts.add(h.request("CLIENT-07", DEALER, DEALER.secret)).await.unwrap();
+    let _waiting = window(h.accounts.add(h.request("CLIENT-07", DEALER, DEALER.secret)).await.unwrap());
     let second = h.accounts.log_in(status.accounts[0].account_id).await.unwrap_err();
     assert_eq!(second.code, "accounts.login_in_progress");
     assert!(second.detail.starts_with("A login to CLIENT-07 is under way."), "{}", second.detail);
@@ -622,19 +641,21 @@ async fn b4_a9_log_out_and_unlink_remove_what_the_key_store_holds_and_keep_the_r
     assert_eq!(taken.code, "accounts.name_taken", "an unlinked account keeps its name");
     assert_eq!(h.accounts.status().light.text, "Broker: no linked client account");
 
-    let start = h
-        .accounts
-        .link_again(LinkAgain {
-            account_id: id,
-            server: h.fake.server_address(),
-            // brief ALG-12 V6: Link again's login sends the version typed, here none
-            api_version: String::new(),
-            key: Secret::new(INVESTOR.key),
-            secret: Secret::new(INVESTOR.secret),
-            return_url: RETURN_URL.to_owned(),
-        })
-        .await
-        .unwrap();
+    let start = window(
+        h.accounts
+            .link_again(LinkAgain {
+                account_id: id,
+                server: h.fake.server_address(),
+                // brief ALG-12 V6: Link again's login sends the version typed, here none
+                api_version: String::new(),
+                login_method: "broker_page".to_owned(),
+                key: Secret::new(INVESTOR.key),
+                secret: Secret::new(INVESTOR.secret),
+                return_url: RETURN_URL.to_owned(),
+            })
+            .await
+            .unwrap(),
+    );
     let status = h.return_from(&start, INVESTOR).await;
     assert_eq!(status.accounts[0].state, AccountState::LoggedIn);
     assert!(status.accounts[0].unlinked_at.is_none());
@@ -667,6 +688,7 @@ async fn a8_a_new_name_is_saved_at_once_and_a_new_secret_needs_a_login_that_keep
         name: name.to_owned(),
         server: h.fake.server_address(),
         api_version: None,
+        login_method: None,
         key: None,
         secret: secret.map(Secret::new),
         return_url: RETURN_URL.to_owned(),
@@ -677,8 +699,9 @@ async fn a8_a_new_name_is_saved_at_once_and_a_new_secret_needs_a_login_that_keep
     assert_eq!(h.accounts.status().accounts[0].name, "CLIENT-05");
     assert!(h.audited().await.iter().any(|e| e == "client_account.changed"));
 
-    let start =
-        h.accounts.edit(edit("CLIENT-05", Some("a-wrong-secret"))).await.unwrap().expect("a new secret logs in");
+    let start = window(
+        h.accounts.edit(edit("CLIENT-05", Some("a-wrong-secret"))).await.unwrap().expect("a new secret logs in"),
+    );
     let status = h.return_from(&start, INVESTOR).await;
     assert_eq!(failed_code(&status).0, "accounts.login_refused");
     assert_eq!(status.accounts[0].state, AccountState::LoggedIn, "the old session stays");
@@ -843,7 +866,7 @@ async fn b6_a_read_that_finds_the_session_refused_ends_it_with_one_alert() {
     assert!(h.accounts.reads(id).unwrap().running.is_empty());
 
     // the next login starts a new session: the refused check was the old session's
-    let start = h.accounts.log_in(id).await.unwrap();
+    let start = window(h.accounts.log_in(id).await.unwrap());
     h.return_from(&start, INVESTOR).await;
     let reads = h.wait_reads(id, "the new session's margin", |r| r.margin.is_some()).await;
     assert!(reads.last_check.is_none(), "{:?}", reads.last_check);
@@ -971,7 +994,10 @@ mod api_version {
         assert_eq!(sent, [Some(API_VERSION.to_owned()), Some(API_VERSION.to_owned())], "before and after the page");
         assert_eq!(saved_version(&h).await.as_deref(), Some("interactive_1.0.1"));
         let added = history(&h).await.into_iter().find(|(event, _)| event == "client_account.added").unwrap();
-        assert_eq!(added.1, format!("XTS, {}, API version interactive_1.0.1", h.fake.server_address()));
+        assert_eq!(
+            added.1,
+            format!("XTS, {}, API version interactive_1.0.1; log in with the broker’s page", h.fake.server_address())
+        );
         h.stop().await;
     }
 
@@ -979,7 +1005,7 @@ mod api_version {
     async fn v4_an_empty_version_sends_the_host_lookup_without_one() {
         let h = Harness::start(ist(tuesday(), 9, 12)).await;
         let request = AddAccount { api_version: "  ".to_owned(), ..h.request("CLIENT-01", INVESTOR, INVESTOR.secret) };
-        let start = h.accounts.add(request).await.unwrap();
+        let start = window(h.accounts.add(request).await.unwrap());
         let status = h.return_from(&start, INVESTOR).await;
         assert_eq!(status.accounts[0].state, AccountState::LoggedIn, "the pretend XTS takes a lookup without one");
         assert_eq!(status.accounts[0].api_version, None);
@@ -1041,6 +1067,7 @@ mod api_version {
             name: "CLIENT-01".to_owned(),
             server: h.fake.server_address(),
             api_version: Some(version.to_owned()),
+            login_method: None,
             key: None,
             secret: None,
             return_url: RETURN_URL.to_owned(),
@@ -1073,7 +1100,7 @@ mod api_version {
         assert_eq!(h.accounts.status().accounts[0].state, AccountState::LoggedIn, "the refused login changes nothing");
 
         assert!(h.accounts.edit(edit(API_VERSION)).await.unwrap().is_none());
-        let start = h.accounts.log_in(id).await.unwrap();
+        let start = window(h.accounts.log_in(id).await.unwrap());
         let status = h.return_from(&start, INVESTOR).await;
         assert_eq!(status.accounts[0].state, AccountState::LoggedIn);
         let sent = h.fake.interactive_stats().host_lookup_versions;
@@ -1105,6 +1132,262 @@ mod api_version {
         assert_eq!(version.as_deref(), Some("interactive_1.0.2"), "the version it logged in with");
         let refused = sqlx::query("UPDATE client_account SET api_version = 'interactive 1.0.1'").execute(&pool).await;
         assert!(refused.is_err(), "the database keeps only what rule V5 allows");
+        pool.close().await;
+        drop_database(&mut admin, &database).await;
+    }
+}
+
+/// Brief ALG-13 (decision 0042): "Log in with: Key and secret": the host lookup and the session login with source WEBAPI
+/// follow the answer at once, with no login window.
+mod key_and_secret {
+    use super::*;
+
+    /// What the session login with the key and secret alone sends (W4): never an access token.
+    fn key_and_secret_request() -> SessionRequest {
+        let fields = ["appKey", "secretKey", "source", "uniqueKey"].map(str::to_owned).to_vec();
+        SessionRequest { fields, source: Some("WEBAPI".to_owned()) }
+    }
+
+    /// The login that `started` began, once it has ended.
+    async fn ended(h: &Harness, started: &Started) -> AccountsStatus {
+        let login_id = started.status.login.as_ref().expect("the answer shows the login under way").login_id;
+        h.wait_for("the login ended", |s| s.last_login.as_ref().is_some_and(|o| o.login_id == login_id)).await
+    }
+
+    async fn history(h: &Harness) -> Vec<(String, String)> {
+        h.accounts.history().await.unwrap().into_iter().map(|row| (row.event, row.detail)).collect()
+    }
+
+    async fn saved_way(h: &Harness) -> (String, String) {
+        sqlx::query_as("SELECT login_method, return_url FROM client_account").fetch_one(&h.pool).await.unwrap()
+    }
+
+    fn edit(h: &Harness, id: Uuid, login_method: &str) -> EditAccount {
+        EditAccount {
+            account_id: id,
+            name: "CLIENT-01".to_owned(),
+            server: h.fake.server_address(),
+            api_version: None,
+            login_method: Some(login_method.to_owned()),
+            key: None,
+            secret: None,
+            // the form hides the Return URL for the key and secret (W5): what it sends is not read
+            return_url: String::new(),
+            algo: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn w1_w4_add_logs_in_with_the_key_and_secret_and_source_webapi_with_no_window_and_no_access_token() {
+        let h = Harness::start(ist(tuesday(), 9, 12)).await;
+        let started = h.accounts.add(h.key_request("CLIENT-01", INVESTOR, INVESTOR.secret)).await.unwrap();
+        assert!(started.window.is_none(), "no login window (W5)");
+        let login = started.status.login.as_ref().expect("the answer's status has the login under way");
+        let server = h.fake.server_address().trim_start_matches("http://").to_owned();
+        assert_eq!(login.stage, LoginStage::LoggingIn { server });
+        assert_eq!(login.page_host, None, "no page");
+
+        let status = ended(&h, &started).await;
+        assert!(status.login.is_none());
+        let account = &status.accounts[0];
+        assert_eq!((account.state.clone(), account.login_method), (AccountState::LoggedIn, LoginMethod::KeyAndSecret));
+        assert_eq!((account.client_code.as_str(), account.key_kind), ("PRETEND01", KeyKind::Investor));
+        let stats = h.fake.interactive_stats();
+        assert_eq!(stats.host_lookups, 1, "one host lookup (W4)");
+        assert_eq!((stats.login_pages, stats.page_logins), (0, 0), "nothing typed at the broker");
+        assert_eq!(stats.session_requests, [key_and_secret_request()]);
+        assert_eq!(
+            saved_way(&h).await,
+            ("key_and_secret".to_owned(), RETURN_URL.to_owned()),
+            "a new account keeps the suggested return URL for a later switch to the page (W5)"
+        );
+        let id = account.account_id;
+        let keys = h.keys.load(&format!("{id}.keys")).await.unwrap().expect("kept once the login worked (A4)");
+        assert_eq!((keys.key.expose(), keys.secret.expose()), (INVESTOR.key, INVESTOR.secret));
+
+        assert_eq!(h.audited().await, ["client_account.added", "client_account.keys_saved", "broker.logged_in"]);
+        let audit = h.audit_text().await;
+        assert!(audit.contains(r#""login_method": "key_and_secret""#), "the added entry carries the way (W11)");
+        assert_eq!(h.logged().await, ["broker_login.started", "broker_login.finished"]);
+        let log = h.log_text().await;
+        assert!(log.starts_with("for CLIENT-01; with the key and secret | "), "{log}");
+        for text in [&audit, &log] {
+            for secret in [INVESTOR.key, INVESTOR.secret, "pretend-session-", "pretend-unique-"] {
+                assert!(!text.contains(secret), "no {secret} in the audit or session log (E3)");
+            }
+        }
+        let added = history(&h).await.into_iter().find(|(event, _)| event == "client_account.added").unwrap();
+        assert_eq!(
+            added.1,
+            format!("XTS, {}, API version interactive_1.0.1; log in with key and secret", h.fake.server_address())
+        );
+
+        // the daily login (W4, W8): a press of Log in, again with no page
+        h.clock.set(ist(date(2026, 12, 16), 8, 50));
+        let started = h.accounts.log_in(id).await.unwrap();
+        assert!(started.window.is_none());
+        let status = ended(&h, &started).await;
+        assert!(matches!(status.last_login.as_ref().map(|o| &o.result), Some(LoginResult::LoggedIn { .. })));
+        assert_eq!(h.fake.interactive_stats().session_requests, [key_and_secret_request(), key_and_secret_request()]);
+        h.stop().await;
+    }
+
+    #[tokio::test]
+    async fn w6_a_refused_key_or_version_says_why_after_the_answer_and_keeps_nothing() {
+        let h = Harness::start(ist(tuesday(), 9, 12)).await;
+        let started = h.accounts.add(h.key_request("CLIENT-01", INVESTOR, "not-the-secret")).await.unwrap();
+        let (code, detail) = failed_code(&ended(&h, &started).await);
+        assert_eq!(code, "accounts.login_refused");
+        assert_eq!(
+            detail,
+            "Login refused. The broker said: “Invalid appKey or secretKey”. Nothing was kept. Check that these are the \
+             Interactive API key and secret, not the Market Data ones."
+        );
+        assert_eq!(h.saved_accounts().await, 0);
+        assert!(h.audited().await.is_empty(), "nothing to audit: nothing was kept");
+        assert_eq!(h.logged().await, ["broker_login.started", "broker_login.failed"]);
+        assert!(h.keys.load(&format!("{}.keys", Uuid::nil())).await.unwrap().is_none());
+
+        // the host lookup runs after the answer too: its refusal is the login's end, in rule V7's words
+        let request = AddAccount {
+            api_version: "interactive_1.0.2".to_owned(),
+            ..h.key_request("CLIENT-01", INVESTOR, INVESTOR.secret)
+        };
+        let started = h.accounts.add(request).await.unwrap();
+        let (code, detail) = failed_code(&ended(&h, &started).await);
+        assert_eq!(code, "accounts.host_lookup_refused");
+        assert!(detail.ends_with("Check the server address and the API version."), "{detail}");
+        assert_eq!(h.fake.interactive_stats().session_requests.len(), 1, "no session login after a refused lookup");
+        assert_eq!(h.saved_accounts().await, 0);
+        h.stop().await;
+    }
+
+    #[tokio::test]
+    async fn w10_a_dealer_key_with_one_client_lists_it_and_save_account_keeps_it() {
+        let h = Harness::start(ist(tuesday(), 9, 12)).await;
+        // the owner's key: a dealer key with one client and no BSE F&O (his test of 2026-12-18)
+        h.fake.set_segments(&["NSECM", "NSEFO"]);
+        let started =
+            h.accounts.add(h.key_request("CLIENT-01", ONE_CLIENT_DEALER, ONE_CLIENT_DEALER.secret)).await.unwrap();
+        let login_id = started.status.login.as_ref().unwrap().login_id;
+        let status = h
+            .wait_for("the client choice", |s| {
+                s.login
+                    .as_ref()
+                    .is_some_and(|l| l.login_id == login_id && matches!(l.stage, LoginStage::PickClient { .. }))
+            })
+            .await;
+        assert_eq!(
+            status.login.as_ref().unwrap().stage,
+            LoginStage::PickClient { client_codes: vec!["PRETEND03".to_owned()] }
+        );
+        assert!(status.accounts.is_empty(), "nothing is kept before Save account");
+        let status = h.accounts.pick_client(login_id, "PRETEND03".to_owned()).await.unwrap();
+        let account = &status.accounts[0];
+        assert_eq!((account.client_code.as_str(), account.key_kind), ("PRETEND03", KeyKind::Dealer));
+        assert_eq!(account.cannot_trade, ["BSE F&O"], "rule C7 as today");
+        assert_eq!(h.fake.interactive_stats().session_requests, [key_and_secret_request()]);
+        h.stop().await;
+    }
+
+    #[tokio::test]
+    async fn w7_edit_switches_the_way_at_once_with_an_audit_entry_the_session_stays_and_the_next_login_uses_it() {
+        let h = Harness::start(ist(tuesday(), 9, 12)).await;
+        let id = h.add("CLIENT-01", INVESTOR).await.accounts[0].account_id;
+        assert_eq!(h.accounts.status().accounts[0].login_method, LoginMethod::BrokerPage, "added with the page");
+
+        let invalid = h.accounts.edit(edit(&h, id, "oauth")).await.unwrap_err();
+        assert_eq!(invalid.code, "accounts.invalid_login_method");
+        assert!(h.accounts.edit(edit(&h, id, "key_and_secret")).await.unwrap().is_none(), "saved, no login");
+        let account = &h.accounts.status().accounts[0];
+        assert_eq!(account.login_method, LoginMethod::KeyAndSecret);
+        assert_eq!(account.state, AccountState::LoggedIn, "today's session stays");
+        assert_eq!(saved_way(&h).await, ("key_and_secret".to_owned(), RETURN_URL.to_owned()), "return URL kept (W5)");
+        let (event, detail) = history(&h).await.into_iter().next().unwrap();
+        assert_eq!(
+            (event.as_str(), detail.as_str()),
+            ("client_account.changed", "log in with the broker’s page → key and secret"),
+            "the preview's words"
+        );
+
+        let pages = h.fake.interactive_stats().login_pages;
+        let started = h.accounts.log_in(id).await.unwrap();
+        assert!(started.window.is_none(), "the next login uses the new way");
+        let status = ended(&h, &started).await;
+        assert!(matches!(status.last_login.as_ref().map(|o| &o.result), Some(LoginResult::LoggedIn { .. })));
+        let stats = h.fake.interactive_stats();
+        assert_eq!((stats.login_pages, stats.session_requests.last()), (pages, Some(&key_and_secret_request())));
+
+        // and back to the page: its Return URL is read again
+        let mut back = edit(&h, id, "broker_page");
+        back.return_url = "https://other.invalid/return".to_owned();
+        assert!(h.accounts.edit(back).await.unwrap().is_none());
+        assert_eq!(saved_way(&h).await, ("broker_page".to_owned(), "https://other.invalid/return".to_owned()));
+        let start = window(h.accounts.log_in(id).await.unwrap());
+        assert_eq!(start.page().path(), "/interactive/thirdparty");
+        h.stop().await;
+    }
+
+    #[tokio::test]
+    async fn w7_link_again_keeps_the_way_once_its_login_works() {
+        let h = Harness::start(ist(tuesday(), 9, 12)).await;
+        let id = h.add("CLIENT-01", INVESTOR).await.accounts[0].account_id;
+        h.accounts.unlink(id).await.unwrap();
+        let started = h
+            .accounts
+            .link_again(LinkAgain {
+                account_id: id,
+                server: h.fake.server_address(),
+                api_version: API_VERSION.to_owned(),
+                login_method: "key_and_secret".to_owned(),
+                key: Secret::new(INVESTOR.key),
+                secret: Secret::new(INVESTOR.secret),
+                return_url: String::new(),
+            })
+            .await
+            .unwrap();
+        assert!(started.window.is_none());
+        let status = ended(&h, &started).await;
+        let account = &status.accounts[0];
+        assert_eq!((account.state.clone(), account.login_method), (AccountState::LoggedIn, LoginMethod::KeyAndSecret));
+        let changed = history(&h).await.into_iter().find(|(event, _)| event == "client_account.changed").unwrap();
+        assert_eq!(changed.1, "log in with the broker’s page → key and secret; linked again");
+        h.stop().await;
+    }
+
+    #[tokio::test]
+    async fn w3_an_account_saved_before_alg_13_keeps_the_brokers_page() {
+        let database = format!("trading_test_{}", Uuid::new_v4().simple());
+        let mut admin = admin().await;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!("CREATE DATABASE {database}"))).execute(&mut admin).await.unwrap();
+        let pool = PgPoolOptions::new().max_connections(2).connect_with(db_options(&database)).await.unwrap();
+        // the database as release 0.3.2 left it, with one account
+        sqlx::migrate!("./migrations").run_to(11, &pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO client_account (account_id, name, provider, server_url, return_url, client_code, key_kind, \
+             api_version) VALUES ($1, 'CLIENT-01', 'xts', 'https://xts.examplebroker.in', $2, 'DEMO101', 'investor', \
+             'interactive_1.0.1')",
+        )
+        .bind(Uuid::new_v4())
+        .bind(RETURN_URL)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        db::migrate(&pool).await.unwrap();
+        let way: String = sqlx::query_scalar("SELECT login_method FROM client_account").fetch_one(&pool).await.unwrap();
+        assert_eq!(way, "broker_page", "the login it was made with");
+        let refused = sqlx::query("UPDATE client_account SET login_method = 'oauth'").execute(&pool).await;
+        assert!(refused.is_err(), "the database keeps only the two ways");
+        let unnamed = sqlx::query(
+            "INSERT INTO client_account (account_id, name, provider, server_url, return_url, client_code, key_kind) \
+             VALUES ($1, 'CLIENT-02', 'xts', 'https://xts.examplebroker.in', $2, 'DEMO102', 'investor')",
+        )
+        .bind(Uuid::new_v4())
+        .bind(RETURN_URL)
+        .execute(&pool)
+        .await;
+        assert!(unnamed.is_err(), "from 0012 on, every account saved names its way");
         pool.close().await;
         drop_database(&mut admin, &database).await;
     }

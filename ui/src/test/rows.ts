@@ -436,6 +436,7 @@ export function accountView(over: Partial<AccountView> = {}): AccountView {
     provider: 'xts',
     server: 'https://xts.examplebroker.in',
     api_version: 'interactive_1.0.1',
+    login_method: 'broker_page',
     return_url: 'https://broker-login.invalid/return',
     client_code: 'DEMO412',
     key_kind: 'investor',

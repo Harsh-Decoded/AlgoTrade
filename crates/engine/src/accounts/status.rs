@@ -35,6 +35,8 @@ pub struct AccountView {
     pub server: String,
     /// What its login sends as the API version; `None` sends none (brief ALG-12 V1-V4).
     pub api_version: Option<String>,
+    /// How its login is made: with the key and secret, or on the broker's page (brief ALG-13 W1).
+    pub login_method: super::records::LoginMethod,
     pub return_url: String,
     pub client_code: String,
     pub key_kind: KeyKind,
@@ -115,8 +117,9 @@ pub struct LoginView {
     pub account_name: String,
     pub purpose: Purpose,
     pub stage: LoginStage,
-    /// The broker's login page, host and path only, such as "xts.example.com/interactive".
-    pub page_host: String,
+    /// The broker's login page, host and path only, such as "xts.example.com/interactive"; none for a login with the
+    /// key and secret, which has no page (brief ALG-13 W5).
+    pub page_host: Option<String>,
     pub started_at: Timestamp,
     /// When the login is cancelled if it has not ended.
     pub deadline: Timestamp,
@@ -125,6 +128,9 @@ pub struct LoginView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "stage", rename_all = "snake_case")]
 pub enum LoginStage {
+    /// A login with the key and secret (brief ALG-13 W4): the app asks the broker's server, host and port only, for
+    /// today's API session. No window, nothing to type at the broker.
+    LoggingIn { server: String },
     /// The login window shows the broker's page: waiting for your login there.
     Waiting,
     /// The broker returned the access token: the app opens the API session.

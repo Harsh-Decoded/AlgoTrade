@@ -97,6 +97,13 @@ Unlink / Link again: Unlink logs out and removes the key, secret and session; th
   its records stay, marked unlinked. Link again asks for the key and secret and a new login.
 Broker light: the header light for the client accounts' sessions (off, green, amber, red).
 
+Terms added by the key-and-secret login (ALG-13, 2026-12-18):
+Log in with: how a client account logs in, chosen on its form: "Key and secret" or "Broker's
+  login page". A new account starts on the key and secret; accounts saved before keep the page.
+key-and-secret login: the host lookup, then the session login with the key, the secret, source
+  WEBAPI and the host lookup's unique key; no login window, no return URL, nothing typed at the
+  broker. The return URL and the access token belong to the broker's login page only.
+
 Terms added by the account at the broker (ALG-6 part 6b, 2026-12-15):
 available margin: the broker's "net margin available" for the account (cash available plus
   collateral minus margin used), read from the balance call; every order's margin is checked

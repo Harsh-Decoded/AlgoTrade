@@ -28,8 +28,10 @@ const TOO_MANY_REQUESTS_WAIT: Duration = Duration::from_secs(10);
 pub const BATCH: usize = 50;
 /// The touchline message code: last trade, best bid and ask (ClientConfig).
 const TOUCHLINE: u16 = 1501;
-/// The login's source, as Symphony's own Python client sends it. UNVERIFIED: the documents show only key and secret.
-const LOGIN_SOURCE: &str = "WEBAPI";
+/// The login's source, as Symphony's own clients send it: the Market Data login, and the Interactive session login with
+/// the key and secret alone (brief ALG-13 W4; the owner's broker took it on 2026-12-18). The v2 documents show only key
+/// and secret.
+pub(super) const LOGIN_SOURCE: &str = "WEBAPI";
 
 /// What the login gives (rule K3): a session token valid for 24 hours, and the date the API access ends (rule K7).
 #[derive(Debug, Clone)]

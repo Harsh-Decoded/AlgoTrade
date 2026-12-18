@@ -1,6 +1,24 @@
 CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Security)
 
 ## Unreleased
+### Added
+- "Log in with" on the client account form (Add, Edit and Link again; ALG-13, decision 0042): each
+  account logs in with its key and secret, or on the broker's login page. With "Key and secret",
+  Log in makes the host lookup and then the session login with the key, the secret, source WEBAPI
+  and the unique key, at most 15 s each: no login window, no return URL, nothing to type at the
+  broker. A new account starts on "Key and secret". Each trading day's login is still a press of
+  yours. "Broker's login page" stays as built, with a note that the app cannot read that page's
+  answer yet (known issue K-57). Edit saves a changed choice straight away, with its audit entry;
+  the open session stays and the next login uses it. The session log names the way each login
+  started, and the account history names the choice and its changes.
+
+### Changed
+- The pick-the-client dialog of a dealer key says "Pick the client <name> trades for: every read,
+  and every live order, names it." The 09:15 reminder, the Client accounts and Interactive API
+  banners, the Log out question and the http:// line no longer mention the password and TOTP for
+  an account that logs in with its key and secret.
+- Database: migration 0012 adds client_account.login_method; accounts saved before it keep the
+  broker's login page, the login they were made with.
 
 ## 0.3.2 - 2026-12-18
 ### Fixed

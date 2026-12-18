@@ -8,8 +8,9 @@ API screen: crates/engine/src/brokers/xts/book.rs, crates/engine/src/accounts/re
 runs: crates/engine/src/brokers/xts/orders.rs, crates/engine/src/runs/live.rs (the live order route)
 and crates/engine/src/runs/broker.rs (the match with the broker's positions). ALG-12 (2026-12-18, brief
 .agent/briefs/ALG-12_API_VERSION.txt, decision 0041) makes the host lookup's version a setting of each
-client account. ALG-13 (approved 2026-12-18, brief .agent/briefs/ALG-13_KEY_AND_SECRET_LOGIN.txt,
-decision 0042; built in its own thread) adds the key-and-secret login.
+client account. ALG-13 (brief .agent/briefs/ALG-13_KEY_AND_SECRET_LOGIN.txt, decision 0042; built
+2026-12-18) adds the key-and-secret login: each account's "Log in with" (migration 0012,
+crates/engine/src/accounts/login.rs).
 
 SOURCES
 - The owner's copy of the XTS API documents (folder RISHI-STE/XTS-API-Docs on Smit's PC):
@@ -45,7 +46,12 @@ SERVER AND SECURITY
 - Time limits: 15 s for the host lookup, the session login and the logout; 10 s for the session
   check. No call is retried on its own: a refused or failed login ends the login and says why.
 
-THE LOGIN (rules B1, B2, B7, B8; the document's "OAuth Login Flow")
+THE LOGIN (rules B1, B2, B7, B8; the document's "OAuth Login Flow"; ALG-13 rules W1-W12)
+Each account logs in one of two ways, its "Log in with" (W1): "Key and secret" makes step 1, then
+step 4 with the key and secret and no access token, straight away: no login window, no return URL
+(W4, W5); "Broker's login page" makes steps 1 to 5 in the login window. A new account starts on
+the key and secret (PICK 147); accounts saved before ALG-13 keep the page (PICK 148). Each way's
+calls have the same time limits, one try each (W6), and every login is a press of the owner's.
 1. "Log in" (or "Add account") makes a host lookup:
      POST <server>/hostlookup {"accesspassword": "2021HostLookUpAccess", "version": <the account's
      API version>} -> result.UniqueKey, result.connectionString (the API address), such as
@@ -103,8 +109,13 @@ THE LOGIN (rules B1, B2, B7, B8; the document's "OAuth Login Flow")
    2026-12-18): {"appKey", "secretKey", "source": "WEBAPI", "uniqueKey"} -> "Valid User." (code
    s-user-0001) with the same result fields, as the older document's Session Login (secretKey,
    appKey, source, default "WebAPI") and Symphony's SDKs ("WEBAPI") do. ALG-13 builds it as an
-   account's "Key and secret" login (decision 0042). His key is a dealer key (isInvestorClient
-   false) with one client code, on the segments NSECM and NSEFO.
+   account's "Key and secret" login (decision 0042): after the one host lookup the app sends
+     POST <connectionString>/user/session {"appKey", "secretKey", "source": "WEBAPI", "uniqueKey"}
+   (no accessToken; rest.rs LOGIN_SOURCE, as Market Data's login) and reads the answer as above.
+   His key is a dealer key (isInvestorClient false) with one client code, on the segments NSECM
+   and NSEFO.
+   UNVERIFIED until the owner's PC with 0.3.3: that the balance, order book and positions reads
+   with clientID work for a key-and-secret session as for a page one.
    UNVERIFIED: without isInvestorClient, one client code is read as an investor key; an investor
    answer without clientCodes uses the user ID as the client code.
    exchangeSegmentArray: the document's example pairs "key": "BSEFO" with "value": "MCXFO", so the
@@ -239,6 +250,10 @@ THE PRETEND XTS (tests/fake-xts, "just fake-xts")
   plain, with no broker's name or look. It can send the token in each of the document's forms.
 - Its host lookup takes the version interactive_1.0.1 or none, and refuses any other name in the
   owner's broker's words, "HostLookUp failed, Specified <name> not found" (ALG-12 rule V10).
+- Its session login takes the key and secret with source "WEBAPI" and no access token, as well as
+  the page's access token (ALG-13 rule W12), and records each request's field names (never their
+  values) for the tests. A third key, pretend-pro-key, is a dealer key with one client
+  (PRETENDPRO, client PRETEND03), like the owner's.
 - --auto-login makes its page log in by itself as PRETEND01: the end-to-end test uses it, because
   WebDriver cannot reach the private login window on Linux (known issue K-22).
 - Its order book and positions are the preview's sample (two filled NIFTY legs, a cancelled limit

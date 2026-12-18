@@ -123,7 +123,8 @@ With 0.3.2 the owner's login got past the host lookup, but his broker's login pa
 key and secret alone log in (his test, 2026-12-18). ALG-13 (brief and preview approved 2026-12-18,
 decision 0042) adds "Log in with" to each client account: "Key and secret" (the host lookup, then
 the session login with source WEBAPI; no login window; a new account's start) or "Broker's login
-page" (accounts saved before keep it); it is built in its own thread when the owner asks.
+page" (accounts saved before keep it). Built 2026-12-18 in its own thread (migration 0012, rules list
+section W); it is committed, and made version 0.3.3, on the owner's word.
 
 STACK (decisions 0005-0008, 0019)
 Rust engine (stable 1.100.x, edition 2024) in a Tauri 2 desktop shell; UI Vite + React 19

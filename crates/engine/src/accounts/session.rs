@@ -258,9 +258,13 @@ impl Service {
             if !self.alerts.allow((account_id, reason), moment.at) {
                 continue;
             }
-            let last_login_day = account.last_login_at.map(words::ist_date);
-            let (level, title, text) =
-                words::reminder_alert(&name, reminder, last_login_day, account.keys.is_none(), moment.date);
+            let reminded = words::ReminderFor {
+                name: &name,
+                login_method: account.row.login_method,
+                last_login_day: account.last_login_at.map(words::ist_date),
+                keys_missing: account.keys.is_none(),
+            };
+            let (level, title, text) = words::reminder_alert(&reminded, reminder, moment.date);
             self.deps.bus.publish(crate::events::EngineEvent::Notice {
                 level: level.as_str(),
                 title,

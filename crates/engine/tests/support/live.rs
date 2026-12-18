@@ -59,6 +59,7 @@ impl Paper {
             name: "CLIENT-04".to_owned(),
             server: self.fake.server_address(),
             api_version: None,
+            login_method: None,
             key: None,
             secret: None,
             return_url: RETURN_URL.to_owned(),

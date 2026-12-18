@@ -2,7 +2,7 @@
 // session and margin cards, the banners, the order book and positions rows, the session log badges, the Dashboard's
 // Interactive API signal and the status bar's line for a read at the broker. Pure, unit-tested.
 import type { Tone } from './badges'
-import { sentence, type Badge } from './accountWords'
+import { loginHow, sentence, type Badge } from './accountWords'
 import { fmtInt, fmtLongDate, fmtPrice, fmtShortDate, fmtStrike, fmtTime, istDay } from '@/lib/format'
 import type {
   AccountView,
@@ -197,18 +197,19 @@ export function interactiveBanner(account: AccountView, view: BrokerView | undef
   const name = account.name
   const open = light.level === 'error'
   const s = account.state
+  const how = loginHow(account.login_method, false)
   if (s.state === 'log_in_needed')
     return open
       ? {
           tone: 'destructive',
           title: `${name} is not logged in and the market is open.`,
-          text: `Nothing can trade on ${name} until you log in with your password and TOTP.`,
+          text: `Nothing can trade on ${name} until you log in ${how}.`,
           action: 'log_in',
         }
       : {
           tone: 'warning',
           title: 'Log in needed for today: the broker ends every API session before the next trading day.',
-          text: `The market opens at 09:15 IST. Nothing can trade on ${name} until you log in with your password and TOTP. Reminders at 08:45 and 09:05; at 09:15 the Broker light turns red.`,
+          text: `The market opens at 09:15 IST. Nothing can trade on ${name} until you log in ${how}. Reminders at 08:45 and 09:05; at 09:15 the Broker light turns red.`,
           action: 'log_in',
         }
   if (s.state === 'ended')
@@ -217,7 +218,7 @@ export function interactiveBanner(account: AccountView, view: BrokerView | undef
       title: `The broker ended ${name}’s session at ${fmtTime(s.at)} IST.`,
       text: `Possible causes: this key logged in somewhere else (one session per key), or a logout elsewhere. ${
         open ? `The market is open and nothing can trade on ${name}` : `Nothing can trade on ${name}`
-      } until you log in again with your password and TOTP.`,
+      } until you log in again ${how}.`,
       action: 'log_in',
     }
   const failed = view?.refresh_failed

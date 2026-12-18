@@ -128,6 +128,13 @@ describe('the banners', () => {
     expect(interactiveBanner(ended, undefined, warn)?.text).toContain('Nothing can trade on CLIENT-04 until you log in again')
   })
 
+  it('w1 an account that logs in with its key and secret: no password or TOTP in the banner', () => {
+    expect(interactiveBanner(needs({ login_method: 'key_and_secret' }), undefined, red)?.text).toBe('Nothing can trade on CLIENT-04 until you log in with its key and secret.')
+    expect(interactiveBanner({ ...ended, login_method: 'key_and_secret' }, undefined, red)?.text).toBe(
+      'Possible causes: this key logged in somewhere else (one session per key), or a logout elsewhere. The market is open and nothing can trade on CLIENT-04 until you log in again with its key and secret.',
+    )
+  })
+
   it('c2 a failed refresh while the session holds keeps the old values, says from when, and when it tries again', () => {
     const view = brokerView({
       refresh_failed: { at: '2026-12-15T05:54:40Z', reason: 'the broker did not answer within 10 s', next_try_at: '2026-12-15T05:54:55Z', kinds: ['margin', 'orders', 'positions'] },

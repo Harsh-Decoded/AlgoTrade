@@ -6,7 +6,7 @@ use std::net::SocketAddr;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use fake_xts::{Book, DEALER, Dataset, FakeXts, INVESTOR, KEY, PASSWORD, SECRET};
+use fake_xts::{Book, DEALER, Dataset, FakeXts, INVESTOR, KEY, ONE_CLIENT_DEALER, PASSWORD, SECRET};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
@@ -51,16 +51,20 @@ async fn main() -> ExitCode {
         fake.server_address()
     );
     println!(
-        "Client accounts: server {}, API key {}, secret {} (investor key), or {} and {} (dealer key).",
+        "Client accounts: server {}, API key {}, secret {} (investor key), {} and {} (dealer key), or {} and {} (dealer \
+         key with one client).",
         fake.server_address(),
         INVESTOR.key,
         INVESTOR.secret,
         DEALER.key,
-        DEALER.secret
+        DEALER.secret,
+        ONE_CLIENT_DEALER.key,
+        ONE_CLIENT_DEALER.secret
     );
+    println!("Log in with \"Key and secret\", or on the broker's page:");
     println!(
-        "On the pretend login page: user {} (or {}), password {PASSWORD}, any 6-digit TOTP.",
-        INVESTOR.user_id, DEALER.user_id
+        "on the pretend login page, user {} (or {} or {}), password {PASSWORD}, any 6-digit TOTP.",
+        INVESTOR.user_id, DEALER.user_id, ONE_CLIENT_DEALER.user_id
     );
     if auto_login {
         println!("The login page logs in by itself as {} (--auto-login).", INVESTOR.user_id);

@@ -11,6 +11,7 @@ use serde_json::Value;
 use domain::accounts::{BrokerLevel, LightAccount, Reminder, Standing, broker_level};
 use domain::market_time::{MARKET_OPEN, MarketMoment, market_time_zone};
 
+use super::records::LoginMethod;
 use super::status::{AccountState, AccountView, CancelReason, LoginView};
 use crate::brokers::xts::rest::XtsError;
 use crate::market_data::words::{AlertLevel, indian, ist_time};
@@ -140,14 +141,20 @@ pub fn reminder_log(name: &str, reminder: Reminder) -> String {
     }
 }
 
+/// The account a reminder is for (rule B5).
+#[derive(Debug, Clone, Copy)]
+pub struct ReminderFor<'a> {
+    pub name: &'a str,
+    /// How it logs in (brief ALG-13 W1): the market-open alert says what the login needs.
+    pub login_method: LoginMethod,
+    pub last_login_day: Option<Date>,
+    /// No key and secret in the key store: it cannot log in until they are typed again.
+    pub keys_missing: bool,
+}
+
 /// The reminder's alert: its level, title and text (rule D2).
-pub fn reminder_alert(
-    name: &str,
-    reminder: Reminder,
-    last_login_day: Option<Date>,
-    keys_missing: bool,
-    today: Date,
-) -> (AlertLevel, String, String) {
+pub fn reminder_alert(account: &ReminderFor<'_>, reminder: Reminder, today: Date) -> (AlertLevel, String, String) {
+    let ReminderFor { name, login_method, last_login_day, keys_missing } = *account;
     let title = reminder_title(name, reminder);
     if keys_missing {
         let text = format!(
@@ -169,11 +176,30 @@ pub fn reminder_alert(
             // part 6b: the Interactive API screen logs in too (approved preview's words)
             (AlertLevel::Warning, title, format!("{ended} Log in from Client accounts or Interactive API."))
         }
-        Reminder::MarketOpen => (
-            AlertLevel::Error,
-            title,
-            format!("Nothing can trade on {name} until you log in on the broker’s page with your password and TOTP."),
-        ),
+        Reminder::MarketOpen => {
+            let how = match login_method {
+                LoginMethod::KeyAndSecret => "with its key and secret",
+                LoginMethod::BrokerPage => "on the broker’s page with your password and TOTP",
+            };
+            (AlertLevel::Error, title, format!("Nothing can trade on {name} until you log in {how}."))
+        }
+    }
+}
+
+/// How an account logs in, as the history says it (brief ALG-13 W11): "key and secret", "the broker’s page".
+fn login_method_words(value: &Value) -> String {
+    match value.as_str().and_then(LoginMethod::parse) {
+        Some(LoginMethod::KeyAndSecret) => "key and secret".to_owned(),
+        Some(LoginMethod::BrokerPage) => "the broker’s page".to_owned(),
+        None => "not known".to_owned(),
+    }
+}
+
+/// The session log's "Login started" detail (brief ALG-13 W11): the way, never a key or secret.
+pub fn login_started(name: &str, login_method: LoginMethod, page_host: Option<&str>) -> String {
+    match (login_method, page_host) {
+        (LoginMethod::BrokerPage, Some(page_host)) => format!("for {name}; the broker’s page at {page_host}"),
+        _ => format!("for {name}; with the key and secret"),
     }
 }
 
@@ -312,11 +338,11 @@ pub fn history_detail(event: &str, details: &Value) -> String {
         "client_account.added" => {
             let provider = crate::brokers::Provider::parse(&text("provider"))
                 .map_or_else(|| text("provider"), |p| p.label().to_owned());
-            match details.get("api_version") {
-                // an entry written before brief ALG-12 holds no version
-                None => format!("{provider}, {}", text("server")),
-                Some(version) => format!("{provider}, {}, API version {}", text("server"), version_name(version)),
-            }
+            // an entry written before brief ALG-12 holds no version, and one before ALG-13 no way to log in
+            let version = details.get("api_version").map(|version| format!(", API version {}", version_name(version)));
+            let method =
+                details.get("login_method").map(|method| format!("; log in with {}", login_method_words(method)));
+            format!("{provider}, {}{}{}", text("server"), version.unwrap_or_default(), method.unwrap_or_default())
         }
         "client_account.keys_saved" => "in this computer’s key store".to_owned(),
         "client_account.keys_removed" => "from this computer’s key store".to_owned(),
@@ -364,7 +390,8 @@ pub fn api_version_words(version: Option<&crate::brokers::ApiVersion>) -> String
     version.map_or_else(|| "no API version".to_owned(), |version| format!("API version {version}"))
 }
 
-/// "name CLIENT-04 → CLIENT-05; API version interactive_1.0.1 → interactive_1.0.3; return URL changed".
+/// "name CLIENT-04 → CLIENT-05; API version interactive_1.0.1 → interactive_1.0.3; log in with the broker’s page → key
+/// and secret; return URL changed".
 fn changes(details: &Value) -> String {
     let (Some(before), Some(after)) = (details.get("before"), details.get("after")) else {
         return String::new();
@@ -384,6 +411,12 @@ fn changes(details: &Value) -> String {
     let (old, new) = (field(before, "api_version"), field(after, "api_version"));
     if old != new {
         parts.push(format!("API version {} → {}", version_name(&old), version_name(&new)));
+    }
+    // brief ALG-13 W7: an entry written before ALG-13 holds no way to log in
+    if let (Some(old), Some(new)) = (before.get("login_method"), after.get("login_method"))
+        && old != new
+    {
+        parts.push(format!("log in with {} → {}", login_method_words(old), login_method_words(new)));
     }
     if field(before, "return_url") != field(after, "return_url") {
         parts.push("return URL changed".to_owned());
@@ -417,6 +450,7 @@ mod tests {
             provider: Provider::Xts,
             server: "https://xts.example.com".to_owned(),
             api_version: Some("interactive_1.0.1".to_owned()),
+            login_method: LoginMethod::KeyAndSecret,
             return_url: "https://broker-login.invalid/return".to_owned(),
             client_code: "DEMO412".to_owned(),
             key_kind: KeyKind::Investor,
@@ -515,7 +549,7 @@ mod tests {
             account_name: "CLIENT-04".to_owned(),
             purpose: super::super::status::Purpose::LogIn,
             stage: super::super::status::LoginStage::Waiting,
-            page_host: "xts.example.com/interactive".to_owned(),
+            page_host: Some("xts.example.com/interactive".to_owned()),
             started_at: Timestamp::UNIX_EPOCH,
             deadline: Timestamp::UNIX_EPOCH,
         };
@@ -547,18 +581,27 @@ mod tests {
         assert!(text.starts_with("BSE F&O is not among the segments"));
     }
 
+    fn reminder_for(last_login_day: Option<Date>, login_method: LoginMethod) -> ReminderFor<'static> {
+        ReminderFor { name: "CLIENT-04", login_method, last_login_day, keys_missing: false }
+    }
+
     #[test]
     fn d2_the_reminders_and_the_ended_alert_say_the_briefs_words() {
         let tue = date(2026, 12, 15);
+        let page = LoginMethod::BrokerPage;
         let (level, title, text) =
-            reminder_alert("CLIENT-04", Reminder::BeforeOpen, Some(date(2026, 12, 14)), false, tue);
+            reminder_alert(&reminder_for(Some(date(2026, 12, 14)), page), Reminder::BeforeOpen, tue);
         assert_eq!((level, title.as_str()), (AlertLevel::Warning, "Log in to CLIENT-04 before 09:15"));
         assert_eq!(text, "The broker ended yesterday’s session. Log in from Client accounts or Interactive API.");
         let (_, _, older) =
-            reminder_alert("CLIENT-04", Reminder::BeforeOpen, Some(date(2026, 12, 11)), false, date(2026, 12, 14));
+            reminder_alert(&reminder_for(Some(date(2026, 12, 11)), page), Reminder::BeforeOpen, date(2026, 12, 14));
         assert_eq!(older, "The broker ended Fri 11 Dec’s session. Log in from Client accounts or Interactive API.");
-        let (level, title, _) = reminder_alert("CLIENT-04", Reminder::MarketOpen, None, false, tue);
+        let (level, title, text) = reminder_alert(&reminder_for(None, page), Reminder::MarketOpen, tue);
         assert_eq!((level, title.as_str()), (AlertLevel::Error, "CLIENT-04 is not logged in and the market is open"));
+        assert_eq!(
+            text,
+            "Nothing can trade on CLIENT-04 until you log in on the broker’s page with your password and TOTP."
+        );
         let (level, title, text) = ended_alert("CLIENT-04", at(tue, 11, 2, 7), true);
         assert_eq!(level, AlertLevel::Error);
         assert_eq!(title, "The broker ended CLIENT-04’s session");
@@ -597,6 +640,55 @@ mod tests {
         let none =
             json!({"before": {"choice": "set", "id": "21001", "category": null}, "after": {"choice": "not_needed"}});
         assert_eq!(history_detail("client_account.algo_changed", &none), "no algo ID needed (before: algo ID 21001)");
+    }
+
+    #[test]
+    fn w11_the_market_open_reminder_says_what_the_accounts_login_needs() {
+        let (_, _, text) =
+            reminder_alert(&reminder_for(None, LoginMethod::KeyAndSecret), Reminder::MarketOpen, date(2026, 12, 18));
+        assert_eq!(text, "Nothing can trade on CLIENT-04 until you log in with its key and secret.");
+        let mut missing = reminder_for(None, LoginMethod::KeyAndSecret);
+        missing.keys_missing = true;
+        let (level, _, text) = reminder_alert(&missing, Reminder::MarketOpen, date(2026, 12, 18));
+        assert_eq!(level, AlertLevel::Error);
+        assert!(text.starts_with("CLIENT-04’s key and secret are not in this computer’s key store."), "{text}");
+    }
+
+    #[test]
+    fn w11_the_session_log_and_the_history_name_the_way_to_log_in() {
+        assert_eq!(
+            login_started("CLIENT-01", LoginMethod::KeyAndSecret, None),
+            "for CLIENT-01; with the key and secret"
+        );
+        assert_eq!(
+            login_started("CLIENT-01", LoginMethod::BrokerPage, Some("xts.examplebroker.in/interactive")),
+            "for CLIENT-01; the broker’s page at xts.examplebroker.in/interactive"
+        );
+        let added = json!({
+            "provider": "xts",
+            "server": "https://xts.examplebroker.in",
+            "api_version": "interactive_1.0.1",
+            "login_method": "key_and_secret",
+        });
+        assert_eq!(
+            history_detail("client_account.added", &added),
+            "XTS, https://xts.examplebroker.in, API version interactive_1.0.1; log in with key and secret"
+        );
+        let switched = json!({
+            "name": "CLIENT-01",
+            "before": {"name": "CLIENT-01", "login_method": "broker_page", "linked": true},
+            "after": {"name": "CLIENT-01", "login_method": "key_and_secret", "linked": true},
+        });
+        assert_eq!(
+            history_detail("client_account.changed", &switched),
+            "log in with the broker’s page → key and secret",
+            "the preview's words (W7)"
+        );
+        let older = json!({
+            "before": {"name": "CLIENT-01", "linked": true},
+            "after": {"name": "CLIENT-01", "login_method": "broker_page", "linked": true},
+        });
+        assert_eq!(history_detail("client_account.changed", &older), "", "an entry from before ALG-13 names no way");
     }
 
     #[test]

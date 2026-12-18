@@ -92,7 +92,8 @@ unfinished candle. For a strategy added under Trading > Strategies (Ctrl+6),
 every option is in `docs/alerts/ALERT_MESSAGE.txt`. `just db-down` stops the database.
 `just fake-xts` prints the server address, key and secret to enter in the app under
 Connections > Market Data, and the keys and made-up users for Connections > Client accounts:
-"Log in" opens its pretend login page in the login window; Connections > Interactive API then
+"Log in" logs in at once with "Key and secret", or opens its pretend login page in the login
+window with "Broker's login page"; Connections > Interactive API then
 shows the account's margin and a made-up order book and positions (`just fake-xts --empty-book`
 for none). On a computer without a key store,
 set `key_store = "memory"` under `[market_data]`, `[accounts]`, `[strategies]` and
@@ -144,7 +145,8 @@ described in `config/settings.example.toml`.
     just e2e        # builds the app, starts it through tauri-driver: sends an alert and sees its
                     # row, sets up Market Data against the pretend XTS, opens Instruments,
                     # sees live prices on the Market Data screen and the header, runs Check now,
-                    # adds a client account that logs in through the login window and
+                    # adds a client account that logs in with its key and secret, then on
+                    # the broker's page through the login window, and
                     # shows its margin, order book and positions on Interactive API, adds a
                     # strategy with an alert and sees messages counted on its row, sets
                     # up the alert address with a certificate from the pretend authority, and

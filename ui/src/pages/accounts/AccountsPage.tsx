@@ -1,7 +1,7 @@
 // Client accounts (brief ALG-6 part 6a, approved preview docs/design/screens/client-accounts): the trading accounts
 // the app trades for, each with its own Interactive API key and its own daily broker login. Add an account, log in
-// each trading morning on the broker's page, edit, log out, unlink and link again; see how the daily login works and
-// the account history. The dialogs live in the shell (AccountDialogs), so a login can also start from the header.
+// each trading morning (with the key and secret, or on the broker's page: brief ALG-13), edit, log out, unlink and link
+// again; see how the daily login works and the account history. The dialogs live in the shell (AccountDialogs), so a login can also start from the header.
 import { useQueryClient } from '@tanstack/react-query'
 import { UserPlusIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'

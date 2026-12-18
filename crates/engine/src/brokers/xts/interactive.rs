@@ -10,7 +10,11 @@
 //!
 //! The document's order puts the host lookup after the login page; the app also makes one before it, only to learn
 //! the page's address (the API's path differs between brokers, such as `/interactive` or `/1interactive`). Each host
-//! lookup sends the account's API version, typed on its form (brief ALG-12 rule V1, decision 0041). With the
+//! lookup sends the account's API version, typed on its form (brief ALG-12 rule V1, decision 0041).
+//!
+//! An account can also log in with the key and secret alone (brief ALG-13 W4, decision 0042), as the older XTS document
+//! and Symphony's own clients do: one host lookup, then the session login with key, secret, unique key and source
+//! WEBAPI, no access token and no login page. The owner's broker took it on 2026-12-18; its page refused his key. With the
 //! session, the balance, the order book and the positions are read (the last two in `book`). What the document leaves
 //! unclear is marked UNVERIFIED and is checked at the owner's first login. The order calls of live runs are in
 //! `orders` (brief ALG-9); every read of an account, whoever asks for it, goes at most once a second per kind (C10).
@@ -28,7 +32,7 @@ use url::Url;
 
 use super::book::{BrokerOrder, BrokerPosition, NET_POSITIONS, read_order_book, read_positions};
 use super::margin::{MARGIN_TIMEOUT, MarginAnswer, MarginLine, margin_request, read_margin};
-use super::rest::{CALL_TIMEOUT, Call, XtsError, bad, http_client, send, session};
+use super::rest::{CALL_TIMEOUT, Call, LOGIN_SOURCE, XtsError, bad, http_client, send, session};
 use crate::brokers::{ApiVersion, ServerAddress};
 use crate::platform::config::Secret;
 
@@ -236,20 +240,16 @@ impl InteractiveClient {
         read_host_lookup(&result, &self.server)
     }
 
-    /// Opens the API session with the access token from the broker's login page (rule B1).
+    /// Opens the API session (rule B1) with the access token from the broker's login page, or, with `None`, with the
+    /// key and secret alone (brief ALG-13 W4).
     pub async fn open_session(
         &self,
         lookup: &HostLookup,
         key: &Secret,
         secret: &Secret,
-        access_token: &Secret,
+        access_token: Option<&Secret>,
     ) -> Result<InteractiveLogin, XtsError> {
-        let body = json!({
-            "appKey": key.expose(),
-            "secretKey": secret.expose(),
-            "uniqueKey": lookup.unique_key.expose(),
-            "accessToken": access_token.expose(),
-        });
+        let body = session_request(key, secret, &lookup.unique_key, access_token);
         let result = send(
             &self.http,
             Call {
@@ -357,6 +357,18 @@ pub fn host_lookup_request(version: Option<&ApiVersion>) -> Value {
     let mut body = json!({ "accesspassword": HOST_LOOKUP_PASSWORD });
     if let Some(version) = version {
         body["version"] = json!(version.as_str());
+    }
+    body
+}
+
+/// The session login's request (rule B1): the key, the secret and the host lookup's unique key, with the access token
+/// the broker's login page returned, or for the login with the key and secret alone (brief ALG-13 W4) with source
+/// WEBAPI and no access token.
+pub fn session_request(key: &Secret, secret: &Secret, unique_key: &Secret, access_token: Option<&Secret>) -> Value {
+    let mut body = json!({ "appKey": key.expose(), "secretKey": secret.expose(), "uniqueKey": unique_key.expose() });
+    match access_token {
+        Some(token) => body["accessToken"] = json!(token.expose()),
+        None => body["source"] = json!(LOGIN_SOURCE),
     }
     body
 }
@@ -568,6 +580,20 @@ mod tests {
             json!({ "accesspassword": "2021HostLookUpAccess", "version": "interactive_1.0.1" })
         );
         assert_eq!(host_lookup_request(None), json!({ "accesspassword": "2021HostLookUpAccess" }));
+    }
+
+    #[test]
+    fn w4_the_key_and_secret_login_sends_source_webapi_and_no_access_token() {
+        let (key, secret, unique) = (Secret::new("key-1"), Secret::new("secret-1"), Secret::new("unique-1"));
+        assert_eq!(
+            session_request(&key, &secret, &unique, None),
+            json!({ "appKey": "key-1", "secretKey": "secret-1", "uniqueKey": "unique-1", "source": "WEBAPI" })
+        );
+        assert_eq!(
+            session_request(&key, &secret, &unique, Some(&Secret::new("token-1"))),
+            json!({ "appKey": "key-1", "secretKey": "secret-1", "uniqueKey": "unique-1", "accessToken": "token-1" }),
+            "the broker's page login is as before (decision 0028)"
+        );
     }
 
     #[test]

@@ -100,11 +100,12 @@ impl Paper {
             name: "CLIENT-04".to_owned(),
             server: fake.server_address(),
             api_version: API_VERSION.to_owned(),
+            login_method: "broker_page".to_owned(),
             key: Secret::new(INVESTOR.key),
             secret: Secret::new(INVESTOR.secret),
             return_url: RETURN_URL.to_owned(),
         };
-        let start = accounts.add(request).await.unwrap();
+        let start = accounts.add(request).await.unwrap().window.expect("the login window opens the broker's page");
         let returned = fake.return_address(start.page(), INVESTOR.user_id).unwrap();
         let status = accounts.login_returned(start.login_id, returned).await.unwrap();
         let account_id = status.accounts[0].account_id;
@@ -344,7 +345,8 @@ impl Paper {
     /// The day's broker login again, on the pretend broker page.
     pub async fn log_in_again(&self) {
         let accounts = self.app.engine.accounts();
-        let start = accounts.log_in(self.account_id).await.unwrap();
+        let start =
+            accounts.log_in(self.account_id).await.unwrap().window.expect("the login window opens the broker's page");
         let returned = self.fake.return_address(start.page(), INVESTOR.user_id).unwrap();
         accounts.login_returned(start.login_id, returned).await.unwrap();
         let account_id = self.account_id;
@@ -380,12 +382,14 @@ impl Paper {
             name: "CLIENT-04".to_owned(),
             server: self.fake.server_address(),
             api_version: None,
+            login_method: None,
             key: Some(Secret::new(INVESTOR.key)),
             secret: Some(Secret::new(INVESTOR.secret)),
             return_url: RETURN_URL.to_owned(),
             algo: None,
         };
-        let start = accounts.edit(edit).await.unwrap().expect("new keys start a login");
+        let started = accounts.edit(edit).await.unwrap().expect("new keys start a login");
+        let start = started.window.expect("the login window opens the broker's page");
         let returned = self.fake.return_address(start.page(), INVESTOR.user_id).unwrap();
         accounts.login_returned(start.login_id, returned).await.unwrap();
         let account_id = self.account_id;

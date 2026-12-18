@@ -437,6 +437,8 @@ export type AccountView = {
   server: string
   /** what its login sends as the API version; null sends none (brief ALG-12 V1-V4) */
   api_version: string | null
+  /** how its login is made: with the key and secret, or on the broker's page (brief ALG-13 W1) */
+  login_method: LoginMethod
   return_url: string
   client_code: string
   key_kind: KeyKind
@@ -457,12 +459,20 @@ export type AccountView = {
   unlinked_at: string | null
 }
 
+/** How an account logs in to the broker (brief ALG-13 W1): the key and secret alone, or the broker's own login page. */
+export type LoginMethod = 'key_and_secret' | 'broker_page'
+
 /** An account's algo ID for its live orders: not set yet, marked not needed, or the ID and category the broker gave. */
 export type AlgoChoice = { choice: 'not_set' } | { choice: 'not_needed' } | { choice: 'set'; id: string; category: string | null }
 
 export type Purpose = 'add' | 'log_in' | 'link_again' | 'change_keys'
 
-export type LoginStage = { stage: 'waiting' } | { stage: 'finishing' } | { stage: 'pick_client'; client_codes: string[] }
+export type LoginStage =
+  /** a login with the key and secret (brief ALG-13 W4): the app asks the broker's server (host and port) for the session */
+  | { stage: 'logging_in'; server: string }
+  | { stage: 'waiting' }
+  | { stage: 'finishing' }
+  | { stage: 'pick_client'; client_codes: string[] }
 
 /** The login under way (one at a time, rule B7). */
 export type LoginView = {
@@ -471,8 +481,9 @@ export type LoginView = {
   account_name: string
   purpose: Purpose
   stage: LoginStage
-  /** the broker's login page, host and path only, such as "xts.example.com/interactive" */
-  page_host: string
+  /** the broker's login page, host and path only, such as "xts.example.com/interactive"; null for a login with the key
+   * and secret, which has no page (brief ALG-13 W5) */
+  page_host: string | null
   started_at: string
   /** when the login is cancelled if it has not ended */
   deadline: string

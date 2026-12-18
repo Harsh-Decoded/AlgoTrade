@@ -1,13 +1,16 @@
 // The Client accounts page and its dialogs' contents in the states of the approved preview (brief ALG-6 test plan):
 // no account yet, logged in, log in needed (amber, then red with the market open), a session the broker ended, an
-// unlinked account, a login under way, no key store; the waiting, finished and refused or cancelled login. Drawn from plain values with React's own server renderer, so no browser is needed (a
-// dialog's frame is drawn only in the real app, so its body is drawn here on its own).
+// unlinked account, a login under way, no key store; the waiting, finished and refused or cancelled login; "Log in
+// with" and the login with the key and secret (brief ALG-13 test plan). Drawn from plain values with React's own server
+// renderer, so no browser is needed (a dialog's frame is drawn only in the real app, so its body is drawn here on its
+// own).
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { SUGGESTED_API_VERSION, accountDialog, type FormError } from '@/lib/accountDialog'
-import type { HistoryRow, LoginOutcome, LoginView } from '@/lib/engine/types'
+import { brand } from '@/lib/brand'
+import type { HistoryRow, LoginMethod, LoginOutcome, LoginView } from '@/lib/engine/types'
 import { accountView, accountsStatus } from '@/test/rows'
-import { OutcomeMessage, ServerRow, refusalMarks } from './AccountFormDialog'
+import { LoginMethodField, OutcomeMessage, PageNote, ServerRow, formParts, refusalMarks } from './AccountFormDialog'
 import { AccountsView, type AccountsViewProps } from './AccountsPage'
 import { DoneBody, WaitBody } from './LoginDialogs'
 
@@ -64,7 +67,8 @@ describe('Client accounts page', () => {
   it('no account yet: what an account is for and one way to add it; the history is empty', () => {
     const { text } = draw({ status: accountsStatus({ accounts: [] }), history: [] })
     expect(text).toContain('No client account yet')
-    expect(text).toContain('Each strategy run trades for one client account. Add one with its Interactive API key and secret from your broker, then log in on the broker’s page.')
+    expect(text).toContain('Each strategy run trades for one client account. Add one with its Interactive API key and secret from your broker.')
+    expect(text).not.toContain('then log in on the broker’s page')
     expect(text.match(/Add account/g)).toHaveLength(1)
     expect(text).toContain('How the daily login works')
     expect(text).toContain('Nothing yet Accounts added, changed and unlinked, keys saved and removed, logins and logouts show here.')
@@ -75,6 +79,7 @@ describe('Client accounts page', () => {
     expect(text).toContain('Login Session Algo ID · category Server Actions')
     expect(text).toContain('CLIENT-04 XTS DEMO412 Investor Logged in today 08:52:14 for today, Tue 15 Dec 21001 · 211 https://xts.examplebroker.in')
     expect(text).toContain('the key and secret only in this computer’s key store')
+    expect(text).toContain(`With “Key and secret”, ${brand.product} sends the saved key and secret: no login page, nothing to type.`)
     expect(text).toContain('You type your user ID, password and TOTP there.')
     expect(text).toContain('A restart during the day needs no new login.')
     expect(text).toContain('Mon 14 Dec 16:20:03 CLIENT-04 Logged in client DEMO412, investor key')
@@ -154,10 +159,19 @@ describe('Client accounts page', () => {
 })
 
 describe('the account form’s server row (brief ALG-11 H4, ALG-12)', () => {
-  type Row = { server?: string; apiVersion?: string; serverError?: string; apiVersionError?: string; refused?: boolean }
-  const row = (mode: 'add' | 'edit' | 'link_again', { server = 'https://xts.examplebroker.in', apiVersion = 'interactive_1.0.1', ...rest }: Row = {}) =>
+  type Row = { server?: string; apiVersion?: string; loginMethod?: LoginMethod; serverError?: string; apiVersionError?: string; refused?: boolean }
+  const row = (mode: 'add' | 'edit' | 'link_again', { server = 'https://xts.examplebroker.in', apiVersion = 'interactive_1.0.1', loginMethod = 'broker_page', ...rest }: Row = {}) =>
     renderToStaticMarkup(
-      <ServerRow mode={mode} server={server} apiVersion={apiVersion} onServerChange={nothing} onApiVersionChange={nothing} disabled={false} {...rest} />,
+      <ServerRow
+        mode={mode}
+        server={server}
+        apiVersion={apiVersion}
+        loginMethod={loginMethod}
+        onServerChange={nothing}
+        onApiVersionChange={nothing}
+        disabled={false}
+        {...rest}
+      />,
     )
   const NOT_ENCRYPTED =
     'Not encrypted: the key, the secret, the session, the broker’s login page (your user ID, password and TOTP) and every order go over the network as plain text, where anyone on the way can read or change them. Use https:// if your broker offers it.'
@@ -170,6 +184,9 @@ describe('the account form’s server row (brief ALG-11 H4, ALG-12)', () => {
       expect(text).not.toContain('From your broker, with the Interactive API key.')
     }
     expect(textOf(row('add', { server: 'http://203.0.113.25:3000' }))).toContain('From your broker. Leave it empty to send none.')
+    expect(textOf(row('add', { server: 'http://203.0.113.25:3000', loginMethod: 'key_and_secret' }))).toContain(
+      'Not encrypted: the key, the secret, the session and every order go over the network as plain text',
+    )
   })
 
   it('with https:// typed, the help texts while adding and no amber line; a refusal of the server shows instead', () => {
@@ -227,6 +244,77 @@ describe('the account form’s server row (brief ALG-11 H4, ALG-12)', () => {
     accountDialog.linkAgain(accountView({ api_version: null, state: { state: 'unlinked' } }))
     expect(values()).toBe('')
     accountDialog.close()
+  })
+})
+
+describe('“Log in with” (brief ALG-13)', () => {
+  const choice = (value: LoginMethod) => renderToStaticMarkup(<LoginMethodField value={value} onChange={nothing} disabled={false} />)
+  const picked = (html: string) => [...html.matchAll(/<input type="radio"[^>]*>/g)].filter((m) => m[0].includes('checked=""')).map((m) => /value="([^"]+)"/.exec(m[0])?.[1])
+
+  it('w1 shows the two ways side by side, each with what it does, the account’s one picked', () => {
+    const html = choice('key_and_secret')
+    expect(textOf(html)).toContain(
+      `Log in with Key and secret ${brand.product} logs in with the key and secret. No login page. Broker’s login page You type your user ID, password and TOTP on the broker’s own page.`,
+    )
+    expect(picked(html)).toEqual(['key_and_secret'])
+    expect(picked(choice('broker_page'))).toEqual(['broker_page'])
+  })
+
+  it('w2 a new form starts on the key and secret; Edit and Link again show the account’s own choice', () => {
+    const method = () => {
+      const state = accountDialog.get()
+      return state.kind === 'form' ? state.values.loginMethod : null
+    }
+    accountDialog.add()
+    expect(method()).toBe('key_and_secret')
+    accountDialog.edit(accountView())
+    expect(method()).toBe('broker_page')
+    accountDialog.linkAgain(accountView({ login_method: 'key_and_secret', state: { state: 'unlinked' } }))
+    expect(method()).toBe('key_and_secret')
+    accountDialog.close()
+  })
+
+  it('w5 w9 the Return URL, and the note that the page’s answer cannot be read yet, show only for the broker’s page', () => {
+    for (const mode of ['add', 'edit', 'link_again'] as const) {
+      expect(formParts(mode, 'key_and_secret', 'CLIENT-01').returnUrl).toBe(false)
+      expect(formParts(mode, 'key_and_secret', 'CLIENT-01').needed).not.toContain('returnUrl')
+      expect(formParts(mode, 'broker_page', 'CLIENT-01').returnUrl).toBe(true)
+      expect(formParts(mode, 'broker_page', 'CLIENT-01').needed).toContain('returnUrl')
+    }
+    expect(formParts('add', 'key_and_secret', '').needed).toEqual(['name', 'server', 'key', 'secret'])
+    expect(formParts('link_again', 'key_and_secret', 'CLIENT-01').needed).toEqual(['server', 'key', 'secret'])
+    expect(formParts('edit', 'key_and_secret', 'CLIENT-01').needed).toEqual(['name', 'server'])
+    expect(textOf(renderToStaticMarkup(<PageNote />))).toBe(
+      ` For a key your broker registered as its third-party (OAuth) app. Not finished: ${brand.product} cannot read this page’s answer yet (K-57). `,
+    )
+  })
+
+  it('w4 the form says what Log in does with each way; Edit names the way to log in among what is saved at once', () => {
+    const keys = formParts('add', 'key_and_secret', '')
+    expect(keys.description).toBe(
+      'Enter the Interactive API details your broker gave you (not the Market Data ones). With the key and secret, Log in asks your broker for the session straight away.',
+    )
+    expect(keys.footer).toBe('Logs in with the key and secret: no login page.')
+    expect(keys.busy).toBe('Logging in')
+    const page = formParts('link_again', 'broker_page', 'CLIENT-01')
+    expect(page.description).toContain('Logging in opens the broker’s own page, where you type your user ID, password and TOTP.')
+    expect(page.footer).toBe('Opens your broker’s login page in a login window.')
+    expect(page.busy).toBe('Opening the broker’s page')
+    const edit = formParts('edit', 'key_and_secret', 'CLIENT-01')
+    expect(edit.description).toBe(
+      'A new name, API version, way to log in, return URL or live trading detail is saved straight away. A new server, key or secret needs a new login; until it works, CLIENT-01 keeps its current keys and session.',
+    )
+    expect(edit.footer).toBeNull()
+  })
+
+  it('w4 w5 logging in with the key and secret: the broker’s server, no login window to check', () => {
+    const keys: LoginView = { ...waiting, account_name: 'CLIENT-01', stage: { stage: 'logging_in', server: 'xts.examplebroker.in' }, page_host: null }
+    const html = renderToStaticMarkup(<WaitBody login={keys} />)
+    expect(textOf(html)).toBe(
+      ` Logging in with the key and secret ${brand.product} is asking your broker’s server, xts.examplebroker.in , for today’s API session. No login page, nothing to type at the broker. `,
+    )
+    expect(html).toContain('<span class="font-mono">xts.examplebroker.in</span>')
+    expect(textOf(html)).not.toContain('login window')
   })
 })
 

@@ -13,13 +13,13 @@ use uuid::Uuid;
 use domain::accounts::{AlertGate, SESSION_LASTS, next_reminder, next_session_check, session_counts};
 use domain::market_time::{MarketMoment, ist_timestamp};
 
-use super::login::Login;
+use super::login::{Begun, Login};
 use super::reads::{CheckResult, LastCheck, ReadTasks, Reads};
-use super::records::{self, AccountRow, LogLine};
+use super::records::{self, AccountRow, LogLine, LoginMethod};
 use super::status::{AccountState, AccountView, AccountsStatus, CheckFailed, LoginOutcome};
 use super::view::ReadsSnapshot;
 use super::words;
-use super::{AccountsDeps, Command, Published};
+use super::{AccountsDeps, Command, Published, Started};
 use crate::brokers::xts::interactive::{ApiSession, InteractiveClient};
 use crate::events::EngineEvent;
 use crate::market_data::KeyStoreView;
@@ -258,21 +258,26 @@ impl Service {
 
     async fn handle_command(&mut self, command: Command) -> ControlFlow<()> {
         match command {
+            // a login with the key and secret makes its calls after the answer (brief ALG-13 W4)
             Command::Add { request, trace_id, reply } => {
-                let result = self.add(request, trace_id).await;
+                let result = self.add(request, trace_id).await.map(|begun| self.started(begun));
                 self.answer(reply, result);
+                self.log_in_with_keys().await;
             }
             Command::LogIn { account_id, trace_id, reply } => {
-                let result = self.log_in(account_id, trace_id).await;
+                let result = self.log_in(account_id, trace_id).await.map(|begun| self.started(begun));
                 self.answer(reply, result);
+                self.log_in_with_keys().await;
             }
             Command::LinkAgain { request, trace_id, reply } => {
-                let result = self.link_again(request, trace_id).await;
+                let result = self.link_again(request, trace_id).await.map(|begun| self.started(begun));
                 self.answer(reply, result);
+                self.log_in_with_keys().await;
             }
             Command::Edit { request, trace_id, reply } => {
-                let result = self.edit(request, trace_id).await;
+                let result = self.edit(request, trace_id).await.map(|begun| begun.map(|begun| self.started(begun)));
                 self.answer(reply, result);
+                self.log_in_with_keys().await;
             }
             Command::PageOpened { login_id } => self.page_opened(login_id).await,
             Command::Returned { login_id, returned, reply } => {
@@ -300,8 +305,8 @@ impl Service {
                 match self.index_of(account_id) {
                     None => self.answer(reply, Err(super::session::not_found(trace_id))),
                     Some(index) if self.accounts[index].session.is_none() => {
-                        let name = self.accounts[index].name().to_owned();
-                        self.answer(reply, Err(not_logged_in(&name, trace_id)));
+                        let problem = not_logged_in(&self.accounts[index].row, trace_id);
+                        self.answer(reply, Err(problem));
                     }
                     Some(index) => {
                         let ends = self.read_now(index, kinds).await;
@@ -329,6 +334,19 @@ impl Service {
     fn answer<T>(&mut self, reply: tokio::sync::oneshot::Sender<Result<T, Problem>>, result: Result<T, Problem>) {
         self.publish();
         let _ = reply.send(result);
+    }
+
+    /// A login that started, as its command answers it: published first, so the status in the answer has the login
+    /// under way, even when a login with the key and secret ends before the screen reads the status again (brief
+    /// ALG-13 W4).
+    fn started(&mut self, begun: Begun) -> Started {
+        self.publish();
+        let status = self.published.borrow().status.clone();
+        let window = match begun {
+            Begun::Window(start) => Some(*start),
+            Begun::KeyAndSecret => None,
+        };
+        Started { window, status }
     }
 
     /// The earliest moment something is due: a session check, a reminder, the login's time limit, a session reaching
@@ -512,6 +530,7 @@ impl Service {
             provider: row.provider,
             server: row.server.to_string(),
             api_version: row.api_version.as_ref().map(ToString::to_string),
+            login_method: row.login_method,
             return_url: row.return_url.to_string(),
             client_code: row.client_code.clone(),
             key_kind: row.key_kind,
@@ -559,11 +578,16 @@ fn snapshot(reads: &Reads) -> ReadsSnapshot {
     }
 }
 
-fn not_logged_in(name: &str, trace_id: Uuid) -> Problem {
+/// What the account's login needs, in its own way (brief ALG-13 W1).
+fn not_logged_in(row: &AccountRow, trace_id: Uuid) -> Problem {
+    let how = match row.login_method {
+        LoginMethod::KeyAndSecret => "it uses the saved key and secret",
+        LoginMethod::BrokerPage => "the login needs your password and TOTP",
+    };
     Problem::new(
         409,
         "accounts.not_logged_in",
-        format!("{name} is not logged in. Log in first: the login needs your password and TOTP."),
+        format!("{} is not logged in. Log in first: {how}.", row.name),
         trace_id,
     )
 }
