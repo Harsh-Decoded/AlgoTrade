@@ -1,6 +1,8 @@
 CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Security)
 
 ## Unreleased
+
+## 0.3.3 - 2026-12-18
 ### Added
 - "Log in with" on the client account form (Add, Edit and Link again; ALG-13, decision 0042): each
   account logs in with its key and secret, or on the broker's login page. With "Key and secret",

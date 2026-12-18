@@ -1103,3 +1103,16 @@ NOTES: Judgement calls for the owner: the words that assumed the page now follow
   account switched to the page in Edit keeps the suggested return URL it was added with.
   Reading the page's posted answer (K-57) was suggested again when the build started: left out,
   as the approved brief puts it out of scope.
+
+DATE: 2026-12-18   AGENT/PERSON: Claude   TASKS: release 0.3.3 (ALG-13)
+DONE: On the owner's word (13:52 UTC, card "Commit, push and make 0.3.3"): version 0.3.3 (ALG-13,
+  the key-and-secret login); the CHANGELOG's notes moved under "## 0.3.3 - 2026-12-18" (their
+  database line: migration 0012); Cargo.toml's workspace version 0.3.3 and Cargo.lock's workspace
+  entries (runbook INSTALL_AND_RELEASE section 4, step 1); checks pass; committed and pushed to
+  main.
+IN PROGRESS: nothing.
+NEXT STEP: the owner makes the tag v0.3.3 on GitHub; the Installers run makes the draft release.
+  On his PC: install 0.3.3, add CLIENT-04 again with "Key and secret" (API version
+  interactive_1.0.1), Log in, pick its client, open Interactive API (K-58: look at Log out).
+BLOCKERS / WAITING ON: the owner's tag.
+DECISIONS MADE: none.
