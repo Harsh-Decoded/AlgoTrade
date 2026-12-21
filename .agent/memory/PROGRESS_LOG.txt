@@ -1116,3 +1116,14 @@ NEXT STEP: the owner makes the tag v0.3.3 on GitHub; the Installers run makes th
   interactive_1.0.1), Log in, pick its client, open Interactive API (K-58: look at Log out).
 BLOCKERS / WAITING ON: the owner's tag.
 DECISIONS MADE: none.
+
+DATE: 2026-12-21   AGENT/PERSON: Claude   TASKS: ALG-13, release 0.3.3
+DONE: GitHub Checks on e11fbd2 passed (main 50310969654, branch 50310965282). The owner made the tag
+  v0.3.3 on GitHub (2026-12-18 14:10 UTC); Installers run 50312411219 passed every job (checks,
+  both installers, both smoke tests) and made the draft release v0.3.3 (Windows setup, .deb,
+  SHA256SUMS.txt). On his PC the owner logged in with the key and secret on 0.3.3 (2026-12-21:
+  "Logged in success."). ALG-13 done.
+IN PROGRESS: nothing.
+NEXT STEP: none for ALG-13; the next feature on the owner's word.
+BLOCKERS / WAITING ON: none.
+DECISIONS MADE: none.
