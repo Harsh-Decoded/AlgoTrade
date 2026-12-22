@@ -1172,3 +1172,17 @@ NOTES: Not run here: the desktop crate (needs GTK and WebKitGTK; untouched), the
   tracing::callsite::rebuild_interest_cache() before the step it checks. Judgement calls for the
   owner: an answer to a call (quote, subscription answer) still needs a later second than the held
   price (P6); a stream stop that times out logs market_data.stream_counts_lost.
+
+DATE: 2026-12-22   AGENT/PERSON: Claude   TASKS: ALG-14, release 0.3.4
+DONE: On the owner's word (card "Commit push make 0.3.4"): ALG-14 committed ("fix(market-data):
+  stream live prices from XTS's JSON server (ALG-14)") and version 0.3.4 made (runbook
+  INSTALL_AND_RELEASE section 4, step 1): the CHANGELOG's notes under "## 0.3.4 - 2026-12-22" (no
+  database change since 0.3.3), Cargo.toml's workspace version 0.3.4 and Cargo.lock's workspace
+  entries; commit "chore(release): 0.3.4"; both pushed to main and to the session branch.
+IN PROGRESS: nothing.
+NEXT STEP: the owner makes the tag v0.3.4 on GitHub; the Installers run makes the draft release.
+  On his PC: install 0.3.4 after the market closes; the next morning, the instrument list from the
+  JSON server, then in market hours NIFTY 50 and its strikes ticking on screen (K-61); a paper run
+  that uses fresh prices (addendum B.2); watch for the 5 s clock warning (K-62).
+BLOCKERS / WAITING ON: the owner's tag.
+DECISIONS MADE: none (0043 was made with the approval).
