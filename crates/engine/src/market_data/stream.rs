@@ -48,7 +48,8 @@ impl Service {
                 }
             };
             let (end, counts) = socket::run(&login, tls, on_event, stopped).await;
-            let _ = notices.send(Notice::StreamEnded { stream_id, end, counts });
+            let _ = notices.send(Notice::StreamEnded { stream_id, end: end.clone(), counts });
+            (end, counts)
         });
         self.stream = Some(StreamTask { id: stream_id, stop: Some(stop), handle });
         self.stream_joined = false;
@@ -57,14 +58,22 @@ impl Service {
         }
     }
 
-    /// Stops the stream and waits briefly for its task to end.
-    pub async fn stop_stream(&mut self) {
+    /// Stops the stream, waits briefly for its task to end and logs what it received (decision 0043): the end notice
+    /// of a stream that is no longer current is passed over, so this is where a stream AlgoTrade ends is logged.
+    pub async fn stop_stream(&mut self, trace_id: Uuid) {
         if let Some(mut task) = self.stream.take() {
             if let Some(stop) = task.stop.take() {
                 let _ = stop.send(());
             }
-            if tokio::time::timeout(STOP_WAIT, &mut task.handle).await.is_err() {
-                task.handle.abort();
+            match tokio::time::timeout(STOP_WAIT, &mut task.handle).await {
+                Ok(Ok((end, counts))) => log_stream_end(trace_id, &end, counts),
+                Ok(Err(e)) => {
+                    tracing::warn!(event = "market_data.stream_counts_lost", trace_id = %trace_id.simple(), error = %e, "The price stream's task failed; what it received is not known");
+                }
+                Err(_) => {
+                    task.handle.abort();
+                    tracing::warn!(event = "market_data.stream_counts_lost", trace_id = %trace_id.simple(), error = "did not stop within 3 s", "The price stream did not stop in time; its task was ended and what it received is not known");
+                }
             }
         }
         self.stream_joined = false;
@@ -120,15 +129,7 @@ impl Service {
         self.stream = None;
         self.stream_joined = false;
         let trace_id = Uuid::new_v4();
-        tracing::info!(
-            event = "market_data.stream_ended",
-            trace_id = %trace_id.simple(),
-            reason = end.code(),
-            touchlines = counts.touchlines,
-            unreadable = counts.unreadable,
-            ignored = counts.ignored,
-            "The price stream ended"
-        );
+        log_stream_end(trace_id, &end, counts);
         match end {
             StreamEnd::Stopped => {}
             StreamEnd::Refused(reason) => self.session_ended(&reason, trace_id).await,
@@ -158,4 +159,18 @@ impl Service {
         self.stream_view = StreamView::Reconnecting { since, reason, tries, next_try_at };
         self.next_reconnect_at = Some(next_try_at);
     }
+}
+
+/// Why the stream ended and what it received, in the app log (standard 8.4: counts, not a line per packet). Logged at
+/// every end, also when AlgoTrade ends the stream itself (Disconnect, a new login, Quit; decision 0043).
+fn log_stream_end(trace_id: Uuid, end: &StreamEnd, counts: StreamCounts) {
+    tracing::info!(
+        event = "market_data.stream_ended",
+        trace_id = %trace_id.simple(),
+        reason = end.code(),
+        touchlines = counts.touchlines,
+        unreadable = counts.unreadable,
+        ignored = counts.ignored,
+        "The price stream ended"
+    );
 }

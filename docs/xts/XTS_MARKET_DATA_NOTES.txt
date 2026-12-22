@@ -1,7 +1,8 @@
 XTS MARKET DATA API: WHAT THE APP RELIES ON
 Written 2026-12-14 with ALG-5 part 5b (brief .agent/briefs/ALG-5_MARKET_DATA_INSTRUMENTS_CALENDAR.txt,
 decision 0027); the recording tool added 2026-12-15 with part 5c. Code: crates/engine/src/brokers/xts/
-(REST client, list parser, quotes, stream).
+(REST client, list parser, quotes, stream). Updated 2026-12-22 for ALG-14 (decision 0043): the app
+uses XTS's JSON server, /apimarketdata, after the owner's probe (section THE OWNER'S PROBE below).
 
 SOURCES
 - The owner's copy of the XTS API documents (folder RISHI-STE/XTS-API-Docs on Smit's PC): "Binary
@@ -13,9 +14,11 @@ SOURCES
   on the owner's PC, git-ignored: exchange prices do not go into this public repository.
 
 SERVER AND SECURITY
-- Base address: the server the owner types on the Market Data screen plus /apibinarymarketdata,
-  used as typed: https:// (the stream over wss://), or plain http:// on any server (the stream over
-  ws://), which the screens mark "Not encrypted" (decision 0040, ALG-11 rules H1 and K6).
+- Base address: the server the owner types on the Market Data screen plus /apimarketdata, XTS's
+  JSON Market Data server (decision 0043; until version 0.3.3 /apibinarymarketdata, the binary
+  server, whose prices the app could not read), used as typed: https:// (the stream over wss://),
+  or plain http:// on any server (the stream over ws://), which the screens mark "Not encrypted"
+  (decision 0040, ALG-11 rules H1 and K6).
 - Certificates are always checked: the computer's own certificate store through rustls and
   rustls-platform-verifier, ring crypto provider (known issue K-17). There is no switch to turn
   the check off. Symphony's Python client turns it off; this app does not.
@@ -75,29 +78,62 @@ INSTRUMENT LIST ROWS (pipe-separated; fields counted from 0)
   against the instrument it names (rule L7).
 
 PRICE STREAM (Socket.IO over a WebSocket; own small client, risk R-1)
-- wss://<server>/apibinarymarketdata/socket.io/?token=...&userID=...&publishFormat=JSON
+- wss://<server>/apimarketdata/socket.io/?token=...&userID=...&publishFormat=JSON
   &broadcastMode=Full&EIO=3&transport=websocket
 - Engine.IO protocol 3 (the version of python-socketio 4.6 that Symphony's client pins; today's
   Rust Socket.IO crates speak only protocol 4). WebSocket transport only; ping every pingInterval,
-  a missing pong ends the stream.
-- Events: "joined" (connected), touchlines as "1501-json-full" (JSON, every field). JSON packets
-  only: no binary decoder (brief ALG-5); the binary format only if a measurement shows JSON is too
-  slow.
-- UNVERIFIED: the path (the documents show both /apibinarymarketdata/socketio and /socket.io;
-  Symphony's client uses /apibinarymarketdata/socket.io) and the event name.
+  a missing pong ends the stream. The owner's server opens with pingInterval 20000 and pingTimeout
+  60000.
+- Events: "joined" (connected; data a JSON text such as {"type":"success","code":"s-socket-0001",
+  "description":"Socket joined successfully! SocketId=..."}), touchlines as "1501-json-full" (JSON,
+  every field, in the flat shape: LastTradedPrice, LastUpdateTime, LastTradedTime, AskInfo and
+  BidInfo at the top, no ExchangeTimeStamp). The JSON server also sends "1105-json-partial"
+  (instrument property changes) without being asked: counted as ignored. JSON packets only: no
+  binary decoder (brief ALG-5); the binary format only if a measurement shows JSON is too slow.
+- Settled by the owner's probe (2026-12-22) on his broker's JSON server: the path
+  /apimarketdata/socket.io/, "joined" and "1501-json-full".
 - Reconnects (rule K5): after 1, 2, 4, 8 and 16 s, then every 30 s; every subscription is restored.
+- Every end of the stream is logged with what it received: market_data.stream_ended with
+  touchlines, unreadable and ignored counts (rule K5, decision 0043).
 
 TIMES IN QUOTES
 - Whole seconds since 1980-01-01 00:00:00 IST, worked out from the documents' examples (RELIANCE's
   1205682353 is Fri 16 Mar 2018 15:45:53 IST; 1453476469 is Wed 21 Jan 2026 15:27:49 IST).
-  UNVERIFIED.
+  Confirmed by the owner's probe (2026-12-22): the JSON server's LastUpdateTime ran 0.1 to 3.8 s
+  behind his PC clock, which was within 1 s of internet time.
+- A busy contract changes several times within one second (NIFTY 50 about 39 times a second on
+  the JSON server), so the price book takes a stream update of the second it holds unless it
+  repeats the held one exactly (rule P6, decision 0043).
 
 SEGMENTS (ClientConfig)
 - 1 NSECM, 2 NSEFO, 11 BSECM, 12 BSEFO. Currency (NSECD) and MCX are not read (decision 0001).
 
 NOT IN XTS
 - No holiday or trading-calendar API: the calendar is the app's own year files (rules C1 to C6).
-- Subscriptions are capped per key; the cap is set by the broker (open question Q-12).
+- Subscriptions are capped per key; the cap is set by the broker: 500 for the owner's key (open
+  question Q-12, answered by his probe and his app log of 2026-12-21).
+
+THE OWNER'S PROBE (2026-12-22, 09:56-09:59 IST; a read-only PowerShell script, not in this repository)
+- Run on his PC with AlgoTrade closed, against his broker's server: NIFTY 50 and six NIFTY strikes
+  near ATM (nearest expiry, CE and PE), 45 s in each way; prices only, no order call.
+- Binary server (/apibinarymarketdata), publishFormat JSON with broadcastMode Full (what the app
+  did until 0.3.3), JSON with Partial, and Binary: in every way only binary packets (event
+  xts-binary-packet, 350 to 410 frames in 45 s), no JSON price; the subscription answer carried no
+  quotes. So the app, which reads JSON only, had no live price, and strikes had none at all.
+- JSON server (/apimarketdata): 2,543 "1501-json-full" prices in 45 s (NIFTY 50 about 39 a second,
+  each strike about 2.5 to 3 a second), 458 "1105-json-partial"; the subscription answer carried
+  all 7 quotes; 493 subscriptions left after 7 (limit 500). Its logout answered HTTP 404 with code
+  e-apirl-0001 (UNVERIFIED what it means; a session not logged out ends by itself within 24 hours,
+  and the app already handles a refused logout).
+- Clocks: internet time minus his PC -0.8 s, the XTS server's time minus his PC -0.7 s (both +/- 1 s).
+- The binary packets, for the record (not used): each WebSocket binary frame starts with byte 4
+  (Engine.IO 3), then one or more packets, little-endian: compressed flag (1 byte), message code
+  (2), segment (2), instrument id (4), book type (2), market type (2), plain size (2) and, only
+  when compressed, packed size (2); then the body, raw deflate when compressed (204 bytes plain
+  for a 1501 touchline). The body starts with the message code (2), version (2, value 4),
+  application type (2), token id (8), a counter of 8 bytes that grows about 4,000 a second, 4 zero
+  bytes, segment (2), instrument id (4) and the exchange time (8, whole seconds since 1980 IST, at
+  byte 32 of the body). Where the prices sit in the body was not worked out.
 
 THE RECORDING ("just xts-record", part 5c; scripts/devtool/src/record/)
 - Run on the owner's PC in market hours, with the app closed (one session per key): it logs in

@@ -71,7 +71,7 @@ impl ServerAddress {
         Ok(Self { url })
     }
 
-    /// The address with `path` added, such as `https://xts.example.com/apibinarymarketdata/auth/login`.
+    /// The address with `path` added, such as `https://xts.example.com/apimarketdata/auth/login`.
     pub fn join(&self, path: &str) -> Url {
         let mut url = self.url.clone();
         url.set_path(path);
@@ -155,8 +155,8 @@ mod tests {
         assert!(address.is_encrypted());
         assert_eq!(address.host_and_port(), ("xts.example.com".to_owned(), 443));
         assert_eq!(
-            address.join("/apibinarymarketdata/auth/login").as_str(),
-            "https://xts.example.com/apibinarymarketdata/auth/login"
+            address.join("/apimarketdata/auth/login").as_str(),
+            "https://xts.example.com/apimarketdata/auth/login"
         );
         assert_eq!(ServerAddress::parse("https://xts.example.com:3000/").unwrap().host_and_port().1, 3000);
     }
@@ -185,8 +185,8 @@ mod tests {
             assert_eq!(address.host_and_port(), (host_and_port.0.to_owned(), host_and_port.1), "{typed}");
         }
         assert_eq!(
-            ServerAddress::parse("http://203.0.113.25:3000").unwrap().join("/apibinarymarketdata/auth/login").as_str(),
-            "http://203.0.113.25:3000/apibinarymarketdata/auth/login"
+            ServerAddress::parse("http://203.0.113.25:3000").unwrap().join("/apimarketdata/auth/login").as_str(),
+            "http://203.0.113.25:3000/apimarketdata/auth/login"
         );
     }
 
@@ -194,10 +194,7 @@ mod tests {
     fn k6_anything_but_a_plain_server_address_is_refused() {
         assert_eq!(ServerAddress::parse("xts.example.com"), Err(ServerAddressError::NotAnAddress));
         assert_eq!(ServerAddress::parse("ftp://xts.example.com"), Err(ServerAddressError::NotAnAddress));
-        assert_eq!(
-            ServerAddress::parse("https://xts.example.com/apibinarymarketdata"),
-            Err(ServerAddressError::HasMore)
-        );
+        assert_eq!(ServerAddress::parse("https://xts.example.com/apimarketdata"), Err(ServerAddressError::HasMore));
         assert_eq!(ServerAddress::parse("https://user:pw@xts.example.com"), Err(ServerAddressError::HasMore));
         assert_eq!(ServerAddress::parse("https://xts.example.com/?a=1"), Err(ServerAddressError::HasMore));
         assert_eq!(ServerAddress::parse("ws://xts.example.com"), Err(ServerAddressError::NotAnAddress));

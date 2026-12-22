@@ -6,9 +6,9 @@
 //! Engine.IO 3 in short: the server opens with `0{"sid":…,"pingInterval":25000,"pingTimeout":5000}`; the client sends
 //! `2` (ping) every pingInterval and the server answers `3` (pong); `1` closes. Socket.IO packets ride inside as `4…`:
 //! `40` connected, `41` disconnected, `42["event",data]` an event, `44…` an error.
-//! UNVERIFIED until the recording on the owner's PC: the path (the documents show both /apibinarymarketdata/socketio
-//! and /socket.io; Symphony's own client uses /apibinarymarketdata/socket.io) and the price event's name
-//! (`1501-json-full`, as XTS names its JSON events).
+//! Checked on the owner's broker with a probe on 2026-12-22 (decision 0043): the JSON server's stream answers on
+//! /apimarketdata/socket.io/, says `joined` and sends touchlines as `1501-json-full`; the binary server
+//! (/apibinarymarketdata) sends prices only as binary packets (`xts-binary-packet`), which this client counts as ignored.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -140,7 +140,7 @@ pub async fn run(
     handshake_and_run(&url, tls_stream, on_event, stop).await
 }
 
-/// `wss://host/apibinarymarketdata/socket.io/?token=…&userID=…&publishFormat=JSON&broadcastMode=Full&EIO=3&transport=websocket`.
+/// `wss://host/apimarketdata/socket.io/?token=…&userID=…&publishFormat=JSON&broadcastMode=Full&EIO=3&transport=websocket`.
 fn stream_url(login: &StreamLogin) -> Url {
     let mut url = login.server.join(&format!("{API_PATH}/socket.io/"));
     // Both pairs of schemes are "special" in the URL standard, so the change cannot fail.
@@ -442,7 +442,7 @@ mod tests {
         let url = stream_url(&login("https://xts.example.com"));
         assert_eq!(
             url.as_str(),
-            "wss://xts.example.com/apibinarymarketdata/socket.io/?token=tok+en%2F1&userID=USER1&publishFormat=JSON\
+            "wss://xts.example.com/apimarketdata/socket.io/?token=tok+en%2F1&userID=USER1&publishFormat=JSON\
              &broadcastMode=Full&EIO=3&transport=websocket"
         );
         assert!(stream_url(&login("http://127.0.0.1:18080")).as_str().starts_with("ws://127.0.0.1:18080/"));
@@ -459,7 +459,7 @@ mod tests {
         assert_eq!(parse_packet("2"), Packet::Ping);
         assert_eq!(parse_packet("3"), Packet::Pong);
         assert_eq!(parse_packet("40"), Packet::Connect);
-        assert_eq!(parse_packet("40/apibinarymarketdata,"), Packet::Connect);
+        assert_eq!(parse_packet("40/apimarketdata,"), Packet::Connect);
         assert_eq!(parse_packet("41"), Packet::Disconnect);
         assert_eq!(parse_packet("0not json"), Packet::Other);
         assert_eq!(parse_packet(""), Packet::Other);
@@ -472,7 +472,7 @@ mod tests {
             Packet::Event { name: "joined", data: json!("Socket connected") }
         );
         assert_eq!(
-            parse_packet(r#"42/apibinarymarketdata,7["error","Invalid token"]"#),
+            parse_packet(r#"42/apimarketdata,7["error","Invalid token"]"#),
             Packet::Event { name: "error", data: json!("Invalid token") }
         );
         assert_eq!(parse_packet(r#"42["success"]"#), Packet::Event { name: "success", data: Value::Null });

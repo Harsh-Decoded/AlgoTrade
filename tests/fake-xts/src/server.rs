@@ -341,7 +341,8 @@ pub(crate) fn router(shared: Shared) -> Router {
         .route("/instruments/subscription", post(subscribe).put(unsubscribe))
         .route("/socket.io/", get(stream::upgrade))
         .with_state(Arc::clone(&shared));
-    Router::new().nest("/apibinarymarketdata", api).merge(interactive::routes().with_state(shared))
+    // XTS's JSON Market Data server, the one AlgoTrade uses (decision 0043).
+    Router::new().nest("/apimarketdata", api).merge(interactive::routes().with_state(shared))
 }
 
 fn answer(status: StatusCode, body: &Value) -> Response {

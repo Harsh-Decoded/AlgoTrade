@@ -1,6 +1,24 @@
 CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Security)
 
 ## Unreleased
+### Fixed
+- Live prices for spots and strikes (ALG-14, decision 0043). After Market Data connected, no
+  instrument and none of its strikes got live prices: the broker's binary Market Data server
+  (/apibinarymarketdata) sends its prices only as binary packets, which the app does not read,
+  and its subscription answer carries no quotes, so strikes never showed a price and spots moved
+  only with the app's once-a-minute quote. Market Data now uses XTS's JSON server,
+  <server>/apimarketdata, for every call and the price stream: the owner's probe on 2026-12-22
+  saw NIFTY 50 and six strikes stream there, about 39 and 3 prices a second. Nothing on the
+  screens changes; the server address is typed as before.
+- Several prices of one second are kept (rule P6). XTS gives prices whole-second times, and the
+  app kept only the first price of each second, so a price could be up to a second old. A stream
+  price of the same second now replaces the held one unless it repeats it exactly; a quote still
+  needs a later second.
+
+### Changed
+- The app log notes what the price stream received (touchlines, unreadable and ignored messages)
+  every time the stream ends, also on Disconnect, a new login and Quit.
+- Database: no change since 0.3.3 (no new migration).
 
 ## 0.3.3 - 2026-12-18
 ### Added

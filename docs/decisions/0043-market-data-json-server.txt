@@ -1,0 +1,52 @@
+DECISION 0043: Market Data uses XTS's JSON server (/apimarketdata); every stream price of a second is kept; the stream's counts are logged at every end (ALG-14)
+DATE: 2026-12-22
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+The owner reported (2026-12-21) that after Market Data connects, neither an instrument nor its
+strikes get live prices. His app log of 2026-12-21 showed the stream joined and NIFTY's 181
+subscriptions accepted, but NIFTY 50's price moved only about every 70 s: from the app's own
+once-a-minute quote call, never from the stream. On 2026-12-22, 09:56 to 09:59 IST, he ran a
+read-only probe (a PowerShell script written for him, not in the repository) on his PC against his
+broker's server: NIFTY 50 and six NIFTY strikes near ATM, 45 s in each way.
+  - The binary server, /apibinarymarketdata (the one the app used): prices came only as binary
+    packets (the Socket.IO event xts-binary-packet), whether the stream address asked for
+    publishFormat JSON with broadcastMode Full or Partial, or for publishFormat Binary; no JSON
+    price at all; its subscription answer carried no quotes. The app reads JSON prices only (the
+    ALG-5 brief: no binary decoder), so it took no price from the stream, and strikes never had
+    one.
+  - The JSON server, /apimarketdata: 2,543 1501-json-full prices in 45 s (NIFTY 50 about 39 a
+    second, each strike about 2.5 to 3), in the flat shape the app already reads; its subscription
+    answer carried all 7 quotes; the prices' exchange times ran 0.1 to 3.8 s behind the PC clock,
+    which confirms the time base (whole seconds since 1980-01-01 00:00 IST). The key's subscription
+    limit is 500 (open question Q-12).
+The owner approved the three changes proposed, as one fix (2026-12-22, "Approve all three"):
+  1. Market Data uses the JSON server: the login and logout, the day's instrument list, the index
+     lists, quotes, subscriptions and the price stream all go to <server>/apimarketdata. Nothing on
+     the screens changes.
+  2. Rule P6: a stream update of the second the price book holds is taken unless it repeats the
+     held one exactly. Before, only the first update of each second was kept, so a price could be
+     up to a second old. An answer to a call (a quote, a subscription answer) still needs a later
+     second, because it may have been read before the stream's update [build: listed in the
+     report so the owner can reverse it].
+  3. The stream's end is written to the app log with its counts (touchlines, unreadable and
+     ignored messages) every time, also when AlgoTrade ends it (Disconnect, a new login, Quit).
+     Before, a stream the app stopped itself was not logged, so no log line showed the packets it
+     had ignored.
+The ALG-5 choice of JSON prices (decision 0027 and its brief) stands; only the server changes.
+
+WHY / SOURCE:
+The probe's counts, above, and Symphony's own Python SDK for the binary server, which listens for
+prices only on xts-binary-packet (it puts publishFormat=JSON in its address too). The app's JSON
+reader, built and tested for ALG-5, reads the JSON server's messages as they are, so the smallest
+change that gives live prices is the server's path. Options considered: decoding the binary packets
+on the binary server (larger, and riskier: a hand-written decoder for money prices whose layout the
+probe's samples show only in part; kept for later, as the ALG-5 brief already says: the binary
+format only if a measurement shows JSON is too slow); doing nothing (no live prices).
+
+REVISIT WHEN:
+JSON proves too slow or too heavy for the picked windows (roughly 3 Mbit/s for NIFTY's whole
+window); a broker offers only the binary server; or the JSON server's instrument list or answers
+differ from the binary server's (the first list download after the change is UNVERIFIED; the app
+refuses a list it cannot read and trades nothing on it).

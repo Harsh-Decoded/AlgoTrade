@@ -42,3 +42,4 @@ NUMBER | DATE | TITLE | STATUS
 0040 | 2026-12-17 | plain http:// server addresses for Market Data and the Interactive API (ALG-11), used as typed and marked Not encrypted; an https server never moved to http | accepted
 0041 | 2026-12-18 | the XTS API version is a setting of each client account (ALG-12): typed beside the server, sent by every host lookup, interactive_1.0.1 for a new account, none when empty | accepted
 0042 | 2026-12-18 | each client account chooses how it logs in (ALG-13): "Key and secret" (the host lookup, then the session login with source WEBAPI, no login page) or "Broker's login page"; a new account starts on the key and secret | accepted
+0043 | 2026-12-22 | Market Data uses XTS's JSON server /apimarketdata (ALG-14): the binary server sends prices only as binary packets; every stream price of a second is kept (rule P6); the stream's counts are logged at every end | accepted

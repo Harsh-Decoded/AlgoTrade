@@ -18,7 +18,7 @@ use tokio_tungstenite::tungstenite::protocol::Role;
 
 use crate::server::{Shared, StreamCommand, event_text, lock};
 
-/// Answers the WebSocket upgrade of `/apibinarymarketdata/socket.io/?token=…&EIO=3&transport=websocket`.
+/// Answers the WebSocket upgrade of `/apimarketdata/socket.io/?token=…&EIO=3&transport=websocket`.
 pub(crate) async fn upgrade(State(shared): State<Shared>, RawQuery(query): RawQuery, mut request: Request) -> Response {
     let Some(key) = request.headers().get(header::SEC_WEBSOCKET_KEY).cloned() else {
         return (StatusCode::BAD_REQUEST, "not a WebSocket request").into_response();

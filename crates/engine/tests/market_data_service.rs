@@ -557,6 +557,74 @@ async fn k5_disconnect_logs_out_and_connect_logs_in_again() {
     h.stop().await;
 }
 
+/// The app log's lines while a test runs, as JSON with the fields at the top. `#[tokio::test]` runs every task of the
+/// service on the test's own thread, so a subscriber set for that thread sees all their lines.
+#[derive(Clone, Default)]
+struct LogLines(Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl LogLines {
+    fn subscriber(&self) -> impl tracing::Subscriber + Send + Sync + use<> {
+        tracing_subscriber::fmt().json().flatten_event(true).with_writer(self.clone()).finish()
+    }
+
+    /// The first line with `event`.
+    fn find(&self, event: &str) -> serde_json::Value {
+        let text = String::from_utf8(self.0.lock().unwrap().clone()).unwrap();
+        text.lines()
+            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+            .find(|line| line["event"] == event)
+            .unwrap_or_else(|| panic!("no {event} line in:\n{text}"))
+    }
+}
+
+impl std::io::Write for LogLines {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LogLines {
+    type Writer = LogLines;
+
+    fn make_writer(&'a self) -> Self::Writer {
+        self.clone()
+    }
+}
+
+/// Decision 0043: what the stream received reaches the app log at every end, also when Disconnect ends it (the end
+/// notice of a stream that is no longer current is passed over).
+#[tokio::test]
+async fn k5_disconnect_logs_what_the_stream_received() {
+    let lines = LogLines::default();
+    let _logging = tracing::subscriber::set_default(lines.subscriber());
+    let h = Harness::start(ist(monday(), 9, 20)).await;
+    h.set_up().await;
+    h.connected_with_list().await;
+    h.tick().await;
+    // The subscription's answer can satisfy tick() before the pushed prices come through the stream.
+    let deadline = Instant::now() + WAIT;
+    while h.md.prices_view().feed.updates_last_minute < 2 {
+        assert!(Instant::now() < deadline, "the stream's prices did not arrive");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    // The tests run side by side: another test's thread, which has no subscriber, may have met a log line first and
+    // left it marked as wanted by nobody, before this thread's subscriber existed. Ask every log line again.
+    tracing::callsite::rebuild_interest_cache();
+
+    h.md.disconnect().await.unwrap();
+    let ended = lines.find("market_data.stream_ended");
+    assert_eq!(ended["reason"], "stopped", "{ended}");
+    assert!(ended["touchlines"].as_u64().is_some_and(|count| count >= 2), "both header spots ticked: {ended}");
+    assert_eq!(ended["unreadable"], 0, "{ended}");
+    assert!(ended["trace_id"].is_string(), "the session end's trace id: {ended}");
+    h.stop().await;
+}
+
 #[tokio::test]
 async fn i3_a_pick_waits_while_market_data_is_not_connected() {
     let h = Harness::start(ist(monday(), 8, 31)).await;

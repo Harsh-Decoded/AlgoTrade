@@ -26,7 +26,10 @@ Section U: feature ALG-9 part 9b (live rows in the records screens: Positions, O
 Trade history show the live runs beside the paper runs). Same brief. Decision 0039.
 Section V: feature ALG-12 (the API version of a client account, sent by its host lookups). Brief:
 .agent/briefs/ALG-12_API_VERSION.txt. Decision 0041.
-Updated: 2026-12-18
+Rules K5, K6 and P6 changed for ALG-14 (Market Data on XTS's JSON server, every price of a second
+kept, the stream's counts logged at every end; no brief: the fix the owner approved on
+2026-12-22). Decision 0043.
+Updated: 2026-12-22
 
 How to read this file
   Each rule has its brief id, its source and where it is proven. Tests are named after the rule:
@@ -308,18 +311,24 @@ K. MARKET DATA CONNECTION AND THE DAILY INSTRUMENT LIST (ALG-5 part 5b; addendum
       service: k4_on_a_holiday_it_waits_for_the_0825_login_of_the_next_trading_day
       service: scenario_a_trading_morning_from_0820_to_0920
   K5  A lost stream reconnects after 1, 2, 4, 8 and 16 s, then every 30 s, and restores every
-      subscription; each drop and reconnect is logged [PICK 4].
+      subscription; each drop and reconnect is logged [PICK 4]. Every end of the stream, also
+      one AlgoTrade causes (Disconnect, a new login, Quit), writes market_data.stream_ended to the
+      app log with what the stream received: touchlines, unreadable and ignored messages
+      [decision 0043, ALG-14].
       market_data::tests::k5_reconnect_waits_are_1_2_4_8_and_16_seconds_then_every_30_seconds
       client: k5_a_dropped_connection_ends_the_stream_as_lost_or_closed
       client: k5_a_silent_stream_ends_after_the_heartbeat_allows
       service: k5_a_lost_stream_reconnects_and_its_subscriptions_come_back
       service: k5_disconnect_logs_out_and_connect_logs_in_again
+      service: k5_disconnect_logs_what_the_stream_received
   K6  Our own stream client; certificates always checked. The server address is used as typed:
       https:// (the stream over wss) or plain http:// (the stream over ws) on any server; any
       other scheme, a path, a user name or a password is refused [0003; decided 0040, ALG-11 H1
       and H6, superseding "plain http only for 127.0.0.1"]. With http:// the set-up form shows
       the amber Not encrypted line in place of its help text and the Connection card a Not
-      encrypted tag next to the address [ALG-11 H4].
+      encrypted tag next to the address [ALG-11 H4]. Every Market Data call and the stream go to
+      XTS's JSON server, <server>/apimarketdata; the binary server (/apibinarymarketdata) sends
+      prices only as binary packets, which AlgoTrade does not read [decision 0043, ALG-14].
       engine brokers::tests::k6_an_https_address_is_accepted_and_shown_without_a_trailing_slash
       engine brokers::tests::h1_plain_http_is_accepted_on_any_server_and_used_as_typed
       engine brokers::tests::k6_anything_but_a_plain_server_address_is_refused
@@ -420,9 +429,14 @@ K. MARKET DATA CONNECTION AND THE DAILY INSTRUMENT LIST (ALG-5 part 5b; addendum
       engine market_data::plan::tests::p5_a_refused_pick_says_what_it_needs_and_what_is_free
       engine brokers::xts::rest::tests::p5_a_refusal_saying_already_subscribed_counts_as_...
       client: p5_quotes_and_subscriptions_give_prices_and_the_remaining_count
-  P6  Repeated or out-of-order price updates: the newest exchange time wins.
+  P6  Repeated or out-of-order price updates: the newest exchange time wins. XTS times are whole
+      seconds, so a stream update of the second the book holds is taken unless it repeats the
+      held one exactly; an answer to a call (a quote, a subscription answer) needs a later
+      second, as it may have been read before the stream's update [decision 0043, ALG-14].
       engine market_data::prices::tests::p6_the_newest_exchange_time_wins_and_older_or_...
       engine market_data::prices::tests::p6_an_update_without_a_time_never_replaces_one_with_...
+      engine market_data::prices::tests::p6_a_stream_update_of_the_held_second_is_taken_unless_...
+      engine market_data::prices::tests::p6_an_answer_of_the_held_second_does_not_replace_the_...
   H1  (in part) The Data light from the connection, today's list and the picks; price
       freshness joins it in part 5c (section L).
       engine market_data::words::tests::h1_the_light_shows_connection_and_list_problems

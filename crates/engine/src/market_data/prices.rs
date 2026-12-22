@@ -1,8 +1,8 @@
 //! The latest price of every streamed instrument, in memory only (rule P8). Updates come from the stream and from
-//! quotes; for each instrument the newest exchange time wins, and older or repeated updates are dropped and counted
-//! (rule P6). The stream's own updates are also counted per second, for the Market Data screen and Check now (rule
-//! H3): when the last one arrived, how many arrived in the last minute, and how far their exchange times run ahead of
-//! the PC clock (rule P7).
+//! quotes; for each instrument the newest exchange time wins, a stream update of the held second is taken unless it
+//! repeats the held one, and older or repeated updates are dropped and counted (rule P6, decision 0043). The stream's
+//! own updates are also counted per second, for the Market Data screen and Check now (rule H3): when the last one
+//! arrived, how many arrived in the last minute, and how far their exchange times run ahead of the PC clock (rule P7).
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -81,20 +81,21 @@ impl PriceBook {
         Self::default()
     }
 
-    /// Takes an update unless the book already holds a newer or equal one for the instrument. True when taken.
+    /// An update from an answer to a call (a quote, a subscription answer): taken unless the book already holds a
+    /// newer or equal one for the instrument. True when taken.
     pub fn update(&self, touchline: Touchline) -> bool {
-        let taken = self.lock().take(touchline);
+        let taken = self.lock().take(touchline, Source::Answer);
         self.note(taken);
         taken
     }
 
-    /// An update from the price stream that arrived at `received_at`: counted for the feed figures, then taken like
-    /// any update.
+    /// An update from the price stream that arrived at `received_at`: counted for the feed figures, then taken unless
+    /// the book holds a newer one or this one repeats it (rule P6). True when taken.
     pub fn record_tick(&self, touchline: Touchline, received_at: Timestamp) -> bool {
         let mut book = self.lock();
         let lead = touchline.updated_at.map(|at| at.duration_since(received_at));
         book.feed.count(received_at, lead);
-        let taken = book.take(touchline);
+        let taken = book.take(touchline, Source::Stream);
         drop(book);
         self.note(taken);
         taken
@@ -135,10 +136,19 @@ impl PriceBook {
     }
 }
 
+/// Where an update came from (rule P6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Source {
+    /// The price stream: one connection, its updates in the order XTS sends them.
+    Stream,
+    /// An answer to a call, which may have been read before what the stream has already delivered.
+    Answer,
+}
+
 impl Book {
-    fn take(&mut self, touchline: Touchline) -> bool {
+    fn take(&mut self, touchline: Touchline, source: Source) -> bool {
         let is_newer = match self.latest.get(&touchline.instrument) {
-            Some(held) => is_newer(&touchline, held),
+            Some(held) => is_newer(&touchline, held, source),
             None => true,
         };
         if !is_newer {
@@ -186,11 +196,15 @@ fn slot_of(unix: i64) -> usize {
     usize::try_from(unix.rem_euclid(slots)).unwrap_or(0)
 }
 
-/// An update with an exchange time is newer when its time is later; one without a time never replaces one with a
-/// time, and replaces one without when its price differs (the only way to tell it is new).
-fn is_newer(update: &Touchline, held: &Touchline) -> bool {
+/// Rule P6. An update with an exchange time is newer when its time is later. XTS times are whole seconds and a busy
+/// contract changes several times within one (the owner's probe of 2026-12-22: about 39 NIFTY 50 updates a second), so
+/// a stream update of the held second is newer too, unless it repeats the held one exactly: the stream delivers in
+/// order. An answer to a call needs a later second, as it may have been read before the stream's update. One without a
+/// time never replaces one with a time, and replaces one without when its price differs (the only way to tell it is
+/// new).
+fn is_newer(update: &Touchline, held: &Touchline, source: Source) -> bool {
     match (update.updated_at, held.updated_at) {
-        (Some(new), Some(old)) => new > old,
+        (Some(new), Some(old)) => new > old || (new == old && source == Source::Stream && update != held),
         (Some(_), None) => true,
         (None, Some(_)) => false,
         (None, None) => update.last_price != held.last_price,
@@ -244,6 +258,39 @@ mod tests {
         assert!(untimed.update(tick(1, None)));
         assert!(!untimed.update(tick(1, None)));
         assert!(untimed.update(tick(2, None)));
+    }
+
+    #[test]
+    fn p6_a_stream_update_of_the_held_second_is_taken_unless_it_repeats_the_held_one() {
+        // NIFTY 50 at 09:56:53 IST: XTS gives whole seconds and sent about 39 updates a second (probe, 2026-12-22).
+        let book = PriceBook::new();
+        let arrived = time("2026-12-22T04:26:53.400Z");
+        assert!(book.record_tick(tick(25_444, Some("2026-12-22T04:26:53Z")), arrived));
+        assert!(book.record_tick(tick(25_446, Some("2026-12-22T04:26:53Z")), arrived), "a later price, same second");
+        assert_eq!(book.get(&NIFTY).unwrap().last_price, Decimal::from(25_446));
+        let mut bid_moved = tick(25_446, Some("2026-12-22T04:26:53Z"));
+        bid_moved.bid = Some(Decimal::from(25_445));
+        assert!(book.record_tick(bid_moved, arrived), "only the best bid changed");
+        assert_eq!(book.get(&NIFTY).unwrap().bid, Some(Decimal::from(25_445)));
+        let mut repeat = tick(25_446, Some("2026-12-22T04:26:53Z"));
+        repeat.bid = Some(Decimal::from(25_445));
+        assert!(!book.record_tick(repeat, arrived), "an exact repeat");
+        assert!(!book.record_tick(tick(25_440, Some("2026-12-22T04:26:52Z")), arrived), "an older second");
+        assert_eq!(book.get(&NIFTY).unwrap().last_price, Decimal::from(25_446));
+        assert_eq!(book.dropped(), 2);
+    }
+
+    #[test]
+    fn p6_an_answer_of_the_held_second_does_not_replace_the_streams_price() {
+        // A quote may have been read before the stream's update of the same second, so it needs a later second.
+        let book = PriceBook::new();
+        let arrived = time("2026-12-22T04:26:53.400Z");
+        book.record_tick(tick(25_446, Some("2026-12-22T04:26:53Z")), arrived);
+        assert!(!book.update(tick(25_444, Some("2026-12-22T04:26:53Z"))));
+        assert_eq!(book.get(&NIFTY).unwrap().last_price, Decimal::from(25_446));
+        assert!(book.update(tick(25_450, Some("2026-12-22T04:26:54Z"))), "a later second");
+        assert!(book.record_tick(tick(25_451, Some("2026-12-22T04:26:54Z")), arrived), "the stream after an answer");
+        assert_eq!(book.get(&NIFTY).unwrap().last_price, Decimal::from(25_451));
     }
 
     #[test]

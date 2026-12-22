@@ -75,12 +75,12 @@ impl LoginReason {
     }
 }
 
-/// The running stream task.
+/// The running stream task. It ends with why the stream ended and what it received, so stopping it can log both.
 #[derive(Debug)]
 pub(super) struct StreamTask {
     pub id: u64,
     pub stop: Option<tokio::sync::oneshot::Sender<()>>,
-    pub handle: JoinHandle<()>,
+    pub handle: JoinHandle<(StreamEnd, StreamCounts)>,
 }
 
 /// The running list download.

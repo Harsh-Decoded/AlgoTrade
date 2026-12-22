@@ -331,7 +331,7 @@ impl Service {
     /// subscriptions forgotten (a new session starts with none), a running list download stopped (it used the old
     /// session).
     pub async fn end_session(&mut self, logout: bool, trace_id: Uuid) {
-        self.stop_stream().await;
+        self.stop_stream(trace_id).await;
         if let Some(task) = self.list_task.take() {
             task.handle.abort();
         }

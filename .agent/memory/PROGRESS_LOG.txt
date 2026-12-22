@@ -1127,3 +1127,48 @@ IN PROGRESS: nothing.
 NEXT STEP: none for ALG-13; the next feature on the owner's word.
 BLOCKERS / WAITING ON: none.
 DECISIONS MADE: none.
+
+DATE: 2026-12-22   AGENT/PERSON: Claude   TASKS: ALG-14
+DONE: 2026-12-21, read-only on the owner's word ("Do not modify anything currently"): his report (no
+  live ticks for an instrument or its strikes after Market Data connects), his app log of
+  2026-12-21, the code, and Symphony's public Market Data document and Python SDKs. Wrote him a
+  read-only PowerShell probe (not in the repository; tested here against a pretend server in five
+  ways, Windows PowerShell 5.1 syntax checked with PSScriptAnalyzer). 2026-12-22 09:56-09:59 IST he
+  ran it on his PC: the binary server (/apibinarymarketdata) sends prices only as binary packets
+  (xts-binary-packet) and its subscription answer has no quotes; the JSON server (/apimarketdata)
+  streams 1501-json-full (NIFTY 50 about 39 a second, strikes about 2.5-3); his PC clock is within
+  1 s of internet time; the key's limit is 500 (Q-12 answered). Proposed one R3 fix in three items
+  (verdict ASK), APPROVED ("Approve all three"), decision 0043. Built ALG-14: API_PATH
+  /apimarketdata (crates/engine/src/brokers/xts/mod.rs) with its tests and the pretend XTS
+  (tests/fake-xts); rule P6 in market_data/prices.rs (a stream update of the held second is taken
+  unless it repeats the held one exactly; an answer to a call needs a later second); rule K5 in
+  market_data/stream.rs (stop_stream logs market_data.stream_ended with the counts; the stream task
+  returns them; a stop that times out logs market_data.stream_counts_lost). New tests:
+  prices p6_a_stream_update_of_the_held_second_..., p6_an_answer_of_the_held_second_...;
+  service k5_disconnect_logs_what_the_stream_received; all three fail on the old logic (checked).
+  Records: rules list K5, K6, P6; docs/xts/XTS_MARKET_DATA_NOTES.txt (address, settled items, the
+  probe, the binary packet layout for the record); CHANGELOG (Unreleased); decision 0043 and the
+  index; Q-12; K-18 rewritten; K-61 and K-62 added; TASK_TRACKER ALG-14; PROJECT_CONTEXT.
+  Checks: cargo fmt --check passes; cargo clippy --workspace --exclude desktop --all-targets
+  -D warnings passes; cargo test --workspace --exclude desktop: 799 passed, 3 failed: the new k5
+  test (the log capture race below, fixed, then the market_data_service binary passed 6 runs of 6
+  with its 21 tests in parallel) and the two own database tests, which cannot run PostgreSQL as
+  root (run as an unprivileged user: 3 of 3 pass).
+IN PROGRESS: nothing.
+NEXT STEP: on the owner's word: commit the code and the records on main, push, make version 0.3.4
+  (runbook INSTALL_AND_RELEASE section 4; no migration); the owner tags v0.3.4. On his PC: install
+  0.3.4 after the market closes; the next morning check the instrument list download from the JSON
+  server, then in market hours that NIFTY 50 and the strikes tick on screen; a paper run that uses
+  fresh prices (addendum B.2); watch for the 5 s clock warning (K-62).
+BLOCKERS / WAITING ON: the owner's word to commit.
+DECISIONS MADE: 0043.
+NOTES: Not run here: the desktop crate (needs GTK and WebKitGTK; untouched), the UI checks (UI
+  untouched), cargo deny and gitleaks (not installed; no dependency change, no secret added), just
+  e2e. The container had no just and no PostgreSQL 18: PostgreSQL 18.7 was built from source
+  (scripts/postgresql/postgresql.env's version and checksum; flex and bison installed), and the dev
+  database ran as an unprivileged user (PostgreSQL refuses root). Log capture in tests: a
+  thread-local tracing subscriber misses lines whose call site another test's thread met first
+  (tracing caches each call site's interest process-wide); the test calls
+  tracing::callsite::rebuild_interest_cache() before the step it checks. Judgement calls for the
+  owner: an answer to a call (quote, subscription answer) still needs a later second than the held
+  price (P6); a stream stop that times out logs market_data.stream_counts_lost.

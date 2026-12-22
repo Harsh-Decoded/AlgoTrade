@@ -2,6 +2,10 @@
 //! login, the daily instrument list, quotes and subscriptions, and Socket.IO for the price stream (brief ALG-5 rules
 //! K3, K6, L1-L3, P1 and P5). What the documents leave unclear is marked UNVERIFIED and is checked against a short
 //! recording made on the owner's PC.
+//!
+//! The JSON server (/apimarketdata), not the binary one (/apibinarymarketdata): on the owner's broker the binary server
+//! sends prices only as binary packets, which AlgoTrade does not read, and the JSON server sends them as
+//! `1501-json-full` (the owner's probe of 2026-12-22, decision 0043).
 
 use serde::Serialize;
 
@@ -16,8 +20,8 @@ pub mod quotes;
 pub mod rest;
 pub mod socket;
 
-/// The API's path on the server.
-pub const API_PATH: &str = "/apibinarymarketdata";
+/// The API's path on the server: XTS's JSON Market Data server (decision 0043).
+pub const API_PATH: &str = "/apimarketdata";
 
 /// The exchange segments AlgoTrade reads, as XTS numbers and names them (its ClientConfig answer).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
