@@ -134,8 +134,8 @@ them as 1501-json-full (his read-only probe on his PC, 2026-12-22). ALG-14 (one 
 2026-12-22, decision 0043) moves every Market Data call and the stream to /apimarketdata, keeps every
 stream price of a second (rule P6; an answer to a call still needs a later second) and logs the
 stream's counts at every end (rule K5). Built 2026-12-22, committed and made version 0.3.4 for a
-release on the owner's word (2026-12-22); its tag v0.3.4 is made by the owner on GitHub (no database
-change since 0.3.3). His key's subscription limit is 500 (Q-12).
+release on the owner's word (2026-12-22); the owner made its tag v0.3.4 on GitHub and the Installers
+run made the draft release (no database change since 0.3.3). His key's subscription limit is 500 (Q-12).
 
 STACK (decisions 0005-0008, 0019)
 Rust engine (stable 1.100.x, edition 2024) in a Tauri 2 desktop shell; UI Vite + React 19

@@ -1186,3 +1186,21 @@ NEXT STEP: the owner makes the tag v0.3.4 on GitHub; the Installers run makes th
   that uses fresh prices (addendum B.2); watch for the 5 s clock warning (K-62).
 BLOCKERS / WAITING ON: the owner's tag.
 DECISIONS MADE: none (0043 was made with the approval).
+
+DATE: 2026-12-22   AGENT/PERSON: Claude   TASKS: ALG-14, release 0.3.4
+DONE: GitHub Checks on b75683a passed (main 50977806728, branch 50977810668: just check on Ubuntu
+  24.04 and Windows Server 2025). On the owner's word ("Push tag after checks") this session tried to
+  push the tag v0.3.4: refused (HTTP 403 through the session's GitHub access; its branch pushes
+  work), so the owner made the tag on GitHub (about 05:22 UTC). Installers run 50980365708 passed
+  every job (the tag equals the version, both checks, both installers, both smoke tests) and made
+  the draft release v0.3.4: AlgoTrade_0.3.4_x64-setup.exe, AlgoTrade_0.3.4_amd64.deb,
+  SHA256SUMS.txt.
+IN PROGRESS: nothing.
+NEXT STEP: the owner downloads 0.3.4 from the draft and installs it after the market closes; the
+  next morning the instrument list from the JSON server; in market hours NIFTY 50 and its strikes
+  ticking on screen (K-61); a paper run with fresh prices (addendum B.2); whether the 5 s clock
+  warning comes back (K-62). Then ALG-14 is done.
+BLOCKERS / WAITING ON: the owner's check on his PC.
+DECISIONS MADE: none.
+NOTES: A cloud session cannot push tags here (HTTP 403); the owner makes them on GitHub (runbook
+  INSTALL_AND_RELEASE section 4, step 2).
