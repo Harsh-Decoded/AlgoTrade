@@ -1,0 +1,36 @@
+DECISION 0044: Market Data keeps to the broker's limits: subscription requests of up to 100, at least 10 s apart, retried when refused; BSE price times counted from 1970 (ALG-15)
+DATE: 2026-12-22
+STATUS: accepted (not built yet)
+DECIDED BY: Smit (owner)
+
+DECISION:
+After installing 0.3.4 (2026-12-22) the owner saw no strikes, "check the PC clock" and "Subscription
+refused NIFTY: HTTP 404 ()". Three runs of a read-only test script on his PC (12:14, 12:25 and 12:45
+IST) against his broker's /apimarketdata established the server's rules: at most 100 instruments per
+subscription request (e-quotes-0003), subscription requests close together refused (e-apirl-0004,
+or the front web server's 404 page), 500 subscriptions per key, no Market Data logout
+(e-apirl-0001), and BSE price times counted from 1 Jan 1970 IST while NSE's count from 1 Jan 1980
+IST. The owner approved the brief .agent/briefs/ALG-15_MARKET_DATA_BROKER_LIMITS.txt (2026-12-22,
+"Approved with 10s, but this session would record this issues no code changes"):
+  - Market Data subscribes and unsubscribes in requests of up to 100, one at a time, at least 10 s
+    apart (Q-27), in this order on joining: held contracts, header spots, picks in pick order.
+  - A request refused for coming too soon is sent again after 10, 20 and 40 s, then every 60 s; a
+    pick is no longer dropped on a refusal and is taken up again by itself.
+  - Refusals are read in the server's words, nested ({"err": true, "data": {...}}) or not JSON.
+  - BSECM and BSEFO price times count from 1 Jan 1970 00:00 IST; NSE's from 1 Jan 1980 00:00 IST.
+  - The Market Data logout's "not available in system" is taken as done and logged once as INFO
+    (Q-28).
+  - Where a pick's strikes are not streaming yet, the screen says so ("strikes subscribing") instead
+    of "No instrument picked" (a styled preview first, standard 17.0).
+Amends decision 0043 (the JSON server stands) and the ALG-5 batch size of 50 (now verified: 100).
+
+WHY / SOURCE:
+The owner's tests above and his app log of 2026-12-22; the code of 0.3.4 (back-to-back batches of
+50, no retry on HTTP 404, the error read only at the top of the answer, one time base for every
+segment). 10 s is a safe spacing until the broker gives the exact limit: requests 1 s apart were
+refused, about 5 s apart some were, 65 s apart none was; refusals are retried anyway. Options
+considered: ask the broker first (slower), 6 s (faster, more refusals).
+
+REVISIT WHEN:
+The broker gives the exact limits of /apimarketdata (open question Q-29); or SENSEX options turn
+out to use another time base than the SENSEX index (checked in the paper run).

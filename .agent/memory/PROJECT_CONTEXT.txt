@@ -136,6 +136,13 @@ stream price of a second (rule P6; an answer to a call still needs a later secon
 stream's counts at every end (rule K5). Built 2026-12-22, committed and made version 0.3.4 for a
 release on the owner's word (2026-12-22); the owner made its tag v0.3.4 on GitHub and the Installers
 run made the draft release (no database change since 0.3.3). His key's subscription limit is 500 (Q-12).
+With 0.3.4 on his PC (2026-12-22) the JSON stream works, but no pick's strikes subscribe and SENSEX
+reads ten years ahead: his server takes at most 100 instruments per subscription request, refuses
+requests that come too close together (the app sent back-to-back batches of 50 and dropped a
+refused pick), counts BSE times from 1970, and offers no Market Data logout (K-63 to K-66, found
+with a read-only test script on his PC). ALG-15 (brief approved 2026-12-22, decision 0044: requests of
+up to 100, 10 s apart, retried when refused; refusals in the server's words; BSE times from 1970)
+is not built yet: that session was report-only on the owner's word.
 
 STACK (decisions 0005-0008, 0019)
 Rust engine (stable 1.100.x, edition 2024) in a Tauri 2 desktop shell; UI Vite + React 19

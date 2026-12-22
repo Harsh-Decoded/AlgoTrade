@@ -1,0 +1,177 @@
+FIX BRIEF (Standard 2.7) WITH ITS VERDICT RECORD (Standard 2.4)
+FEATURE: Market Data within the broker's limits: paced subscriptions in requests of up to 100, a
+refused request tried again instead of dropped, refusals shown in the server's words, BSE price
+times counted from 1970, the logout this server does not offer | ALG-15.
+STATUS: APPROVED by the owner on 2026-12-22 ("Approved with 10s, but this session would record this
+issues no code changes"): this brief, with 10 s between subscription requests (Q1) and the other
+recommendations; decision 0044. NOT BUILT: the session that found it was report-only on the
+owner's word. Before building: a styled preview of the wording in item 6 and the connection log
+lines (standard 17.0); then the build in a session where code changes are allowed; committed only
+on the owner's word. The text below speaks to the owner as "you".
+SOURCE: your report after installing 0.3.4 (2026-12-22, about 11:24-11:49 IST: no strikes, "check the
+PC clock", "Subscription refused NIFTY: HTTP 404 ()") with its app log and Market Data screen; three
+runs of the read-only test script xts-subscription-test.ps1 on your PC against your broker's
+/apimarketdata (12:14, 12:25 and 12:45 IST; the script stays outside the repository); the code of
+0.3.4 (crates/engine/src/market_data/subscriptions.rs, brokers/xts/rest.rs, brokers/xts/quotes.rs);
+docs/xts/XTS_MARKET_DATA_NOTES.txt; rules P5, P6, P7, K5, K6, E6, J2 and A11 (docs/rules/
+trading-rules.txt); decisions 0027 and 0043; addendum B.1, B.2, C.13; standard 2.7, 9.5, 17.0.
+
+------------------------------------------------------------------------------------------------
+VERDICT RECORD
+------------------------------------------------------------------------------------------------
+VERDICT: ASK (approved 2026-12-22)
+RISK LEVEL: R3 (addendum B.1: prices feed strike selection, paper fills, live limit prices and max
+  loss).
+REQUEST: "No strikes shown there, PC clock issue, 404 etc." (2026-12-22), then "Test 181 first" and
+  "Approved with 10s".
+WHAT CHANGES: how Market Data subscribes and unsubscribes (paced, up to 100 per request, retried
+  when refused), how refusals are read and shown, how BSE price times are read, how the refused
+  Market Data logout is logged, and one line of wording where a pick's strikes are not streaming
+  yet. No database change, no new dependency.
+WHY THIS VERDICT: safety-critical prices (addendum B.1), a changed rule (P5, P6/P7 time reading),
+  and a small change on a screen (standard 17.0).
+OPTIONS:
+  A (recommended, approved): this brief, 10 s between subscription requests until the broker gives
+    the exact limit; refusals are retried anyway.
+  B: ask the broker for the exact limits first, then build with them.
+  C: 6 s between requests: faster, more refusals and retries.
+QUESTION: Do you approve this fix brief, with 10 s between subscription requests? Answer: approved.
+IF APPROVED, VERIFICATION PLAN: the TEST PLAN below; then a version on your PC (on your word): pick
+  NIFTY in market hours and see its strikes stream; a paper run with fresh prices (addendum B.2).
+
+------------------------------------------------------------------------------------------------
+WHY
+------------------------------------------------------------------------------------------------
+With 0.3.4 Market Data uses XTS's JSON server and the stream works (2,512 spot updates in a minute on
+your screen). Three things still stop trading on fresh prices:
+  1. No picked instrument's strikes ever subscribe (K-64). Your server refuses subscription requests
+     that come too close together, and 0.3.4 sends the header spots and then a pick's strikes in
+     back-to-back requests of 50, within milliseconds; it does not try a refused request again, so
+     the whole pick is dropped until you pick it again, which is refused the same way.
+  2. SENSEX's price times count from 1970 on your server (K-63), so they read 10 years ahead:
+     "check the PC clock", the Data light red, and with it every run's P&L unknown while it holds a
+     position, so nothing new opens and max loss cannot act (rule E6); SENSEX strikes would never
+     qualify (rule P7).
+  3. Refusals show as "HTTP 404 ()" (K-65): the server's reason is nested where the app does not
+     read it, or comes as a web page; and every Disconnect logs a failed logout (K-66).
+
+------------------------------------------------------------------------------------------------
+YOUR SERVER'S RULES (your tests, 2026-12-22, http://14.195.170.22:3000/apimarketdata)
+------------------------------------------------------------------------------------------------
+  - At most 100 instruments per subscription request: 181 refused twice, HTTP 400, e-quotes-0003
+    "In subscription api only 100 instruments allowed per request.Your are sending 181 instruments";
+    25 and 50 accepted.
+  - Subscription requests close together are refused: 1 s apart, HTTP 404 with e-apirl-0004 "...
+    have reached max limit for POST /instruments/subscription to call this api."; about 5 s apart,
+    some refused with the front web server's own "404 Not Found" page (nginx); 65 s apart always
+    accepted. The exact rate is not known.
+  - 500 subscriptions per key; none was in use elsewhere in any run.
+  - An unsubscribe answer carries no count of free subscriptions.
+  - No logout: HTTP 404, e-apirl-0001 "... for this user DELETE /auth/logout not available in system".
+  - Price times: NSE counted from 1 Jan 1980 IST, BSE from 1 Jan 1970 IST (SENSEX read 315,532,800 s,
+    exactly ten years, ahead).
+
+------------------------------------------------------------------------------------------------
+BUSINESS RULES (what changes)
+------------------------------------------------------------------------------------------------
+  1. Paced subscriptions (rules P5, K5). Subscribe and unsubscribe in requests of up to 100, one at
+     a time, at least 10 s apart (Q1). On joining the stream: the strategy runs' held contracts
+     first (rule J2: a run must be able to close what it holds), then the header spots, then the
+     picks in pick order. NIFTY's window (181 strikes and its spot) takes 2 requests and streams
+     about 10 s after the first; a restore after a reconnect, up to 500 subscriptions, takes at
+     most 5 requests, about 40 s.
+  2. A refusal means "wait, then try again". A refusal for coming too soon (e-apirl-0004, the web
+     server's 404 page, HTTP 429) is sent again after 10, 20 and 40 s, then every 60 s, instead of
+     dropping the pick. The pick shows it is still subscribing and is taken up again by itself, with
+     no new pick needed. A size refusal (e-quotes-0003) cannot happen with requests of up to 100; if
+     it does, it is logged as a fault and the pick is not ready.
+  3. Refusals in the server's words: answers of the shape {"err": true, "data": {type, code,
+     description}} and answers that are not JSON (a web page) are read, so the connection log and
+     alerts say, for example, "NIFTY: too many subscription requests (e-apirl-0004); next try
+     12:47:30".
+  4. BSE time base: BSECM and BSEFO price times count from 1 Jan 1970 00:00 IST; NSE stays from 1 Jan
+     1980 00:00 IST. SENSEX turns "Fresh", the PC clock line shows the true lead (about -1 to 0 s),
+     and the Data light no longer turns red because of SENSEX. UNVERIFIED: that SENSEX options use
+     the same base (checked in the paper run).
+  5. Logout: still called; an answer saying "not available in system" is taken as done and logged
+     once as INFO, not as a failed logout (Q2).
+  6. Wording: where a pick's strikes are not streaming yet, the screen says "NIFTY: strikes
+     subscribing (1 of 2 requests sent)" instead of "No instrument picked".
+
+------------------------------------------------------------------------------------------------
+EDGE CASES AND ERRORS
+------------------------------------------------------------------------------------------------
+  - The session ends while requests wait: the queue starts again after the next login.
+  - A pick is unpicked while its requests wait: they are dropped; what it already subscribed is
+    unsubscribed through the same paced queue.
+  - The key's 500 would be passed: the pick is refused as today (rule P5).
+  - Market Data is down: nothing is sent; a run waits as today (rule A11).
+  - The broker gives the exact limit later: the 10 s spacing changes only with your approval.
+
+------------------------------------------------------------------------------------------------
+IN SCOPE / OUT OF SCOPE
+------------------------------------------------------------------------------------------------
+IN: items 1 to 6 above; the pretend XTS given your server's limits, refusal shapes and BSE times.
+OUT: a binary decoder; the broker's positions rows the app cannot read (K-28, separate); the 2027
+  holiday file (separate task); rule P7's 5 s (your value, unchanged); quotes and other calls'
+  rate limits (not seen refused; watched in the paper run).
+
+------------------------------------------------------------------------------------------------
+TECHNICAL IMPACT
+------------------------------------------------------------------------------------------------
+  - crates/engine/src/market_data/subscriptions.rs: the paced queue, the retries, the pick taken up
+    again by itself.
+  - crates/engine/src/brokers/xts/rest.rs: batches of 100 (BATCH, now 50), reading nested and
+    non-JSON refusals, recognising a refusal for coming too soon.
+  - crates/engine/src/brokers/xts/quotes.rs: the time base per segment (xts_time).
+  - crates/engine/src/market_data/session.rs: the logout's "not available".
+  - crates/engine/src/market_data/words.rs and views.rs: the wording of item 6 and the log lines.
+  - tests/fake-xts: your server's limits and answers. Tests named after the rules.
+  - Records: rules list (P5, P6/P7 time reading, K5), XTS notes, CHANGELOG, known issues K-61 to K-66.
+  - No migration, no new dependency, no change to orders.
+
+------------------------------------------------------------------------------------------------
+ACCEPTANCE CRITERIA
+------------------------------------------------------------------------------------------------
+  - Given NIFTY picked on your server, when Market Data connects, then its strikes are subscribed in
+    2 requests of up to 100, at least 10 s apart, and stream; no "HTTP 404 ()" in the log.
+  - Given a subscription request refused for coming too soon, when the refusal arrives, then the app
+    waits and sends it again, the pick shows "subscribing", and the connection log names the
+    server's words.
+  - Given SENSEX streaming, when its price arrives with a time counted from 1970, then it reads as
+    now: SENSEX "Fresh", the PC clock line about -1 to 0 s.
+  - Given a NIFTY run holding legs, when SENSEX ticks, then its P&L stays known and max loss can act.
+  - Given Disconnect, then the logout's "not available" is one INFO line.
+  - Given an unpick, then its strikes are unsubscribed through the paced queue and none is left in
+    use.
+
+------------------------------------------------------------------------------------------------
+TEST PLAN
+------------------------------------------------------------------------------------------------
+  - Unit tests: batching by 100, the pacing and the waits on a test clock, every refusal shape
+    (nested, web page, 429, e-quotes-0003), both time bases with your real offset (315,532,800 s).
+  - Service tests against the pretend XTS with your server's limits: a pick on joining, a restore
+    after a reconnect, a refused request taken up again, an unpick while requests wait.
+  - The scenario suite; then on your PC: a pick in market hours, a paper run with fresh prices
+    (addendum B.2); then K-61 to K-66 closed or updated.
+
+------------------------------------------------------------------------------------------------
+SIZE ESTIMATE
+------------------------------------------------------------------------------------------------
+Medium. The main uncertainty is the exact rate, covered by the 10 s spacing and the retries.
+
+------------------------------------------------------------------------------------------------
+SCREENS
+------------------------------------------------------------------------------------------------
+A styled preview of the item 6 wording and the connection log lines, before building (standard
+17.0); saved under docs/design/screens/market-data/ once approved.
+
+------------------------------------------------------------------------------------------------
+QUESTIONS FOR THE OWNER (answered)
+------------------------------------------------------------------------------------------------
+  Q1 (Q-27): the spacing between subscription requests: 10 s until the broker gives the exact limit
+    (recommended) / ask the broker first / 6 s. ANSWER 2026-12-22: 10 s ("Approved with 10s").
+  Q2 (Q-28): the logout's "not available": taken as done, one INFO line (recommended) / stop calling
+    logout on this server. ANSWER: approved with the brief (the recommended option).
+  Open, not blocking (Q-29): the exact limits of your broker's /apimarketdata calls (subscription,
+    unsubscribe, quotes, login); the 10 s spacing changes only with your approval.

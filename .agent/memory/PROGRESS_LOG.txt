@@ -1204,3 +1204,35 @@ BLOCKERS / WAITING ON: the owner's check on his PC.
 DECISIONS MADE: none.
 NOTES: A cloud session cannot push tags here (HTTP 403); the owner makes them on GitHub (runbook
   INSTALL_AND_RELEASE section 4, step 2).
+
+DATE: 2026-12-22   AGENT/PERSON: Claude   TASKS: ALG-14, ALG-15
+DONE: Report-only on the owner's word ("from now we will do not modify anything in code this session
+  would be report only", then "this session would record this issues no code changes"): no code
+  changed after release 0.3.4. With 0.3.4 on his PC (11:24-11:49 IST) the JSON stream and the list
+  download work, but no pick's strikes subscribe ("Subscription refused NIFTY: HTTP 404 ()") and
+  SENSEX reads ten years ahead ("PC clock 315532800 s behind the exchange"). Cause found from his log,
+  his screen, the code and three runs of a read-only test script written for him
+  (xts-subscription-test.ps1, outside the repository; tested here against pretend servers; Windows
+  PowerShell 5.1 syntax checked): his broker's /apimarketdata takes at most 100 instruments per
+  subscription request (e-quotes-0003) and refuses requests that come too close together
+  (e-apirl-0004, or the front web server's 404 page), while 0.3.4 sends back-to-back batches of 50
+  and drops a refused pick (K-64); refusals arrive nested or as a web page and show as
+  "HTTP 404 ()" (K-65); the Market Data logout is not offered (K-66); BSE times count from 1970,
+  NSE's from 1980 (K-63). His key's 500 subscriptions were all free in every run, and the script
+  unsubscribed everything. Brief ALG-15 APPROVED ("Approved with 10s"): requests of up to 100, at
+  least 10 s apart, retried when refused; refusals in the server's words; BSE times from 1970; the
+  logout's "not available" taken as done; a wording change where strikes are still subscribing.
+  Recorded: .agent/briefs/ALG-15_MARKET_DATA_BROKER_LIMITS.txt, decision 0044 and the index, known
+  issues K-61 (updated), K-62 (superseded), K-28 (37 unreadable positions rows), K-63 to K-66, open
+  questions Q-27 to Q-29, TASK_TRACKER ALG-14 and ALG-15, PROJECT_CONTEXT, docs/xts notes.
+IN PROGRESS: nothing (ALG-15 not started: no code changes in this session).
+NEXT STEP: a styled preview of ALG-15 item 6 (the "strikes subscribing" wording) and the connection
+  log lines for the owner (standard 17.0); then build ALG-15 in a session where code changes are
+  allowed, with the brief's test plan; a version and a paper run on his PC on his word.
+BLOCKERS / WAITING ON: the owner's word to start the preview and the build; Q-29 (the broker's exact
+  limits) does not block.
+DECISIONS MADE: 0044.
+NOTES: Run the test script from inside a PowerShell window (Set-ExecutionPolicy -Scope Process
+  Bypass, then .\xts-subscription-test.ps1 ...): started with powershell -File, "-Sizes 25,50"
+  arrives as the number 2550. Also seen on his PC: his client account has no BSE F&O segment, and
+  the broker's session logout is refused (K-58).
