@@ -115,7 +115,7 @@ impl Service {
         self.list = Some(Arc::clone(&list));
         self.list_failure = None;
         self.alert_picked(&list.changes, trace_id).await;
-        self.sync(trace_id, false).await;
+        self.sync(trace_id).await;
         self.deps.bus.publish(EngineEvent::Instruments);
     }
 

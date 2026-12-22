@@ -158,7 +158,7 @@ impl Service {
         for window in &moves {
             self.anchors.insert(window.spot, window.to);
         }
-        self.sync(trace_id, false).await;
+        self.sync(trace_id).await;
         for window in moves {
             tracing::info!(event = "market_data.window_moved", trace_id = %trace_id.simple(), detail = %window.detail, "A picked instrument's window followed spot");
             self.log("market_data.window_moved", &window.detail, trace_id).await;

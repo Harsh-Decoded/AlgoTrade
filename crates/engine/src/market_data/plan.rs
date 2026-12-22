@@ -41,6 +41,26 @@ pub(super) struct PlanInput<'a> {
     pub runs: u32,
 }
 
+/// Whom a subscription is for, in the order they are sent (rule P5): a strategy run must be able to close what it holds
+/// (brief ALG-8 J2), so the held contracts go first, then the header's spots, then the picks.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Group {
+    Held,
+    Header,
+    Pick(InstrumentKey),
+}
+
+impl Group {
+    /// As the connection log names it.
+    pub fn name(&self) -> &str {
+        match self {
+            Group::Held => "strategy runs' held contracts",
+            Group::Header => "header spots",
+            Group::Pick(key) => &key.name,
+        }
+    }
+}
+
 /// What streams.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct StreamPlan {
@@ -59,6 +79,38 @@ impl StreamPlan {
     /// Everything the plan streams.
     pub fn wanted(&self) -> BTreeSet<InstrumentRef> {
         self.header.iter().chain(&self.held).chain(self.picks.iter().flat_map(|pick| &pick.refs)).copied().collect()
+    }
+
+    /// Everything the plan streams, group by group in the order it is sent, picks in pick order. An instrument can be
+    /// in more than one group.
+    pub fn groups(&self) -> impl Iterator<Item = (Group, &[InstrumentRef])> {
+        let first = [(Group::Held, self.held.as_slice()), (Group::Header, self.header.as_slice())];
+        first.into_iter().chain(self.picks.iter().map(|pick| (Group::Pick(pick.key.clone()), pick.refs.as_slice())))
+    }
+
+    /// What the plan streams for one group; nothing when the group is not in the plan.
+    pub fn refs(&self, group: &Group) -> &[InstrumentRef] {
+        match group {
+            Group::Held => &self.held,
+            Group::Header => &self.header,
+            Group::Pick(key) => self.pick(key).map_or(&[], |pick| &pick.refs),
+        }
+    }
+
+    /// Takes a group out of what streams because XTS refuses it: a picked instrument is then not ready, never half a
+    /// window (PICK 3).
+    pub fn leave_out(&mut self, group: &Group, reason: &str) {
+        match group {
+            Group::Held => self.held.clear(),
+            Group::Header => self.header.clear(),
+            Group::Pick(key) => {
+                if let Some(pick) = self.picks.iter_mut().find(|pick| &pick.key == key) {
+                    pick.refs.clear();
+                    pick.readiness =
+                        Readiness::NotStreaming { reason: format!("XTS refused its subscriptions: {reason}") };
+                }
+            }
+        }
     }
 
     /// Each picked instrument's share of the subscriptions, in pick order, for checking a new pick (PICK 3).
@@ -200,7 +252,7 @@ pub(super) fn refusal(name: &str, need: &SubscriptionNeed, free: u32, limit: u32
 }
 
 /// "NIFTY", "NIFTY and SENSEX", "NIFTY, SENSEX and BANKEX".
-fn join_names(names: &[&str]) -> String {
+pub(super) fn join_names(names: &[&str]) -> String {
     match names {
         [] => String::new(),
         [one] => (*one).to_owned(),

@@ -74,6 +74,7 @@ async fn main() -> ExitCode {
     } else {
         println!("The order book and positions hold made-up NIFTY orders, none placed by the app.");
     }
+    println!("Subscriptions keep the broker's limits: at most 100 instruments per request, requests 10 s apart.");
     println!("Made-up prices and users only. Press Ctrl+C to stop.");
     std::future::pending::<()>().await;
     ExitCode::SUCCESS

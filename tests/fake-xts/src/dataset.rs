@@ -7,12 +7,19 @@ use std::collections::HashMap;
 use jiff::Timestamp;
 use jiff::civil::{Date, Weekday, date};
 
-/// Seconds from 1970-01-01 UTC to 1980-01-01 00:00:00 IST, where XTS times start.
-const XTS_EPOCH_UNIX_SECONDS: i64 = 315_513_000;
+/// Seconds from 1970-01-01 UTC to 1980-01-01 00:00:00 IST, where XTS times start on NSE.
+const NSE_EPOCH_UNIX_SECONDS: i64 = 315_513_000;
+/// Seconds from 1970-01-01 UTC to 1970-01-01 00:00:00 IST, where the owner's broker starts them on BSE (2026-12-22).
+const BSE_EPOCH_UNIX_SECONDS: i64 = -19_800;
 
-/// An XTS time: whole seconds since 1980-01-01 00:00:00 IST.
-pub fn xts_seconds(at: Timestamp) -> i64 {
-    at.as_second() - XTS_EPOCH_UNIX_SECONDS
+/// A price's time as the owner's broker gives it: whole seconds since 1 January, 00:00:00 IST, of 1980 on NSE and of
+/// 1970 on BSE.
+pub fn xts_seconds(exchange: Exchange, at: Timestamp) -> i64 {
+    at.as_second()
+        - match exchange {
+            Exchange::Nse => NSE_EPOCH_UNIX_SECONDS,
+            Exchange::Bse => BSE_EPOCH_UNIX_SECONDS,
+        }
 }
 
 /// Made-up data: the 2026 exchange holidays and Republic Day 2027, so pretend expiries move the way real ones do.
@@ -372,9 +379,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn xts_seconds_count_from_1980_in_ist() {
+    fn price_times_count_from_1980_on_nse_and_from_1970_on_bse_in_ist() {
         let at: Timestamp = "2026-01-21T09:57:49Z".parse().unwrap();
-        assert_eq!(xts_seconds(at), 1_453_476_469, "the documents' subscription answer: 21 Jan 2026 15:27:49 IST");
+        let nse = xts_seconds(Exchange::Nse, at);
+        assert_eq!(nse, 1_453_476_469, "the documents' subscription answer: 21 Jan 2026 15:27:49 IST");
+        assert_eq!(
+            xts_seconds(Exchange::Bse, at) - nse,
+            315_532_800,
+            "exactly ten years, as the owner's screen showed"
+        );
     }
 
     #[test]

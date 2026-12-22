@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 
 use crate::dataset::{Contract, Exchange, premium_paise};
 use crate::interactive::{PretendKey, query_pairs};
-use crate::server::{Call, Failure, Shared, World, error, lock, session_error, success, token};
+use crate::server::{Call, Failure, Shared, World, error, failed_answer, lock, session_error, success, token};
 
 /// XTS's limit on an order's unique identifier.
 const MAX_TAG_CHARS: usize = 20;
@@ -178,17 +178,6 @@ fn touch_paise(world: &mut World, contract: &Contract, buy: bool) -> Option<i64>
 /// Takes a steered failure of `call`, if one is waiting.
 fn take_failure(shared: &Shared, call: Call) -> Option<Failure> {
     lock(shared).failures.get_mut(&call).and_then(std::collections::VecDeque::pop_front)
-}
-
-/// A failure that is answered at once, without taking the order.
-fn failed_answer(failure: &Failure) -> Option<Response> {
-    match failure {
-        Failure::Delay(_) => None,
-        Failure::Status(status) => Some(error(*status, "e-pretend-0001", "Pretend failure")),
-        Failure::TooManyRequests => Some(error(429, "e-pretend-0429", "Too many requests")),
-        Failure::SessionEnded => Some(session_error()),
-        Failure::Refused(words) => Some(error(400, "e-pretend-0400", words)),
-    }
 }
 
 /// The client an order call names: a dealer key's must name one of its clients, an investor key's is its own.

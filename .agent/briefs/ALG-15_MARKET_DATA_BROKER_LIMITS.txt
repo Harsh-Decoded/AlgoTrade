@@ -4,10 +4,11 @@ refused request tried again instead of dropped, refusals shown in the server's w
 times counted from 1970, the logout this server does not offer | ALG-15.
 STATUS: APPROVED by the owner on 2026-12-22 ("Approved with 10s, but this session would record this
 issues no code changes"): this brief, with 10 s between subscription requests (Q1) and the other
-recommendations; decision 0044. NOT BUILT: the session that found it was report-only on the
-owner's word. Before building: a styled preview of the wording in item 6 and the connection log
-lines (standard 17.0); then the build in a session where code changes are allowed; committed only
-on the owner's word. The text below speaks to the owner as "you".
+recommendations; decision 0044. BUILT 2026-12-22 in its own project thread on the owner's word
+(08:10 UTC), after he approved the styled preview of item 6 and the connection log lines (08:27 UTC,
+"Approve as shown"; docs/design/screens/market-data/, version 3); what was built, how it was checked
+and what is left are in TASK_TRACKER and PROGRESS_LOG (2026-12-22). Committed only on the owner's
+word. The text below speaks to the owner as "you".
 SOURCE: your report after installing 0.3.4 (2026-12-22, about 11:24-11:49 IST: no strikes, "check the
 PC clock", "Subscription refused NIFTY: HTTP 404 ()") with its app log and Market Data screen; three
 runs of the read-only test script xts-subscription-test.ps1 on your PC against your broker's
@@ -56,7 +57,7 @@ your screen). Three things still stop trading on fresh prices:
      read it, or comes as a web page; and every Disconnect logs a failed logout (K-66).
 
 ------------------------------------------------------------------------------------------------
-YOUR SERVER'S RULES (your tests, 2026-12-22, http://14.195.170.22:3000/apimarketdata)
+YOUR SERVER'S RULES (your tests, 2026-12-22, against your broker's /apimarketdata)
 ------------------------------------------------------------------------------------------------
   - At most 100 instruments per subscription request: 181 refused twice, HTTP 400, e-quotes-0003
     "In subscription api only 100 instruments allowed per request.Your are sending 181 instruments";

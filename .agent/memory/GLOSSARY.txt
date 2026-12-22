@@ -49,9 +49,10 @@ pick (picked instrument): an instrument the owner chose to stream; strategy runs
 price window: what a pick streams: its spot, and the calls and puts of the strikes within 4% of
   ATM plus two more on each side, for the expiries the rules can trade that day.
 subscriptions: instruments streamed at once, capped per key by the broker (Q-12); "busiest" is
-  the most the picks can need on the busiest day of their expiry cycle.
+  the most the picks can need on the busiest day of their expiry cycle. They are asked for in
+  subscription requests of up to 100, at least 10 s apart (decision 0044).
 ready / waiting / not tradable / not streaming: a pick's state; only a ready pick has every
-  price it needs.
+  price it needs. While its strikes are subscribing it is waiting ("1 of 2 requests sent").
 Data light: the header light for Market Data: green when connected with today's list in use
   and every pick ready, amber while waiting, red on a problem, grey when off or not set up.
 connection log: today's Market Data events on the Market Data screen (logins, the stream, the

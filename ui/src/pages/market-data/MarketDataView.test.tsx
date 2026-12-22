@@ -1,11 +1,12 @@
-// The Market Data page in the states of its approved previews (brief ALG-5 test plan): set-up, no key store,
-// connected with its cards, the price cards and the log, each banner, the market closed, and the Check now results.
+// The Market Data page in the states of its approved previews (test plans of the briefs ALG-5 and ALG-15): set-up, no
+// key store, connected with its cards, the price cards and the log, strikes still subscribing, each banner, the market
+// closed, and the Check now results.
 // Drawn from plain values with React's own server renderer, so no browser is needed.
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { EngineError } from '@/lib/engine/api'
-import type { LogRow, MarketDataStatus, PricesView } from '@/lib/engine/types'
-import { checkReport, connected, expiryWindow, marketData, pricesView, strikeRows } from '@/test/rows'
+import type { LogRow, MarketDataStatus, PricesView, Readiness, RequestsView } from '@/lib/engine/types'
+import { checkReport, connected, expiryWindow, marketData, pick, pricesView, strikeRows } from '@/test/rows'
 import { CheckBody } from './CheckDialog'
 import { MarketDataView, type MarketDataActions } from './MarketDataPage'
 import { SetUpForm } from './SetUpForm'
@@ -244,6 +245,54 @@ describe('Market Data page', () => {
     const nothing = draw(connected({ picks: [] }), LOG, null, pricesView({ windows: [] })).text
     expect(nothing).toContain('No instrument picked')
     expect(nothing).toContain('Open Instruments')
+  })
+
+  it('strikes subscribing: how far they are, when the next request goes and why it waits, then why one goes again (rule P5)', () => {
+    const requests: RequestsView = { next_at: '2026-12-14T05:54:41Z', per_request: 100, seconds_apart: 10, problem: null }
+    const md = connected({
+      picks: [pick('NSE', 'NIFTY', { readiness: { state: 'subscribing', reason: 'strikes subscribing (1 of 2 requests sent)' }, streaming: 99 })],
+      requests,
+    })
+    const { html, text } = draw(md, LOG, null, pricesView({ windows: [] }))
+    expect(text).toContain(
+      'NIFTY: strikes subscribing (1 of 2 requests sent) The next request goes at 11:24:41 IST. Your broker’s server takes up to 100 instruments per request, sent 10 s apart. No strike of NIFTY is chosen until all of them stream.',
+    )
+    expect(text).not.toContain('No instrument picked')
+    expect(html).toMatch(/data-slot="empty"[^>]*role="status"/)
+
+    const problem = { refused: true, reason: 'too many subscription requests (e-apirl-0004)' }
+    const refused = draw({ ...md, requests: { ...requests, next_at: '2026-12-14T05:54:51Z', problem } }, LOG, null, pricesView({ windows: [] })).text
+    expect(refused).toContain(
+      'NIFTY: strikes subscribing (1 of 2 requests sent) The server refused the last request: too many subscription requests (e-apirl-0004). It is sent again at 11:24:51 IST. No strike of NIFTY is chosen until all of them stream.',
+    )
+  })
+
+  it('every picked instrument has its button in the option window, whether its strikes stream yet or not', () => {
+    const buttons = (html: string) => textOf(/aria-label="Picked instrument"[^>]*>(.*?)<\/div>/.exec(html)?.[1] ?? 'none').trim()
+    const subscribing = pick('BSE', 'SENSEX', { readiness: { state: 'subscribing', reason: 'strikes subscribing (0 of 2 requests sent)' } })
+    const { html, text } = draw(connected({ picks: [pick('NSE', 'NIFTY'), subscribing] }), LOG, null, pricesView())
+    expect(buttons(html)).toBe('NIFTY SENSEX')
+    expect(text).toContain('Tue 22 Dec 2026 New trades today')
+    expect(text).not.toContain('SENSEX: strikes subscribing')
+    // the first picked one shows until another is pressed
+    const first = draw(connected({ picks: [subscribing, pick('NSE', 'NIFTY')] }), LOG, null, pricesView())
+    expect(buttons(first.html)).toBe('SENSEX NIFTY')
+    expect(first.text).toContain('SENSEX: strikes subscribing (0 of 2 requests sent)')
+    expect(first.text).not.toContain('New trades today')
+  })
+
+  it('a picked instrument that is not ready for another reason says which; a ready one loads its prices', () => {
+    const option = (readiness: Readiness) => draw(connected({ picks: [pick('NSE', 'NIFTY', { readiness })] }), LOG, null, pricesView({ windows: [] }))
+    expect(option({ state: 'waiting', reason: 'waiting for its spot price' }).text).toContain('NIFTY: waiting for its spot price')
+    const reasons = ['3 of its rows in the list could not be read', 'no expiry is left for new trades today']
+    expect(option({ state: 'not_tradable', reasons }).text).toContain(`NIFTY: ${reasons.join('; ')}`)
+    const reason = 'XTS refused its subscriptions: Invalid instrument (e-instrument-0001)'
+    const refused = option({ state: 'not_streaming', reason }).text
+    expect(refused).toContain(`NIFTY: ${reason}`)
+    expect(refused).not.toContain('The next request goes')
+    const ready = option({ state: 'ready' })
+    expect(ready.html).toContain('aria-busy="true"')
+    expect(ready.text).not.toContain('No instrument picked')
   })
 
   it('prices loading, then failed with its retry', () => {

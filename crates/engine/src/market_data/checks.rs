@@ -14,7 +14,7 @@ use domain::prices::MAX_CLOCK_LEAD;
 
 use super::plan::spot_ref;
 use super::service::Service;
-use super::status::{Connection, ListView, MarketDataStatus, PricesHealth, StreamView};
+use super::status::{Connection, ListView, MarketDataStatus, PricesHealth, Readiness, StreamView};
 use super::views::{ClockView, clock_view};
 use super::words::{self, indian};
 use crate::brokers::xts::rest::XtsError;
@@ -161,11 +161,11 @@ impl Service {
         let in_use = format!("{} in use, {busiest} on the busiest day.", count(subscriptions.in_use));
         if let Some(pick) = status.picks.iter().find(|pick| !pick.readiness.is_ready()) {
             let why = match &pick.readiness {
-                super::status::Readiness::NotStreaming { reason } | super::status::Readiness::Waiting { reason } => {
-                    reason.clone()
-                }
-                super::status::Readiness::NotTradable { reasons } => reasons.join("; "),
-                super::status::Readiness::Ready => String::new(),
+                Readiness::NotStreaming { reason }
+                | Readiness::Waiting { reason }
+                | Readiness::Subscribing { reason } => reason.clone(),
+                Readiness::NotTradable { reasons } => reasons.join("; "),
+                Readiness::Ready => String::new(),
             };
             return result(CheckState::Warning, format!("{in_use} {} is not ready: {why}.", pick.name));
         }

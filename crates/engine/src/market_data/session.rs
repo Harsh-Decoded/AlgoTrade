@@ -1,6 +1,7 @@
 //! Logins, logouts and the set-up form (rules K2-K4 and K7). A login always ends our previous session first, so our
 //! own stream ending is never counted as "another login ended our session".
 
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use serde_json::json;
@@ -16,15 +17,17 @@ use super::status::Connection;
 use super::words::{self, AlertLevel};
 use crate::audit::Actor;
 use crate::brokers::ServerAddress;
-use crate::brokers::xts::Segment;
 use crate::brokers::xts::master::{IndexLists, read_index_entry};
 use crate::brokers::xts::rest::{Login, XtsClient, XtsError};
+use crate::brokers::xts::{InstrumentRef, Segment};
 use crate::platform::config::Secret;
 use crate::platform::keystore::StoredKeys;
 use crate::problem::Problem;
 
 /// How long a logout may take before the app goes on without it.
 const LOGOUT_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long the picked instruments' spot prices may take before the stream starts without them.
+const FIRST_PRICES_TIMEOUT: Duration = Duration::from_secs(5);
 /// The longest key or secret accepted; XTS's are a few dozen characters.
 const MAX_KEY_CHARS: usize = 200;
 /// The spots the header shows (screen flow; rule P1).
@@ -295,6 +298,7 @@ impl Service {
             );
         }
         self.fetch_header_spots(trace_id).await;
+        self.fetch_first_prices(trace_id).await;
         self.start_stream();
     }
 
@@ -342,6 +346,9 @@ impl Service {
                 Ok(Ok(())) => {
                     tracing::info!(event = "market_data.session_closed", trace_id = %trace_id.simple(), "Logged out of the Market Data session")
                 }
+                Ok(Err(e)) if e.is_not_available() => {
+                    tracing::info!(event = "market_data.session_closed", trace_id = %trace_id.simple(), "The server offers no logout; the Market Data session ends by itself within 24 hours")
+                }
                 Ok(Err(e)) => {
                     tracing::warn!(event = "market_data.logout_failed", trace_id = %trace_id.simple(), error = %e, "The logout failed; the session ends by itself within 24 hours")
                 }
@@ -350,7 +357,7 @@ impl Service {
                 }
             }
         }
-        self.subscribed.clear();
+        self.subscriptions.clear();
     }
 
     /// XTS said our session is no longer valid (rule K4): another login with the key, or the token expired. Logs in
@@ -411,6 +418,27 @@ impl Service {
         let names = spots.iter().map(|spot| spot.name.as_str()).collect::<Vec<_>>().join(" and ");
         self.header_spots = spots;
         self.log("market_data.index_list", &format!("spot ids for {names}"), trace_id).await;
+    }
+
+    /// The spot prices the windows of the picked instruments are placed at, asked for before the stream starts: then
+    /// the windows go in its first requests instead of waiting 10 seconds for a spot to stream first (rule P5).
+    async fn fetch_first_prices(&mut self, trace_id: Uuid) {
+        self.replan();
+        let spots: BTreeSet<InstrumentRef> =
+            self.plan.picks.iter().filter_map(|pick| pick.refs.first()).copied().collect();
+        let unknown: Vec<InstrumentRef> = spots.into_iter().filter(|spot| self.prices.get(spot).is_none()).collect();
+        let Some(session) = self.session.as_ref().filter(|_| !unknown.is_empty()) else { return };
+        match tokio::time::timeout(FIRST_PRICES_TIMEOUT, session.client.quotes(&session.token, &unknown)).await {
+            Ok(Ok(quotes)) => quotes.into_iter().for_each(|quote| {
+                self.prices.update(quote);
+            }),
+            Ok(Err(e)) => {
+                tracing::warn!(event = "market_data.first_prices_failed", trace_id = %trace_id.simple(), error = %e, "Could not read the picked instruments' spot prices; their windows follow once the spots stream");
+            }
+            Err(_) => {
+                tracing::warn!(event = "market_data.first_prices_failed", trace_id = %trace_id.simple(), "Reading the picked instruments' spot prices took too long; their windows follow once the spots stream");
+            }
+        }
     }
 
     async fn audit_session(&self, event: &'static str, actor: Actor, trace_id: Uuid, details: serde_json::Value) {

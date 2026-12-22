@@ -18,11 +18,12 @@ use domain::market_data::{SessionEndings, access_ends_soon, down_turns_red_at, n
 use domain::market_time::CalendarDay;
 
 use super::health::Watch;
-use super::plan::{PlanInput, StreamPlan, plan, spot_ref};
+use super::plan::{PickPlan, PlanInput, StreamPlan, plan, spot_ref};
+use super::queue::Subscriptions;
 use super::records::{self, Source};
 use super::status::{
-    Connection, KeyStoreView, ListView, MarketDataStatus, PickView, PricesHealth, Readiness, SessionView, StreamView,
-    SubscriptionsView,
+    Connection, KeyStoreView, ListView, MarketDataStatus, PickView, PricesHealth, Readiness, RequestsView, SessionView,
+    StreamView, SubscriptionsView,
 };
 use super::views::PickWindow;
 use super::words;
@@ -150,7 +151,7 @@ pub(super) struct Service {
 
     // Picks and subscriptions (rules I1-I3, P4 and P5).
     pub picks: Vec<Pick>,
-    pub subscribed: BTreeSet<InstrumentRef>,
+    pub subscriptions: Subscriptions,
     pub limit: Option<u32>,
     /// The contracts the strategy runs hold or are trading: they always stream (brief ALG-8 J2, PICK 36).
     pub held: BTreeSet<InstrumentRef>,
@@ -194,6 +195,7 @@ impl Service {
             stream: StreamView::Off,
             list: ListView::Waiting { from: None, last_list_day: None },
             subscriptions: SubscriptionsView::default(),
+            requests: None,
             picks: Vec::new(),
             next_login_at: None,
             prices: PricesHealth::NotStreaming,
@@ -240,7 +242,7 @@ impl Service {
             last_list_day: None,
             next_task_id: 0,
             picks: Vec::new(),
-            subscribed: BTreeSet::new(),
+            subscriptions: Subscriptions::default(),
             limit: None,
             held: BTreeSet::new(),
             runs: 0,
@@ -369,7 +371,7 @@ impl Service {
                 if held != self.held || runs != self.runs {
                     self.held = held;
                     self.runs = runs;
-                    self.sync(Uuid::new_v4(), false).await;
+                    self.sync(Uuid::new_v4()).await;
                     self.publish();
                 }
             }
@@ -404,8 +406,8 @@ impl Service {
         }
     }
 
-    /// The earliest moment something is due: a login, a reconnect, the list download, the next health check or
-    /// calendar reminder, or the next market day.
+    /// The earliest moment something is due: a login, a reconnect, the next subscription request, the list download, the
+    /// next health check or calendar reminder, or the next market day.
     fn next_wake(&self) -> Timestamp {
         let now = self.now();
         let next_day =
@@ -413,6 +415,7 @@ impl Service {
         [
             self.next_login.map(|(at, _)| at),
             self.next_reconnect_at,
+            self.next_request_at(),
             self.list_due_at(now),
             self.health.next_check_at,
             self.health.next_reminder_at,
@@ -439,6 +442,9 @@ impl Service {
         }
         if self.list_due_at(now).is_some_and(|at| at <= now) {
             self.start_list_download(Uuid::new_v4());
+        }
+        if self.next_request_at().is_some_and(|at| at <= self.now()) {
+            self.sync(Uuid::new_v4()).await;
         }
     }
 
@@ -483,7 +489,7 @@ impl Service {
             task.handle.abort();
         }
         self.anchors.clear();
-        self.sync(Uuid::new_v4(), false).await;
+        self.sync(Uuid::new_v4()).await;
         self.deps.bus.publish(EngineEvent::Instruments);
     }
 
@@ -517,6 +523,7 @@ impl Service {
             held: &self.held,
             runs: self.runs,
         });
+        self.subscriptions.apply_to(&mut self.plan);
         self.anchors = placed_at;
     }
 
@@ -569,7 +576,7 @@ impl Service {
         });
         let picks = self.pick_views();
         let subscriptions = SubscriptionsView {
-            in_use: u32::try_from(self.subscribed.len()).unwrap_or(u32::MAX),
+            in_use: u32::try_from(self.subscriptions.in_use()).unwrap_or(u32::MAX),
             today: self.plan.today,
             busiest: self.plan.busiest,
             limit: self.limit,
@@ -598,6 +605,7 @@ impl Service {
             stream: self.stream_view.clone(),
             list,
             subscriptions,
+            requests: self.requests_view(),
             picks,
             next_login_at: self.next_login.map(|(at, _)| at),
             prices,
@@ -607,7 +615,18 @@ impl Service {
         }
     }
 
-    /// Each picked instrument's spot and where its window was placed, for the price views.
+    /// The subscription requests that wait for their turn, while the stream is connected (rule P5).
+    fn requests_view(&self) -> Option<RequestsView> {
+        let next_at = self.next_request_at()?;
+        Some(RequestsView::new(next_at, self.subscriptions.problem().cloned()))
+    }
+
+    /// Whether some of a pick's prices are still being subscribed on the connected stream (rule P5).
+    fn is_subscribing(&self, planned: &PickPlan) -> bool {
+        self.session.is_some() && self.stream_joined && !self.subscriptions.streams_all(&planned.refs)
+    }
+
+    /// Each picked instrument's spot and where its window was placed, for the price views and the strike choice.
     fn pick_windows(&self) -> Vec<PickWindow> {
         let list = self.todays_list();
         self.picks
@@ -615,19 +634,18 @@ impl Service {
             .map(|pick| {
                 let instrument = list.and_then(|list| list.list.get(&pick.key));
                 let spot = instrument.and_then(|instrument| instrument.spot.clone());
-                let window_streams = self
-                    .plan
-                    .pick(&pick.key)
-                    .is_some_and(|planned| planned.readiness.is_ready() && planned.refs.len() > 1);
-                let placed_at = spot
-                    .as_ref()
-                    .filter(|_| window_streams)
-                    .and_then(|spot| self.anchors.get(&spot_ref(spot)).copied());
+                let planned = self.plan.pick(&pick.key);
+                let planned = planned.filter(|planned| planned.readiness.is_ready() && planned.refs.len() > 1);
+                let is_complete = planned.is_some_and(|planned| self.subscriptions.streams_all(&planned.refs));
+                let is_shown = is_complete || (planned.is_some() && self.session.is_none());
+                let placed_at =
+                    spot.as_ref().filter(|_| is_shown).and_then(|spot| self.anchors.get(&spot_ref(spot)).copied());
                 PickWindow {
                     key: pick.key.clone(),
                     kind: instrument.map(|instrument| instrument.kind),
                     spot,
                     placed_at,
+                    is_complete,
                 }
             })
             .collect()
@@ -640,11 +658,11 @@ impl Service {
             .map(|pick| {
                 let planned = self.plan.pick(&pick.key);
                 let refs = planned.map_or(&[][..], |planned| planned.refs.as_slice());
-                let streaming = refs.iter().filter(|r| self.subscribed.contains(r)).count();
-                let readiness = match planned.map(|planned| &planned.readiness) {
+                let streaming = refs.iter().filter(|instrument| self.subscriptions.streams(instrument)).count();
+                let readiness = match planned {
                     None => Readiness::Waiting { reason: "being set up".to_owned() },
-                    Some(Readiness::Ready) => self.ready_unless_not_streaming(refs.len(), streaming),
-                    Some(other) => other.clone(),
+                    Some(planned) if planned.readiness.is_ready() => self.ready_unless_not_streaming(planned),
+                    Some(planned) => planned.readiness.clone(),
                 };
                 PickView {
                     exchange: pick.key.exchange.as_str(),
@@ -658,15 +676,16 @@ impl Service {
             .collect()
     }
 
-    fn ready_unless_not_streaming(&self, wanted: usize, streaming: usize) -> Readiness {
+    fn ready_unless_not_streaming(&self, planned: &PickPlan) -> Readiness {
         if self.session.is_none() {
             return Readiness::Waiting { reason: "Market Data is not connected".to_owned() };
         }
         if !self.stream_joined {
             return Readiness::Waiting { reason: "the price stream is not connected".to_owned() };
         }
-        if streaming < wanted {
-            return Readiness::Waiting { reason: "its prices are being subscribed".to_owned() };
+        if self.is_subscribing(planned) {
+            let (sent, all) = self.subscriptions.progress(&planned.key, &self.plan);
+            return Readiness::Subscribing { reason: words::subscribing(sent, all) };
         }
         Readiness::Ready
     }

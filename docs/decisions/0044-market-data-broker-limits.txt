@@ -1,6 +1,6 @@
 DECISION 0044: Market Data keeps to the broker's limits: subscription requests of up to 100, at least 10 s apart, retried when refused; BSE price times counted from 1970 (ALG-15)
 DATE: 2026-12-22
-STATUS: accepted (not built yet)
+STATUS: accepted
 DECIDED BY: Smit (owner)
 
 DECISION:

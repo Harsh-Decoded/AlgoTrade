@@ -1,7 +1,8 @@
 //! A pretend XTS server (addendum G.3): the Market Data REST calls and the Socket.IO price stream the app uses (brief
-//! ALG-5), and the Interactive login with a pretend login page or with the key and secret alone (brief ALG-13), the
-//! session, and the balance, order book and positions reads (brief ALG-6), the margin calculator (brief ALG-8), and Place Order, Cancel Order and the trade book on a
-//! pretend exchange that fills as a test says (brief ALG-9), in the shapes of the XTS documents, with made-up
+//! ALG-5) with the subscription limits and refusals of the owner's broker (brief ALG-15), and the Interactive login
+//! with a pretend login page or with the key and secret alone (brief ALG-13), the session, and the balance, order book
+//! and positions reads (brief ALG-6), the margin calculator (brief ALG-8), and Place Order, Cancel Order and the trade
+//! book on a pretend exchange that fills as a test says (brief ALG-9), in the shapes of the XTS documents, with made-up
 //! instruments, prices, users and orders only. Every order call is counted, so a paper trading test can check that
 //! none came (ALG-8 rule H1).
 //! Tests start it on a free port of 127.0.0.1 and steer it through [`FakeXts`]; `just fake-xts` runs it for
@@ -29,7 +30,7 @@ pub use interactive::{
     ReturnForm, SessionRequest, pretend_margin_paise,
 };
 pub use orders::{Fills, NO_ANSWER, PlacedOrder, Status as OrderStatus};
-pub use server::{Call, Failure, KEY, SECRET, Stats, TOUCHLINE_EVENT, USER_ID, touchline_json};
+pub use server::{Call, Failure, KEY, SECRET, Stats, SubscriptionRequest, TOUCHLINE_EVENT, USER_ID, touchline_json};
 
 use server::{Shared, StreamCommand, World, lock};
 
@@ -155,6 +156,11 @@ impl FakeXts {
     /// The key's subscription limit.
     pub fn set_limit(&self, limit: u32) {
         lock(&self.shared).limit = limit;
+    }
+
+    /// Whether the Market Data logout of the documents works; the owner's broker does not offer it.
+    pub fn set_offers_logout(&self, offers: bool) {
+        lock(&self.shared).offers_logout = offers;
     }
 
     /// The date the login answer gives for the end of API access, written day-month-year as XTS does.

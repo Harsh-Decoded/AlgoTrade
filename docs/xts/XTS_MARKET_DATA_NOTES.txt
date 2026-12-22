@@ -2,7 +2,9 @@ XTS MARKET DATA API: WHAT THE APP RELIES ON
 Written 2026-12-14 with ALG-5 part 5b (brief .agent/briefs/ALG-5_MARKET_DATA_INSTRUMENTS_CALENDAR.txt,
 decision 0027); the recording tool added 2026-12-15 with part 5c. Code: crates/engine/src/brokers/xts/
 (REST client, list parser, quotes, stream). Updated 2026-12-22 for ALG-14 (decision 0043): the app
-uses XTS's JSON server, /apimarketdata, after the owner's probe (section THE OWNER'S PROBE below).
+uses XTS's JSON server, /apimarketdata, after the owner's probe (section THE OWNER'S PROBE below);
+and for ALG-15 (decision 0044): it keeps to the limits his tests found on that server (section THE
+OWNER'S SUBSCRIPTION TESTS).
 
 SOURCES
 - The owner's copy of the XTS API documents (folder RISHI-STE/XTS-API-Docs on Smit's PC): "Binary
@@ -36,7 +38,8 @@ REST CALLS (JSON; answers come as {"type": "success"|"error", "code", "descripti
   elsewhere). UNVERIFIED: the "source" field (the documents show only key and secret).
 - DELETE /auth/logout: on Disconnect, on changed keys and when the app stops. The owner's broker does
   not offer it on the JSON server: HTTP 404, e-apirl-0001 "for this user DELETE /auth/logout not
-  available in system" (2026-12-22, K-66); a session not logged out ends by itself within 24 hours.
+  available in system" (2026-12-22, K-66). The app takes that answer as logged out, with one INFO
+  line in the app log; the session ends by itself within 24 hours, and a new login ends it too.
 - POST /instruments/master {exchangeSegmentList: ["NSEFO","BSEFO","NSECM","BSECM"]} -> one text of
   pipe-separated rows. Allowed once a day; downloaded from 08:30 IST on trading days, tried again
   every 2 minutes after a failure or a rejected list (rules L1 to L3). Time limit 180 s.
@@ -44,30 +47,35 @@ REST CALLS (JSON; answers come as {"type": "success"|"error", "code", "descripti
   "NIFTY 50_26000" (name, underscore, instrument id). An index option's spot is the index of the
   same name in its exchange's list, ignoring case and spacing.
 - POST /instruments/quotes {instruments: [{exchangeSegment, exchangeInstrumentID}], xtsMessageCode:
-  1501, publishFormat: "JSON"} -> result.listQuotes (touchlines). Used at most once a minute, in
-  the background, for the spot column of the Instruments screen.
+  1501, publishFormat: "JSON"} -> result.listQuotes (touchlines), at most 50 instruments in a call
+  (no limit is documented; the owner's broker's is not known). Used at most once a minute, in the
+  background, for the spot column of the Instruments screen, and once before the stream starts for
+  the picked instruments' spots, so that their windows can go in the first subscription requests.
 - POST /instruments/subscription {instruments, xtsMessageCode: 1501} subscribes;
   PUT /instruments/subscription (same body) unsubscribes. The answer gives the latest quotes
   (listQuotes) and Remaining_Subscription_Count. On the owner's broker's JSON server the unsubscribe
   answer carries no Remaining_Subscription_Count (2026-12-22).
   An "already subscribed" refusal counts as streaming. UNVERIFIED: its wording (read as a
   description holding "already" and "subscri").
-- Batches of at most 50 instruments per quotes or subscription call (the app until ALG-15). The
-  documents give no limit; the owner's broker allows at most 100 instruments per subscription
-  request: HTTP 400, e-quotes-0003 "In subscription api only 100 instruments allowed per
-  request" (his test, 2026-12-22, K-64; 25 and 50 accepted). Quotes: not tested.
+- A subscription request carries at most 100 instruments (rule P5, decision 0044). The documents
+  give no limit; the owner's broker refuses more: HTTP 400, e-quotes-0003 "In subscription api only
+  100 instruments allowed per request" (his tests, 2026-12-22, K-64; 60, 80 and 100 accepted).
+- How often POST /instruments/subscription may come is limited too (his tests, K-64): 1 s apart
+  refused with HTTP 404 and e-apirl-0004 "have reached max limit for POST /instruments/subscription
+  to call this api."; about 5 s apart some refused with the front web server's own HTML "404 Not
+  Found" page (nginx); 10 s and 65 s apart none. The exact limit is not known (open question Q-29).
+  The app sends one request at a time, at least 10 s after the answer to the one before it, an
+  unsubscribe included, and a request refused as too soon (e-apirl-0004, a web page with HTTP 404,
+  HTTP 429) or left without an answer goes again after 10, 20 and 40 s, then every 60 s. Until
+  version 0.3.4 it sent back-to-back requests of 50 and dropped a refused pick.
 - Time limits: connect 10 s, each call 15 s (master 180 s). Reads are tried 3 times with growing
   waits (1 s, then doubled, with jitter); "too many requests" (HTTP 429) waits 10 s first. A login
-  is never repeated by the client: the Market Data service decides (rule K4). The documents give
-  no Market Data rate limit, only the 429 answer. The owner's broker limits how often POST
-  /instruments/subscription may come (his tests, 2026-12-22, K-64): 1 s apart refused with HTTP 404
-  and e-apirl-0004 "have reached max limit for POST /instruments/subscription to call this api.";
-  about 5 s apart some refused with the front web server's own HTML "404 Not Found" page (nginx);
-  65 s apart none. The exact limit is not known (open question Q-29). The app (0.3.4) does not
-  retry an HTTP 404; ALG-15 (decision 0044) sends requests at least 10 s apart and retries.
+  and a subscription request are never repeated by the client: the Market Data service decides
+  (rules K4 and P5). The documents give no Market Data rate limit, only the 429 answer.
 - Refusals from the owner's broker's gateway come nested: {"err": true, "data": {type, code,
-  description, result}} (e-apirl-0001, e-apirl-0004), or as a web page; the app reads only a
-  top-level answer and shows them as "HTTP 404 ()" (K-65, ALG-15).
+  description, result}} (e-apirl-0001, e-apirl-0004), the description starting with the user id, or
+  as a web page. The Market Data client reads both: the code and the description without the user
+  id, or "the server answered with a web page (HTTP 404 Not Found)" (K-65, ALG-15).
 - Session ended: HTTP 401 or 403, codes starting "e-session", or a description naming the token or
   session. UNVERIFIED: the documents list no code for it.
 
@@ -105,7 +113,8 @@ PRICE STREAM (Socket.IO over a WebSocket; own small client, risk R-1)
   binary decoder (brief ALG-5); the binary format only if a measurement shows JSON is too slow.
 - Settled by the owner's probe (2026-12-22) on his broker's JSON server: the path
   /apimarketdata/socket.io/, "joined" and "1501-json-full".
-- Reconnects (rule K5): after 1, 2, 4, 8 and 16 s, then every 30 s; every subscription is restored.
+- Reconnects (rule K5): after 1, 2, 4, 8 and 16 s, then every 30 s; every subscription is restored,
+  in requests of at most 100, 10 s apart (rule P5): 500 take 5 requests, about 40 s.
 - Every end of the stream is logged with what it received: market_data.stream_ended with
   touchlines, unreadable and ignored counts (rule K5, decision 0043).
 
@@ -116,8 +125,8 @@ TIMES IN QUOTES
   behind his PC clock, which was within 1 s of internet time.
 - BSE is different on the owner's broker's JSON server: SENSEX's times count from 1970-01-01
   00:00:00 IST, so read as above they run 315,532,800 s (exactly ten years) ahead (his 0.3.4
-  screen, 2026-12-22: "PC clock 315532800 s behind the exchange"; K-63). ALG-15 (decision 0044)
-  reads BSECM and BSEFO times from 1970. UNVERIFIED: SENSEX options use the same base.
+  screen, 2026-12-22: "PC clock 315532800 s behind the exchange"; K-63). Since ALG-15 (decision
+  0044) the app reads BSECM and BSEFO times from 1970. UNVERIFIED: SENSEX options use the same base.
 - A busy contract changes several times within one second (NIFTY 50 about 39 times a second on
   the JSON server), so the price book takes a stream update of the second it holds unless it
   repeats the held one exactly (rule P6, decision 0043).
@@ -156,10 +165,14 @@ THE OWNER'S SUBSCRIPTION TESTS (2026-12-22; a read-only PowerShell script, not i
 - Run on his PC with AlgoTrade closed, against his broker's /apimarketdata: NIFTY 50, then NIFTY
   strikes near ATM in one request per size, each unsubscribed straight after; prices only.
 - 12:14 IST, sizes 5 to 50, 5 s apart: 5 accepted; 10 refused (the web server's 404 page), the same
-  10 accepted 65 s later; two requests of 2 back to back: the first refused, the next accepted.
+  10 accepted 65 s later; two requests of 2 back to back: the first refused, the next accepted. The
+  two refusals came 5 s after an unsubscribe, 10 s after the subscribe before it; why is not known.
 - 12:25 IST, sizes 25 and 50, 65 s apart: both accepted; two requests 1 s apart: the second refused
   (e-apirl-0004).
 - 12:45 IST, size 181: refused twice, 65 s apart (e-quotes-0003, at most 100 per request).
+- 13:26 IST, sizes 60, 80 and 100, 10 s apart (what ALG-15 sends): all accepted, and no request sent
+  10 s after the one before it was refused; two requests in the same second: the second refused
+  (e-apirl-0004).
 - Every run: 500 of 500 free before (none in use elsewhere), everything unsubscribed after, the
   logout refused as not available (e-apirl-0001).
 
@@ -183,6 +196,9 @@ THE RECORDING ("just xts-record", part 5c; scripts/devtool/src/record/)
 THE PRETEND XTS (tests/fake-xts; "just fake-xts" runs it on 127.0.0.1)
 - Speaks the calls and the stream above with made-up NIFTY, SENSEX, BANKNIFTY and RELIANCE data
   in the documents' shapes; key "pretend-key", secret "pretend-secret".
+- Keeps the limits of the owner's broker (ALG-15): at most 100 instruments in a subscription request,
+  requests at least 10 s apart, 500 subscriptions, refusals nested or as a web page, no count after an
+  unsubscribe, no logout, and BSE price times from 1970.
 - Tests can make it refuse a call with an HTTP status, answer "too many requests", answer late,
   end the session, end or drop the stream, go quiet (no ticks), send any stream packet (repeats,
   out-of-order updates), lower the subscription limit, and serve another day's list or one that

@@ -93,6 +93,7 @@ impl Paper {
         })
         .await;
         market_data.pick(nifty()).await.unwrap();
+        subscriptions_sent(&app).await;
 
         let accounts = app.engine.accounts();
         let request = AddAccount {
@@ -340,6 +341,7 @@ impl Paper {
                 && matches!(status.stream, StreamView::Connected { .. })
         })
         .await;
+        subscriptions_sent(&self.app).await;
     }
 
     /// The day's broker login again, on the pretend broker page.
@@ -375,6 +377,7 @@ impl Paper {
                 && matches!(status.list, ListView::InUse { .. })
         })
         .await;
+        subscriptions_sent(&self.app).await;
 
         let accounts = self.app.engine.accounts();
         let edit = EditAccount {
@@ -404,13 +407,33 @@ impl Paper {
         code.expose().clone_into(&mut self.secret);
     }
 
-    /// The run's decision on a message: its action and reason.
+    /// The run's decision on a message: its action and reason. TradingView gets its answer before the run has decided,
+    /// so the decision is waited for.
     pub async fn run_decision(&self, decision_id: i64) -> (String, String) {
-        sqlx::query_as("SELECT action, reason FROM run_decision WHERE decision_id = $1")
-            .bind(decision_id)
-            .fetch_one(&mut self.app.db().await)
-            .await
-            .unwrap()
+        let deadline = Instant::now() + RUN_WAIT;
+        loop {
+            let decided = sqlx::query_as("SELECT action, reason FROM run_decision WHERE decision_id = $1")
+                .bind(decision_id)
+                .fetch_optional(&mut self.app.db().await)
+                .await
+                .unwrap();
+            if let Some(decided) = decided {
+                return decided;
+            }
+            assert!(Instant::now() < deadline, "no run decided message D-{decision_id}");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    /// The price stream is lost and connected again a second later, and the first request has brought back part of
+    /// NIFTY's strikes: gives when the next one goes (rule P5: 10 seconds later).
+    pub async fn half_the_strikes_stream(&self) -> Timestamp {
+        let market_data = self.app.engine.market_data();
+        self.fake.drop_streams();
+        wait_until("the stream lost", || matches!(market_data.status().stream, StreamView::Reconnecting { .. })).await;
+        self.app.set_clock(self.app.now().checked_add(SECOND).unwrap());
+        wait_until("part of NIFTY's strikes", || market_data.status().subscriptions.in_use == 100).await;
+        market_data.status().requests.expect("the rest of NIFTY's strikes waits").next_at
     }
 
     pub fn card(&self, run_id: Uuid) -> RunCard {
@@ -575,6 +598,20 @@ impl Paper {
     /// Today's counts on TradingView alerts > Received.
     pub async fn received_counts(&self) -> ReceivedCounts {
         self.app.engine.received(&ReceivedQuery::default()).await.unwrap().counts
+    }
+}
+
+/// Lets the subscription requests that wait go (rule P5: at least 10 seconds apart): moves the clock to each one's time
+/// until none waits.
+async fn subscriptions_sent(app: &TestApp) {
+    let market_data = app.engine.market_data();
+    let deadline = Instant::now() + RUN_WAIT;
+    while let Some(requests) = market_data.status().requests {
+        if requests.next_at > app.now() {
+            app.set_clock(requests.next_at);
+        }
+        assert!(Instant::now() < deadline, "subscription requests still wait: {requests:?}");
+        tokio::time::sleep(Duration::from_millis(5)).await;
     }
 }
 

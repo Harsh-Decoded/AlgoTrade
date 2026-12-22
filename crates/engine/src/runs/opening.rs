@@ -1,8 +1,8 @@
 //! Preparing an opening before any order of it goes out (brief ALG-8 C2 to C6, D3, D4; Q-17): the expiry, the strike
-//! from live prices (checked again on every price update for up to 10 seconds), the contracts and child orders, and
-//! the broker's margin calculator; for a live run also the broker's net margin available, both within 3 seconds
-//! (brief ALG-9 C3, PICK 99). The runs service then measures the margin against the paper ledger or the broker's figure
-//! and starts the operation, or does not.
+//! from live prices once every strike of the instrument streams (checked again on every price update for up to 10
+//! seconds), the contracts and child orders, and the broker's margin calculator; for a live run also the broker's net
+//! margin available, both within 3 seconds (brief ALG-9 C3, PICK 99). The runs service then measures the margin
+//! against the paper ledger or the broker's figure and starts the operation, or does not.
 
 use std::sync::Arc;
 
@@ -96,23 +96,28 @@ pub async fn prepare(markets: &Markets, request: &OpeningRequest) -> Opening {
     let prices = markets.market_data.prices();
     let deadline = markets.clock.now() + PRICE_WAIT;
     let mut changes = prices.changes();
+    let mut published = markets.market_data.watch();
     let chosen = loop {
         match choose(markets, request, &mut intent) {
             Ok(Some(chosen)) => break chosen,
             Ok(None) => {}
             Err(detail) => return Opening::NotPlaced { reason: NotPlacedReason::ContractsMissing, detail, intent },
         }
-        tokio::select! {
-            changed = changes.changed() => {
-                if changed.is_err() {
-                    let detail = "the price stream stopped".to_owned();
-                    return Opening::NotPlaced { reason: NotPlacedReason::PricesMissing, detail, intent };
-                }
-            }
+        // The last strikes of a window can start to stream without a price of their own moving: look again then too.
+        let changed = tokio::select! {
+            changed = changes.changed() => changed,
+            changed = published.changed() => changed,
             () = markets.clock.sleep_until(deadline) => {
-                let detail = "no strike qualified within 10 seconds".to_owned();
+                let detail = match strikes_missing(markets, request) {
+                    true => format!("{}’s strikes did not all stream within 10 seconds", request.instrument.name),
+                    false => "no strike qualified within 10 seconds".to_owned(),
+                };
                 return Opening::NotPlaced { reason: NotPlacedReason::PricesMissing, detail, intent };
             }
+        };
+        if changed.is_err() {
+            let detail = "the price stream stopped".to_owned();
+            return Opening::NotPlaced { reason: NotPlacedReason::PricesMissing, detail, intent };
         }
     };
     let (prepared, lines) = match plan(request, chosen, prices, &mut intent) {
@@ -135,6 +140,13 @@ pub async fn prepare(markets: &Markets, request: &OpeningRequest) -> Opening {
             Opening::MarginNotChecked { detail, intent }
         }
     }
+}
+
+/// Rule P5 (brief ALG-15): a strike is chosen only among all of the window's strikes. The hedge's strike comes from the
+/// day's list, whatever streams.
+fn strikes_missing(markets: &Markets, request: &OpeningRequest) -> bool {
+    matches!(request.kind, OpeningKind::Legs(_))
+        && markets.market_data.watch().borrow().window_is_incomplete(&request.instrument)
 }
 
 /// Brief ALG-9 C3 (PICK 99): the calculator's margin and the broker's net margin available, asked together; both must
@@ -190,6 +202,9 @@ pub async fn margin_now(markets: &Markets, request: &OpeningRequest) -> MarginNo
     let mut intent = IntentDraft::default();
     let chosen = match choose(markets, request, &mut intent) {
         Ok(Some(chosen)) => chosen,
+        Ok(None) if strikes_missing(markets, request) => {
+            return MarginNow::Unknown(format!("{}’s strikes do not all stream yet", request.instrument.name));
+        }
         Ok(None) => return MarginNow::NoStrike,
         Err(detail) => return MarginNow::Unknown(detail),
     };
@@ -217,8 +232,8 @@ enum Chosen {
     Hedge { contract: OptionContract, segment: Segment },
 }
 
-/// One look at the list and the prices: the contracts, `None` to wait for the next price update, or `Err` when the
-/// list cannot give what the opening needs.
+/// One look at the list and the prices: the contracts, `None` to wait for the next price update (or for the strikes
+/// that do not stream yet), or `Err` when the list cannot give what the opening needs.
 fn choose(markets: &Markets, request: &OpeningRequest, intent: &mut IntentDraft) -> Result<Option<Chosen>, String> {
     let published = markets.market_data.published();
     let now = markets.clock.now();
@@ -242,6 +257,7 @@ fn choose(markets: &Markets, request: &OpeningRequest, intent: &mut IntentDraft)
     intent.spot = Some(spot.last_price);
     let strikes = series.listed_strikes();
     match request.kind {
+        OpeningKind::Legs(_) if strikes_missing(markets, request) => Ok(None),
         OpeningKind::Legs(_) => {
             let Some(atm) = atm_strike(spot.last_price, strikes.iter().copied()) else {
                 return Err("the expiry lists no strike".to_owned());

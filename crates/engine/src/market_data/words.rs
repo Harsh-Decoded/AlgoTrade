@@ -6,12 +6,15 @@ use jiff::civil::Date;
 use jiff::{SignedDuration, Timestamp};
 
 use domain::instruments::{Exchange, ListChange};
-use domain::market_data::is_down_too_long;
+use domain::market_data::{SUBSCRIPTION_SPACING, is_down_too_long};
 use domain::market_time::{MARKET_OPEN, MarketMoment, market_time_zone};
 
+use super::plan::{Group, join_names};
 use super::status::{
-    Connection, Light, LightLevel, ListView, PickView, PricesHealth, Readiness, StreamView, SubscriptionsView,
+    Connection, Light, LightLevel, ListView, PickView, PricesHealth, Readiness, RequestProblem, StreamView,
+    SubscriptionsView,
 };
+use crate::brokers::xts::rest::XtsError;
 use crate::instruments::daily::DayList;
 
 /// A session lasts 24 hours from its login (rule K3).
@@ -107,6 +110,42 @@ pub fn sentence(text: &str) -> String {
 
 pub fn no_certificates(problem: &str) -> String {
     format!("server certificates cannot be checked on this computer ({problem})")
+}
+
+/// "strikes subscribing (1 of 2 requests sent)": why a picked instrument is not ready while its requests go (rule P5).
+pub fn subscribing(sent: usize, all: usize) -> String {
+    let requests = if all == 1 { "request" } else { "requests" };
+    format!("strikes subscribing ({sent} of {all} {requests} sent)")
+}
+
+/// "182 subscriptions to send in 2 requests, 10 s apart", when the stream connects (rules K5 and P5).
+pub fn to_send_detail(subscriptions: usize, requests: usize, restoring: bool) -> String {
+    let what = if restoring { "to restore" } else { "to send" };
+    let pace = match requests {
+        0 => String::new(),
+        1 => " in 1 request".to_owned(),
+        _ => format!(" in {requests} requests, {} apart", wait(SUBSCRIPTION_SPACING)),
+    };
+    format!("{} subscriptions {what}{pace}", indian(subscriptions))
+}
+
+/// Whom a subscription request was for: "header spots and NIFTY".
+pub(super) fn carried(groups: &[Group]) -> String {
+    join_names(&groups.iter().map(Group::name).collect::<Vec<_>>())
+}
+
+/// Why a subscription request did not go through (rule P5): coming too soon in plain words with the server's code,
+/// anything else as the server said it.
+pub fn request_problem(error: &XtsError) -> RequestProblem {
+    let refused = matches!(error, XtsError::Refused { .. } | XtsError::TooManyRequests);
+    let reason = match error {
+        XtsError::TooManyRequests => "too many subscription requests (HTTP 429)".to_owned(),
+        XtsError::Refused { code, .. } if error.is_too_soon() && !code.is_empty() => {
+            format!("too many subscription requests ({code})")
+        }
+        other => other.to_string(),
+    };
+    RequestProblem { refused, reason }
 }
 
 /// "NIFTY: 173 subscriptions, its spot and option window".
@@ -305,7 +344,9 @@ fn connected_light(input: &LightInput<'_>) -> Light {
         let text = match &pick.readiness {
             Readiness::NotTradable { .. } => format!("Market Data: {name} is not tradable today"),
             Readiness::NotStreaming { .. } => format!("Market Data: {name} is not streaming"),
-            Readiness::Waiting { reason } => format!("Market Data: {name} is not ready ({reason})"),
+            Readiness::Waiting { reason } | Readiness::Subscribing { reason } => {
+                format!("Market Data: {name} is not ready: {reason}")
+            }
             Readiness::Ready => String::new(),
         };
         return lit(LightLevel::Warn, "pick_not_ready", text);
@@ -449,6 +490,49 @@ mod tests {
         assert_eq!(sentence("expiry 2026-12-25 falls on a holiday"), "Expiry 2026-12-25 falls on a holiday");
     }
 
+    #[test]
+    fn k5_p5_the_connection_log_says_in_how_many_requests_the_subscriptions_go() {
+        assert_eq!(to_send_detail(182, 2, false), "182 subscriptions to send in 2 requests, 10 s apart");
+        assert_eq!(to_send_detail(320, 4, true), "320 subscriptions to restore in 4 requests, 10 s apart");
+        assert_eq!(to_send_detail(2, 1, false), "2 subscriptions to send in 1 request");
+        assert_eq!(to_send_detail(0, 0, false), "0 subscriptions to send");
+    }
+
+    #[test]
+    fn p5_a_request_is_named_after_what_it_carried() {
+        let pick = |exchange, name: &str| Group::Pick(domain::instruments::InstrumentKey::new(exchange, name));
+        let (nifty, sensex) = (pick(Exchange::Nse, "NIFTY"), pick(Exchange::Bse, "SENSEX"));
+        assert_eq!(carried(std::slice::from_ref(&nifty)), "NIFTY");
+        assert_eq!(
+            carried(&[Group::Held, Group::Header, nifty, sensex]),
+            "strategy runs' held contracts, header spots, NIFTY and SENSEX"
+        );
+    }
+
+    #[test]
+    fn k_65_why_a_request_did_not_go_through_is_told_in_the_servers_words() {
+        let refused = |status, code: &str, description: &str| XtsError::Refused {
+            status,
+            code: code.to_owned(),
+            description: description.to_owned(),
+        };
+        let page = "the server answered with a web page (HTTP 404 Not Found)";
+        let cases = [
+            (
+                refused(404, "e-apirl-0004", "have reached max limit for POST /instruments/subscription"),
+                true,
+                "too many subscription requests (e-apirl-0004)",
+            ),
+            (XtsError::TooManyRequests, true, "too many subscription requests (HTTP 429)"),
+            (refused(404, "", page), true, page),
+            (refused(400, "e-instrument-0001", "Invalid instrument"), true, "Invalid instrument (e-instrument-0001)"),
+            (XtsError::Timeout { secs: 15 }, false, "no answer within 15 s"),
+        ];
+        for (error, refused, reason) in cases {
+            assert_eq!(request_problem(&error), RequestProblem { refused, reason: reason.to_owned() });
+        }
+    }
+
     fn moment(time: &str, is_trading_day: bool) -> MarketMoment {
         let local: jiff::civil::DateTime = format!("2026-12-14T{time}").parse().unwrap();
         MarketMoment {
@@ -588,6 +672,22 @@ mod tests {
         assert_eq!(good.text, "Market Data: connected, prices fresh, today\u{2019}s list in use");
         let closed = Scene { prices: PricesHealth::MarketClosed, ..base() }.light("15:45:00");
         assert_eq!((closed.level, closed.code), (LightLevel::Ok, "market_closed"));
+    }
+
+    #[test]
+    fn i3_a_pick_whose_strikes_are_subscribing_is_amber_and_says_how_far_it_is() {
+        let nifty = PickView {
+            exchange: "NSE",
+            name: "NIFTY".to_owned(),
+            picked_at: Timestamp::UNIX_EPOCH,
+            readiness: Readiness::Subscribing { reason: subscribing(1, 2) },
+            need: None,
+            streaming: 100,
+        };
+        let light = Scene { list: Scene::in_use(), picks: vec![nifty], ..Scene::good() }.light("09:20:33");
+        assert_eq!((light.level, light.code), (LightLevel::Warn, "pick_not_ready"));
+        assert_eq!(light.text, "Market Data: NIFTY is not ready: strikes subscribing (1 of 2 requests sent)");
+        assert_eq!(subscribing(0, 1), "strikes subscribing (0 of 1 request sent)");
     }
 
     #[test]

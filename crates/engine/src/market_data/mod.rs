@@ -11,6 +11,7 @@ mod health;
 mod list;
 mod plan;
 pub mod prices;
+mod queue;
 pub mod records;
 mod service;
 mod session;
@@ -37,7 +38,7 @@ pub use prices::PriceBook;
 pub use records::{LogRow, Provider};
 pub use status::{
     Connection, KeyStoreView, Light, LightLevel, ListView, MarketDataStatus, NeedView, PickView, PricesHealth,
-    Readiness, SessionView, StreamView, SubscriptionsView,
+    Readiness, RequestProblem, RequestsView, SessionView, StreamView, SubscriptionsView,
 };
 pub use views::{PickWindow, PricesView, TickersView};
 
@@ -93,6 +94,15 @@ pub struct Published {
     pub pick_windows: Arc<Vec<PickWindow>>,
     /// Strategy runs that are not stopped, as the runs last said (brief ALG-8 J2: room for their held contracts).
     pub runs: u32,
+}
+
+impl Published {
+    /// Whether a picked instrument has strikes that do not stream yet, so none may be chosen: the best one could be
+    /// among them (rules C3 and P5). A stream lost later changes nothing: the last prices of a whole window count while
+    /// they are fresh enough for rule C3, those of half a window never.
+    pub fn window_is_incomplete(&self, instrument: &InstrumentKey) -> bool {
+        self.pick_windows.iter().any(|window| window.key == *instrument && !window.is_complete)
+    }
 }
 
 /// The handle the engine keeps. Cheap to clone; every clone talks to the same service.
@@ -175,6 +185,11 @@ impl MarketData {
 
     pub fn status(&self) -> MarketDataStatus {
         self.published.borrow().status.clone()
+    }
+
+    /// Changes of the published state.
+    pub fn watch(&self) -> watch::Receiver<Published> {
+        self.published.clone()
     }
 
     pub fn prices(&self) -> &PriceBook {

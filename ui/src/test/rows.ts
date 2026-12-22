@@ -144,6 +144,7 @@ export function marketData(over: Partial<MarketDataStatus> = {}): MarketDataStat
     stream: { state: 'off' },
     list: { state: 'waiting', from: null, last_list_day: null },
     subscriptions: { in_use: 0, today: 0, busiest: 0, limit: null },
+    requests: null,
     picks: [],
     next_login_at: null,
     prices: { state: 'not_streaming' },

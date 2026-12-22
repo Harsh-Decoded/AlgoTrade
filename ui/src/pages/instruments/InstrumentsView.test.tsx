@@ -4,7 +4,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { InstrumentDetails, InstrumentsView } from '@/lib/engine/types'
-import { expiry, instrumentRow, instrumentsView, niftyDetails } from '@/test/rows'
+import { expiry, instrumentRow, instrumentsView, niftyDetails, pick } from '@/test/rows'
 import { nextDayNote, orderedChanges, todayWords } from './CalendarCard'
 import { expiryBadges, firstExpiries } from './DetailsCard'
 import { changeKey, InstrumentsPageView, lotChangeBanners, noListWords, selectedOrDefault, type InstrumentsViewProps } from './InstrumentsPage'
@@ -64,6 +64,16 @@ describe('Instruments page', () => {
     expect(text).toContain('Tue 15 Dec 2026 Weekly 65 1,801 Expiring tomorrow')
     expect(text).toContain('Tue 22 Dec 2026 Weekly 65 1,801 New trades today')
     expect(text).toContain('Unpick')
+  })
+
+  it('a pick whose strikes are still subscribing: Waiting in the list and the details, with how far they are on hover', () => {
+    const readiness = { state: 'subscribing' as const, reason: 'strikes subscribing (1 of 2 requests sent)' }
+    const view = instrumentsView()
+    const rows = view.rows.map((r) => (r.name === 'NIFTY' ? { ...r, status: { state: 'picked' as const, readiness } } : r))
+    const { html } = draw({ view: { ...view, rows }, details: niftyDetails({ pick: pick('NSE', 'NIFTY', { readiness, streaming: 99 }) }) })
+    expect(html.match(/title="strikes subscribing \(1 of 2 requests sent\)"[^>]*>(?:<[^>]*>)*Waiting/g)).toHaveLength(2)
+    const first = draw({ details: niftyDetails({ pick: pick('NSE', 'NIFTY', { readiness, streaming: 1 }) }) })
+    expect(first.text).toContain('streaming 1 subscription today (2 expiries; 87 on a normal day)')
   })
 
   it('shows the next six expiries and the first with another lot size, with Show all', () => {

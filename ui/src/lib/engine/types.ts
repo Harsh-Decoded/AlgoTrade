@@ -153,10 +153,14 @@ export type ListView =
 
 export type SubscriptionsView = { in_use: number; today: number; busiest: number; limit: number | null }
 
+/** The subscription requests that wait for their turn, and the pace they keep (rule P5); `problem` is why the last one goes again. */
+export type RequestsView = { next_at: string; per_request: number; seconds_apart: number; problem: { refused: boolean; reason: string } | null }
+
 export type Readiness =
   | { state: 'ready' }
   | { state: 'not_tradable'; reasons: string[] }
   | { state: 'waiting'; reason: string }
+  | { state: 'subscribing'; reason: string }
   | { state: 'not_streaming'; reason: string }
 
 export type NeedView = { today: number; normal: number; normal_strikes: number; busiest: number }
@@ -190,6 +194,7 @@ export type MarketDataStatus = {
   stream: StreamView
   list: ListView
   subscriptions: SubscriptionsView
+  requests: RequestsView | null
   picks: PickView[]
   next_login_at: string | null
   prices: PricesHealth

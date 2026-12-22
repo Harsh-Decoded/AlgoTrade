@@ -1,5 +1,5 @@
 //! The price stream's life (rules K5 and K6): started after each login, reconnected after a loss with growing waits
-//! (1, 2, 4, 8 and 16 s, then every 30 s, all day), every subscription restored once XTS confirms the connection.
+//! (1, 2, 4, 8 and 16 s, then every 30 s, all day), every subscription sent again once XTS confirms the connection.
 //! Prices go straight from the stream's task into the price book; only the stream's state comes to the service.
 
 use std::sync::Arc;
@@ -103,23 +103,23 @@ impl Service {
         }
     }
 
-    /// XTS confirmed the stream: every subscription is restored (rule K5), then the plan is brought up to date.
+    /// XTS confirmed the stream: every subscription goes again (rule K5), with whatever the plan wants besides, the
+    /// first request at once and the others at least 10 seconds apart (rule P5).
     async fn on_joined(&mut self) {
         let trace_id = Uuid::new_v4();
-        let now = self.now();
         let was_lost = matches!(self.stream_view, StreamView::Reconnecting { .. });
         self.stream_joined = true;
-        self.stream_view = StreamView::Connected { since: now };
+        self.stream_view = StreamView::Connected { since: self.now() };
         self.next_reconnect_at = None;
-        let restoring = self.subscribed.len();
-        self.sync(trace_id, true).await;
-        let detail = if was_lost && restoring > 0 {
-            format!("{} subscriptions restored", words::indian(restoring))
-        } else {
-            format!("{} subscriptions", words::indian(self.subscribed.len()))
-        };
+        let restoring = was_lost && self.subscriptions.in_use() > 0;
+        self.subscriptions.restore_all();
+        self.replan();
+        let requests = self.subscriptions.waiting(&self.plan);
+        let subscriptions: usize = requests.iter().map(|request| request.instruments.len()).sum();
+        let detail = words::to_send_detail(subscriptions, requests.len(), restoring);
         self.log("market_data.stream_connected", &detail, trace_id).await;
-        tracing::info!(event = "market_data.stream_connected", trace_id = %trace_id.simple(), subscriptions = self.subscribed.len(), "The price stream is connected");
+        tracing::info!(event = "market_data.stream_connected", trace_id = %trace_id.simple(), subscriptions, requests = requests.len(), restoring, "The price stream is connected");
+        self.sync(trace_id).await;
     }
 
     pub async fn on_stream_ended(&mut self, stream_id: u64, end: StreamEnd, counts: StreamCounts) {

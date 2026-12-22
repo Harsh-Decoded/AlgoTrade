@@ -10,6 +10,7 @@ use rust_decimal::Decimal;
 use serde_json::Value;
 
 use super::{InstrumentRef, Segment};
+use domain::instruments::Exchange;
 use domain::market_time::ist_timestamp;
 
 /// The last trade of one instrument as XTS reports it.
@@ -30,15 +31,21 @@ pub struct Touchline {
     pub ask: Option<Decimal>,
 }
 
-/// XTS times are whole seconds since 1980-01-01 00:00:00 IST (worked out from the documents' examples: RELIANCE's
-/// quote 1205682353 is Fri 16 Mar 2018 at 15:45:53 IST, just after the close; the subscription answer's 1453476469 is
-/// Wed 21 Jan 2026 at 15:27:49 IST). UNVERIFIED until the recording on the owner's PC.
-pub fn xts_time(seconds: i64) -> Option<Timestamp> {
+/// XTS times are whole seconds since midnight IST on 1 January of a year that depends on the exchange. NSE counts from
+/// 1980 (worked out from the documents' examples: RELIANCE's quote 1205682353 is Fri 16 Mar 2018 at 15:45:53 IST, just
+/// after the close; the subscription answer's 1453476469 is Wed 21 Jan 2026 at 15:27:49 IST; confirmed by the owner's
+/// probe of 2026-12-22). BSE counts from 1970 on the owner's broker: SENSEX read from 1980 ran exactly ten years ahead
+/// (2026-12-22, decision 0044). UNVERIFIED: that BSE options count like the SENSEX index.
+pub fn xts_time(exchange: Exchange, seconds: i64) -> Option<Timestamp> {
     if seconds <= 0 {
         return None;
     }
-    let epoch = ist_timestamp(date(1980, 1, 1), jiff::civil::Time::midnight());
-    epoch.checked_add(jiff::SignedDuration::from_secs(seconds)).ok()
+    let first_year = match exchange {
+        Exchange::Nse => 1980,
+        Exchange::Bse => 1970,
+    };
+    let start = ist_timestamp(date(first_year, 1, 1), jiff::civil::Time::midnight());
+    start.checked_add(jiff::SignedDuration::from_secs(seconds)).ok()
 }
 
 /// Reads one touchline message: an object, or a JSON text holding one (the subscription answer lists texts).
@@ -61,11 +68,12 @@ pub fn read_touchline(message: &Value) -> Result<Touchline, String> {
     let touchline = message.get("Touchline").filter(|t| t.is_object()).unwrap_or(message);
     let last_price = decimal(touchline, "LastTradedPrice").ok_or("no LastTradedPrice")?;
     let updated_at = number(message, "ExchangeTimeStamp").or_else(|| number(touchline, "LastUpdateTime"));
+    let time = |seconds: i64| xts_time(segment.exchange(), seconds);
     Ok(Touchline {
         instrument: InstrumentRef { segment, instrument_id },
         last_price,
-        last_traded_at: number(touchline, "LastTradedTime").and_then(xts_time),
-        updated_at: updated_at.and_then(xts_time),
+        last_traded_at: number(touchline, "LastTradedTime").and_then(time),
+        updated_at: updated_at.and_then(time),
         close: decimal(touchline, "Close").filter(|close| !close.is_zero()),
         bid: best_price(touchline, "BidInfo"),
         ask: best_price(touchline, "AskInfo"),
@@ -112,15 +120,41 @@ mod tests {
 
     use super::*;
 
+    fn ist(text: &str) -> Timestamp {
+        let local: jiff::civil::DateTime = text.parse().unwrap();
+        ist_timestamp(local.date(), local.time())
+    }
+
     #[test]
-    fn xts_times_count_seconds_from_1980_in_ist() {
-        let ist = |text: &str| -> Timestamp {
-            let local: jiff::civil::DateTime = text.parse().unwrap();
-            ist_timestamp(local.date(), local.time())
+    fn nse_times_count_seconds_from_1980_in_ist() {
+        let nse = |seconds| xts_time(Exchange::Nse, seconds);
+        assert_eq!(nse(1205682353), Some(ist("2018-03-16T15:45:53")), "the documents' RELIANCE quote");
+        assert_eq!(nse(1453476469), Some(ist("2026-01-21T15:27:49")), "the documents' subscription answer");
+        assert_eq!(nse(0), None);
+    }
+
+    /// Rules P6 and P7 on the owner's broker (decision 0044): the same moment is 315,532,800 s, exactly ten years, more
+    /// in a BSE message than in an NSE one.
+    #[test]
+    fn k_63_bse_times_count_seconds_from_1970_in_ist() {
+        const TEN_YEARS_SECS: i64 = 315_532_800;
+        let at = ist("2026-12-22T11:47:05");
+        let nse_seconds = 1_482_407_225;
+        assert_eq!(xts_time(Exchange::Nse, nse_seconds), Some(at));
+        assert_eq!(xts_time(Exchange::Bse, nse_seconds + TEN_YEARS_SECS), Some(at));
+        let message = |segment: u16, id: u64, seconds: i64| {
+            json!({ "ExchangeSegment": segment, "ExchangeInstrumentID": id, "LastTradedPrice": 100,
+                    "LastTradedTime": seconds, "LastUpdateTime": seconds })
         };
-        assert_eq!(xts_time(1205682353), Some(ist("2018-03-16T15:45:53")), "the documents' RELIANCE quote");
-        assert_eq!(xts_time(1453476469), Some(ist("2026-01-21T15:27:49")), "the documents' subscription answer");
-        assert_eq!(xts_time(0), None);
+        for (segment, id, seconds) in [
+            (1, 26000, nse_seconds),
+            (2, 48225, nse_seconds),
+            (11, 26065, nse_seconds + TEN_YEARS_SECS),
+            (12, 1_144_001, nse_seconds + TEN_YEARS_SECS),
+        ] {
+            let touchline = read_touchline(&message(segment, id, seconds)).unwrap();
+            assert_eq!((touchline.updated_at, touchline.last_traded_at), (Some(at), Some(at)), "segment {segment}");
+        }
     }
 
     #[test]
@@ -134,8 +168,8 @@ mod tests {
         assert_eq!(touchline.instrument, InstrumentRef { segment: Segment::NseCash, instrument_id: 22 });
         assert_eq!(touchline.last_price, dec!(1723));
         assert_eq!(touchline.close, Some(dec!(1696.8)));
-        assert_eq!(touchline.last_traded_at, xts_time(1453476469));
-        assert_eq!(touchline.updated_at, xts_time(1453476469));
+        assert_eq!(touchline.last_traded_at, xts_time(Exchange::Nse, 1453476469));
+        assert_eq!(touchline.updated_at, xts_time(Exchange::Nse, 1453476469));
     }
 
     #[test]
@@ -170,7 +204,7 @@ mod tests {
         let touchline = read_touchline(&quote).unwrap();
         assert_eq!(touchline.instrument.instrument_id, 2885);
         assert_eq!(touchline.last_price, dec!(900.05), "read exactly, without float rounding");
-        assert_eq!(touchline.updated_at, xts_time(1205682353));
+        assert_eq!(touchline.updated_at, xts_time(Exchange::Nse, 1205682353));
     }
 
     #[test]

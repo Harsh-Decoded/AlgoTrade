@@ -13,9 +13,9 @@ mod support;
 use std::time::Duration;
 
 use engine::accounts::AccountState;
-use engine::market_data::LightLevel;
+use engine::market_data::{LightLevel, StreamView};
 use engine::problem::Problem;
-use engine::runs::RunForm;
+use engine::runs::{RunCard, RunForm};
 use engine::strategies::SettingsForm;
 use fake_xts::{Call, Failure, MarginAnswer};
 use rust_decimal::Decimal;
@@ -468,6 +468,99 @@ async fn c4_no_strike_qualifies_within_10_seconds_so_nothing_opens_an_alert_goes
     paper.post_held("Long", "Flat", "11:23", "11:24").await;
     let card = paper.wait_card(run_id, "Long on paper", |card| card.state == "long").await;
     assert_eq!(card.not_placed_at, None);
+    assert_eq!(paper.orders(run_id).await.len(), 2);
+    paper.stop().await;
+}
+
+/// Brief ALG-15 (rules C3 and P5): after a reconnect NIFTY's strikes go in two requests 10 seconds apart. A message in
+/// between waits: the best strike could be among those that do not stream yet.
+#[tokio::test]
+async fn p5_c3_a_message_while_strikes_are_subscribing_waits_until_all_of_them_stream() {
+    let paper = Paper::start().await;
+    paper.prices_at(monday_at(11, 24, 5)).await;
+    let run_id = paper.start_run().await;
+    let next_request_at = paper.half_the_strikes_stream().await;
+
+    // The run waits for prices for 10 seconds (Q-17), so past the next request.
+    paper.app.set_clock(monday_at(11, 24, 9));
+    paper.post_side("Long", "11:23").await;
+    let preparing = |card: &RunCard| card.preparing.is_some();
+    paper.wait_card(run_id, "waiting for the strikes", preparing).await;
+    for _ in 0..10 {
+        paper.fake.push_ticks();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(preparing(&paper.card(run_id)), "fresh prices of half the strikes choose none");
+    assert!(paper.orders(run_id).await.is_empty(), "nothing was sent");
+
+    paper.app.set_clock(next_request_at);
+    paper.wait_card(run_id, "Long on paper", |card| card.state == "long").await;
+    let view = paper.app.engine.market_data().prices_view();
+    let best = view.windows[0].expiries.iter().find(|expiry| expiry.chooses).and_then(|expiry| expiry.chosen);
+    let orders = paper.orders(run_id).await;
+    assert_eq!(orders.len(), 2);
+    assert_eq!(orders[0].strike.parse::<Decimal>().ok(), best, "the strike of the whole window");
+    paper.stop().await;
+}
+
+/// Brief ALG-15 (rules C3 and P5): the stream is lost again before all of NIFTY's strikes stream. Every strike's last
+/// price is less than a minute old, but only part of them would show a newer one, so none is chosen.
+#[tokio::test]
+async fn p5_c3_a_stream_lost_while_strikes_are_subscribing_chooses_none_of_them() {
+    let paper = Paper::start().await;
+    paper.prices_at(monday_at(11, 24, 5)).await;
+    let run_id = paper.start_run().await;
+    paper.half_the_strikes_stream().await;
+    paper.fake.drop_streams();
+    let market_data = paper.app.engine.market_data();
+    wait_until("the stream lost again", || matches!(market_data.status().stream, StreamView::Reconnecting { .. }))
+        .await;
+
+    paper.post_side("Long", "11:23").await;
+    let preparing = |card: &RunCard| card.preparing.is_some();
+    paper.wait_card_quietly(run_id, "waiting for the strikes", preparing).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(preparing(&paper.card(run_id)), "half a window chooses no strike");
+    assert!(paper.orders(run_id).await.is_empty(), "nothing was sent");
+    paper.stop().await;
+}
+
+/// Brief ALG-15 (Q-17, addendum C.13): the strikes' last request is refused as too soon and goes again only 10 seconds
+/// later, so the run's 10 seconds end first: nothing opens, the alert says why, and the next message tries again.
+#[tokio::test]
+async fn p5_c4_strikes_that_do_not_all_stream_within_10_seconds_open_nothing_and_the_next_message_tries_again() {
+    let paper = Paper::start().await;
+    let mut events = paper.app.engine.subscribe();
+    paper.prices_at(monday_at(11, 24, 5)).await;
+    let run_id = paper.start_run().await;
+    let next_request_at = paper.half_the_strikes_stream().await;
+    paper.fake.fail_next(Call::Subscribe, Failure::TooSoon, 1);
+
+    // The New strategy run panel says so too, instead of a margin for a strike of half the window.
+    let plan = paper.app.engine.runs().plan(&paper.form("NIFTY ADC TF #2")).await.unwrap();
+    let margin = plan.will_do.iter().find(|line| line.key == "margin").expect("a margin line");
+    let words = "could not be worked out now: NIFTY’s strikes do not all stream yet";
+    assert!(margin.words.starts_with(words) && margin.tone == "warn", "{margin:?}");
+
+    let decision_id = paper.post_side("Long", "11:23").await;
+    paper.wait_card(run_id, "waiting for the strikes", |card| card.preparing.is_some()).await;
+    paper.app.set_clock(next_request_at);
+    let notice = wait_for_notice(&mut events, "NIFTY ADC TF #1 on NIFTY (PAPER): Nothing placed").await;
+    assert_eq!(
+        notice.text,
+        "The change was not made: NIFTY’s strikes did not all stream within 10 seconds. The run keeps what it holds; \
+         its next message tries again."
+    );
+    let line = wait_for_outcome(&mut events, decision_id).await;
+    assert_eq!(line.outcome.as_deref(), Some("not_placed"));
+    assert!(paper.orders(run_id).await.is_empty());
+
+    let market_data = paper.app.engine.market_data();
+    paper.app.set_clock(market_data.status().requests.expect("the refused request goes again").next_at);
+    wait_until("all of NIFTY's strikes stream", || market_data.status().requests.is_none()).await;
+    paper.prices_at(monday_at(11, 25, 5)).await;
+    paper.post_held("Long", "Flat", "11:23", "11:24").await;
+    paper.wait_card(run_id, "Long on paper", |card| card.state == "long").await;
     assert_eq!(paper.orders(run_id).await.len(), 2);
     paper.stop().await;
 }

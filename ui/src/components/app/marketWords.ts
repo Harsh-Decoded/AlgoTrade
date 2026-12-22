@@ -1,7 +1,7 @@
-// What the Market Data service's states mean, in words (brief ALG-5 parts 5b and 5c, approved previews): the
-// connection, stream and list badges, a picked instrument's readiness, the connection log's event names, the changes
-// since the last list, the header's Data light and tickers, the Dashboard's Market Data signal, and the price cards'
-// freshness, clock and strike words. Pure, unit-tested.
+// What the Market Data service's states mean, in words (briefs ALG-5 5b and 5c, and ALG-15; approved previews): the
+// connection, stream and list badges, a picked instrument's readiness and subscription requests, the connection log's
+// event names, the changes since the last list, the header's Data light and tickers, the Dashboard's Market Data signal,
+// and the price cards' freshness, clock and strike words. Pure, unit-tested.
 import type { LightTone } from './lights'
 import type { Tone } from './badges'
 import { fmtClock, fmtHm, fmtInt, fmtLongDate, fmtPrice, fmtShortDate, fmtStrike, fmtTime, istDay, toMs } from '@/lib/format'
@@ -17,6 +17,7 @@ import type {
   MarketDataStatus,
   MdCheckState,
   Readiness,
+  RequestsView,
   RowStatus,
   SpotRow,
   SpotState,
@@ -87,18 +88,34 @@ export function readinessBadge(r: Readiness): Badge & { why?: string } {
     case 'ready':
       return { tone: 'success', word: 'Ready' }
     case 'not_tradable':
-      return { tone: 'destructive', word: 'Not tradable', why: r.reasons.join(' ') }
+      return { tone: 'destructive', word: 'Not tradable', why: r.reasons.join('; ') }
     case 'waiting':
+    case 'subscribing':
       return { tone: 'warning', word: 'Waiting', why: r.reason }
     case 'not_streaming':
       return { tone: 'warning', word: 'Not streaming', why: r.reason }
   }
 }
 
+/**
+ * Under a picked instrument whose strikes are subscribing (rule P5; approved preview): when the next request goes and
+ * the broker's limits that make it wait, or why the last request goes again and when.
+ */
+export function subscribingNote(name: string, requests: RequestsView | null): string {
+  const rule = `No strike of ${name} is chosen until all of them stream.`
+  if (!requests) return rule
+  const at = fmtClock(requests.next_at)
+  if (requests.problem) {
+    const what = requests.problem.refused ? 'The server refused the last request' : 'The last request failed'
+    return `${what}: ${requests.problem.reason}. It is sent again at ${at}. ${rule}`
+  }
+  return `The next request goes at ${at}. Your broker’s server takes up to ${fmtInt(requests.per_request)} instruments per request, sent ${requests.seconds_apart} s apart. ${rule}`
+}
+
 /** The Instruments table's Status column; null for an instrument not picked and tradable ("Not picked"). */
 export function rowStatusBadge(s: RowStatus): (Badge & { why?: string }) | null {
   if (s.state === 'not_picked') return null
-  if (s.state === 'not_tradable') return { tone: 'destructive', word: 'Not tradable', why: s.reasons.join(' ') }
+  if (s.state === 'not_tradable') return { tone: 'destructive', word: 'Not tradable', why: s.reasons.join('; ') }
   return readinessBadge(s.readiness)
 }
 

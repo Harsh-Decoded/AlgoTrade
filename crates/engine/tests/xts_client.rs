@@ -10,10 +10,12 @@ use engine::brokers::xts::master::{IndexLists, read_index_entry, read_master};
 use engine::brokers::xts::rest::{XtsClient, XtsError};
 use engine::brokers::xts::socket::{self, StreamEnd, StreamEvent, StreamLogin};
 use engine::brokers::xts::{InstrumentRef, Segment};
+use engine::clock::{Clock, ManualClock};
 use engine::platform::config::Secret;
 use engine::platform::tls;
-use fake_xts::{Call, Dataset, Failure, FakeXts, KEY, SECRET};
+use fake_xts::{Call, Dataset, Failure, FakeXts, KEY, SECRET, USER_ID};
 use jiff::civil::date;
+use jiff::{SignedDuration, Timestamp};
 use rust_decimal_macros::dec;
 use tokio::sync::oneshot;
 
@@ -21,6 +23,16 @@ const TRADING_DAY: (i16, i8, i8) = (2026, 12, 14);
 
 async fn fake() -> FakeXts {
     FakeXts::start(Dataset::standard(date(TRADING_DAY.0, TRADING_DAY.1, TRADING_DAY.2))).await.unwrap()
+}
+
+/// The pretend XTS on a clock the test moves: it refuses a subscription request that comes less than 10 seconds after
+/// the one before it, as the owner's broker refuses requests that come close together.
+async fn fake_on_a_test_clock() -> (FakeXts, Arc<ManualClock>) {
+    let fake = fake().await;
+    let clock = Arc::new(ManualClock::new("2026-12-14T04:30:00Z".parse::<Timestamp>().unwrap()));
+    let time = Arc::clone(&clock);
+    fake.set_time_source(move || time.now());
+    (fake, clock)
 }
 
 fn client(fake: &FakeXts) -> XtsClient {
@@ -184,7 +196,7 @@ async fn k4_a_call_with_an_ended_session_says_so() {
 
 #[tokio::test]
 async fn p5_quotes_and_subscriptions_give_prices_and_the_remaining_count() {
-    let fake = fake().await;
+    let (fake, clock) = fake_on_a_test_clock().await;
     fake.set_limit(3);
     let client = client(&fake);
     let (key, secret) = keys();
@@ -199,9 +211,81 @@ async fn p5_quotes_and_subscriptions_give_prices_and_the_remaining_count() {
     assert_eq!(subscribed.quotes.len(), 2);
     let option = InstrumentRef { segment: Segment::NseFo, instrument_id: 35_001 };
     let bank = InstrumentRef { segment: Segment::NseCash, instrument_id: 26001 };
+    clock.advance(SignedDuration::from_secs(10));
     let refused = client.subscribe(&token, &[option, bank]).await.unwrap_err();
     assert_eq!(refused.code(), "refused", "over the limit the whole batch is refused");
-    assert_eq!(client.unsubscribe(&token, &[sensex_spot]).await.unwrap(), Some(2));
+    assert!(refused.is_for_good(), "{refused}");
+    clock.advance(SignedDuration::from_secs(10));
+    let left = client.unsubscribe(&token, &[sensex_spot]).await.unwrap();
+    assert_eq!(left, None, "the owner's broker gives no count after an unsubscribe");
+    assert_eq!(fake.stats().subscribed.len(), 1);
+}
+
+/// Known issue K-64: the owner's broker's two limits on subscription requests, in its own words.
+#[tokio::test]
+async fn k_64_a_request_of_more_than_100_and_one_that_comes_too_soon_are_refused_in_the_servers_words() {
+    let (fake, clock) = fake_on_a_test_clock().await;
+    let client = client(&fake);
+    let (key, secret) = keys();
+    let token = client.login(&key, &secret).await.unwrap().token;
+    let options: Vec<InstrumentRef> = fake
+        .dataset()
+        .contracts()
+        .iter()
+        .take(101)
+        .map(|contract| InstrumentRef { segment: Segment::NseFo, instrument_id: contract.id })
+        .collect();
+
+    let too_many = client.subscribe(&token, &options).await.unwrap_err();
+    assert_eq!(
+        too_many.to_string(),
+        "In subscription api only 100 instruments allowed per request.Your are sending 101 instruments (e-quotes-0003)"
+    );
+    assert!(too_many.is_for_good() && !too_many.is_too_soon());
+    let too_soon = client.subscribe(&token, &options[..100]).await.unwrap_err();
+    assert_eq!(
+        too_soon.to_string(),
+        "have reached max limit for POST /instruments/subscription to call this api. (e-apirl-0004)"
+    );
+    assert!(too_soon.is_too_soon() && !too_soon.is_for_good());
+
+    clock.advance(SignedDuration::from_secs(10));
+    let subscribed = client.subscribe(&token, &options[..100]).await.unwrap();
+    assert_eq!((subscribed.quotes.len(), subscribed.remaining), (100, Some(400)));
+    clock.advance(SignedDuration::from_secs(9));
+    assert!(client.unsubscribe(&token, &options[..100]).await.unwrap_err().is_too_soon(), "an unsubscribe counts too");
+    clock.advance(SignedDuration::from_secs(10));
+    fake.fail_next(Call::Unsubscribe, Failure::WebPage, 1);
+    let page = client.unsubscribe(&token, &options[..100]).await.unwrap_err();
+    assert_eq!(page.to_string(), "the server answered with a web page (HTTP 404 Not Found)");
+    assert!(page.is_too_soon());
+
+    let requests = fake.stats().subscription_requests;
+    let answers: Vec<(Call, usize, u16)> = requests.iter().map(|r| (r.call, r.instruments, r.status)).collect();
+    let expected = [
+        (Call::Subscribe, 101, 400),
+        (Call::Subscribe, 100, 404),
+        (Call::Subscribe, 100, 200),
+        (Call::Unsubscribe, 100, 404),
+        (Call::Unsubscribe, 100, 404),
+    ];
+    assert_eq!(answers, expected, "each request is sent once: the Market Data service sends a refused one again");
+}
+
+/// Known issue K-66: the owner's broker does not offer the documents' Market Data logout.
+#[tokio::test]
+async fn k_66_a_logout_the_server_does_not_offer_is_told_apart_from_one_that_failed() {
+    let fake = fake().await;
+    let client = client(&fake);
+    let (key, secret) = keys();
+    let token = client.login(&key, &secret).await.unwrap().token;
+    let not_offered = client.logout(&token).await.unwrap_err();
+    assert!(not_offered.is_not_available(), "{not_offered}");
+    assert!(!not_offered.to_string().contains(USER_ID), "no user id in what is logged: {not_offered}");
+    assert!(client.index_list(&token, Segment::NseCash).await.is_ok(), "the session goes on until the next login");
+    fake.set_offers_logout(true);
+    client.logout(&token).await.unwrap();
+    assert_eq!(client.index_list(&token, Segment::NseCash).await.unwrap_err().code(), "session_ended");
 }
 
 #[tokio::test]

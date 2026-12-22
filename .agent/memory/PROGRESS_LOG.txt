@@ -1236,3 +1236,44 @@ NOTES: Run the test script from inside a PowerShell window (Set-ExecutionPolicy 
   Bypass, then .\xts-subscription-test.ps1 ...): started with powershell -File, "-Sizes 25,50"
   arrives as the number 2550. Also seen on his PC: his client account has no BSE F&O segment, and
   the broker's session logout is refused (K-58).
+
+DATE: 2026-12-22   AGENT/PERSON: Claude   TASKS: ALG-15
+DONE: On the owner's word ("Yes start ALG-15 in new thread and take public server address out of
+  ALG-15 brief in next commit. Ensure to refer original AlgoTrade artifact and follow software
+  engineering standard instructions.") in its own project thread: the styled preview of brief item 6
+  and the connection log lines, APPROVED 08:27 UTC ("Approve as shown"), then the build (what was
+  built: TASK_TRACKER ALG-15). The plan and the screen flow preview, read as the original AlgoTrade
+  artifacts, say nothing against the brief. The owner's fourth run of the test script (13:26 IST: 60,
+  80 and 100 per request, 10 s apart, all accepted; of two in the same second the second refused)
+  bears out both numbers. The broker's server address is out of the brief; the repository's older
+  history still has it (the owner was told).
+  Checks, every step of just check (run with cargo, npm and the tools directly, the tests in parts
+  side by side): fmt, clippy -D warnings, oxlint, typecheck, 841 Rust tests, 598 UI tests in 42 files,
+  the UI build (inside the desktop app's), cargo deny, npm licences, gitleaks (git and dir) pass. The
+  records test, which has time bounds, failed once while ten test programs ran at the same time
+  (Orders page 3206 ms, bound 3000 ms) and passed twice on its own (1330 ms).
+  The new tests were seen to fail on the faults they are for: with BSE times read from 1980 again,
+  SENSEX's time and a run's max loss (its P&L is unknown); with a lost stream counted as a whole window,
+  the two tests of a stream lost half way.
+  The built app against the pretend XTS with the broker's limits, in market hours: NIFTY's strikes all
+  stream 20 s after the pick (10 s after connecting when it is already picked), a paper run holds
+  both legs 0.1 s after the message; just e2e passes 6 of 10 steps, the other four are K-56. The five
+  approved views compared at both window sizes: they match.
+IN PROGRESS: nothing. ALG-15 is in review.
+NEXT STEP: on the owner's word commit, push to main and make a version; then on his PC in market
+  hours: NIFTY's strikes ticking (K-61, K-64), SENSEX "Fresh" and no clock warning (K-63), a refusal in
+  the server's words if one comes (K-65), Disconnect without a warning (K-66), and a paper run with
+  fresh prices (addendum B.2), on SENSEX too (its options' time base is UNVERIFIED).
+BLOCKERS / WAITING ON: the owner's word; Q-29 (the broker's exact limits) does not block.
+DECISIONS MADE: none (0044 was made with the approval).
+NOTES: Judgement calls for the owner: (1) no strike is chosen while any strike of the instrument is
+  not subscribed, also when the stream is lost in the middle of it, and also for the moment a window that
+  follows spot adds strikes; the run waits its usual 10 s, then opens nothing, alerts, and the next
+  message tries again. (2) One more quotes call before the stream starts, for the spots of the picked
+  instruments, so that their strikes go in the first requests. (3) When a request that carried several
+  groups is refused for good, each group goes again on its own, and only the refused one is left out.
+  (4) The wait between requests is kept over a new login. (5) What is wanted is subscribed before what is
+  no longer wanted is unsubscribed, unless the key's limit has no room for both. (6) The option window
+  opens on the first picked instrument. (7) Refusals of the Interactive API and of orders are read as
+  before ("no change to orders"; K-65). Found on the way: K-67 (no 2027 trading calendar yet, needed
+  before 2027-01-01) and K-68 (a flaky run test, resolved).

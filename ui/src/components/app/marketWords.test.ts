@@ -20,6 +20,7 @@ import {
   marketDataSignal,
   nearestRows,
   noStrikeNote,
+  readinessBadge,
   reconnectNote,
   rowStatusBadge,
   signedChange,
@@ -27,6 +28,7 @@ import {
   spotBadge,
   streamBadge,
   strikeTag,
+  subscribingNote,
   tickerNote,
   tookWords,
   updatesWords,
@@ -77,6 +79,32 @@ describe('connection, stream and list badges', () => {
   })
 })
 
+describe('strikes still subscribing (rule P5, approved preview v3)', () => {
+  const requests = { next_at: '2026-12-22T03:50:41Z', per_request: 100, seconds_apart: 10, problem: null }
+  const RULE = 'No strike of NIFTY is chosen until all of them stream.'
+
+  it('count as waiting, with how far they are on hover (rule I3)', () => {
+    const reason = 'strikes subscribing (1 of 2 requests sent)'
+    expect(readinessBadge({ state: 'subscribing', reason })).toEqual({ tone: 'warning', word: 'Waiting', why: reason })
+    expect(rowStatusBadge({ state: 'picked', readiness: { state: 'subscribing', reason } })?.why).toBe(reason)
+  })
+
+  it('say when the next request goes and the broker’s limits that make it wait', () => {
+    expect(subscribingNote('NIFTY', requests)).toBe(
+      `The next request goes at 09:20:41 IST. Your broker’s server takes up to 100 instruments per request, sent 10 s apart. ${RULE}`,
+    )
+    expect(subscribingNote('NIFTY', null)).toBe(RULE)
+  })
+
+  it('say why the last request goes again and when, in the server’s words', () => {
+    const again = (refused: boolean, reason: string) => subscribingNote('NIFTY', { ...requests, next_at: '2026-12-22T03:50:51Z', problem: { refused, reason } })
+    expect(again(true, 'too many subscription requests (e-apirl-0004)')).toBe(
+      `The server refused the last request: too many subscription requests (e-apirl-0004). It is sent again at 09:20:51 IST. ${RULE}`,
+    )
+    expect(again(false, 'no answer within 15 s')).toBe(`The last request failed: no answer within 15 s. It is sent again at 09:20:51 IST. ${RULE}`)
+  })
+})
+
 describe('connection log', () => {
   it('names each event, and keeps the code of one it does not know', () => {
     expect(logTitle('instrument_list.downloaded')).toBe('Instrument list downloaded')
@@ -86,6 +114,13 @@ describe('connection log', () => {
   it('writes the status bar line with Market Data in front of its own events', () => {
     expect(logLine({ event: 'market_data.logged_in', detail: 'session valid until 08:25 IST tomorrow' })).toBe('Market Data logged in, session valid until 08:25 IST tomorrow')
     expect(logLine({ event: 'instrument_list.downloaded', detail: '' })).toBe('Instrument list downloaded')
+    // the approved words of ALG-15
+    expect(logLine({ event: 'market_data.stream_connected', detail: '182 subscriptions to send in 2 requests, 10 s apart' })).toBe(
+      'Market Data stream connected, 182 subscriptions to send in 2 requests, 10 s apart',
+    )
+    expect(logLine({ event: 'market_data.subscribe_failed', detail: 'NIFTY: too many subscription requests (e-apirl-0004); next try 09:20:51' })).toBe(
+      'Market Data subscription refused, NIFTY: too many subscription requests (e-apirl-0004); next try 09:20:51',
+    )
   })
 
   it('keeps a word in capitals as it is inside the sentence', () => {

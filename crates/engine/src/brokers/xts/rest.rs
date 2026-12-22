@@ -1,6 +1,7 @@
 //! The XTS Market Data REST calls (rules K3, L1-L3 and P5). Every call has a time limit (standard 9.4). Reads are
 //! tried again with growing waits, and a "too many requests" answer makes the app wait longer first (standard 9.5);
-//! a login is never repeated here: the Market Data service decides when to log in again (rule K4).
+//! a login and a subscription are never repeated here: the Market Data service decides when to log in again (rule K4)
+//! and when the next subscription request may go (rule P5).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -24,8 +25,13 @@ const MASTER_TIMEOUT: Duration = Duration::from_secs(180);
 const READ_ATTEMPTS: u32 = 3;
 const FIRST_RETRY_WAIT: Duration = Duration::from_secs(1);
 const TOO_MANY_REQUESTS_WAIT: Duration = Duration::from_secs(10);
-/// Quotes and subscriptions go in batches of at most this many instruments. UNVERIFIED: the documents give no limit.
-pub const BATCH: usize = 50;
+/// Quotes are asked for in batches of at most this many instruments. UNVERIFIED: the documents give no limit.
+const QUOTES_BATCH: usize = 50;
+/// The owner's broker's codes for a call that came too soon after the one before it, and for a call it does not offer
+/// (his tests of 2026-12-22). Codes that start like these name the user in front of the description.
+const TOO_SOON_CODE: &str = "e-apirl-0004";
+const NOT_AVAILABLE_CODE: &str = "e-apirl-0001";
+const NAMES_THE_USER: &str = "e-apirl-";
 /// The touchline message code: last trade, best bid and ask (ClientConfig).
 const TOUCHLINE: u16 = 1501;
 /// The login's source, as Symphony's own clients send it: the Market Data login, and the Interactive session login with
@@ -52,9 +58,9 @@ pub struct Subscribed {
 /// Why an XTS call did not succeed.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum XtsError {
-    #[error("{description} ({code})")]
+    #[error("{}", with_code(.description, .code))]
     Refused { status: u16, code: String, description: String },
-    #[error("the session is no longer valid: {description} ({code})")]
+    #[error("the session is no longer valid: {}", with_code(.description, .code))]
     SessionEnded { code: String, description: String },
     #[error("XTS answered \"too many requests\"")]
     TooManyRequests,
@@ -84,6 +90,32 @@ impl XtsError {
         matches!(self, XtsError::TooManyRequests | XtsError::Timeout { .. } | XtsError::Unreachable(_))
             || matches!(self, XtsError::Refused { status, .. } if *status >= 500)
     }
+
+    /// Whether the Market Data server refused the request only for coming too soon after the one before it (rule P5):
+    /// in its own words (e-apirl-0004), with HTTP 429, or with an HTTP 404 that gives no reason, as the web server in
+    /// front of it answers.
+    pub fn is_too_soon(&self) -> bool {
+        match self {
+            XtsError::TooManyRequests => true,
+            XtsError::Refused { status, code, .. } => code == TOO_SOON_CODE || (*status == 404 && code.is_empty()),
+            _ => false,
+        }
+    }
+
+    /// Whether the server refused the request for good: the same request would be refused again.
+    pub fn is_for_good(&self) -> bool {
+        matches!(self, XtsError::Refused { status, .. } if *status < 500) && !self.is_too_soon()
+    }
+
+    /// Whether the server said it does not offer the call at all.
+    pub fn is_not_available(&self) -> bool {
+        matches!(self, XtsError::Refused { code, .. } if code == NOT_AVAILABLE_CODE)
+    }
+}
+
+/// "Invalid instrument (e-instrument-0001)"; the description alone when XTS gave no code.
+fn with_code(description: &str, code: &str) -> String {
+    if code.is_empty() { description.to_owned() } else { format!("{description} ({code})") }
 }
 
 /// The XTS Market Data REST client for one server.
@@ -143,7 +175,7 @@ impl XtsClient {
     /// The latest touchline of each instrument, in batches. Instruments XTS has no quote for are left out.
     pub async fn quotes(&self, token: &Secret, instruments: &[InstrumentRef]) -> Result<Vec<Touchline>, XtsError> {
         let mut quotes = Vec::new();
-        for batch in instruments.chunks(BATCH) {
+        for batch in instruments.chunks(QUOTES_BATCH) {
             let body = json!({ "instruments": refs(batch), "xtsMessageCode": TOUCHLINE, "publishFormat": "JSON" });
             let result = self.read(Method::POST, "/instruments/quotes", token, Some(body), CALL_TIMEOUT).await?;
             let list = result.get("listQuotes").unwrap_or(&Value::Null);
@@ -152,10 +184,10 @@ impl XtsClient {
         Ok(quotes)
     }
 
-    /// Subscribes one batch of instruments to the price stream (rule P5).
+    /// Subscribes one batch of instruments to the price stream (rule P5). Asked once: the server refuses requests that
+    /// come too close together, so the Market Data service paces them and sends a refused one again.
     pub async fn subscribe(&self, token: &Secret, batch: &[InstrumentRef]) -> Result<Subscribed, XtsError> {
-        let body = json!({ "instruments": refs(batch), "xtsMessageCode": TOUCHLINE });
-        let result = match self.read(Method::POST, "/instruments/subscription", token, Some(body), CALL_TIMEOUT).await {
+        let result = match self.subscription(Method::POST, token, batch).await {
             Ok(result) => result,
             Err(e) if is_already_subscribed(&e) => {
                 tracing::info!(event = "xts.already_subscribed", error = %e, "XTS says the batch is already subscribed");
@@ -170,11 +202,15 @@ impl XtsClient {
         })
     }
 
-    /// Ends the subscriptions of one batch; gives how many are left, when XTS says.
+    /// Ends the subscriptions of one batch; gives how many are left, when XTS says. Asked once, like [`Self::subscribe`].
     pub async fn unsubscribe(&self, token: &Secret, batch: &[InstrumentRef]) -> Result<Option<u32>, XtsError> {
-        let body = json!({ "instruments": refs(batch), "xtsMessageCode": TOUCHLINE });
-        let result = self.read(Method::PUT, "/instruments/subscription", token, Some(body), CALL_TIMEOUT).await?;
+        let result = self.subscription(Method::PUT, token, batch).await?;
         Ok(remaining(&result))
+    }
+
+    async fn subscription(&self, method: Method, token: &Secret, batch: &[InstrumentRef]) -> Result<Value, XtsError> {
+        let body = json!({ "instruments": refs(batch), "xtsMessageCode": TOUCHLINE });
+        self.call(method, "/instruments/subscription", Some(token), Some(body), CALL_TIMEOUT).await.map_err(session)
     }
 
     /// An authenticated read, tried again on a timeout, an unreachable server, a server error or "too many requests".
@@ -216,7 +252,7 @@ impl XtsClient {
         if !query.is_empty() {
             url.set_query(Some(query));
         }
-        send(&self.http, Call { method, url, token, body, timeout }).await
+        exchange(&self.http, Call { method, url, token, body, timeout }, market_data_answer).await
     }
 }
 
@@ -243,8 +279,18 @@ pub(super) struct Call<'a> {
     pub timeout: Duration,
 }
 
-/// Sends one request and reads XTS's answer. Logs the path, never the query (it can name a client) or the body.
+/// Sends one request to the Interactive API and reads XTS's answer.
 pub(super) async fn send(http: &reqwest::Client, call: Call<'_>) -> Result<Value, XtsError> {
+    exchange(http, call, envelope).await
+}
+
+/// Sends one request and reads the answer with `read`. Logs the path, never the query (it can name a client) or the
+/// body.
+async fn exchange(
+    http: &reqwest::Client,
+    call: Call<'_>,
+    read: fn(StatusCode, &[u8]) -> Result<Value, XtsError>,
+) -> Result<Value, XtsError> {
     let Call { method, url, token, body, timeout } = call;
     let path = url.path().to_owned();
     let mut request = http.request(method, url).timeout(timeout);
@@ -266,7 +312,35 @@ pub(super) async fn send(http: &reqwest::Client, call: Call<'_>) -> Result<Value
         bytes = bytes.len(),
         "XTS answered"
     );
-    envelope(status, &bytes)
+    read(status, &bytes)
+}
+
+/// Reads an answer of the JSON Market Data server: XTS's own shape ([`envelope`]), or a refusal of the owner's broker
+/// that does not have it ([`broker_refusal`]).
+fn market_data_answer(status: StatusCode, body: &[u8]) -> Result<Value, XtsError> {
+    envelope(status, body).map_err(|error| match &error {
+        XtsError::Refused { code, .. } if code.is_empty() => broker_refusal(status, body).unwrap_or(error),
+        _ => error,
+    })
+}
+
+/// How the owner's broker refuses outside XTS's shape (his tests of 2026-12-22, known issue K-65): nested, as
+/// `{"err": true, "data": {type, code, description}}`, or with a page of the web server in front of XTS.
+fn broker_refusal(status: StatusCode, body: &[u8]) -> Option<XtsError> {
+    if body.trim_ascii_start().starts_with(b"<") {
+        return Some(refused(status, "", &format!("the server answered with a web page (HTTP {status})")));
+    }
+    let answer: Value = serde_json::from_slice(body).ok()?;
+    let reason = answer.get("data").filter(|data| data.is_object())?;
+    let field = |name: &str| reason.get(name).and_then(Value::as_str).unwrap_or_default();
+    let (code, description) = (field("code"), field("description"));
+    // "<user id> have reached max limit for ...": the user id never goes to a log or a screen (standard 8.4)
+    let description = if code.starts_with(NAMES_THE_USER) {
+        description.split_once(' ').map_or("", |(_, rest)| rest)
+    } else {
+        description
+    };
+    Some(refused(status, code, description))
 }
 
 /// Reads XTS's answer: `{type, code, description, result}`, sometimes inside a one-element list.
@@ -430,6 +504,56 @@ mod tests {
             XtsError::Refused { status: 502, code: String::new(), description: "HTTP 502".to_owned() }
         );
         assert_eq!(envelope(StatusCode::TOO_MANY_REQUESTS, b"").unwrap_err(), XtsError::TooManyRequests);
+    }
+
+    /// The refusals of the owner's broker as his test script showed them (2026-12-22), the user id made up.
+    #[test]
+    fn k_65_a_nested_refusal_is_read_with_its_code_and_without_the_user_id() {
+        let body = br#"{"err":true,"data":{"type":"error","code":"e-apirl-0004","description":"PRETEND1 have reached max limit for POST /instruments/subscription to call this api.","result":{}}}"#;
+        let error = market_data_answer(StatusCode::NOT_FOUND, body).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "have reached max limit for POST /instruments/subscription to call this api. (e-apirl-0004)"
+        );
+        assert!(error.is_too_soon() && !error.is_for_good());
+        let body = br#"{"err":true,"data":{"type":"error","code":"e-apirl-0001","description":"PRETEND1 for this user DELETE /auth/logout not available in system"}}"#;
+        let error = market_data_answer(StatusCode::NOT_FOUND, body).unwrap_err();
+        assert!(error.is_not_available() && !error.is_too_soon());
+        assert!(!error.to_string().contains("PRETEND1"), "{error}");
+        let body = br#"{"err":true,"data":{"type":"error","code":"e-quotes-0003","description":"In subscription api only 100 instruments allowed per request.Your are sending 181 instruments"}}"#;
+        let error = market_data_answer(StatusCode::BAD_REQUEST, body).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "In subscription api only 100 instruments allowed per request.Your are sending 181 instruments \
+             (e-quotes-0003)"
+        );
+        assert!(error.is_for_good() && !error.is_too_soon());
+    }
+
+    #[test]
+    fn k_65_a_web_page_is_named_as_one_and_an_http_404_page_means_too_soon() {
+        let page = b"<html>\r\n<head><title>404 Not Found</title></head>\r\n<body><center>nginx</center></body></html>";
+        let error = market_data_answer(StatusCode::NOT_FOUND, page).unwrap_err();
+        assert_eq!(error.to_string(), "the server answered with a web page (HTTP 404 Not Found)");
+        assert!(error.is_too_soon() && !error.is_for_good());
+        let error = market_data_answer(StatusCode::BAD_GATEWAY, page).unwrap_err();
+        assert_eq!(error.to_string(), "the server answered with a web page (HTTP 502 Bad Gateway)");
+        assert!(!error.is_too_soon() && !error.is_for_good() && error.is_worth_retrying());
+        assert_eq!(market_data_answer(StatusCode::NOT_FOUND, b"").unwrap_err().to_string(), "HTTP 404", "no ()");
+        assert_eq!(market_data_answer(StatusCode::TOO_MANY_REQUESTS, page).unwrap_err(), XtsError::TooManyRequests);
+        assert!(XtsError::TooManyRequests.is_too_soon());
+        assert!(!XtsError::Timeout { secs: 15 }.is_for_good());
+    }
+
+    #[test]
+    fn k_65_xts_own_answers_read_as_before() {
+        let body = br#"{"type":"success","code":"s-quotes-0001","description":"ok","result":{"listQuotes":[]}}"#;
+        assert_eq!(market_data_answer(StatusCode::OK, body).unwrap(), json!({"listQuotes": []}));
+        let body =
+            br#"{"type":"error","code":"e-instrument-0001","description":"Invalid instrument","data":{"code":"x"}}"#;
+        let error = market_data_answer(StatusCode::BAD_REQUEST, body).unwrap_err();
+        assert_eq!(error.to_string(), "Invalid instrument (e-instrument-0001)");
+        assert!(error.is_for_good());
     }
 
     #[test]

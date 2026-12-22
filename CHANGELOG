@@ -1,6 +1,31 @@
 CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Security)
 
 ## Unreleased
+### Fixed
+- The strikes of a picked instrument get live prices (ALG-15, decision 0044). The owner's broker takes
+  at most 100 instruments in a subscription request and refuses requests that come too close
+  together; 0.3.4 sent back-to-back requests of 50 and dropped the instrument when one was refused,
+  so its strikes never had a price. Market Data now sends requests of up to 100, one at a time, at
+  least 10 s apart: the contracts the strategy runs hold first, then the header's spots, then the
+  picked instruments, oldest first. NIFTY's strikes all stream about 10 s after Market Data connects.
+  A refused request is sent again after 10, 20 and 40 s, then every 60 s, and the instrument stays
+  picked: nothing has to be picked again.
+- SENSEX prices show their right time. That server counts BSE's times from 1970 and NSE's from 1980;
+  the app read both from 1980, so SENSEX ran ten years ahead: "check the PC clock", the Data light
+  red, and no new trade and no max loss while a run held a position.
+- Refusals show in the server's words, such as "too many subscription requests (e-apirl-0004)",
+  instead of "HTTP 404 ()".
+- Disconnect and a new login no longer log a failed logout on a server that offers none.
+
+### Changed
+- While a picked instrument's strikes are subscribing, the option window on the Market Data screen
+  says how far they are and when the next request goes ("NIFTY: strikes subscribing (1 of 2 requests
+  sent)") instead of "No instrument picked"; the Data light and the Instruments screen say the same.
+  Every picked instrument has its button there, streaming or not. The connection log says how many
+  subscriptions go in how many requests.
+- A strategy run chooses no strike until every strike of its instrument streams: it waits up to the
+  same 10 seconds as for fresh prices, then opens nothing, alerts, and its next message tries again.
+- Database: no change since 0.3.4 (no new migration).
 
 ## 0.3.4 - 2026-12-22
 ### Fixed

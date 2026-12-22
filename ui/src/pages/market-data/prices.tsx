@@ -1,8 +1,9 @@
-// The Market Data page's price cards (brief ALG-5 part 5c, approved preview docs/design/screens/market-data): the spot
-// prices (the header's NIFTY 50 and SENSEX plus each picked instrument's spot) and, per picked instrument, the calls
-// and puts streamed in its 4% window, with the strike the rules would choose now. Read every second while shown.
+// The Market Data page's price cards (briefs ALG-5 part 5c and ALG-15, approved previews docs/design/screens/market-data):
+// the spot prices (the header's NIFTY 50 and SENSEX plus each picked instrument's spot) and, per picked instrument, the
+// calls and puts streamed in its 4% window, with the strike the rules would choose now, or why they do not stream yet.
+// Read every second while shown.
 import { useState } from 'react'
-import { CircleXIcon, ClockIcon, ListIcon, TriangleAlertIcon } from 'lucide-react'
+import { CircleXIcon, ClockIcon, HourglassIcon, ListIcon, TriangleAlertIcon } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -18,13 +19,15 @@ import {
   expiryRoleBadge,
   nearestRows,
   noStrikeNote,
+  readinessBadge,
   reconnectNote,
   signedChange,
   spotBadge,
   strikeTag,
+  subscribingNote,
 } from '@/components/app/marketWords'
 import { brand } from '@/lib/brand'
-import type { ExpiryWindow, MarketDataStatus, PricesView, SpotRow, StrikeRowView, WindowView } from '@/lib/engine/types'
+import type { ExpiryWindow, MarketDataStatus, PickView, PricesView, RequestsView, SpotRow, StrikeRowView, WindowView } from '@/lib/engine/types'
 import { fmtDate, fmtPrice, fmtStrike, fmtTime, istDay, toMs } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { workspace } from '@/workspace/controller'
@@ -279,11 +282,32 @@ function WindowEmpty({ md }: { md: MarketDataStatus }) {
   )
 }
 
+/**
+ * A picked instrument whose strikes do not show: why, and while they are subscribing, when the next request goes
+ * (approved preview v3). A ready one only waits for the next read of the prices, at most a second away.
+ */
+function PickWaiting({ pick, requests }: { pick: PickView; requests: RequestsView | null }) {
+  const { state } = pick.readiness
+  if (state === 'ready') return <LoadingRows rows={3} rowHeight={29} className="px-4 pb-3" />
+  return (
+    <Empty role="status" className="py-8">
+      <EmptyHeader className="max-w-lg">
+        <EmptyMedia variant="icon">{state === 'waiting' || state === 'subscribing' ? <HourglassIcon /> : <TriangleAlertIcon />}</EmptyMedia>
+        <EmptyTitle>
+          {pick.name}: {readinessBadge(pick.readiness).why}
+        </EmptyTitle>
+        {state === 'subscribing' && <EmptyDescription>{subscribingNote(pick.name, requests)}</EmptyDescription>}
+      </EmptyHeader>
+    </Empty>
+  )
+}
+
 export function WindowCard({ prices, md, error, onRetry }: { prices?: PricesView; md: MarketDataStatus; error: unknown; onRetry: () => void }) {
   const [picked, setPicked] = useState<string | null>(null)
   const [expiryOf, setExpiryOf] = useState<Record<string, string>>({})
-  const windows = prices?.windows ?? []
-  const w = windows.find((x) => windowKey(x) === picked) ?? windows[0]
+  // The strikes come from today's list: before it is here no picked instrument has any.
+  const pick = md.list.state === 'in_use' ? (md.picks.find((p) => windowKey(p) === picked) ?? md.picks[0]) : undefined
+  const w = pick && prices?.windows.find((x) => windowKey(x) === windowKey(pick))
   const tabs = w ? expiryTabs(w) : []
   const shownExpiry = tabs.find((e) => w && e.expiry === expiryOf[windowKey(w)]) ?? tabs[0]
   const today = prices ? (istDay(prices.at) ?? '') : ''
@@ -294,19 +318,21 @@ export function WindowCard({ prices, md, error, onRetry }: { prices?: PricesView
       </CardHeader>
       <CardContent className="flex flex-col gap-3 px-0">
         <PricesState prices={prices} error={error} onRetry={onRetry} what="Could not read the option prices" />
-        {prices && !w && <WindowEmpty md={md} />}
-        {prices && w && (
+        {prices && !pick && <WindowEmpty md={md} />}
+        {prices && pick && (
           <>
             <div className="flex flex-wrap items-center gap-2 px-4">
               <Segmented
                 label="Picked instrument"
-                value={windowKey(w)}
-                options={windows.map((x) => ({ value: windowKey(x), label: x.name }))}
+                value={windowKey(pick)}
+                options={md.picks.map((p) => ({ value: windowKey(p), label: p.name }))}
                 onChange={setPicked}
               />
               <span className="ml-auto text-muted-foreground">Calls and puts {brand.product} streams for each picked instrument. Nothing is sent from here.</span>
             </div>
-            {!shownExpiry ? (
+            {!w ? (
+              <PickWaiting pick={pick} requests={md.requests} />
+            ) : !shownExpiry ? (
               <p className="px-4 pb-3 text-muted-foreground">No expiry of {w.name} streams today.</p>
             ) : (
               <Tabs value={shownExpiry.expiry} onValueChange={(v: string) => setExpiryOf({ ...expiryOf, [windowKey(w)]: v })} className="gap-3">

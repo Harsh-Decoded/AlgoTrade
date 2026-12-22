@@ -1,7 +1,7 @@
-//! Market Data timing rules (brief ALG-5 rules K4, K5, K7, L3 and H1; PICK 4, 5 and 9): when the app logs in and
-//! downloads the day's list, how it reconnects the price stream, when it stops logging in because another program
-//! uses the key, when it warns that the API access is about to end, and when a price stream that is down turns the
-//! Data light red.
+//! Market Data timing rules (brief ALG-5 rules K4, K5, K7, L3 and H1, PICK 4, 5 and 9; brief ALG-15 rule P5): when the
+//! app logs in and downloads the day's list, how it reconnects the price stream, how fast it may subscribe prices, when
+//! it stops logging in because another program uses the key, when it warns that the API access is about to end, and
+//! when a price stream that is down turns the Data light red.
 
 use std::collections::VecDeque;
 
@@ -31,6 +31,20 @@ pub const RECONNECT_FIRST_WAITS: [SignedDuration; 5] = [
 /// K5: after those, every 30 seconds, all day.
 pub const RECONNECT_WAIT_AFTER: SignedDuration = SignedDuration::from_secs(30);
 
+/// P5 (decision 0044): the broker's server takes at most this many instruments in one subscription request.
+pub const SUBSCRIPTIONS_PER_REQUEST: usize = 100;
+
+/// P5 (decision 0044): the least time between two subscription requests, to subscribe or to unsubscribe. The broker's
+/// exact limit is not known (open question Q-29); this changes only with the owner's approval.
+pub const SUBSCRIPTION_SPACING: SignedDuration = SignedDuration::from_secs(10);
+
+/// P5: the waits before a subscription request goes again after its first refusals in a row ...
+pub const SUBSCRIPTION_FIRST_RETRY_WAITS: [SignedDuration; 3] =
+    [SUBSCRIPTION_SPACING, SignedDuration::from_secs(20), SignedDuration::from_secs(40)];
+
+/// ... and after every further one.
+pub const SUBSCRIPTION_RETRY_WAIT_AFTER: SignedDuration = SignedDuration::from_secs(60);
+
 /// K4: our session ended by another login this many times ...
 pub const SESSION_ENDINGS_LIMIT: usize = 3;
 
@@ -49,6 +63,13 @@ pub const DOWN_TURNS_RED_AFTER: SignedDuration = SignedDuration::from_secs(60);
 pub fn reconnect_wait(attempt: u32) -> SignedDuration {
     let index = attempt.checked_sub(1).and_then(|index| usize::try_from(index).ok());
     index.and_then(|index| RECONNECT_FIRST_WAITS.get(index)).copied().unwrap_or(RECONNECT_WAIT_AFTER)
+}
+
+/// P5: the wait before the next subscription request after `refusals` refusals in a row: 10, 20 and 40 s, then 60 s.
+/// With none it is the spacing every request keeps.
+pub fn subscription_wait(refusals: u32) -> SignedDuration {
+    let index = usize::try_from(refusals.saturating_sub(1)).unwrap_or(usize::MAX);
+    SUBSCRIPTION_FIRST_RETRY_WAITS.get(index).copied().unwrap_or(SUBSCRIPTION_RETRY_WAIT_AFTER)
 }
 
 /// K4: the next morning login after `now`: 08:25 IST today if today is a trading day and it is not yet 08:25,
@@ -153,6 +174,13 @@ mod tests {
         let waits: Vec<i64> = (1..=8).map(|attempt| reconnect_wait(attempt).as_secs()).collect();
         assert_eq!(waits, [1, 2, 4, 8, 16, 30, 30, 30]);
         assert_eq!(reconnect_wait(0), RECONNECT_WAIT_AFTER, "no attempt 0: the safe long wait");
+    }
+
+    #[test]
+    fn p5_subscription_requests_go_10_seconds_apart_and_after_refusals_10_20_and_40_then_60() {
+        let waits: Vec<i64> = (0..=6).map(|refusals| subscription_wait(refusals).as_secs()).collect();
+        assert_eq!(waits, [10, 10, 20, 40, 60, 60, 60], "none refused, then after each refusal in a row");
+        assert_eq!(SUBSCRIPTIONS_PER_REQUEST, 100);
     }
 
     #[test]

@@ -295,9 +295,13 @@ K. MARKET DATA CONNECTION AND THE DAILY INSTRUMENT LIST (ALG-5 part 5b; addendum
       engine platform::keystore::tests::k2_debug_output_never_shows_the_keys
       engine platform::config::tests::k2_the_key_store_defaults_to_the_system_store_and_accepts_...
       engine platform::redact::tests::marks_secrets_tokens_passwords_and_account_numbers
-  K3  A login gives a 24-hour session; one session per key [XTS].
+  K3  A login gives a 24-hour session; one session per key [XTS]. Disconnect, changed keys and Quit
+      log out; a server that offers no logout ("not available in system") counts as logged out,
+      with one INFO line in the app log [decision 0044, ALG-15; K-66].
       client: k3_login_gives_a_session_and_the_access_end_date
       client: k3_a_wrong_secret_is_refused_with_xts_reason
+      client: k_66_a_logout_the_server_does_not_offer_is_told_apart_from_one_that_failed
+      service: k_66_disconnect_takes_a_server_without_a_logout_as_logged_out
   K4  Logins at start-up and at 08:25 IST on trading days, again when the session ends; three
       ended sessions in 10 minutes stop the logins, Data red, alert [PICK 4].
       market_data::tests::k4_the_morning_login_is_at_08_25_on_trading_days_only
@@ -308,10 +312,14 @@ K. MARKET DATA CONNECTION AND THE DAILY INSTRUMENT LIST (ALG-5 part 5b; addendum
       client: k4_another_login_ends_the_stream_with_xts_reason
       client: k4_a_stream_with_an_old_token_is_refused
       service: k4_an_ended_session_logs_in_again_and_three_in_ten_minutes_stop_the_logins
+      service: p5_k4_a_session_that_ends_while_requests_wait_starts_them_again
+      engine market_data::queue::tests::k4_a_new_session_starts_with_nothing_subscribed_and_...
       service: k4_on_a_holiday_it_waits_for_the_0825_login_of_the_next_trading_day
       service: scenario_a_trading_morning_from_0820_to_0920
   K5  A lost stream reconnects after 1, 2, 4, 8 and 16 s, then every 30 s, and restores every
-      subscription; each drop and reconnect is logged [PICK 4]. Every end of the stream, also
+      subscription in the order and at the pace of rule P5; each drop and reconnect is logged [PICK
+      4], a reconnect with how many subscriptions go in how many requests ("320 subscriptions to
+      restore in 4 requests, 10 s apart") [decision 0044, ALG-15]. Every end of the stream, also
       one AlgoTrade causes (Disconnect, a new login, Quit), writes market_data.stream_ended to the
       app log with what the stream received: touchlines, unreadable and ignored messages
       [decision 0043, ALG-14].
@@ -319,6 +327,9 @@ K. MARKET DATA CONNECTION AND THE DAILY INSTRUMENT LIST (ALG-5 part 5b; addendum
       client: k5_a_dropped_connection_ends_the_stream_as_lost_or_closed
       client: k5_a_silent_stream_ends_after_the_heartbeat_allows
       service: k5_a_lost_stream_reconnects_and_its_subscriptions_come_back
+      service: k5_p5_a_reconnect_restores_two_picks_in_paced_requests_of_at_most_100
+      engine market_data::queue::tests::k5_after_a_reconnect_nothing_counts_as_streaming_until_...
+      engine market_data::words::tests::k5_p5_the_connection_log_says_in_how_many_requests_...
       service: k5_disconnect_logs_out_and_connect_logs_in_again
       service: k5_disconnect_logs_what_the_stream_received
   K6  Our own stream client; certificates always checked. The server address is used as typed:
@@ -409,9 +420,19 @@ K. MARKET DATA CONNECTION AND THE DAILY INSTRUMENT LIST (ALG-5 part 5b; addendum
   I2  Picking and unpicking are audited; a pick streams at once within the limit.
       service: i1_p5_a_pick_streams_within_the_limit_and_one_beyond_it_is_refused (audit rows)
   I3  A pick is ready only with today's list in use, its checks passed and its spot and window
-      streaming; otherwise the screen gives the reason.
+      streaming; otherwise the screen gives the reason. While its strikes subscribe the Data light,
+      its Waiting badge and the option window say how far they are ("NIFTY: strikes subscribing (1
+      of 2 requests sent)"), and the option window when the next request goes or why the last one
+      goes again; every pick has its button there [decision 0044, ALG-15 item 6; approved preview
+      docs/design/screens/market-data v3].
       engine market_data::plan::tests::i3_picks_wait_for_the_list_and_the_spot_price
+      engine market_data::queue::tests::i3_a_pick_counts_the_requests_that_carry_its_strikes_...
+      engine market_data::words::tests::i3_a_pick_whose_strikes_are_subscribing_is_amber_and_...
       service: i3_a_pick_waits_while_market_data_is_not_connected
+      UI: marketWords ("strikes still subscribing (rule P5, approved preview v3)"),
+      MarketDataView ("strikes subscribing: ...", "every picked instrument has its button ...",
+      "a picked instrument that is not ready for another reason ..."), InstrumentsView ("a pick
+      whose strikes are still subscribing: ...")
   P4  A pick streams its spot and the calls and puts within 4% of ATM plus 2 strikes each side,
       for today's expiry (and the expiring one the day before and on expiry day) [PICK 2].
       instruments::window::tests::p4_nifty_at_24238_65_streams_the_strikes_from_23200_to_25300
@@ -420,7 +441,16 @@ K. MARKET DATA CONNECTION AND THE DAILY INSTRUMENT LIST (ALG-5 part 5b; addendum
       instruments::list::tests::p4_on_the_trading_day_before_expiry_the_expiring_and_the_next_...
       engine market_data::plan::tests::p4_nifty_streams_its_spot_and_the_window_of_both_...
   P5  Picks are checked against the busiest case within the key's subscription limit; a pick
-      that would not fit is refused, saying what it needs [XTS, PICK 3].
+      that would not fit is refused, saying what it needs [XTS, PICK 3]. Subscriptions keep to the
+      broker's limits [decision 0044, ALG-15; K-64]: requests of at most 100 instruments, one at a
+      time, each at least 10 s after the one before it (also to unsubscribe), the contracts the
+      runs hold first, then the header's spots, then the picks, oldest first. A request refused as
+      too soon (e-apirl-0004, a web page with HTTP 404, HTTP 429) or left without an answer goes
+      again after 10, 20 and 40 s, then every 60 s, and its pick stays, subscribing; one refused
+      for good leaves only its pick out, "not streaming" with the server's words. An unpick drops
+      its waiting requests and unsubscribes the rest at the same pace. Refusals are read in the
+      server's words, nested or as a web page, never with the user id [K-65].
+      market_data::tests::p5_subscription_requests_go_10_seconds_apart_and_after_refusals_10_20_...
       instruments::window::tests::p5_nifty_needs_173_on_the_day_before_its_expiry_and_87_on_a_...
       instruments::window::tests::p5_sensex_needs_135_today_and_up_to_269
       instruments::window::tests::p5_with_a_limit_of_350_and_nifty_picked_sensex_is_refused_...
@@ -428,7 +458,22 @@ K. MARKET DATA CONNECTION AND THE DAILY INSTRUMENT LIST (ALG-5 part 5b; addendum
       instruments::window::tests::p5_with_the_limit_unknown_a_pick_is_allowed
       engine market_data::plan::tests::p5_a_refused_pick_says_what_it_needs_and_what_is_free
       engine brokers::xts::rest::tests::p5_a_refusal_saying_already_subscribed_counts_as_...
+      engine market_data::queue::tests::p5_subscriptions_go_in_requests_of_at_most_100_and_each_...
+      engine market_data::queue::tests::p5_the_next_request_waits_10_seconds_and_a_refused_one_...
+      engine market_data::queue::tests::p5_what_is_no_longer_wanted_ends_after_what_is_wanted_...
+      engine market_data::queue::tests::p5_after_a_refusal_for_good_each_group_goes_alone_and_...
+      engine market_data::words::tests::p5_a_request_is_named_after_what_it_carried
+      engine market_data::words::tests::k_65_why_a_request_did_not_go_through_is_told_in_the_...
+      engine brokers::xts::rest::tests::k_65_a_nested_refusal_is_read_with_its_code_and_without_...
+      engine brokers::xts::rest::tests::k_65_a_web_page_is_named_as_one_and_an_http_404_page_...
+      engine brokers::xts::rest::tests::k_65_xts_own_answers_read_as_before
       client: p5_quotes_and_subscriptions_give_prices_and_the_remaining_count
+      client: k_64_a_request_of_more_than_100_and_one_that_comes_too_soon_are_refused_in_the_...
+      service: p5_a_pick_goes_in_requests_of_at_most_100_10_seconds_apart_and_is_ready_when_all_...
+      service: p5_a_request_refused_as_too_soon_goes_again_after_growing_waits_and_the_pick_stays
+      service: p5_a_request_refused_for_good_leaves_only_its_pick_out
+      service: p5_a_refused_request_that_carried_several_goes_again_apart
+      service: p5_an_unpick_while_requests_wait_drops_them_and_ends_what_streams
   P6  Repeated or out-of-order price updates: the newest exchange time wins. XTS times are whole
       seconds, so a stream update of the second the book holds is taken unless it repeats the
       held one exactly; an answer to a call (a quote, a subscription answer) needs a later
@@ -469,7 +514,11 @@ L. LIVE PRICES, THE DATA LIGHT AND ALERTS (ALG-5 part 5c; rules P, H and C6 of t
       engine market_data::health::tests::p4_the_log_says_how_the_window_moved
       service: p4_the_window_follows_spot_when_the_4_percent_window_reaches_a_strike_that_...
   P7  A price time more than 5 s ahead of the PC clock counts as stale; the screens say "Check
-      the PC clock" [PICK 11].
+      the PC clock" [PICK 11]. XTS price times count seconds from 1 Jan 1980 00:00 IST on NSE and
+      from 1 Jan 1970 00:00 IST on BSE [decision 0044, ALG-15; K-63].
+      engine brokers::xts::quotes::tests::nse_times_count_seconds_from_1980_in_ist
+      engine brokers::xts::quotes::tests::k_63_bse_times_count_seconds_from_1970_in_ist
+      service: k_63_sensex_and_nifty_50_show_the_time_of_their_prices
       prices::tests::p7_a_price_time_more_than_5_seconds_ahead_of_the_pc_clock_counts_as_stale
       strike::tests::p7_a_trade_time_more_than_5_seconds_ahead_of_the_pc_clock_does_not_count
       engine market_data::health::tests::p7_a_spot_time_more_than_5_seconds_ahead_of_the_...
@@ -1066,7 +1115,15 @@ Q. STRATEGY RUNS ON PAPER (ALG-8 part 8a; addendum B.1: the side-matching rule, 
       addendum D.4]. service: c7_..., d3_... (the intent's strike and table)
   C4  No strike qualifies: the run tries on every price update for up to 10 seconds; then nothing
       is opened or squared off, it keeps what it holds, alerts, and the next message tries again;
-      a roll that finds no strike tries again at the next message [Q-17; PICK 40].
+      a roll that finds no strike tries again at the next message [Q-17; PICK 40]. No strike is
+      chosen while some of the instrument's strikes are still subscribing (rule P5), since the
+      best one could be among them, nor after the stream is lost in the middle of it: the same 10
+      seconds, the same alert [decision 0044, ALG-15]. When the stream is lost with every strike
+      streaming, the last prices count for as long as they are fresh enough (rule C3).
+      service: p5_c3_a_message_while_strikes_are_subscribing_waits_until_all_of_them_stream
+      service: p5_c3_a_stream_lost_while_strikes_are_subscribing_chooses_none_of_them
+      service: p5_c3_a_stream_lost_while_strikes_subscribe_leaves_no_window_to_choose_from
+      service: p5_c4_strikes_that_do_not_all_stream_within_10_seconds_open_nothing_and_the_next_...
       run::tests::q17_an_opening_not_placed_for_want_of_prices_keeps_what_the_run_holds_alerts_and_...
       service: c4_no_strike_qualifies_within_10_seconds_so_nothing_opens_an_alert_goes_and_the_...
       UI: runWords ("waiting for fresh prices counts down the 10 seconds", "a change not made for
@@ -1248,11 +1305,12 @@ Q. STRATEGY RUNS ON PAPER (ALG-8 part 8a; addendum B.1: the side-matching rule, 
       alert row or unlinking a client account is refused while a run that is not stopped uses it;
       the refusal names the runs [promised by ALG-5 I2, ALG-6 A9, ALG-7 A7, A11 and D3].
       service: j1_what_a_run_uses_cannot_be_unpicked_retired_changed_removed_or_unlinked_until_...
-  J2  Held legs and hedges always stream, also outside the strike window; each run keeps room for
-      three contracts; a run that does not fit the subscription limit cannot start [ALG-5 P4,
-      P5; PICK 36].
+  J2  Held legs and hedges always stream, also outside the strike window, and are subscribed first
+      (rule P5) [ALG-15]; each run keeps room for three contracts; a run that does not fit the
+      subscription limit cannot start [ALG-5 P4, P5; PICK 36].
       domain instruments::window::tests::j2_pick_36_each_run_keeps_room_for_three_and_a_run_that_...
       engine market_data::plan::tests::j2_held_contracts_stream_outside_the_window_and_each_run_...
+      engine market_data::queue::tests::j2_the_runs_held_contracts_go_first_then_the_header_then_...
   K1  Closing the window keeps AlgoTrade running in the tray (alerts, timers, the watch and the
       minute match carry on); tray menu Open AlgoTrade, Stop new orders, Quit; only Quit asks,
       naming the runs that hold positions [flow answer 5].

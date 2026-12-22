@@ -50,7 +50,8 @@ function subLine(d: InstrumentDetails): string {
     const need = d.pick.need
     const twoExpiries = need !== null && need.today > need.normal
     const today = need ? ` (${twoExpiries ? '2 expiries' : '1 expiry'}; ${fmtInt(need.normal)} on a normal day)` : ''
-    const streaming = d.problems.length ? 'only its spot streams until it is tradable again' : `streaming ${fmtInt(d.pick.streaming)} subscriptions today${today}`
+    const subscriptions = `${fmtInt(d.pick.streaming)} ${d.pick.streaming === 1 ? 'subscription' : 'subscriptions'}`
+    const streaming = d.problems.length ? 'only its spot streams until it is tradable again' : `streaming ${subscriptions} today${today}`
     return `Picked ${fmtDateTime(d.pick.picked_at)} · ${streaming}`
   }
   const need = d.picking?.need

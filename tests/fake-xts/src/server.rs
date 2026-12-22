@@ -1,6 +1,9 @@
 //! The pretend XTS REST calls, in the documents' shapes: `{type, code, description, result}`, a one-element list for
-//! the unsubscribe answer as in the documents, `authorization` header with the session token. The Interactive login
-//! calls are in `interactive`.
+//! the unsubscribe answer as in the documents, `authorization` header with the session token. The Market Data calls
+//! keep the limits the owner's tests found on the broker's server (2026-12-22, known issues K-63 to K-66): at most 100
+//! instruments in a subscription request, requests at least 10 seconds apart, refusals nested as its gateway sends
+//! them or as a web page, no count of what is left after an unsubscribe, no logout, and BSE price times from 1970.
+//! The Interactive login calls are in `interactive`.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -12,7 +15,7 @@ use axum::extract::{RawQuery, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
@@ -27,6 +30,11 @@ pub const SECRET: &str = "pretend-secret";
 pub const USER_ID: &str = "PRETEND1";
 /// The touchline event's name in JSON with every field.
 pub const TOUCHLINE_EVENT: &str = "1501-json-full";
+/// At most this many instruments in one subscription request.
+const SUBSCRIPTIONS_PER_REQUEST: usize = 100;
+/// A subscription request that comes sooner than this after the one before it is refused. The broker's own limit is not
+/// known; this is the pace the app must keep (decision 0044).
+const SUBSCRIPTION_PACE: SignedDuration = SignedDuration::from_secs(10);
 
 /// The REST calls, for steering failures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -73,6 +81,20 @@ pub enum Failure {
     SessionEnded,
     /// Answer HTTP 400 with these words, such as the broker's refusal of an unregistered IP.
     Refused(&'static str),
+    /// Refuse a subscription request for coming too soon, in the broker's gateway's words.
+    TooSoon,
+    /// Answer HTTP 404 with a page of the web server in front of XTS.
+    WebPage,
+}
+
+/// A subscribe or unsubscribe request, as the pretend server saw it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SubscriptionRequest {
+    pub at: Timestamp,
+    pub call: Call,
+    pub instruments: usize,
+    /// The HTTP status of the answer.
+    pub status: u16,
 }
 
 /// What the pretend server has seen, for tests.
@@ -80,9 +102,12 @@ pub enum Failure {
 pub struct Stats {
     pub logins: u32,
     pub refused_logins: u32,
+    /// Market Data logout calls with a valid session, whatever the answer.
     pub logouts: u32,
     pub master_downloads: u32,
     pub subscribed: BTreeSet<(u16, u64)>,
+    /// Oldest first.
+    pub subscription_requests: Vec<SubscriptionRequest>,
     pub streams_opened: u32,
     pub streams_connected: usize,
 }
@@ -107,6 +132,8 @@ pub(crate) struct World {
     token: Option<String>,
     tokens_issued: u64,
     pub(crate) limit: u32,
+    /// Whether the server offers the logout of the documents; the owner's broker does not.
+    pub(crate) offers_logout: bool,
     subscribed: BTreeSet<(u16, u64)>,
     pub(crate) failures: HashMap<Call, VecDeque<Failure>>,
     pub(crate) streams: BTreeMap<u64, mpsc::UnboundedSender<StreamCommand>>,
@@ -147,7 +174,8 @@ impl World {
             spot_now: Vec::new(),
             token: None,
             tokens_issued: 0,
-            limit: 1000,
+            limit: 500,
+            offers_logout: false,
             subscribed: BTreeSet::new(),
             failures: HashMap::new(),
             streams: BTreeMap::new(),
@@ -238,16 +266,18 @@ impl World {
 
     /// The touchline of `key` now, as the JSON object XTS sends.
     pub(crate) fn touchline(&mut self, key: (u16, u64)) -> Option<Value> {
-        let (price, close) = if let Some(&index) = self.spots.get(&key) {
-            (self.spot_now[index], self.dataset.underlyings[index].spot_paise)
+        let (underlying, price, close) = if let Some(&index) = self.spots.get(&key) {
+            (index, self.spot_now[index], self.dataset.underlyings[index].spot_paise)
         } else {
             let contract = self.contracts.get(&key)?;
             let opening = self.dataset.underlyings[contract.underlying].spot_paise;
             let day = self.dataset.trading_day;
-            (premium_paise(contract, self.spot_now[contract.underlying], day), premium_paise(contract, opening, day))
+            let price = premium_paise(contract, self.spot_now[contract.underlying], day);
+            (contract.underlying, price, premium_paise(contract, opening, day))
         };
         self.sequence += 1;
-        let mut touchline = touchline_json(key, price, close, xts_seconds((self.time)()), self.sequence);
+        let at = xts_seconds(self.dataset.underlyings[underlying].exchange, (self.time)());
+        let mut touchline = touchline_json(key, price, close, at, self.sequence);
         // As XTS shows an empty side: size and price 0.
         let empty = json!({ "Size": 0, "Price": 0, "TotalOrders": 0, "BuyBackMarketMaker": 0 });
         if !self.asks && self.contracts.contains_key(&key) {
@@ -286,6 +316,27 @@ impl World {
 
     fn is_known(&self, key: (u16, u64)) -> bool {
         self.contracts.contains_key(&key) || self.spots.contains_key(&key)
+    }
+
+    /// The broker's own limits on a subscription request (known issue K-64), checked before anything else.
+    fn refuse_request(&self, instruments: usize) -> Option<Response> {
+        let last = self.stats.subscription_requests.last();
+        if last.is_some_and(|last| (self.time)().duration_since(last.at) < SUBSCRIPTION_PACE) {
+            return Some(too_soon());
+        }
+        if instruments > SUBSCRIPTIONS_PER_REQUEST {
+            let description = format!(
+                "In subscription api only {SUBSCRIPTIONS_PER_REQUEST} instruments allowed per request.Your are sending \
+                 {instruments} instruments"
+            );
+            return Some(gateway_refusal(400, "e-quotes-0003", &description));
+        }
+        None
+    }
+
+    fn note_request(&mut self, call: Call, instruments: usize, answer: &Response) {
+        let request = SubscriptionRequest { at: (self.time)(), call, instruments, status: answer.status().as_u16() };
+        self.stats.subscription_requests.push(request);
     }
 }
 
@@ -358,23 +409,48 @@ pub(crate) fn error(status: u16, code: &str, description: &str) -> Response {
     answer(status, &json!({ "type": "error", "code": code, "description": description }))
 }
 
+/// A refusal as the broker's gateway sends it, nested (known issue K-65).
+fn gateway_refusal(status: u16, code: &str, description: &str) -> Response {
+    let status = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    let refusal = json!({ "type": "error", "code": code, "description": description, "result": {} });
+    answer(status, &json!({ "err": true, "data": refusal }))
+}
+
+fn too_soon() -> Response {
+    let limit = "have reached max limit for POST /instruments/subscription to call this api.";
+    gateway_refusal(404, "e-apirl-0004", &format!("{USER_ID} {limit}"))
+}
+
+fn web_page() -> Response {
+    let page = "<html>\r\n<head><title>404 Not Found</title></head>\r\n<body>\r\n<center><h1>404 Not Found</h1></center>\r\n\
+                </body>\r\n</html>\r\n";
+    (StatusCode::NOT_FOUND, [(header::CONTENT_TYPE, "text/html")], page).into_response()
+}
+
 pub(crate) fn session_error() -> Response {
     error(400, "e-session-0002", "Invalid Token")
+}
+
+/// A failure's answer; `None` for a delay, which the caller waits out.
+pub(crate) fn failed_answer(failure: &Failure) -> Option<Response> {
+    match failure {
+        Failure::Delay(_) => None,
+        Failure::Status(status) => Some(error(*status, "e-pretend-0001", "Pretend failure")),
+        Failure::TooManyRequests => Some(error(429, "e-pretend-0429", "Too many requests")),
+        Failure::SessionEnded => Some(session_error()),
+        Failure::Refused(words) => Some(error(400, "e-pretend-0400", words)),
+        Failure::TooSoon => Some(too_soon()),
+        Failure::WebPage => Some(web_page()),
+    }
 }
 
 /// Applies a steered failure of `call`, if one is waiting.
 pub(crate) async fn before(shared: &Shared, call: Call) -> Option<Response> {
     let failure = lock(shared).failures.get_mut(&call).and_then(VecDeque::pop_front)?;
-    match failure {
-        Failure::Delay(wait) => {
-            tokio::time::sleep(wait).await;
-            None
-        }
-        Failure::Status(status) => Some(error(status, "e-pretend-0001", "Pretend failure")),
-        Failure::TooManyRequests => Some(error(429, "e-pretend-0429", "Too many requests")),
-        Failure::SessionEnded => Some(session_error()),
-        Failure::Refused(words) => Some(error(400, "e-pretend-0400", words)),
+    if let Failure::Delay(wait) = failure {
+        tokio::time::sleep(wait).await;
     }
+    failed_answer(&failure)
 }
 
 pub(crate) fn token(headers: &HeaderMap) -> Option<&str> {
@@ -413,8 +489,12 @@ async fn logout(State(shared): State<Shared>, headers: HeaderMap) -> Response {
     if !world.is_current_token(token(&headers)) {
         return session_error();
     }
-    world.end_session("Logged out");
     world.stats.logouts += 1;
+    if !world.offers_logout {
+        let description = format!("{USER_ID} for this user DELETE /auth/logout not available in system");
+        return gateway_refusal(404, "e-apirl-0001", &description);
+    }
+    world.end_session("Logged out");
     success("s-user-0002", "logout successful", Value::Null)
 }
 
@@ -496,12 +576,18 @@ async fn quotes(State(shared): State<Shared>, headers: HeaderMap, body: Bytes) -
 }
 
 async fn subscribe(State(shared): State<Shared>, headers: HeaderMap, body: Bytes) -> Response {
-    if let Some(failed) = before(&shared, Call::Subscribe).await {
-        return failed;
-    }
+    let failed = before(&shared, Call::Subscribe).await;
     let keys = instruments(&body);
     let mut world = lock(&shared);
-    if !world.is_current_token(token(&headers)) {
+    let answer = failed
+        .or_else(|| world.refuse_request(keys.len()))
+        .unwrap_or_else(|| subscribe_all(&mut world, token(&headers), &keys));
+    world.note_request(Call::Subscribe, keys.len(), &answer);
+    answer
+}
+
+fn subscribe_all(world: &mut World, token: Option<&str>, keys: &[(u16, u64)]) -> Response {
+    if !world.is_current_token(token) {
         return session_error();
     }
     if keys.is_empty() || keys.iter().any(|key| !world.is_known(*key)) {
@@ -513,39 +599,43 @@ async fn subscribe(State(shared): State<Shared>, headers: HeaderMap, body: Bytes
         return error(400, "e-subscription-0004", "Subscription limit reached");
     }
     world.subscribed.extend(new);
-    world.stats.subscribed = world.subscribed.clone();
     let list: Vec<Value> =
         keys.iter().filter_map(|key| world.touchline(*key)).map(|t| Value::String(t.to_string())).collect();
     let remaining = limit - world.subscribed.len();
     success(
         "s-subscription-0001",
         "Instrument subscribed successfully!",
-        json!({ "mdp": 1501, "quotesList": quotes_list(&keys), "listQuotes": list, "Remaining_Subscription_Count": remaining }),
+        json!({ "mdp": 1501, "quotesList": quotes_list(keys), "listQuotes": list, "Remaining_Subscription_Count": remaining }),
     )
 }
 
 async fn unsubscribe(State(shared): State<Shared>, headers: HeaderMap, body: Bytes) -> Response {
-    if let Some(failed) = before(&shared, Call::Unsubscribe).await {
-        return failed;
-    }
+    let failed = before(&shared, Call::Unsubscribe).await;
     let keys = instruments(&body);
     let mut world = lock(&shared);
-    if !world.is_current_token(token(&headers)) {
+    let answer = failed
+        .or_else(|| world.refuse_request(keys.len()))
+        .unwrap_or_else(|| unsubscribe_all(&mut world, token(&headers), &keys));
+    world.note_request(Call::Unsubscribe, keys.len(), &answer);
+    answer
+}
+
+fn unsubscribe_all(world: &mut World, token: Option<&str>, keys: &[(u16, u64)]) -> Response {
+    if !world.is_current_token(token) {
         return session_error();
     }
-    for key in &keys {
+    for key in keys {
         world.subscribed.remove(key);
     }
-    world.stats.subscribed = world.subscribed.clone();
-    let remaining = usize::try_from(world.limit).unwrap_or(usize::MAX).saturating_sub(world.subscribed.len());
-    // The documents show this answer inside a one-element list.
+    // The documents show this answer inside a one-element list, with a Remaining_Subscription_Count; the owner's broker
+    // gives no count (2026-12-22).
     answer(
         StatusCode::OK,
         &json!([{
             "type": "success",
             "code": "s-response-0001",
             "description": "Instrument subscription deleted!",
-            "result": { "Remaining_Subscription_Count": remaining }
+            "result": {}
         }]),
     )
 }

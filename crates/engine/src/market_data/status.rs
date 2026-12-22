@@ -7,6 +7,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use domain::instruments::SubscriptionNeed;
+use domain::market_data::{SUBSCRIPTION_SPACING, SUBSCRIPTIONS_PER_REQUEST};
 
 use super::records::Provider;
 use crate::platform::keystore::KeyStoreKind;
@@ -25,6 +26,8 @@ pub struct MarketDataStatus {
     pub stream: StreamView,
     pub list: ListView,
     pub subscriptions: SubscriptionsView,
+    /// The subscription requests that wait for their turn (rule P5); `None` when none does.
+    pub requests: Option<RequestsView>,
     /// Oldest pick first.
     pub picks: Vec<PickView>,
     /// The next morning login (rule K4), when one is due.
@@ -178,6 +181,33 @@ pub struct SubscriptionsView {
     pub limit: Option<u32>,
 }
 
+/// The subscription requests that wait for their turn, and the pace they keep (rule P5; brief ALG-15).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RequestsView {
+    /// When the next one goes.
+    pub next_at: Timestamp,
+    /// At most this many instruments in one request.
+    pub per_request: usize,
+    /// At least this many seconds between two requests.
+    pub seconds_apart: i64,
+    /// Why the last request has to go again, if it has to.
+    pub problem: Option<RequestProblem>,
+}
+
+impl RequestsView {
+    pub fn new(next_at: Timestamp, problem: Option<RequestProblem>) -> Self {
+        Self { next_at, per_request: SUBSCRIPTIONS_PER_REQUEST, seconds_apart: SUBSCRIPTION_SPACING.as_secs(), problem }
+    }
+}
+
+/// Why a subscription request did not go through.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RequestProblem {
+    /// The server refused it; otherwise no answer came or it could not be read.
+    pub refused: bool,
+    pub reason: String,
+}
+
 /// A picked instrument (rules I2 and I3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PickView {
@@ -203,6 +233,10 @@ pub enum Readiness {
     },
     /// Waiting for something that comes by itself: the connection, today's list, its spot price.
     Waiting {
+        reason: String,
+    },
+    /// Its strikes are being subscribed, one request after another (rule P5).
+    Subscribing {
         reason: String,
     },
     /// Its prices do not stream: the subscription limit, or XTS refused its subscriptions.

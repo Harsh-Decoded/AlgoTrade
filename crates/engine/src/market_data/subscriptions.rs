@@ -1,6 +1,7 @@
-//! Picks and subscriptions (rules I1-I3, P4 and P5; PICK 2 and 3). The plan says what streams; this subscribes it,
-//! one instrument at a time and never half a window: if XTS refuses part of an instrument's window, the part already
-//! subscribed is taken back and the instrument is not ready.
+//! Picks and subscriptions (rules I1-I3, P4, P5 and K5; PICK 2 and 3; brief ALG-15, decision 0044). The plan says what
+//! streams and the queue which request goes next; this sends it, one request at a time and only while the stream is
+//! connected. A request the server refuses for coming too soon goes again by itself; a pick it refuses for good is not
+//! ready and streams nothing, never half a window.
 
 use std::collections::BTreeSet;
 
@@ -10,13 +11,14 @@ use uuid::Uuid;
 use domain::instruments::{InstrumentKey, PickedStream, SubscriptionBudget, check_instrument, subscription_need};
 use domain::strike::PLAN_STRIKE_WINDOW_PERCENT;
 
-use super::plan::{refusal, spot_ref};
-use super::service::Service;
+use super::plan::{Group, refusal, spot_ref};
+use super::queue::{Request, Subscribe};
+use super::service::{Service, Session};
 use super::status::Readiness;
 use super::words;
 use crate::brokers::xts::InstrumentRef;
 use crate::brokers::xts::quotes::Touchline;
-use crate::brokers::xts::rest::{BATCH, XtsError};
+use crate::brokers::xts::rest::XtsError;
 use crate::events::EngineEvent;
 use crate::instruments::picks;
 use crate::problem::Problem;
@@ -25,159 +27,112 @@ use crate::runs::store::Using;
 /// The Instruments screen's spot prices are refreshed at most this often.
 const SPOT_REFRESH_EVERY: jiff::SignedDuration = jiff::SignedDuration::from_secs(60);
 
-/// Why a group of subscriptions did not go through.
-enum GroupFailure {
-    SessionEnded(String),
-    Refused(String),
-}
-
 impl Service {
-    /// Brings the subscriptions in line with the plan: what is no longer wanted is unsubscribed, the header spots and
-    /// then each picked instrument, oldest pick first, are subscribed. With `restore` (after the stream reconnects,
-    /// rule K5) everything wanted is sent again, also what XTS should still hold. Without a session it only plans.
-    pub async fn sync(&mut self, trace_id: Uuid, restore: bool) {
-        // A second round when a subscription brought a spot price that a waiting pick needed for its window.
-        for round in 0..2 {
-            self.replan();
-            let Some(session) = self.session.clone() else { return };
-            let wanted = self.plan.wanted();
-            let unwanted: Vec<InstrumentRef> = self.subscribed.difference(&wanted).copied().collect();
-            for batch in unwanted.chunks(BATCH) {
-                match session.client.unsubscribe(&session.token, batch).await {
-                    Ok(remaining) => {
-                        for instrument in batch {
-                            self.subscribed.remove(instrument);
-                        }
-                        self.learn_limit(remaining);
-                    }
-                    Err(XtsError::SessionEnded { description, .. }) => {
-                        return self.session_ended(&description, trace_id).await;
-                    }
-                    Err(e) => {
-                        tracing::warn!(event = "market_data.unsubscribe_failed", trace_id = %trace_id.simple(), error = %e, "Could not unsubscribe; tried again at the next change");
-                    }
-                }
-            }
-            let resend = restore && round == 0;
-            let header = self.missing(&self.plan.header.clone(), resend);
-            if !header.is_empty()
-                && let Err(failure) = self.subscribe_group(&header, trace_id).await
-            {
-                match failure {
-                    GroupFailure::SessionEnded(reason) => return self.session_ended(&reason, trace_id).await,
-                    GroupFailure::Refused(reason) => {
-                        self.log("market_data.subscribe_failed", &format!("header spots: {reason}"), trace_id).await;
-                    }
-                }
-            }
-            // Held contracts next (brief ALG-8 J2): a run must be able to close what it holds.
-            let held = self.missing(&self.plan.held.clone(), resend);
-            if !held.is_empty() {
-                match self.subscribe_group(&held, trace_id).await {
-                    Ok(()) => {
-                        tracing::info!(event = "market_data.subscribed", trace_id = %trace_id.simple(), subscriptions = held.len(), "Subscribed the strategy runs' held contracts");
-                    }
-                    Err(GroupFailure::SessionEnded(reason)) => return self.session_ended(&reason, trace_id).await,
-                    Err(GroupFailure::Refused(reason)) => {
-                        let detail = format!("strategy runs' held contracts: {reason}");
-                        self.log("market_data.subscribe_failed", &detail, trace_id).await;
-                    }
-                }
-            }
-            let mut spot_arrived = false;
-            for index in 0..self.plan.picks.len() {
-                let planned = self.plan.picks[index].clone();
-                let missing = self.missing(&planned.refs, resend);
-                if missing.is_empty() {
-                    continue;
-                }
-                match self.subscribe_group(&missing, trace_id).await {
-                    Ok(()) => {
-                        let what = words::subscribed_detail(&planned.key.name, planned.refs.len());
-                        self.log("market_data.subscribed", &what, trace_id).await;
-                        tracing::info!(event = "market_data.subscribed", trace_id = %trace_id.simple(), instrument = %planned.key, subscriptions = missing.len(), "Subscribed");
-                        let waiting = matches!(planned.readiness, Readiness::Waiting { .. });
-                        spot_arrived |= waiting && self.spot_price(&planned.key).is_some();
-                    }
-                    Err(GroupFailure::SessionEnded(reason)) => return self.session_ended(&reason, trace_id).await,
-                    Err(GroupFailure::Refused(reason)) => {
-                        let detail = format!("{}: {reason}", planned.key.name);
-                        self.log("market_data.subscribe_failed", &detail, trace_id).await;
-                        tracing::warn!(event = "market_data.subscribe_failed", trace_id = %trace_id.simple(), instrument = %planned.key, reason = %reason, "XTS refused the subscriptions; the instrument is not ready");
-                        let pick = &mut self.plan.picks[index];
-                        pick.refs.clear();
-                        pick.readiness =
-                            Readiness::NotStreaming { reason: format!("XTS refused its subscriptions: {reason}") };
-                    }
-                }
-            }
-            if !spot_arrived {
-                break;
-            }
+    /// Brings the subscriptions in line with what should stream now: works the plan out again and sends the next
+    /// request if its time has come. The requests after it go from the timer, at least 10 seconds apart (rule P5).
+    pub async fn sync(&mut self, trace_id: Uuid) {
+        self.replan();
+        self.send_next(trace_id).await;
+    }
+
+    /// When the next request goes, while one waits: only with a session and a connected stream.
+    pub fn next_request_at(&self) -> Option<jiff::Timestamp> {
+        if self.session.is_none() || !self.stream_joined {
+            return None;
+        }
+        self.subscriptions.next(&self.plan, self.limit)?;
+        Some(self.subscriptions.next_at().unwrap_or_else(|| self.now()))
+    }
+
+    async fn send_next(&mut self, trace_id: Uuid) {
+        let is_due = self.next_request_at().is_some_and(|at| at <= self.now());
+        let Some(session) = self.session.clone().filter(|_| is_due) else { return };
+        match self.subscriptions.next(&self.plan, self.limit) {
+            Some(Request::Subscribe(request)) => self.send_subscribe(&session, &request, trace_id).await,
+            Some(Request::Unsubscribe(instruments)) => self.send_unsubscribe(&session, &instruments, trace_id).await,
+            None => {}
         }
     }
 
-    /// The instruments of `refs` to subscribe: all of them when resending, else those not subscribed.
-    fn missing(&self, refs: &[InstrumentRef], resend: bool) -> Vec<InstrumentRef> {
-        refs.iter().filter(|instrument| resend || !self.subscribed.contains(instrument)).copied().collect()
-    }
-
-    /// Subscribes one instrument's group in batches. If a batch is refused, the batches of this group that went
-    /// through are unsubscribed again: never half a window (PICK 3).
-    async fn subscribe_group(&mut self, refs: &[InstrumentRef], trace_id: Uuid) -> Result<(), GroupFailure> {
-        let Some(session) = self.session.clone() else {
-            return Err(GroupFailure::Refused("Market Data is not connected".to_owned()));
-        };
-        let mut added: Vec<InstrumentRef> = Vec::new();
-        for batch in refs.chunks(BATCH) {
-            match session.client.subscribe(&session.token, batch).await {
-                Ok(subscribed) => {
-                    for instrument in batch {
-                        if self.subscribed.insert(*instrument) {
-                            added.push(*instrument);
-                        }
-                    }
-                    for quote in subscribed.quotes {
-                        self.prices.update(quote);
-                    }
-                    self.learn_limit(subscribed.remaining);
+    async fn send_subscribe(&mut self, session: &Session, request: &Subscribe, trace_id: Uuid) {
+        match session.client.subscribe(&session.token, &request.instruments).await {
+            Ok(answer) => {
+                self.subscriptions.subscribed(request, self.now());
+                for quote in answer.quotes {
+                    self.prices.update(quote);
                 }
-                Err(XtsError::SessionEnded { description, .. }) => return Err(GroupFailure::SessionEnded(description)),
-                Err(e) => {
-                    for batch in added.chunks(BATCH) {
-                        match session.client.unsubscribe(&session.token, batch).await {
-                            Ok(remaining) => {
-                                for instrument in batch {
-                                    self.subscribed.remove(instrument);
-                                }
-                                self.learn_limit(remaining);
-                            }
-                            Err(undo) => {
-                                tracing::warn!(event = "market_data.unsubscribe_failed", trace_id = %trace_id.simple(), error = %undo, "Could not take back part of a refused window; tried again at the next change");
-                            }
-                        }
-                    }
-                    return Err(GroupFailure::Refused(e.to_string()));
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// XTS reports how many subscriptions are left after each change: with what is subscribed, that is the key's
-    /// limit (rule P5).
-    fn learn_limit(&mut self, remaining: Option<u32>) {
-        if let Some(remaining) = remaining {
-            let in_use = u32::try_from(self.subscribed.len()).unwrap_or(u32::MAX);
-            let limit = remaining.saturating_add(in_use);
-            if self.limit != Some(limit) {
+                self.learn_limit(answer.remaining);
                 tracing::info!(
-                    event = "market_data.subscription_limit",
-                    limit,
-                    "The Market Data key's subscription limit"
+                    event = "market_data.subscriptions_sent",
+                    trace_id = %trace_id.simple(),
+                    subscriptions = request.instruments.len(),
+                    carries = %words::carried(&request.carries),
+                    in_use = self.subscriptions.in_use(),
+                    "XTS took a subscription request"
                 );
-                self.limit = Some(limit);
+                // A spot price in the answer places the window of a pick that waited for it.
+                self.replan();
+                for key in self.subscriptions.completed(request, &self.plan) {
+                    let what = words::subscribed_detail(&key.name, self.plan.refs(&Group::Pick(key.clone())).len());
+                    self.log("market_data.subscribed", &what, trace_id).await;
+                    tracing::info!(event = "market_data.subscribed", trace_id = %trace_id.simple(), instrument = %key, "Every subscription of a picked instrument streams");
+                }
             }
+            Err(XtsError::SessionEnded { description, .. }) => self.session_ended(&description, trace_id).await,
+            Err(error) => self.on_subscribe_failed(request, &error, trace_id).await,
+        }
+    }
+
+    /// A subscription request did not go through (rule P5): it goes again after its wait, in the server's words on the
+    /// connection log. Only a request the server would refuse again is given up, for the one group it was for.
+    async fn on_subscribe_failed(&mut self, request: &Subscribe, error: &XtsError, trace_id: Uuid) {
+        let now = self.now();
+        let who = words::carried(&request.carries);
+        let problem = words::request_problem(error);
+        if let ([group], true) = (request.carries.as_slice(), error.is_for_good()) {
+            let detail = format!("{who}: {}", problem.reason);
+            self.subscriptions.refused_for_good(group.clone(), &self.plan, problem.reason, now);
+            self.replan();
+            self.log("market_data.subscribe_failed", &detail, trace_id).await;
+            tracing::error!(event = "market_data.subscribe_failed", trace_id = %trace_id.simple(), carries = %who, subscriptions = request.instruments.len(), code = error.code(), error = %error, "XTS refused a subscription request for good; what it was for does not stream");
+            return;
+        }
+        if error.is_for_good() {
+            self.subscriptions.send_apart();
+        }
+        let reason = problem.reason.clone();
+        let next_try = words::ist_time(self.subscriptions.failed(problem, now));
+        self.log("market_data.subscribe_failed", &format!("{who}: {reason}; next try {next_try}"), trace_id).await;
+        tracing::warn!(event = "market_data.subscribe_failed", trace_id = %trace_id.simple(), carries = %who, subscriptions = request.instruments.len(), code = error.code(), error = %error, next_try, "A subscription request did not go through; it goes again");
+    }
+
+    async fn send_unsubscribe(&mut self, session: &Session, instruments: &[InstrumentRef], trace_id: Uuid) {
+        match session.client.unsubscribe(&session.token, instruments).await {
+            Ok(remaining) => {
+                self.subscriptions.unsubscribed(instruments, self.now());
+                self.learn_limit(remaining);
+                tracing::info!(event = "market_data.unsubscribed", trace_id = %trace_id.simple(), subscriptions = instruments.len(), in_use = self.subscriptions.in_use(), "XTS ended subscriptions that are no longer wanted");
+            }
+            Err(XtsError::SessionEnded { description, .. }) => self.session_ended(&description, trace_id).await,
+            Err(error) if error.is_for_good() => {
+                self.subscriptions.unsubscribed(instruments, self.now());
+                tracing::warn!(event = "market_data.unsubscribe_failed", trace_id = %trace_id.simple(), subscriptions = instruments.len(), error = %error, "XTS refused to end subscriptions; they end with the session");
+            }
+            Err(error) => {
+                let next_try = self.subscriptions.failed(words::request_problem(&error), self.now());
+                tracing::warn!(event = "market_data.unsubscribe_failed", trace_id = %trace_id.simple(), subscriptions = instruments.len(), error = %error, next_try = %words::ist_time(next_try), "Could not end subscriptions; the request goes again");
+            }
+        }
+    }
+
+    /// XTS reports how many subscriptions are left after each change: with what it holds for this session, that is the
+    /// key's limit (rule P5).
+    fn learn_limit(&mut self, remaining: Option<u32>) {
+        let (Some(remaining), Some(held)) = (remaining, self.subscriptions.held_by_server()) else { return };
+        let limit = remaining.saturating_add(u32::try_from(held).unwrap_or(u32::MAX));
+        if self.limit != Some(limit) {
+            tracing::info!(event = "market_data.subscription_limit", limit, "The Market Data key's subscription limit");
+            self.limit = Some(limit);
         }
     }
 
@@ -277,7 +232,7 @@ impl Service {
             .map_err(|e| saving_failed(&e, trace_id))?;
         tracing::info!(event = "instrument.picked", trace_id = %trace_id.simple(), instrument = %key, "Instrument picked");
         self.picks.push(pick);
-        self.sync(trace_id, false).await;
+        self.sync(trace_id).await;
         self.deps.bus.publish(EngineEvent::Instruments);
         Ok(())
     }
@@ -293,7 +248,7 @@ impl Service {
             tracing::info!(event = "instrument.unpicked", trace_id = %trace_id.simple(), instrument = %key, "Instrument unpicked");
         }
         self.picks.retain(|pick| pick.key != key);
-        self.sync(trace_id, false).await;
+        self.sync(trace_id).await;
         self.deps.bus.publish(EngineEvent::Instruments);
         Ok(())
     }
@@ -329,7 +284,7 @@ impl Service {
                 self.deps.bus.publish(EngineEvent::Instruments);
                 let waiting = self.plan.picks.iter().any(|pick| matches!(pick.readiness, Readiness::Waiting { .. }));
                 if waiting {
-                    self.sync(Uuid::new_v4(), false).await;
+                    self.sync(Uuid::new_v4()).await;
                 }
             }
             Err(XtsError::SessionEnded { description, .. }) => self.session_ended(&description, Uuid::new_v4()).await,

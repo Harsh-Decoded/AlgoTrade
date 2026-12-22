@@ -1,11 +1,12 @@
 // End-to-end tests: the built desktop app, started through tauri-driver on its own throwaway database, data folder
 // and port. It receives one alert and shows its row on the Dashboard with the decision id (brief ALG-3 test plan),
-// Market Data is set up on its screen against the pretend XTS (brief ALG-5 test plan), with the keys in memory only,
-// and the live prices show in the Spot prices card and the header, and Check now runs every check (part 5c). A client
-// account is added, logs in with its key and secret with no login window, logs out and logs in again (brief ALG-6 part
-// 6a, ALG-13), then switches to the broker's login page in Edit and logs in again through the login window on the
-// pretend broker page. The login window is a private window, which WebDriver cannot reach on Linux, so the pretend page
-// logs in by itself (fake-xts --auto-login) as a person would type: the test sees the app catch the broker's return. The
+// Market Data is set up on its screen against the pretend XTS (brief ALG-5 test plan), with the keys in memory only;
+// NIFTY is picked and its strikes subscribe within the broker's limits (brief ALG-15), the live prices show in the Spot
+// prices card and the header, and Check now runs every check (part 5c). A client account is added, logs in with its key
+// and secret with no login window, logs out and logs in again (brief ALG-6 part 6a, ALG-13), then switches to the
+// broker's login page in Edit and logs in again through the login window on the pretend broker page. The login window
+// is a private window, which WebDriver cannot reach on Linux, so the pretend page logs in by itself (fake-xts
+// --auto-login) as a person would type: the test sees the app catch the broker's return. The
 // Interactive API page then shows that account's margin, the broker's order book and positions from the pretend broker,
 // the Dashboard's Interactive API signal says it is logged in, and Log out asks first (part 6b). On Strategies, ADC TF
 // is added from its preset with a NIFTY alert; a message with a wrong secret code and one for an instrument without
@@ -55,6 +56,8 @@ const PRODUCT = JSON.parse(readFileSync(join(ROOT, 'brand', 'brand.json'), 'utf8
 /** The pretend broker's balance of PRETEND01: its net margin available, as the app shows it. */
 const FAKE_MARGIN = '₹5,74,999.50'
 const WAIT_MS = 30_000
+/** A picked instrument's strikes go in requests 10 s apart (rule P5): the header's spots first, then up to two for NIFTY. */
+const STRIKES_WITHIN_MS = 45_000
 /** The WebDriver key code of Enter. */
 const ENTER = '\uE007'
 /** Brief ALG-3 acceptance: the alert shows with its decision id within 1 s. */
@@ -315,7 +318,16 @@ test('Market Data set up on its screen against the pretend XTS: logged in, strea
     await waitFor('NIFTY’s details', async () => /NIFTY\s+NSE F&O/.test(await browser.script(pageText)))
     assert.ok(await pressButton('Pick to trade'), 'NIFTY can be picked')
     await waitFor('NIFTY picked', async () => /Unpick/.test(await browser.script(pageText)))
-    t.diagnostic('today’s list in use: NIFTY picked')
+    // The option window says how far its strikes are, then shows them (brief ALG-15)
+    const pickedAt = Date.now()
+    await openPage(2)
+    let waiting = 'all in the first request'
+    await waitFor('every strike of NIFTY streaming', async () => {
+      const page = await browser.script(pageText)
+      waiting = /NIFTY: strikes subscribing[^\n]*/.exec(page)?.[0] ?? waiting
+      return /Streaming \d+ to \d+: \d+ strikes, \d+ options/.test(page)
+    }, STRIKES_WITHIN_MS)
+    t.diagnostic(`today’s list in use: NIFTY picked, every strike streams after ${Math.round((Date.now() - pickedAt) / 1000)} s (before: ${waiting})`)
   } else {
     await waitFor('the wait for today’s list', async () => (await browser.script(pageText)).includes('Today’s instrument list is not here yet'))
     t.diagnostic(`today’s list: ${list} (the pick is checked when the test runs on a trading day after 08:30 IST)`)

@@ -1,9 +1,10 @@
 //! The Market Data service against the pretend XTS and a throwaway database (brief ALG-5 parts 5b and 5c test plans;
-//! addendum G.3 and G.5): set-up, logins at start and 08:25, ended sessions, the stream's reconnects, the day's list
-//! at 08:30 and its retries, picks within the subscription limit, a restart, stale prices, the window that follows
-//! spot, prices that do not move after the open, a stream down in market hours and Check now. The clock is a test
-//! clock, so every timer runs at once when the test moves it, and the pretend prices carry its time. Needs
-//! `just db-up`; `just test` loads APP_DB_PASSWORD from .env.
+//! brief ALG-15; addendum G.3 and G.5): set-up, logins at start and 08:25, ended sessions, the stream's reconnects,
+//! the day's list at 08:30 and its retries, picks within the subscription limit, their requests of at most 100
+//! instruments sent 10 seconds apart and again when refused, a restart, stale prices, the window that follows spot,
+//! prices that do not move after the open, a stream down in market hours and Check now. The clock is a test clock, so
+//! every timer runs at once when the test moves it, and the pretend prices carry its time. Needs `just db-up`;
+//! `just test` loads APP_DB_PASSWORD from .env.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -16,12 +17,12 @@ use engine::events::{EngineEvent, EventBus};
 use engine::instruments::calendar::Calendar;
 use engine::market_data::{
     CheckState, Connection, LightLevel, ListView, MarketData, MarketDataDeps, MarketDataStatus, PricesHealth,
-    Readiness, SetUp, StreamView,
+    Readiness, RequestProblem, SetUp, StreamView,
 };
 use engine::platform::config::{Secret, TradingMode};
 use engine::platform::keystore::{KeyStore, KeyStoreKind};
 use engine::platform::{db, tls};
-use fake_xts::{Call, Dataset, Failure, FakeXts, KEY, SECRET};
+use fake_xts::{Call, Dataset, Failure, FakeXts, KEY, SECRET, USER_ID};
 use jiff::civil::{Date, date, time};
 use jiff::{SignedDuration, Timestamp};
 use rust_decimal_macros::dec;
@@ -162,6 +163,20 @@ impl Harness {
         .await
     }
 
+    /// Lets the subscription requests that wait go (rule P5): moves the clock to each one's time until none waits.
+    async fn requests_sent(&self) -> MarketDataStatus {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let status = self.md.status();
+            let Some(requests) = &status.requests else { return status };
+            if requests.next_at > self.clock.now() {
+                self.clock.set(requests.next_at);
+            }
+            assert!(Instant::now() < deadline, "subscription requests still wait: {status:#?}");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
     /// Sends a price of everything subscribed, stamped with the test clock's time, waits until every spot has it,
     /// then moves the clock on by a second so the service's health check runs.
     async fn tick(&self) {
@@ -191,12 +206,13 @@ impl Harness {
         }
     }
 
-    /// Connected at `at` on Monday with today's list and NIFTY picked.
+    /// Connected at `at` on Monday with today's list and NIFTY picked and streaming.
     async fn nifty_picked(at: Timestamp) -> Self {
         let h = Self::start(ist(monday(), 8, 31)).await;
         h.set_up().await;
         h.connected_with_list().await;
         h.md.pick(nifty()).await.unwrap();
+        h.requests_sent().await;
         h.clock.set(at);
         h
     }
@@ -207,6 +223,26 @@ impl Harness {
 
     async fn logged(&self) -> Vec<String> {
         sqlx::query_scalar("SELECT event FROM market_data_event ORDER BY event_id").fetch_all(&self.pool).await.unwrap()
+    }
+
+    /// The connection log's details of one kind of line, oldest first.
+    async fn log_details(&self, event: &str) -> Vec<String> {
+        sqlx::query_scalar("SELECT detail FROM market_data_event WHERE event = $1 ORDER BY event_id")
+            .bind(event)
+            .fetch_all(&self.pool)
+            .await
+            .unwrap()
+    }
+
+    /// The subscription requests the pretend XTS got: how many instruments each carried and the answer's HTTP status.
+    /// Fails if two of them came less than 10 seconds apart (rule P5).
+    fn requests(&self) -> Vec<(usize, u16)> {
+        let requests = self.fake.stats().subscription_requests;
+        for pair in requests.windows(2) {
+            let apart = pair[1].at.duration_since(pair[0].at);
+            assert!(apart >= SignedDuration::from_secs(10), "{apart:?} between {:?} and {:?}", pair[0], pair[1]);
+        }
+        requests.iter().map(|request| (request.instruments, request.status)).collect()
     }
 
     async fn downloads(&self) -> Vec<(String, String)> {
@@ -243,6 +279,16 @@ fn nifty() -> InstrumentKey {
 
 fn sensex() -> InstrumentKey {
     InstrumentKey::new(Exchange::Bse, "SENSEX")
+}
+
+fn readiness<'a>(status: &'a MarketDataStatus, name: &str) -> &'a Readiness {
+    &status.picks.iter().find(|pick| pick.name == name).unwrap_or_else(|| panic!("{name} is not picked")).readiness
+}
+
+/// Whether the pick waits for its strikes, with this many of its requests sent.
+fn is_subscribing(status: &MarketDataStatus, name: &str, sent: usize, all: usize) -> bool {
+    let reason = format!("strikes subscribing ({sent} of {all} requests sent)");
+    *readiness(status, name) == Readiness::Subscribing { reason }
 }
 
 fn notices(events: &mut broadcast::Receiver<EngineEvent>) -> Vec<String> {
@@ -434,9 +480,9 @@ async fn k5_a_lost_stream_reconnects_and_its_subscriptions_come_back() {
     let h = Harness::start(ist(monday(), 8, 31)).await;
     h.set_up().await;
     h.connected_with_list().await;
-    let status = h.md.pick(nifty()).await.unwrap();
-    let picked = status.picks.iter().find(|p| p.name == "NIFTY").unwrap();
-    assert!(picked.readiness.is_ready(), "{:?}", picked.readiness);
+    h.md.pick(nifty()).await.unwrap();
+    let status = h.requests_sent().await;
+    assert!(readiness(&status, "NIFTY").is_ready(), "{:?}", readiness(&status, "NIFTY"));
     let subscribed = h.fake.stats().subscribed.len();
     assert!(subscribed > 2, "NIFTY's spot and options stream with the header spots");
 
@@ -445,19 +491,241 @@ async fn k5_a_lost_stream_reconnects_and_its_subscriptions_come_back() {
     let StreamView::Reconnecting { tries, next_try_at, .. } = status.stream else { unreachable!() };
     assert_eq!(tries, 0, "no reconnect tried yet");
     assert_eq!(next_try_at.duration_since(h.clock.now()), SignedDuration::from_secs(1), "first wait 1 s");
-    let nifty_now = status.picks.iter().find(|p| p.name == "NIFTY").unwrap();
-    assert!(!nifty_now.readiness.is_ready(), "not ready while its prices do not stream");
+    assert!(!readiness(&status, "NIFTY").is_ready(), "not ready while its prices do not stream");
 
     h.clock.set(next_try_at);
-    let status = h
-        .wait_for("streaming again", |s| {
-            matches!(s.stream, StreamView::Connected { .. }) && s.picks.iter().all(|p| p.readiness.is_ready())
-        })
-        .await;
+    h.wait_for("streaming again", |s| matches!(s.stream, StreamView::Connected { .. })).await;
+    let status = h.requests_sent().await;
+    assert!(readiness(&status, "NIFTY").is_ready(), "{:?}", readiness(&status, "NIFTY"));
     assert_eq!(h.fake.stats().streams_opened, 2);
     assert_eq!(h.fake.stats().subscribed.len(), subscribed, "every subscription is back");
     assert_eq!(status.subscriptions.in_use, u32::try_from(subscribed).unwrap());
     assert!(h.logged().await.iter().any(|e| e == "market_data.stream_lost"));
+    h.stop().await;
+}
+
+/// Brief ALG-15: after a loss everything goes again in as few requests as the server's limit allows, 10 seconds apart,
+/// and a pick is ready again once all its strikes stream.
+#[tokio::test]
+async fn k5_p5_a_reconnect_restores_two_picks_in_paced_requests_of_at_most_100() {
+    let h = Harness::nifty_picked(ist(monday(), 10, 0)).await;
+    h.md.pick(sensex()).await.unwrap();
+    let status = h.requests_sent().await;
+    let subscribed = h.fake.stats().subscribed.len();
+    assert_eq!(status.subscriptions.in_use, u32::try_from(subscribed).unwrap());
+    assert!((301..=400).contains(&subscribed), "NIFTY and SENSEX take four requests: {subscribed}");
+    let sent_before = h.requests().len();
+
+    h.clock.advance(SignedDuration::from_mins(5));
+    h.fake.drop_streams();
+    let status = h.wait_for("reconnecting", |s| matches!(s.stream, StreamView::Reconnecting { .. })).await;
+    let StreamView::Reconnecting { next_try_at, .. } = status.stream else { unreachable!() };
+    h.clock.set(next_try_at);
+    let status = h.wait_for("the first request of the restore", |s| s.subscriptions.in_use == 100).await;
+    assert!(is_subscribing(&status, "NIFTY", 1, 2), "{:?}", status.picks);
+    assert!(is_subscribing(&status, "SENSEX", 0, 3), "{:?}", status.picks);
+    assert_eq!(status.requests.unwrap().next_at, next_try_at + SignedDuration::from_secs(10));
+
+    let status = h.requests_sent().await;
+    assert!(status.picks.iter().all(|pick| pick.readiness.is_ready()), "{:?}", status.picks);
+    assert_eq!(status.subscriptions.in_use, u32::try_from(subscribed).unwrap());
+    let restore = h.requests().split_off(sent_before);
+    assert_eq!(restore, [(100, 200), (100, 200), (100, 200), (subscribed - 300, 200)]);
+    let connected = h.log_details("market_data.stream_connected").await;
+    let last = connected.last().unwrap();
+    assert_eq!(*last, format!("{subscribed} subscriptions to restore in 4 requests, 10 s apart"));
+    h.stop().await;
+}
+
+/// Brief ALG-15 (rules C3 and P5): a stream lost again while NIFTY's strikes are being restored leaves half a window.
+/// It does not show, and no strike may be chosen from it. After the first loss the window was whole, so its last
+/// prices still count while they are fresh.
+#[tokio::test]
+async fn p5_c3_a_stream_lost_while_strikes_subscribe_leaves_no_window_to_choose_from() {
+    let h = Harness::nifty_picked(ist(monday(), 10, 0)).await;
+    h.requests_sent().await;
+    let window = || (h.md.published().window_is_incomplete(&nifty()), h.md.prices_view().windows.len());
+    let lost = async || {
+        h.fake.drop_streams();
+        let status = h.wait_for("reconnecting", |s| matches!(s.stream, StreamView::Reconnecting { .. })).await;
+        let StreamView::Reconnecting { next_try_at, .. } = status.stream else { unreachable!() };
+        next_try_at
+    };
+    assert_eq!(window(), (false, 1), "every strike streams");
+    h.clock.advance(SignedDuration::from_mins(5));
+    let next_try_at = lost().await;
+    assert_eq!(window(), (false, 1), "lost whole: the last prices still show and count");
+
+    h.clock.set(next_try_at);
+    h.wait_for("part of NIFTY's strikes", |s| s.subscriptions.in_use == 100).await;
+    assert_eq!(window(), (true, 0), "half a window");
+    let next_try_at = lost().await;
+    assert_eq!(window(), (true, 0), "lost half way: still half a window");
+
+    h.clock.set(next_try_at);
+    h.wait_for("streaming again", |s| matches!(s.stream, StreamView::Connected { .. })).await;
+    h.requests_sent().await;
+    assert_eq!(window(), (false, 1), "every strike streams again");
+    h.stop().await;
+}
+
+/// Brief ALG-15 (rules I3 and P5): the header's spots have just gone, so NIFTY's 173 subscriptions follow in requests
+/// 10 and 20 seconds later; until the last one it is not ready and no half window shows.
+#[tokio::test]
+async fn p5_a_pick_goes_in_requests_of_at_most_100_10_seconds_apart_and_is_ready_when_all_its_strikes_stream() {
+    let at = ist(monday(), 8, 31);
+    let h = Harness::start(at).await;
+    h.set_up().await;
+    h.connected_with_list().await;
+    let status = h.md.pick(nifty()).await.unwrap();
+    assert!(is_subscribing(&status, "NIFTY", 0, 2), "{:?}", status.picks);
+    assert_eq!(status.light.level, LightLevel::Warn);
+    assert_eq!(status.light.text, "Market Data: NIFTY is not ready: strikes subscribing (0 of 2 requests sent)");
+    let requests = status.requests.expect("two requests wait");
+    assert_eq!((requests.per_request, requests.seconds_apart, requests.problem), (100, 10, None));
+    assert_eq!(requests.next_at, at + SignedDuration::from_secs(10));
+
+    h.clock.set(requests.next_at);
+    let status = h.wait_for("the pick's first request", |s| is_subscribing(s, "NIFTY", 1, 2)).await;
+    assert_eq!(status.subscriptions.in_use, 102);
+    assert!(h.md.prices_view().windows.is_empty(), "never half a window");
+    h.clock.advance(SignedDuration::from_secs(9));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(is_subscribing(&h.md.status(), "NIFTY", 1, 2), "nothing goes before its time");
+
+    h.clock.advance(SignedDuration::from_secs(1));
+    let status = h.wait_for("NIFTY streams", |s| readiness(s, "NIFTY").is_ready()).await;
+    assert_eq!((status.requests, status.light.level), (None, LightLevel::Ok));
+    assert_eq!(h.md.prices_view().windows.len(), 1);
+    assert_eq!(h.requests(), [(2, 200), (100, 200), (72, 200)]);
+    assert_eq!(h.log_details("market_data.stream_connected").await, ["2 subscriptions to send in 1 request"]);
+    assert_eq!(h.log_details("market_data.subscribed").await, ["NIFTY: 173 subscriptions, its spot and option window"]);
+    h.stop().await;
+}
+
+/// Brief ALG-15 (rule P5; known issues K-64 and K-65): a request the server refuses for coming too soon goes again
+/// after 10, 20 and 40 seconds. The pick stays and says so, and the log has the server's words without the user id.
+#[tokio::test]
+async fn p5_a_request_refused_as_too_soon_goes_again_after_growing_waits_and_the_pick_stays() {
+    let at = ist(monday(), 8, 31);
+    let h = Harness::start(at).await;
+    h.set_up().await;
+    h.connected_with_list().await;
+    h.fake.fail_next(Call::Subscribe, Failure::TooSoon, 2);
+    h.fake.fail_next(Call::Subscribe, Failure::WebPage, 1);
+    h.md.pick(nifty()).await.unwrap();
+
+    let mut tried_at = at + SignedDuration::from_secs(10);
+    let too_soon = "too many subscription requests (e-apirl-0004)";
+    let web_page = "the server answered with a web page (HTTP 404 Not Found)";
+    for (reason, wait) in [(too_soon, 10), (too_soon, 20), (web_page, 40)] {
+        h.clock.set(tried_at);
+        let next_at = tried_at + SignedDuration::from_secs(wait);
+        let status =
+            h.wait_for("a refusal", |s| s.requests.as_ref().is_some_and(|requests| requests.next_at == next_at)).await;
+        let problem = RequestProblem { refused: true, reason: reason.to_owned() };
+        assert_eq!(status.requests.as_ref().unwrap().problem, Some(problem));
+        assert!(is_subscribing(&status, "NIFTY", 0, 2), "the pick stays: {:?}", status.picks);
+        tried_at = next_at;
+    }
+    h.clock.set(tried_at);
+    let status = h.wait_for("the first request", |s| is_subscribing(s, "NIFTY", 1, 2)).await;
+    assert_eq!(status.requests.unwrap().problem, None, "the server takes requests again");
+    let status = h.requests_sent().await;
+    assert!(readiness(&status, "NIFTY").is_ready(), "{:?}", status.picks);
+
+    assert_eq!(h.requests(), [(2, 200), (100, 404), (100, 404), (100, 404), (100, 200), (72, 200)]);
+    let refusals = h.log_details("market_data.subscribe_failed").await;
+    assert_eq!(
+        refusals,
+        [
+            format!("NIFTY: {too_soon}; next try 08:31:20"),
+            format!("NIFTY: {too_soon}; next try 08:31:40"),
+            format!("NIFTY: {web_page}; next try 08:32:20"),
+        ]
+    );
+    assert!(!refusals.iter().any(|line| line.contains(USER_ID)), "{refusals:?}");
+    h.stop().await;
+}
+
+/// Brief ALG-15: a request the server would refuse again, such as one that is too large for it, makes the pick not
+/// ready with the server's words; what else streams goes on. Picked again, it is tried again.
+#[tokio::test]
+async fn p5_a_request_refused_for_good_leaves_only_its_pick_out() {
+    let h = Harness::nifty_picked(ist(monday(), 10, 0)).await;
+    let words = "In subscription api only 50 instruments allowed per request";
+    h.fake.fail_next(Call::Subscribe, Failure::Refused(words), 1);
+    h.md.pick(sensex()).await.unwrap();
+    let status = h.requests_sent().await;
+    let refused = format!("{words} (e-pretend-0400)");
+    let reason = format!("XTS refused its subscriptions: {refused}");
+    assert_eq!(*readiness(&status, "SENSEX"), Readiness::NotStreaming { reason });
+    assert!(readiness(&status, "NIFTY").is_ready(), "{:?}", status.picks);
+    assert_eq!(status.subscriptions.in_use, 174, "NIFTY and the header's spots stream on");
+    assert_eq!(h.log_details("market_data.subscribe_failed").await, [format!("SENSEX: {refused}")]);
+
+    h.md.unpick(sensex()).await.unwrap();
+    h.md.pick(sensex()).await.unwrap();
+    let status = h.requests_sent().await;
+    assert!(readiness(&status, "SENSEX").is_ready(), "{:?}", status.picks);
+    h.stop().await;
+}
+
+/// The same at the start of a stream, when one request carries the header's spots and a pick: each then goes alone, and
+/// only what the server refuses is left out.
+#[tokio::test]
+async fn p5_a_refused_request_that_carried_several_goes_again_apart() {
+    let mut h = Harness::nifty_picked(ist(monday(), 10, 0)).await;
+    h.fake.fail_next(Call::Subscribe, Failure::Refused("Invalid instrument"), 1);
+    h.restart().await;
+    let refused = |s: &MarketDataStatus| s.requests.as_ref().is_some_and(|requests| requests.problem.is_some());
+    h.wait_for("the first request is refused", refused).await;
+    let status = h.requests_sent().await;
+    assert!(readiness(&status, "NIFTY").is_ready(), "nothing refused it alone: {:?}", status.picks);
+    let requests = h.requests().split_off(3);
+    assert_eq!(requests, [(100, 400), (2, 200), (100, 200), (72, 200)]);
+    let refusals = h.log_details("market_data.subscribe_failed").await;
+    assert_eq!(refusals, ["header spots and NIFTY: Invalid instrument (e-pretend-0400); next try 10:00:10"]);
+    h.stop().await;
+}
+
+/// Brief ALG-15: unpicked while its requests wait, those are dropped and what already streams is ended, at the same
+/// pace.
+#[tokio::test]
+async fn p5_an_unpick_while_requests_wait_drops_them_and_ends_what_streams() {
+    let h = Harness::start(ist(monday(), 8, 31)).await;
+    h.set_up().await;
+    h.connected_with_list().await;
+    h.md.pick(nifty()).await.unwrap();
+    h.clock.advance(SignedDuration::from_secs(10));
+    h.wait_for("the pick's first request", |s| is_subscribing(s, "NIFTY", 1, 2)).await;
+
+    let status = h.md.unpick(nifty()).await.unwrap();
+    assert!(status.picks.is_empty());
+    let status = h.requests_sent().await;
+    assert_eq!(status.subscriptions.in_use, 2, "only the header spots stream");
+    assert_eq!(h.fake.stats().subscribed.len(), 2, "none is left in use on the server");
+    assert_eq!(h.requests(), [(2, 200), (100, 200), (100, 200)], "the pick's second request was never sent");
+    h.stop().await;
+}
+
+/// Brief ALG-15: a session that ends while requests wait starts them again after the next login.
+#[tokio::test]
+async fn p5_k4_a_session_that_ends_while_requests_wait_starts_them_again() {
+    let h = Harness::start(ist(monday(), 8, 31)).await;
+    h.set_up().await;
+    h.connected_with_list().await;
+    h.md.pick(nifty()).await.unwrap();
+    h.clock.advance(SignedDuration::from_secs(10));
+    h.wait_for("the pick's first request", |s| is_subscribing(s, "NIFTY", 1, 2)).await;
+
+    h.fake.end_session();
+    h.wait_for_fake("a second login", |s| s.logins == 2).await;
+    let status = h.wait_for("the stream again", |s| matches!(s.stream, StreamView::Connected { .. })).await;
+    assert!(is_subscribing(&status, "NIFTY", 0, 2), "a new session starts with nothing: {:?}", status.picks);
+    let status = h.requests_sent().await;
+    assert!(readiness(&status, "NIFTY").is_ready(), "{:?}", status.picks);
+    assert_eq!(h.requests(), [(2, 200), (100, 200), (100, 200), (74, 200)]);
     h.stop().await;
 }
 
@@ -468,7 +736,8 @@ async fn i1_p5_a_pick_streams_within_the_limit_and_one_beyond_it_is_refused() {
     h.set_up().await;
     h.connected_with_list().await;
 
-    let status = h.md.pick(nifty()).await.unwrap();
+    h.md.pick(nifty()).await.unwrap();
+    let status = h.requests_sent().await;
     assert_eq!(status.subscriptions.limit, Some(250), "learnt from what XTS says is left");
     let subscribed = h.fake.stats().subscribed.len();
 
@@ -481,6 +750,7 @@ async fn i1_p5_a_pick_streams_within_the_limit_and_one_beyond_it_is_refused() {
 
     let status = h.md.unpick(nifty()).await.unwrap();
     assert!(status.picks.is_empty());
+    h.requests_sent().await;
     assert_eq!(h.fake.stats().subscribed.len(), 2, "only the header spots stream after the unpick");
     let audited = h.audited().await;
     assert!(audited.iter().any(|e| e == "instrument.picked") && audited.iter().any(|e| e == "instrument.unpicked"));
@@ -493,16 +763,15 @@ async fn l_a_restart_reads_todays_list_back_and_streams_the_picks_again() {
     h.set_up().await;
     h.connected_with_list().await;
     h.md.pick(nifty()).await.unwrap();
+    h.requests_sent().await;
 
     h.clock.advance(SignedDuration::from_mins(30));
     h.restart().await;
-    let status = h
-        .wait_for("NIFTY ready after the restart", |s| {
-            matches!(s.connection, Connection::Connected { .. })
-                && matches!(s.list, ListView::InUse { .. })
-                && s.picks.iter().any(|p| p.name == "NIFTY" && p.readiness.is_ready())
-        })
-        .await;
+    h.connected_with_list().await;
+    let status = h.requests_sent().await;
+    assert!(readiness(&status, "NIFTY").is_ready(), "NIFTY after the restart: {:?}", status.picks);
+    let requests = h.requests().split_off(3);
+    assert_eq!(requests, [(100, 200), (74, 200)], "NIFTY's window goes with the header's spots at once (ALG-15)");
     assert_eq!(h.fake.stats().master_downloads, 1, "today's list is read back, not downloaded again");
     assert_eq!(h.fake.stats().logins, 2, "a trading day: logged in at start");
     assert_eq!(status.picks.len(), 1);
@@ -567,13 +836,22 @@ impl LogLines {
         tracing_subscriber::fmt().json().flatten_event(true).with_writer(self.clone()).finish()
     }
 
+    /// The lines with `event`.
+    fn all(&self, event: &str) -> Vec<serde_json::Value> {
+        self.text()
+            .lines()
+            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+            .filter(|line| line["event"] == event)
+            .collect()
+    }
+
     /// The first line with `event`.
     fn find(&self, event: &str) -> serde_json::Value {
-        let text = String::from_utf8(self.0.lock().unwrap().clone()).unwrap();
-        text.lines()
-            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-            .find(|line| line["event"] == event)
-            .unwrap_or_else(|| panic!("no {event} line in:\n{text}"))
+        self.all(event).into_iter().next().unwrap_or_else(|| panic!("no {event} line in:\n{}", self.text()))
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
     }
 }
 
@@ -625,6 +903,51 @@ async fn k5_disconnect_logs_what_the_stream_received() {
     h.stop().await;
 }
 
+/// Known issue K-66: the owner's broker offers no Market Data logout. Disconnect takes that as done and says so once,
+/// not as a failed logout.
+#[tokio::test]
+async fn k_66_disconnect_takes_a_server_without_a_logout_as_logged_out() {
+    let lines = LogLines::default();
+    let _logging = tracing::subscriber::set_default(lines.subscriber());
+    let h = Harness::start(ist(monday(), 9, 20)).await;
+    h.set_up().await;
+    h.connected_with_list().await;
+    tracing::callsite::rebuild_interest_cache();
+
+    h.md.disconnect().await.unwrap();
+    assert_eq!(h.fake.stats().logouts, 1, "the logout is still asked for");
+    let closed = lines.all("market_data.session_closed");
+    assert_eq!(closed.len(), 1, "{closed:?}");
+    assert_eq!(closed[0]["level"], "INFO");
+    assert_eq!(
+        closed[0]["message"],
+        "The server offers no logout; the Market Data session ends by itself within 24 hours"
+    );
+    assert_eq!(lines.all("market_data.logout_failed"), Vec::<serde_json::Value>::new());
+    h.stop().await;
+}
+
+/// Known issue K-63: the owner's broker counts BSE price times from 1970 and NSE's from 1980. Each spot shows the
+/// time of its price, so SENSEX goes stale like any other.
+#[tokio::test]
+async fn k_63_sensex_and_nifty_50_show_the_time_of_their_prices() {
+    let h = Harness::nifty_picked(ist(monday(), 10, 0)).await;
+    h.md.pick(sensex()).await.unwrap();
+    h.requests_sent().await;
+    let at = h.clock.now();
+    h.tick().await;
+    let view = h.md.prices_view();
+    let times: Vec<(&str, Option<Timestamp>)> =
+        view.spots.iter().map(|spot| (spot.name.as_str(), spot.updated_at)).collect();
+    assert_eq!(times, [("NIFTY 50", Some(at)), ("SENSEX", Some(at))]);
+    h.wait_for("fresh", |s| s.prices == PricesHealth::Fresh).await;
+
+    h.clock.advance(SignedDuration::from_secs(61));
+    let status = h.wait_for("stale", |s| matches!(s.prices, PricesHealth::Stale { .. })).await;
+    assert_eq!(status.light.level, LightLevel::Error, "{}", status.light.text);
+    h.stop().await;
+}
+
 #[tokio::test]
 async fn i3_a_pick_waits_while_market_data_is_not_connected() {
     let h = Harness::start(ist(monday(), 8, 31)).await;
@@ -650,6 +973,7 @@ async fn scenario_a_trading_morning_from_0820_to_0920() {
     h.set_up().await;
     h.connected_with_list().await;
     h.md.pick(nifty()).await.unwrap();
+    h.requests_sent().await;
 
     h.fake.set_dataset(Dataset::standard(monday()));
     h.clock.set(ist(monday(), 8, 20));
@@ -670,12 +994,10 @@ async fn scenario_a_trading_morning_from_0820_to_0920() {
     .await;
 
     h.clock.set(ist(monday(), 8, 30));
-    let status = h
-        .wait_for("NIFTY ready on Monday's list", |s| {
-            matches!(s.list, ListView::InUse { trading_day, .. } if trading_day == monday())
-                && s.picks.iter().all(|p| p.readiness.is_ready())
-        })
+    h.wait_for("Monday's list", |s| matches!(s.list, ListView::InUse { trading_day, .. } if trading_day == monday()))
         .await;
+    let status = h.requests_sent().await;
+    assert!(readiness(&status, "NIFTY").is_ready(), "on Monday's list: {:?}", status.picks);
     assert_eq!(status.light.level, LightLevel::Ok, "{}", status.light.text);
 
     // 09:15: the market opens. Data waits for the day's first prices (amber, rule P3), then is green while they
@@ -807,7 +1129,9 @@ async fn p4_the_window_follows_spot_when_the_4_percent_window_reaches_a_strike_t
     let after = h.md.prices_view();
     let window = &after.windows[0].expiries[0];
     assert_eq!((window.streaming_low, window.atm), (Some(dec!(23350)), Some(dec!(24400))));
-    h.wait_for_fake("the window's subscriptions", |s| s.subscribed.len() == subscribed).await;
+    assert!(h.md.status().picks.iter().all(|p| p.readiness.is_ready()), "the new strikes went at once");
+    h.requests_sent().await;
+    assert_eq!(h.fake.stats().subscribed.len(), subscribed, "the far side's strikes ended 10 seconds later");
     let logged: Vec<(String, String)> =
         sqlx::query_as("SELECT event, detail FROM market_data_event WHERE event = 'market_data.window_moved'")
             .fetch_all(&h.pool)

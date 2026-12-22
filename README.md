@@ -95,7 +95,9 @@ Connections > Market Data, and the keys and made-up users for Connections > Clie
 "Log in" logs in at once with "Key and secret", or opens its pretend login page in the login
 window with "Broker's login page"; Connections > Interactive API then
 shows the account's margin and a made-up order book and positions (`just fake-xts --empty-book`
-for none). On a computer without a key store,
+for none). Like the broker it was measured on, it takes at most 100 instruments in a subscription
+request and refuses requests less than 10 seconds apart, so the strikes of an instrument picked just
+after connecting all stream about 20 seconds later. On a computer without a key store,
 set `key_store = "memory"` under `[market_data]`, `[accounts]`, `[strategies]` and
 `[alert_address]` in `.dev/settings.toml` (the keys, codes, certificate keys and the day's
 session are then forgotten when the app stops).

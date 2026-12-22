@@ -37,8 +37,11 @@ pub struct PickWindow {
     pub key: InstrumentKey,
     pub kind: Option<UnderlyingKind>,
     pub spot: Option<SpotSource>,
-    /// Where its option window was placed (rule P4); `None` while its window does not stream.
+    /// Where its option window was placed (rule P4); `None` until every strike of it streams (rule P5). It stays once
+    /// the stream or the session is lost, so the screen keeps the last prices.
     pub placed_at: Option<Decimal>,
+    /// Whether every strike of its window streams, or did when the stream was lost (rule P5).
+    pub is_complete: bool,
 }
 
 /// What the views are built from.
