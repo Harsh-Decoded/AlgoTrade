@@ -1277,3 +1277,17 @@ NOTES: Judgement calls for the owner: (1) no strike is chosen while any strike o
   opens on the first picked instrument. (7) Refusals of the Interactive API and of orders are read as
   before ("no change to orders"; K-65). Found on the way: K-67 (no 2027 trading calendar yet, needed
   before 2027-01-01) and K-68 (a flaky run test, resolved).
+
+DATE: 2026-12-22   AGENT/PERSON: Claude   TASKS: ALG-15, release 0.3.5
+DONE: On the owner's word (card "Commit, push and make 0.3.5", 09:53 UTC): ALG-15 committed
+  ("fix(market-data): keep within the broker's subscription limits (ALG-15)") and version 0.3.5 made
+  (runbook INSTALL_AND_RELEASE section 4, step 1): the CHANGELOG's notes under "## 0.3.5 - 2026-12-22"
+  (no database change since 0.3.4), Cargo.toml's workspace version 0.3.5 and Cargo.lock's workspace
+  entries; commit "chore(release): 0.3.5"; both pushed to main and to the session branch.
+IN PROGRESS: nothing.
+NEXT STEP: with GitHub's checks green the owner makes the tag v0.3.5 on GitHub; the Installers run
+  makes the draft release. On his PC: install 0.3.5 after the market closes, then in market hours the
+  checks named in the ALG-15 entry above: NIFTY's strikes ticking (K-61, K-64), SENSEX "Fresh"
+  (K-63), Disconnect without a warning (K-66), a paper run with fresh prices, on SENSEX too.
+BLOCKERS / WAITING ON: the owner's tag.
+DECISIONS MADE: none.

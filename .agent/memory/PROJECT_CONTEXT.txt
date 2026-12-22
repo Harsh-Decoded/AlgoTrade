@@ -144,8 +144,9 @@ with a read-only test script on his PC). ALG-15 (brief and preview approved 2026
 0044) keeps Market Data within his broker's limits: subscription requests of up to 100, one at a time,
 at least 10 s apart, sent again after growing waits when refused (crates/engine/src/market_data/queue.rs),
 refusals in the server's words, BSE times from 1970, and no strike chosen until every strike of the
-instrument streams. Built 2026-12-22 in its own thread (no database change), committed on the owner's
-word; it is proven on his PC once a version with it shows NIFTY's strikes ticking in market hours (K-61).
+instrument streams. Built 2026-12-22 in its own thread, committed and made version 0.3.5 for a release on
+the owner's word (2026-12-22); its tag v0.3.5 is made by the owner on GitHub (no database change since
+0.3.4). It is proven once his PC shows NIFTY's strikes ticking in market hours (K-61).
 
 STACK (decisions 0005-0008, 0019)
 Rust engine (stable 1.100.x, edition 2024) in a Tauri 2 desktop shell; UI Vite + React 19

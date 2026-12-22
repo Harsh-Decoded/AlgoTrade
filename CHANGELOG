@@ -1,6 +1,8 @@
 CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Security)
 
 ## Unreleased
+
+## 0.3.5 - 2026-12-22
 ### Fixed
 - The strikes of a picked instrument get live prices (ALG-15, decision 0044). The owner's broker takes
   at most 100 instruments in a subscription request and refuses requests that come too close
