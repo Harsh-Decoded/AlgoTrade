@@ -6,13 +6,13 @@
 //! off at the broker; a limit not filled by its check cancelled and sent again at the new best price, then as a market
 //! order (C6, Q-22); the broker's margin short or not checked (C3); a rejection never sent again (C7); an order without
 //! an answer looked up by its tag and never sent twice (C8); a cancel never confirmed (C8, C13); a session the broker ends
-//! as an order goes out (C13); repeated and out-of-order rows counted once (EDGE CASES); a difference with the broker (E2,
-//! E3) and a position not from the app (E4); the switch's refusals and audit entries (A1 to A5), a live run's algo ID
-//! (B2) and a paper run that still makes no order call (B1, ALG-8 H1); and the plan's worked days of paper_days.rs once
-//! more with a live run: p.8
-//! (enter, reverse, square off), p.10 (a restart keeps Long) and p.17-18 (the expiry-day roll). The clock is a test clock
-//! and the pretend prices carry its time. Needs `just db-up`; `just test` loads APP_DB_PASSWORD and APP_DEMO_SECRET
-//! from .env.
+//! as an order goes out (C13); repeated and out-of-order rows counted once (EDGE CASES); units that are not whole lots
+//! (rule Y9); a difference with the broker (E2, E3) and a position not from the app (E4); a position row the app cannot
+//! read (rule X2); the switch's refusals
+//! and audit entries (A1 to A5), a live run's algo ID (B2) and a paper run that still makes no order call (B1, ALG-8 H1);
+//! and the plan's worked days of paper_days.rs once more with a live run: p.8 (enter, reverse, square off), p.10 (a
+//! restart keeps Long) and p.17-18 (the expiry-day roll). The clock is a test clock and the pretend prices carry its
+//! time. Needs `just db-up`; `just test` loads APP_DB_PASSWORD and APP_DEMO_SECRET from .env.
 
 mod support;
 
@@ -95,7 +95,7 @@ async fn c1_c5_a_live_long_message_sends_the_buy_leg_then_the_sell_leg_as_limits
     }
     let placed = paper.fake.placed_orders();
     assert_eq!(placed.len(), 2);
-    assert!(placed.iter().all(|order| order.status == OrderStatus::Filled && order.filled_lots == 1));
+    assert!(placed.iter().all(|order| order.status == OrderStatus::Filled && order.filled_units == 65));
     assert_eq!(placed.iter().map(|order| order.tag.as_str()).collect::<Vec<_>>(), [&orders[0].tag, &orders[1].tag]);
     assert_eq!(paper.paper_order_count(run_id).await, 0, "a live run sends no paper order");
 
@@ -342,6 +342,25 @@ async fn c8_c13_a_cancel_the_broker_never_confirms_makes_the_run_need_attention_
     let card = paper.wait_card_settled(run_id, "needs attention", |card| card.attention.is_some()).await;
     assert_eq!(card.attention.as_ref().map(|a| a.code), Some("orders_unclear"), "{card:#?}");
     assert_eq!(paper.fake.placed_orders().len(), 1, "nothing is sent while what the order did is not known");
+    paper.stop().await;
+}
+
+#[tokio::test]
+async fn y9_units_that_are_not_whole_lots_make_the_run_need_attention_and_nothing_more_is_sent() {
+    let paper = live_paper().await;
+    let run_id = paper.start_live_run(paper.live_form("NIFTY ADC TF live")).await;
+    // 40 units of a lot of 65: a book the app cannot read, so it never works out what is missing from it.
+    paper.fake.set_fills(Fills::PartUnits(40));
+    paper.post_side("Long", "11:23").await;
+    paper.wait_live_open(run_id, 1).await;
+    past_the_check(&paper).await;
+    let card = paper.wait_card_settled(run_id, "needs attention", |card| card.attention.is_some()).await;
+    assert_eq!(card.attention.as_ref().map(|a| a.code), Some("orders_unclear"), "{card:#?}");
+    let events = paper.app.engine.runs().detail(run_id).await.unwrap().events;
+    let said = events.iter().find(|line| line.event == "run.needs_attention").and_then(|line| line.detail.clone());
+    let words = "the broker shows 40 units filled, not whole lots of 65; check CLIENT-04 at the broker";
+    assert!(said.as_deref().is_some_and(|said| said.contains(words)), "{said:?}");
+    assert_eq!(paper.fake.placed_orders().len(), 1, "neither the rest of the call nor the put");
     paper.stop().await;
 }
 

@@ -3,8 +3,9 @@
 //! and the Trade Book (`GET <api>/orders/trades`); the order book read is in `book`. Only the live order route calls
 //! them, only for a run the owner made Live (rule A5), and a development build only on the pretend XTS (rule C12).
 //!
-//! What the document leaves unclear is marked UNVERIFIED and is settled by the owner's first live day: the quantity is
-//! sent in lots ("Quantity to transact. In terms of Lots"); the order type is written as in the request example
+//! What the document leaves unclear is marked UNVERIFIED and is settled by the broker's answers and the owner's first
+//! live day: the quantity is sent in lots ("Quantity to transact. In terms of Lots", Q-24), while the owner's broker
+//! gives the books' quantities in units (rule Y8); the order type is written as in the request example
 //! (`LIMIT`, `MARKET`; the login's list of values writes `Limit`, `Market`); the algo ID and category go as `algoID`
 //! and `algoCategory`, which only the code examples show.
 
@@ -121,7 +122,7 @@ pub struct BrokerTrade {
     pub segment: String,
     pub instrument_id: u64,
     pub side: Option<OrderSide>,
-    /// This execution's quantity (`LastTradedQuantity`), in the order's unit.
+    /// This execution's quantity (`LastTradedQuantity`), in units (rule Y8).
     pub quantity: i64,
     /// This execution's price (`LastTradedPrice`).
     pub price: Decimal,

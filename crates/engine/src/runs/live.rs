@@ -8,8 +8,8 @@
 //! attention, never a guess (C13; addendum C.9). A development build sends only to the pretend XTS on this computer
 //! (C12). The run's rules know nothing of this: the step's report is what a paper step reports (addendum C.11).
 //!
-//! UNVERIFIED until the owner's first live day (brief WHAT I NEED b): the order book's and trade book's quantities are
-//! in lots, as Place Order takes them; the broker's net positions are in units.
+//! The order book and the trade book count in units, as the broker's net positions do (rule Y8; the owner's broker,
+//! 2026-12-23), while Place Order takes lots, as the document says: UNVERIFIED until the broker answers (Q-24).
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Mutex as StdMutex};
@@ -163,8 +163,8 @@ impl Books {
         self.orders.values().find(|order| order.tag == tag)
     }
 
-    /// The lots the trade book shows filled for an order.
-    fn traded_lots(&self, broker_order_id: &str) -> i64 {
+    /// The units the trade book shows filled for an order.
+    fn traded_units(&self, broker_order_id: &str) -> i64 {
         self.trades.get(broker_order_id).map_or(0, |trades| trades.values().map(|trade| trade.quantity).sum())
     }
 }
@@ -403,7 +403,14 @@ async fn one_try(
     };
     // C6: the run's Retry after counts on the app's clock, as the paper fill check does (ALG-8 C8).
     let check_at = live.clock.now() + SignedDuration::try_from(retry_after).unwrap_or(SignedDuration::from_secs(10));
-    let followed = Followed { order_id, broker_order_id: &broker_order_id, tag: &request.tag, lots: ask.lots, sent };
+    let followed = Followed {
+        order_id,
+        broker_order_id: &broker_order_id,
+        tag: &request.tag,
+        lots: ask.lots,
+        lot_size: planned.contract.lot_size.max(1),
+        sent,
+    };
     follow(live, job, access, desk, planned, &followed, check_at, &what, report).await
 }
 
@@ -449,7 +456,32 @@ struct Followed<'a> {
     broker_order_id: &'a str,
     tag: &'a str,
     lots: u32,
+    lot_size: u32,
     sent: Instant,
+}
+
+impl Followed<'_> {
+    /// What was ordered, in the books' units.
+    fn units(&self) -> i64 {
+        i64::from(self.lots) * i64::from(self.lot_size)
+    }
+
+    /// Rule Y8: the lots in the units the books show filled. `Err` (rule Y9): they are not whole lots, or more than was
+    /// ordered, so what the order did is not known.
+    fn lots_in(&self, units: i64) -> Result<u32, String> {
+        if units > self.units() {
+            return Err(format!("the broker shows {units} units filled for an order of {}", self.units()));
+        }
+        if units % i64::from(self.lot_size) != 0 {
+            return Err(format!("the broker shows {units} units filled, not whole lots of {}", self.lot_size));
+        }
+        Ok(self.whole_lots_in(units))
+    }
+
+    /// The whole lots in the units filled so far, for the order's own line while it is still out.
+    fn whole_lots_in(&self, units: i64) -> u32 {
+        u32::try_from(units / i64::from(self.lot_size)).unwrap_or(0)
+    }
 }
 
 /// C5, C6: follows the order until it fills in full or its check; then the rest is cancelled and, once the broker
@@ -481,8 +513,8 @@ async fn follow(
             last_status = status;
             note_status(live, job, order, &books).await;
         }
-        let traded = books.traded_lots(order.broker_order_id);
-        if status.is_some_and(OrderStatus::is_finished) || traded >= i64::from(order.lots) {
+        let traded = books.traded_units(order.broker_order_id);
+        if status.is_some_and(OrderStatus::is_finished) || traded >= order.units() {
             break books;
         }
         if live.clock.now() >= check_at {
@@ -490,32 +522,31 @@ async fn follow(
             break cancel(live, job, access, desk, order, what).await?;
         }
     };
-    // The trade book can trail the order book by a moment: what it says filled is waited for (never a guess).
+    // The trade book can trail the order book by a moment: what it says filled is waited for (never a guess). An order
+    // it calls filled is filled for all that was ordered.
     let until = Instant::now() + BOOKS_SETTLE_IN;
     loop {
-        let reported = books.orders.get(order.broker_order_id).map_or(0, |o| o.filled_quantity);
-        if books.traded_lots(order.broker_order_id) >= reported {
+        let reported = books.orders.get(order.broker_order_id).map_or(0, |o| match status_of(&o.status) {
+            OrderStatus::Filled => order.units(),
+            _ => o.filled_quantity,
+        });
+        if books.traded_units(order.broker_order_id) >= reported {
             break;
         }
         if Instant::now() >= until {
             let detail = format!(
-                "{what}: the order book says {reported} lots filled but the trade book shows {}; check {} at the broker",
-                books.traded_lots(order.broker_order_id),
+                "{what}: by the order book {reported} units are filled, but the trade book shows {}; check {} at the broker",
+                books.traded_units(order.broker_order_id),
                 access.account_name
             );
             return Err(ChildEnd::CannotTell(Attention::OrdersUnclear, detail));
         }
         books = desk.books_after(access, books.read).await;
     }
-    let traded = books.traded_lots(order.broker_order_id);
-    if traded > i64::from(order.lots) {
-        let detail = format!(
-            "{what}: the broker shows {traded} lots filled for an order of {} (is the quantity in units?); check {} at the broker",
-            order.lots, access.account_name
-        );
-        return Err(ChildEnd::CannotTell(Attention::OrdersUnclear, detail));
-    }
-    let filled = u32::try_from(traded).unwrap_or(0);
+    let filled = order.lots_in(books.traded_units(order.broker_order_id)).map_err(|why| {
+        let detail = format!("{what}: {why}; check {} at the broker", access.account_name);
+        ChildEnd::CannotTell(Attention::OrdersUnclear, detail)
+    })?;
     write_fills(live, job, planned, order, &books, report).await?;
     let latency = micros(order.sent.elapsed());
     let broker_order = books.orders.get(order.broker_order_id);
@@ -579,7 +610,7 @@ async fn cancel(
         let status = books.orders.get(order.broker_order_id).map(|o| status_of(&o.status));
         if status.is_some_and(OrderStatus::is_finished) {
             if status == Some(OrderStatus::Cancelled) {
-                let filled = u32::try_from(books.traded_lots(order.broker_order_id)).unwrap_or(0);
+                let filled = order.whole_lots_in(books.traded_units(order.broker_order_id));
                 let row = State::new("cancelled").broker(order.broker_order_id).filled(filled);
                 state(live, job, order.order_id, row).await;
                 tracing::warn!(event = "live.order.cancelled", mode = "live", decision_id = job.decision_id, tag = %order.tag, filled_lots = filled, "Live order cancelled");
@@ -608,7 +639,7 @@ async fn note_status(live: &Live, job: &StepJob, order: &Followed<'_>, books: &B
         // Filled, cancelled and rejected are written once what filled is known.
         _ => return,
     };
-    let filled = u32::try_from(books.traded_lots(order.broker_order_id)).unwrap_or(0);
+    let filled = order.whole_lots_in(books.traded_units(order.broker_order_id));
     let row = State::new(name).broker(order.broker_order_id).status(&broker.status).filled(filled);
     state(live, job, order.order_id, row).await;
 }
@@ -627,7 +658,7 @@ async fn write_fills(
     };
     let now = live.clock.now();
     for trade in trades.values() {
-        let units = u32::try_from(trade.quantity).unwrap_or(0).saturating_mul(planned.contract.lot_size);
+        let units = u32::try_from(trade.quantity).unwrap_or(0);
         let fill = Fill {
             fill_id: Uuid::new_v4(),
             kind: "order",
@@ -979,7 +1010,7 @@ mod tests {
             product: "NRML".to_owned(),
             price: Some(dec!(184.30)),
             stop_price: None,
-            quantity: 27,
+            quantity: 27 * 65,
             filled_quantity: filled,
             average_price: None,
             status: status.to_owned(),
@@ -989,7 +1020,7 @@ mod tests {
         }
     }
 
-    fn trade(order: &str, number: &str, lots: i64) -> BrokerTrade {
+    fn trade(order: &str, number: &str, units: i64) -> BrokerTrade {
         BrokerTrade {
             broker_order_id: order.to_owned(),
             trade_number: number.to_owned(),
@@ -997,7 +1028,7 @@ mod tests {
             segment: "NSEFO".to_owned(),
             instrument_id: 35_234,
             side: Some(OrderSide::Buy),
-            quantity: lots,
+            quantity: units,
             price: dec!(182.45),
             at: None,
         }
@@ -1006,14 +1037,31 @@ mod tests {
     #[test]
     fn c5_an_execution_counts_once_and_a_finished_order_never_goes_back_to_open() {
         let mut books = Books::default();
-        books.merge(vec![order("1", "PartiallyFilled", 18)], vec![trade("1", "a", 10), trade("1", "b", 8)]);
-        books.merge(vec![order("1", "Cancelled", 18)], vec![trade("1", "b", 8), trade("1", "a", 10)]);
+        books.merge(vec![order("1", "PartiallyFilled", 1170)], vec![trade("1", "a", 650), trade("1", "b", 520)]);
+        books.merge(vec![order("1", "Cancelled", 1170)], vec![trade("1", "b", 520), trade("1", "a", 650)]);
         // An older row read late: the order stays cancelled.
-        books.merge(vec![order("1", "New", 0)], vec![trade("1", "a", 10)]);
-        assert_eq!(books.traded_lots("1"), 18);
+        books.merge(vec![order("1", "New", 0)], vec![trade("1", "a", 650)]);
+        assert_eq!(books.traded_units("1"), 1170);
         assert_eq!(status_of(&books.orders["1"].status), OrderStatus::Cancelled);
         assert_eq!(books.by_tag("R12-48213").map(|o| o.order_id.as_str()), Some("1"));
         assert!(books.by_tag("R12-1").is_none());
+    }
+
+    #[test]
+    fn y8_the_books_units_count_as_lots_and_y9_only_as_whole_lots_of_what_was_ordered() {
+        let order = Followed {
+            order_id: Uuid::nil(),
+            broker_order_id: "1",
+            tag: "R12-1",
+            lots: 3,
+            lot_size: 65,
+            sent: Instant::now(),
+        };
+        assert_eq!(order.units(), 195);
+        assert_eq!((order.lots_in(0), order.lots_in(65), order.lots_in(195)), (Ok(0), Ok(1), Ok(3)));
+        assert_eq!(order.lots_in(40), Err("the broker shows 40 units filled, not whole lots of 65".to_owned()));
+        assert_eq!(order.lots_in(260), Err("the broker shows 260 units filled for an order of 195".to_owned()));
+        assert_eq!(order.whole_lots_in(150), 2, "the order's own line counts whole lots while it is out");
     }
 
     #[test]

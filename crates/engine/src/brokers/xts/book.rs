@@ -42,6 +42,7 @@ pub struct BrokerOrder {
     pub product: String,
     pub price: Option<Decimal>,
     pub stop_price: Option<Decimal>,
+    /// What was ordered and what filled, in units (rule Y8).
     pub quantity: i64,
     pub filled_quantity: i64,
     /// The average fill price; `None` while nothing is filled.

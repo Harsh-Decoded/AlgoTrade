@@ -241,7 +241,7 @@ async fn u_c2_d3_a_rejected_live_order_shows_the_brokers_words_and_no_fill() {
 }
 
 #[tokio::test]
-async fn u_c2_d1_e4_an_order_filled_in_part_shows_its_lots_and_the_rest_goes_as_the_next_try() {
+async fn u_c2_d1_e4_y8_an_order_filled_in_part_shows_its_lots_and_the_rest_goes_as_the_next_try() {
     let paper = live_paper().await;
     let run_id = paper.start_live_run(paper.live_form("NIFTY live")).await;
     // Plan p.27: live starts with 1 lot; Modify raises it once the run is going.
@@ -250,7 +250,7 @@ async fn u_c2_d1_e4_an_order_filled_in_part_shows_its_lots_and_the_rest_goes_as_
     paper.wait_card(run_id, "following with 3 lots", |card| card.status == "following" && card.lots == 3).await;
     // 3 lots need more than the sample account has, the bought leg's premium included.
     paper.fake.set_net_margin_available(Some("1000000.00"));
-    // Each order fills 2 lots at once; the rest of a limit stays open until its check.
+    // Each order fills 2 lots at once, 130 units in the broker's books; the rest of a limit stays open until its check.
     paper.fake.set_fills(Fills::Part(2));
     paper.post_side("Long", "11:23").await;
     paper.wait_live_open(run_id, 1).await;

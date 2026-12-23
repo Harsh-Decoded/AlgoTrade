@@ -3,8 +3,8 @@
 //! shapes of the owner's Interactive document. A test says how orders fill ([`Fills`]) and which fault comes next
 //! (a rejection, no answer, a slow cancel, repeated rows, a fill just before a cancel, a trade made elsewhere); prices
 //! are the pretend's own made-up touchlines. Every order call is counted, so a paper trading test can check that none
-//! came (brief ALG-8 H1). Quantities in the order book and trade book are in lots, as Place Order takes them, and in
-//! units in the positions (the brief's UNVERIFIED reading, settled by the owner's first live day).
+//! came (brief ALG-8 H1). Place Order takes lots, as the document says (UNVERIFIED, Q-24); the order book, the trade
+//! book and the positions count in units, as the owner's broker does (his read-only test of 2026-12-23, rule Y8).
 
 use std::time::Duration;
 
@@ -34,10 +34,15 @@ pub enum Fills {
     /// Each order fills this many lots at once (at most its quantity), as above; the rest of a limit stays open, the
     /// rest of a market order is cancelled by the exchange (outside its price band).
     Part(u32),
+    /// As `Part`, in units: a number that is not whole lots is a book the app cannot read (rule Y9).
+    PartUnits(u32),
     /// Nothing fills: a limit stays open, a market order is cancelled by the exchange (no one on the other side).
     Nothing,
     /// The broker takes each order, then its risk check rejects it with these words (such as a margin shortfall).
     Reject(&'static str),
+    /// As `Reject` for a sell order that opens a sold position, the one that needs margin; every other order fills in
+    /// full.
+    RejectShorts(&'static str),
 }
 
 /// An order's status in the document's Order Status words.
@@ -84,7 +89,7 @@ pub struct PlacedOrder {
     /// A limit's price, in paise.
     pub limit_paise: Option<i64>,
     pub status: Status,
-    pub filled_lots: u32,
+    pub filled_units: u32,
     /// The broker's reason for a cancel or rejection; empty when none.
     pub reason: String,
     /// The Place Order body as it came.
@@ -96,8 +101,13 @@ pub struct PlacedOrder {
 }
 
 impl PlacedOrder {
+    /// What was ordered, in units.
+    const fn units(&self) -> u32 {
+        self.lots * self.lot_size
+    }
+
     fn average_paise(&self) -> Option<i64> {
-        (self.filled_lots > 0).then(|| self.filled_value_paise / i64::from(self.filled_lots))
+        (self.filled_units > 0).then(|| self.filled_value_paise / i64::from(self.filled_units))
     }
 }
 
@@ -106,7 +116,7 @@ impl PlacedOrder {
 struct Execution {
     app_order_id: u64,
     trade_number: u64,
-    lots: u32,
+    units: u32,
     price_paise: i64,
     at: Timestamp,
 }
@@ -142,22 +152,22 @@ impl Exchanges {
         self.elsewhere.push((client.to_owned(), contract, net_units));
     }
 
-    /// Fills up to `lots` more of the order at `price_paise`.
-    fn fill(&mut self, index: usize, lots: u32, price_paise: i64, at: Timestamp) {
+    /// Fills up to `units` more of the order at `price_paise`.
+    fn fill(&mut self, index: usize, units: u32, price_paise: i64, at: Timestamp) {
         let order = &mut self.orders[index];
-        let lots = lots.min(order.lots - order.filled_lots);
-        if lots == 0 {
+        let units = units.min(order.units() - order.filled_units);
+        if units == 0 {
             return;
         }
         self.issued_trades += 1;
-        order.filled_lots += lots;
-        order.filled_value_paise += price_paise * i64::from(lots);
-        order.status = if order.filled_lots == order.lots { Status::Filled } else { Status::PartiallyFilled };
+        order.filled_units += units;
+        order.filled_value_paise += price_paise * i64::from(units);
+        order.status = if order.filled_units == order.units() { Status::Filled } else { Status::PartiallyFilled };
         order.updated_at = at;
         self.executions.push(Execution {
             app_order_id: order.app_order_id,
             trade_number: self.issued_trades,
-            lots,
+            units,
             price_paise,
             at,
         });
@@ -268,7 +278,7 @@ fn take_order(world: &mut World, pretend: PretendKey, request: Value) -> Result<
         lots,
         limit_paise: (!market).then_some(limit_paise),
         status: Status::New,
-        filled_lots: 0,
+        filled_units: 0,
         reason: String::new(),
         body: request,
         lot_size: contract.lot_size,
@@ -277,15 +287,23 @@ fn take_order(world: &mut World, pretend: PretendKey, request: Value) -> Result<
         updated_at: now,
     });
     let index = world.exchange.orders.len() - 1;
-    match world.exchange.fills {
-        Fills::Reject(words) => {
-            let order = &mut world.exchange.orders[index];
-            order.status = Status::Rejected;
-            order.reason = words.to_owned();
-        }
-        Fills::Full => match_order(world, index, lots),
-        Fills::Part(part) => match_order(world, index, part),
-        Fills::Nothing => match_order(world, index, 0),
+    let refused = match world.exchange.fills {
+        Fills::Reject(words) => Some(words),
+        Fills::RejectShorts(words) if !buy && net_units(world, &client, &contract) <= 0 => Some(words),
+        _ => None,
+    };
+    if let Some(words) = refused {
+        let order = &mut world.exchange.orders[index];
+        order.status = Status::Rejected;
+        order.reason = words.to_owned();
+    } else {
+        let units = match world.exchange.fills {
+            Fills::Part(part) => part * contract.lot_size,
+            Fills::PartUnits(units) => units,
+            Fills::Nothing => 0,
+            _ => lots * contract.lot_size,
+        };
+        match_order(world, index, units);
     }
     Ok(success(
         "s-orders-0001",
@@ -294,9 +312,9 @@ fn take_order(world: &mut World, pretend: PretendKey, request: Value) -> Result<
     ))
 }
 
-/// Fills up to `lots` of a new order against the touch: all of a limit's at the touch when it is as good as the limit;
+/// Fills up to `units` of a new order against the touch: all of a limit's at the touch when it is as good as the limit;
 /// what a market order cannot fill is cancelled by the exchange.
-fn match_order(world: &mut World, index: usize, lots: u32) {
+fn match_order(world: &mut World, index: usize, units: u32) {
     let order = world.exchange.orders[index].clone();
     let Some(contract) = world.contract((order.segment, order.instrument_id)) else {
         return;
@@ -309,12 +327,12 @@ fn match_order(world: &mut World, index: usize, lots: u32) {
     };
     let now = (world.time)();
     if let Some(price) = touch.filter(|touch| crosses(*touch)) {
-        world.exchange.fill(index, lots, price, now);
+        world.exchange.fill(index, units, price, now);
     }
     let order = &mut world.exchange.orders[index];
     if order.market && !order.status.is_finished() {
         order.status = Status::Cancelled;
-        order.reason = if order.filled_lots > 0 {
+        order.reason = if order.filled_units > 0 {
             "Unfilled quantity cancelled by the exchange: outside the price band".to_owned()
         } else {
             "Cancelled by the exchange: no one on the other side".to_owned()
@@ -363,7 +381,7 @@ fn cancel(world: &mut World, client: &str, id: u64) -> Response {
         let order = world.exchange.orders[index].clone();
         if let Some(contract) = world.contract((order.segment, order.instrument_id)) {
             let price = touch_paise(world, &contract, order.buy).unwrap_or(order.limit_paise.unwrap_or(5));
-            world.exchange.fill(index, order.lots, price, now);
+            world.exchange.fill(index, order.units(), price, now);
         }
     }
     let order = &mut world.exchange.orders[index];
@@ -399,7 +417,7 @@ fn segment_name(segment: u16) -> &'static str {
 pub(crate) fn order_rows(world: &World, user_id: &str, client: &str) -> Vec<Value> {
     let mut rows = Vec::new();
     for order in world.exchange.orders.iter().filter(|order| order.client == client) {
-        let row = order_row(order, user_id, order.status, order.filled_lots, order.updated_at);
+        let row = order_row(order, user_id, order.status, order.filled_units, order.updated_at);
         rows.push(row);
         if world.exchange.repeat_rows {
             rows.push(order_row(order, user_id, Status::New, 0, order.placed_at));
@@ -408,18 +426,18 @@ pub(crate) fn order_rows(world: &World, user_id: &str, client: &str) -> Vec<Valu
     rows
 }
 
-fn order_row(order: &PlacedOrder, user_id: &str, status: Status, filled_lots: u32, updated: Timestamp) -> Value {
-    let average = if filled_lots == order.filled_lots { order.average_paise().map_or(0.0, rupees) } else { 0.0 };
+fn order_row(order: &PlacedOrder, user_id: &str, status: Status, filled_units: u32, updated: Timestamp) -> Value {
+    let average = if filled_units == order.filled_units { order.average_paise().map_or(0.0, rupees) } else { 0.0 };
     json!({
         "LoginID": user_id, "ClientID": order.client, "AppOrderID": order.app_order_id, "OrderReferenceID": "",
         "GeneratedBy": "TWSAPI", "ExchangeOrderID": format!("1400000{}", order.app_order_id),
         "OrderCategoryType": "NORMAL", "ExchangeSegment": segment_name(order.segment),
         "ExchangeInstrumentID": order.instrument_id, "OrderSide": if order.buy { "BUY" } else { "SELL" },
         "OrderType": if order.market { "Market" } else { "Limit" }, "ProductType": "NRML", "TimeInForce": "DAY",
-        "OrderPrice": order.limit_paise.map_or(0.0, rupees), "OrderQuantity": order.lots, "OrderStopPrice": 0,
+        "OrderPrice": order.limit_paise.map_or(0.0, rupees), "OrderQuantity": order.units(), "OrderStopPrice": 0,
         "OrderStatus": status.word(), "OrderAverageTradedPrice": average,
-        "LeavesQuantity": if status.is_finished() { 0 } else { order.lots - filled_lots },
-        "CumulativeQuantity": filled_lots, "OrderDisclosedQuantity": 0,
+        "LeavesQuantity": if status.is_finished() { 0 } else { order.units() - filled_units },
+        "CumulativeQuantity": filled_units, "OrderDisclosedQuantity": 0,
         "OrderGeneratedDateTime": ist(order.placed_at), "ExchangeTransactTime": ist(updated),
         "LastUpdateDateTime": ist(updated), "OrderExpiryDate": "01-01-1980 00:00:00",
         "CancelRejectReason": if status == order.status { order.reason.as_str() } else { "" },
@@ -445,9 +463,9 @@ pub(crate) fn trade_rows(world: &World, user_id: &str, client: &str) -> Vec<Valu
             "OrderCategoryType": "NORMAL", "ExchangeSegment": segment_name(order.segment),
             "ExchangeInstrumentID": order.instrument_id, "OrderSide": if order.buy { "BUY" } else { "SELL" },
             "OrderType": if order.market { "Market" } else { "Limit" }, "ProductType": "NRML", "TimeInForce": "DAY",
-            "OrderPrice": order.limit_paise.map_or(0.0, rupees), "OrderQuantity": order.lots,
+            "OrderPrice": order.limit_paise.map_or(0.0, rupees), "OrderQuantity": order.units(),
             "OrderStatus": order.status.word(), "OrderUniqueIdentifier": order.tag,
-            "LastTradedPrice": rupees(execution.price_paise), "LastTradedQuantity": execution.lots,
+            "LastTradedPrice": rupees(execution.price_paise), "LastTradedQuantity": execution.units,
             "LastExecutionTransactTime": ist(execution.at), "ExecutionID": execution.trade_number.to_string(),
             "ExecutionReportIndex": 3, "IsSpread": false, "MessageCode": 9005, "MessageVersion": 4, "TokenID": 0,
             "ApplicationType": 0, "SequenceNumber": 0
@@ -484,7 +502,7 @@ pub(crate) fn own_positions(world: &World, client: &str) -> Vec<(Contract, i64, 
         let Some(contract) = world.contract((order.segment, order.instrument_id)) else {
             continue;
         };
-        let units = i64::from(execution.lots) * i64::from(order.lot_size);
+        let units = i64::from(execution.units);
         let value = units * execution.price_paise;
         if order.buy { add(contract, units, 0, value) } else { add(contract, 0, units, value) }
     }
@@ -494,6 +512,13 @@ pub(crate) fn own_positions(world: &World, client: &str) -> Vec<(Contract, i64, 
         }
     }
     lines
+}
+
+/// What `client` holds of `contract`, in units; negative when sold.
+fn net_units(world: &World, client: &str, contract: &Contract) -> i64 {
+    let held =
+        own_positions(world, client).into_iter().find(|(c, ..)| (c.segment, c.id) == (contract.segment, contract.id));
+    held.map_or(0, |(_, bought, sold, _)| bought - sold)
 }
 
 /// A positions row in the document's shape.
