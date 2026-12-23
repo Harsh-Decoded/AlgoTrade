@@ -1,6 +1,8 @@
 CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Security)
 
 ## Unreleased
+
+## 0.3.6 - 2026-12-23
 ### Added
 - The 2027 trading calendar (ALG-16, decision 0045): the 10 weekday holidays that NSE and BSE both
   list for F&O. Without it nothing new would open from 1 January 2027, and already on Thursday

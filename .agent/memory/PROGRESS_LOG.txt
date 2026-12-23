@@ -1349,3 +1349,23 @@ NOTES: The owner's pasted logs and test results carry his broker's server addres
   (it listed live runs too, against brief ALG-9 B7); (5) going back to 0.3.5 needs the positions opened
   without a figure squared off first: 0.3.5 cannot read such a run's record (read from the code, not
   tried).
+
+DATE: 2026-12-23   AGENT/PERSON: Claude   TASKS: ALG-16 to ALG-20, release 0.3.6
+DONE: On the owner's word (card "Commit, push and make 0.3.6", 07:24 UTC): one commit for each feature
+  (2027 calendar, positions, margin check, books in units, trades without the figure), one for the
+  test that could fail by chance (K-72) and one for the shared records; the code after each feature
+  was built and its tests run on their own first. Then version 0.3.6 (runbook INSTALL_AND_RELEASE
+  section 4, step 1): the CHANGELOG's notes under "## 0.3.6 - 2026-12-23" (no database change since
+  0.3.5), Cargo.toml's workspace version 0.3.6 and Cargo.lock's workspace entries; commit
+  "chore(release): 0.3.6"; all pushed to main and to the session branch. Checks again on 0.3.6 before
+  the push: fmt, clippy -D warnings, the 864 Rust tests, cargo deny and gitleaks pass; nothing in ui/
+  changed since its checks above.
+IN PROGRESS: nothing.
+NEXT STEP: with GitHub's checks green the owner makes the tag v0.3.6 on GitHub; the Installers run makes
+  the draft release. On his PC, installed after 15:30 IST and by the evening of Wed 2026-12-30: Resume on
+  each run that paused at the margin check; in market hours a paper run that enters, reverses and buys
+  its hedge without a figure; Instruments no longer says the 2027 calendar is missing; Interactive API
+  lists his positions.
+BLOCKERS / WAITING ON: the owner's tag; his broker's answers (the calculator, Q-24, Q-30, Q-1). The Live
+  switch stays off until then.
+DECISIONS MADE: none.
