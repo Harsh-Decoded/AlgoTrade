@@ -22,7 +22,7 @@ use domain::accounts::{BOOK_READ_EVERY, MARGIN_READ_EVERY};
 use super::records;
 use super::service::Service;
 use super::words;
-use crate::brokers::xts::book::{BrokerOrder, BrokerPosition};
+use crate::brokers::xts::book::{BrokerOrder, BrokerPosition, Unread};
 use crate::brokers::xts::interactive::{ApiSession, Balance, CHECK_TIMEOUT, InteractiveClient};
 use crate::brokers::xts::rest::XtsError;
 use crate::events::EngineEvent;
@@ -180,8 +180,8 @@ pub(super) struct Reads {
     /// uses it.
     pub last_margin: Option<Read<Balance>>,
     pub last_check: Option<LastCheck>,
-    /// Rows the broker gave that could not be read, per kind, at the last read: logged when the count changes.
-    skipped: [usize; 3],
+    /// The order book's rows that could not be read at the last read: logged when they change.
+    unread_orders: Unread,
     /// The read failure last written to the session log, so a long outage writes one line.
     logged_failure: Option<String>,
 }
@@ -219,7 +219,7 @@ impl Reads {
         self.margin = None;
         self.orders = None;
         self.positions = None;
-        self.skipped = [0; 3];
+        self.unread_orders = Unread::default();
         self.logged_failure = None;
     }
 
@@ -240,12 +240,12 @@ pub(super) fn retry_wait(attempts: u32, error: &XtsError) -> SignedDuration {
     if *error == XtsError::TooManyRequests { wait.max(TOO_MANY_REQUESTS_WAIT) } else { wait }
 }
 
-/// What a read task gives back: the value with how many of the broker's rows could not be read, or why it failed.
+/// What a read task gives back: the value (the order book with its rows that could not be read), or why it failed.
 #[derive(Debug)]
 pub(super) enum ReadResult {
     Margin(Result<Balance, XtsError>),
-    Orders(Result<(Vec<BrokerOrder>, usize), XtsError>),
-    Positions(Result<(Vec<BrokerPosition>, usize), XtsError>),
+    Orders(Result<(Vec<BrokerOrder>, Unread), XtsError>),
+    Positions(Result<Vec<BrokerPosition>, XtsError>),
 }
 
 /// Which read a task is.
@@ -405,13 +405,12 @@ impl Service {
                 self.keep_margin(index, balance, now).await;
                 Ok(())
             }
-            ReadResult::Orders(Ok((orders, skipped))) => {
-                self.note_skipped(index, ReadKind::Orders, skipped, trace_id);
+            ReadResult::Orders(Ok((orders, unread))) => {
+                self.note_unread_orders(index, unread, trace_id);
                 self.accounts[index].reads.orders = Some(Read { at: now, value: orders });
                 Ok(())
             }
-            ReadResult::Positions(Ok((positions, skipped))) => {
-                self.note_skipped(index, ReadKind::Positions, skipped, trace_id);
+            ReadResult::Positions(Ok(positions)) => {
                 self.accounts[index].reads.positions = Some(Read { at: now, value: positions });
                 Ok(())
             }
@@ -507,13 +506,14 @@ impl Service {
         });
     }
 
-    /// Logs how many of the broker's rows could not be read, when the count changes.
-    fn note_skipped(&mut self, index: usize, kind: ReadKind, skipped: usize, trace_id: Uuid) {
-        let reads = &mut self.accounts[index].reads;
-        let before = std::mem::replace(&mut reads.skipped[kind.index()], skipped);
-        if skipped > 0 && skipped != before {
-            tracing::warn!(event = "broker.rows_unreadable", trace_id = %trace_id.simple(), account_id = %self.accounts[index].id(), kind = kind.as_str(), rows = skipped, "Some of the broker's rows could not be read and are not shown");
+    /// Logs how many of the order book's rows could not be read and which fields they lack (rule X3), when that
+    /// changes. (A position row the app cannot read fails the whole read: rule X2.)
+    fn note_unread_orders(&mut self, index: usize, unread: Unread, trace_id: Uuid) {
+        let account = &mut self.accounts[index];
+        if unread.rows > 0 && unread != account.reads.unread_orders {
+            tracing::warn!(event = "broker.rows_unreadable", trace_id = %trace_id.simple(), account_id = %account.id(), kind = ReadKind::Orders.as_str(), rows = unread.rows, fields = %unread.field_names(), "Some of the broker's orders could not be read and are not shown");
         }
+        account.reads.unread_orders = unread;
     }
 
     fn publish_read(&self, index: usize, kind: ReadKind, at: Timestamp) {

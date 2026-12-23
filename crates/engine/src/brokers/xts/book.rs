@@ -1,8 +1,11 @@
 //! The XTS Interactive API's order book and net positions (brief ALG-6 rule C3), read-only, from the "OrderBook And
 //! TradeBook" and "Position" pages of the owner's Interactive document: `GET <api>/orders` and
 //! `GET <api>/portfolio/positions?dayOrNet=NetWise`, each with `clientID` for a dealer key. Values come as numbers or
-//! as numeric text (the document's positions example has both). What the document leaves unclear is marked UNVERIFIED
-//! and is checked at the owner's first login. No order call exists here (rule E1).
+//! as numeric text (the document's positions example has both; the owner's broker writes a position's fields as text).
+//! What the document leaves unclear is marked UNVERIFIED and is checked at the owner's first login. No order call exists
+//! here (rule E1).
+
+use std::collections::BTreeSet;
 
 use jiff::Timestamp;
 use jiff::civil::DateTime;
@@ -16,9 +19,12 @@ use super::Segment;
 use super::interactive::decimal;
 use super::rest::{XtsError, bad};
 
-/// The `dayOrNet` value of the positions call. UNVERIFIED: the request example says `DayWise` (so net is `NetWise`),
-/// the code examples `daywise`, and the login answer's list of values `DAY` and `NET`.
+/// The `dayOrNet` value of the positions call. The owner's broker takes it (his read-only test of 2026-12-23); the
+/// document's request example says `DayWise`, its code examples `daywise`, and the login answer lists `DAY` and `NET`.
 pub const NET_POSITIONS: &str = "NetWise";
+/// The contract number's names (rule X1): the document writes the first; the owner's broker writes the second in its
+/// positions (his read-only test of 2026-12-23).
+const INSTRUMENT_ID: [&str; 2] = ["ExchangeInstrumentID", "ExchangeInstrumentId"];
 
 /// One order of the broker's order book, as the broker reports it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,29 +75,53 @@ pub struct BrokerPosition {
     pub mtm: Option<Decimal>,
 }
 
-/// The order book's `result`: a list of orders. An order the app cannot read (no order number or instrument) is left
-/// out; how many were left out is returned with the rest, for the log.
-pub fn read_order_book(result: &Value) -> Result<(Vec<BrokerOrder>, usize), XtsError> {
-    let rows = rows(result, &["orderBook", "OrderBook"]).ok_or_else(|| bad("the order book answer is not a list"))?;
-    let mut orders = Vec::new();
-    let mut skipped = 0;
-    for row in rows {
-        match read_order(row) {
-            Some(order) => orders.push(order),
-            None => skipped += 1,
-        }
-    }
-    Ok((orders, skipped))
+/// The rows of a broker's list that the app cannot read.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Unread {
+    pub rows: usize,
+    /// The fields they lack, or that the app cannot read, by name only (rule X3): a value is the account's.
+    fields: BTreeSet<&'static str>,
 }
 
-fn read_order(row: &Value) -> Option<BrokerOrder> {
-    let order_id = text_or_number(row.get("AppOrderID")?).filter(|id| !id.is_empty() && id != "0")?;
+impl Unread {
+    /// "ExchangeInstrumentID, Quantity", for the log.
+    pub fn field_names(&self) -> String {
+        self.fields.iter().copied().collect::<Vec<_>>().join(", ")
+    }
+}
+
+/// Reads each row of a list. A row that `read` cannot read, naming the first field it lacks, is left out and counted.
+pub(super) fn read_rows<T>(rows: &[Value], read: fn(&Value) -> Result<T, &'static str>) -> (Vec<T>, Unread) {
+    let mut values = Vec::with_capacity(rows.len());
+    let mut unread = Unread::default();
+    for row in rows {
+        match read(row) {
+            Ok(value) => values.push(value),
+            Err(field) => {
+                unread.rows += 1;
+                unread.fields.insert(field);
+            }
+        }
+    }
+    (values, unread)
+}
+
+/// The order book's `result`: a list of orders. An order the app cannot read (no order number or instrument) is left
+/// out and counted.
+pub fn read_order_book(result: &Value) -> Result<(Vec<BrokerOrder>, Unread), XtsError> {
+    let rows = rows(result, &["orderBook", "OrderBook"]).ok_or_else(|| bad("the order book answer is not a list"))?;
+    Ok(read_rows(rows, read_order))
+}
+
+fn read_order(row: &Value) -> Result<BrokerOrder, &'static str> {
+    let order_id =
+        row.get("AppOrderID").and_then(text_or_number).filter(|id| !id.is_empty() && id != "0").ok_or("AppOrderID")?;
     let filled_quantity = quantity(row, "CumulativeQuantity").unwrap_or(0);
     let price = |name: &str| row.get(name).and_then(decimal).filter(|price| !price.is_zero());
-    Some(BrokerOrder {
+    Ok(BrokerOrder {
         order_id,
-        segment: segment(row.get("ExchangeSegment")?)?,
-        instrument_id: id(row.get("ExchangeInstrumentID")?)?,
+        segment: segment(row)?,
+        instrument_id: instrument_id(row).ok_or(INSTRUMENT_ID[0])?,
         side: text(row, "OrderSide").and_then(|side| match side.to_uppercase().as_str() {
             "BUY" => Some(OrderSide::Buy),
             "SELL" => Some(OrderSide::Sell),
@@ -113,27 +143,19 @@ fn read_order(row: &Value) -> Option<BrokerOrder> {
     })
 }
 
-/// The positions call's `result`: a list of positions (the document), or `{positionList: [...]}` (UNVERIFIED: older
-/// servers). A position the app cannot read is left out and counted, as in the order book.
-pub fn read_positions(result: &Value) -> Result<(Vec<BrokerPosition>, usize), XtsError> {
+/// The positions call's `result`: a list of positions (the document), or `{positionList: [...]}` (the owner's broker). A
+/// position the app cannot read is left out and counted, as in the order book.
+pub fn read_positions(result: &Value) -> Result<(Vec<BrokerPosition>, Unread), XtsError> {
     let rows =
         rows(result, &["positionList", "PositionList"]).ok_or_else(|| bad("the positions answer is not a list"))?;
-    let mut positions = Vec::new();
-    let mut skipped = 0;
-    for row in rows {
-        match read_position(row) {
-            Some(position) => positions.push(position),
-            None => skipped += 1,
-        }
-    }
-    Ok((positions, skipped))
+    Ok(read_rows(rows, read_position))
 }
 
-fn read_position(row: &Value) -> Option<BrokerPosition> {
+fn read_position(row: &Value) -> Result<BrokerPosition, &'static str> {
     let bought = quantity(row, "OpenBuyQuantity");
     let sold = quantity(row, "OpenSellQuantity");
     // "Quantity" is the net outstanding quantity; without it, bought minus sold.
-    let net_quantity = quantity(row, "Quantity").or_else(|| Some(bought? - sold?))?;
+    let net_quantity = quantity(row, "Quantity").or_else(|| Some(bought? - sold?)).ok_or("Quantity")?;
     let average = |name: &str, units: Option<i64>| {
         let price = row.get(name).and_then(decimal).filter(|price| !price.is_zero());
         match units {
@@ -141,9 +163,9 @@ fn read_position(row: &Value) -> Option<BrokerPosition> {
             None => price,
         }
     };
-    Some(BrokerPosition {
-        segment: segment(row.get("ExchangeSegment")?)?,
-        instrument_id: id(row.get("ExchangeInstrumentID")?)?,
+    Ok(BrokerPosition {
+        segment: segment(row)?,
+        instrument_id: instrument_id(row).ok_or(INSTRUMENT_ID[0])?,
         symbol: text(row, "TradingSymbol").filter(|symbol| !symbol.is_empty()),
         product: text(row, "ProductType").unwrap_or_default(),
         net_quantity,
@@ -180,22 +202,27 @@ fn quantity(row: &Value, name: &str) -> Option<i64> {
     (amount.fract().is_zero()).then(|| i64::try_from(amount).ok()).flatten()
 }
 
-fn id(value: &Value) -> Option<u64> {
-    match value {
+/// The row's contract number, as a number or as text, under either of its names (rule X1).
+pub(super) fn instrument_id(row: &Value) -> Option<u64> {
+    match INSTRUMENT_ID.iter().find_map(|name| row.get(*name))? {
         Value::Number(number) => number.as_u64(),
         Value::String(text) => text.trim().parse().ok(),
         _ => None,
     }
 }
 
-/// The segment's name, such as NSEFO; a segment given by its number (UNVERIFIED: some answers may) is named too.
-fn segment(value: &Value) -> Option<String> {
-    let name = match value {
-        Value::Number(number) => Segment::from_code(u16::try_from(number.as_u64()?).ok()?)?.name().to_owned(),
-        Value::String(text) => text.trim().to_uppercase(),
-        _ => return None,
+/// The row's segment by name, such as NSEFO; one given by its number (UNVERIFIED: some answers may) is named too.
+fn segment(row: &Value) -> Result<String, &'static str> {
+    let name = match row.get("ExchangeSegment") {
+        Some(Value::Number(number)) => number
+            .as_u64()
+            .and_then(|code| u16::try_from(code).ok())
+            .and_then(Segment::from_code)
+            .map(|segment| segment.name().to_owned()),
+        Some(Value::String(text)) => Some(text.trim().to_uppercase()),
+        _ => None,
     };
-    (!name.is_empty()).then_some(name)
+    name.filter(|name| !name.is_empty()).ok_or("ExchangeSegment")
 }
 
 /// The broker's times are IST: "14-05-2021 11:17:29" in the document. ISO 8601 is read too, and a time with an
@@ -235,8 +262,8 @@ mod tests {
 
     #[test]
     fn c3_reads_the_documents_order_book_answer() {
-        let (orders, skipped) = read_order_book(&json!([documents_order()])).unwrap();
-        assert_eq!(skipped, 0);
+        let (orders, unread) = read_order_book(&json!([documents_order()])).unwrap();
+        assert_eq!(unread, Unread::default());
         let order = &orders[0];
         assert_eq!(
             (order.order_id.as_str(), order.segment.as_str(), order.instrument_id),
@@ -274,8 +301,9 @@ mod tests {
         no_number["AppOrderID"] = json!(0);
         let mut no_instrument = documents_order();
         no_instrument.as_object_mut().unwrap().remove("ExchangeInstrumentID");
-        let (orders, skipped) = read_order_book(&json!([documents_order(), no_number, no_instrument])).unwrap();
-        assert_eq!((orders.len(), skipped), (1, 2));
+        let (orders, unread) = read_order_book(&json!([documents_order(), no_number, no_instrument])).unwrap();
+        assert_eq!((orders.len(), unread.rows), (1, 2));
+        assert_eq!(unread.field_names(), "AppOrderID, ExchangeInstrumentID", "rule X3: names, never values");
         assert_eq!(read_order_book(&json!([])).unwrap().0, [], "no orders today");
         assert!(read_order_book(&json!("x")).is_err());
     }
@@ -292,8 +320,8 @@ mod tests {
             "childPositions": { "AccountID": "SYMP1", "Quantity": "10" },
             "MessageCode": 9002, "MessageVersion": 1, "TokenID": 0, "ApplicationType": 0, "SequenceNumber": 0
         }]);
-        let (positions, skipped) = read_positions(&result).unwrap();
-        assert_eq!(skipped, 0);
+        let (positions, unread) = read_positions(&result).unwrap();
+        assert_eq!(unread, Unread::default());
         let position = &positions[0];
         assert_eq!(
             (position.segment.as_str(), position.instrument_id, position.symbol.as_deref()),
@@ -317,6 +345,71 @@ mod tests {
         assert_eq!(position.net_quantity, -65, "without Quantity: bought minus sold");
         assert_eq!((position.buy_average, position.sell_average), (None, Some(dec!(201.70))));
         assert_eq!((position.mtm, position.symbol.clone()), (Some(dec!(429.00)), None));
+    }
+
+    /// A row of the owner's broker as his read-only test described it (2026-12-23): its field names and which are text;
+    /// the values are made up.
+    fn owners_brokers_position() -> Value {
+        json!({
+            "LoginID": "PRETEND1", "AccountID": "PRETEND2", "TradingSymbol": "NIFTY 29DEC2026 PE 25500",
+            "ExchangeSegment": "NSEFO", "ExchangeInstrumentId": "45678", "ProductType": "NRML", "Marketlot": "65",
+            "Multiplier": "1", "BuyAveragePrice": "0.00", "SellAveragePrice": "101.25", "OpenBuyQuantity": "0",
+            "OpenSellQuantity": "65", "Quantity": "-65", "BuyAmount": "0.00", "SellAmount": "6581.25",
+            "NetAmount": "6581.25", "UnrealizedMTM": "120.25", "RealizedMTM": "0.00", "MTM": "120.25", "BEP": "101.25",
+            "SumOfTradedQuantityAndPriceBuy": "0.00", "SumOfTradedQuantityAndPriceSell": "6581.25",
+            "StatisticsLevel": "ParentLevel", "IsInterOpPosition": false, "ActualSellAmount": 6581.25,
+            "ActualSellAveragePrice": 101.25, "ActualBuyAmount": 0, "ActualBuyAveragePrice": 0,
+            "SumOfTradedQuantityAndActualPriceBuy": 0, "SumOfTradedQuantityAndActualPriceSell": 6581.25,
+            "childPositions": {}, "MessageCode": 9002, "MessageVersion": 1, "TokenID": 0, "ApplicationType": 0,
+            "SequenceNumber": 0
+        })
+    }
+
+    #[test]
+    fn x1_reads_the_owners_brokers_positions_with_exchange_instrument_id_and_text_values() {
+        let (positions, unread) = read_positions(&json!({ "positionList": [owners_brokers_position()] })).unwrap();
+        assert_eq!(unread, Unread::default());
+        let expected = BrokerPosition {
+            segment: "NSEFO".to_owned(),
+            instrument_id: 45678,
+            symbol: Some("NIFTY 29DEC2026 PE 25500".to_owned()),
+            product: "NRML".to_owned(),
+            net_quantity: -65,
+            buy_average: None,
+            sell_average: Some(dec!(101.25)),
+            mtm: Some(dec!(120.25)),
+        };
+        assert_eq!(positions, [expected]);
+    }
+
+    #[test]
+    fn x1_an_order_is_read_with_either_name_of_the_contract_number() {
+        let mut order = documents_order();
+        let number = order.as_object_mut().unwrap().remove("ExchangeInstrumentID").unwrap();
+        order["ExchangeInstrumentId"] = number;
+        let (orders, unread) = read_order_book(&json!([order])).unwrap();
+        assert_eq!((orders[0].instrument_id, unread.rows), (16921, 0));
+    }
+
+    #[test]
+    fn x3_a_position_the_app_cannot_read_is_counted_with_the_names_of_the_missing_fields() {
+        let without = |name: &str| {
+            let mut row = owners_brokers_position();
+            row.as_object_mut().unwrap().remove(name);
+            row
+        };
+        let mut no_quantity = without("Quantity");
+        no_quantity.as_object_mut().unwrap().remove("OpenBuyQuantity");
+        let rows = [
+            owners_brokers_position(),
+            without("ExchangeInstrumentId"),
+            without("ExchangeInstrumentId"),
+            without("ExchangeSegment"),
+            no_quantity,
+        ];
+        let (positions, unread) = read_positions(&json!({ "positionList": rows })).unwrap();
+        assert_eq!((positions.len(), unread.rows), (1, 4));
+        assert_eq!(unread.field_names(), "ExchangeInstrumentID, ExchangeSegment, Quantity");
     }
 
     #[test]

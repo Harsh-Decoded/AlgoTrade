@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use domain::live::TryKind;
 use domain::orders::OrderSide;
 
-use super::book::broker_time;
+use super::book::{Unread, broker_time, instrument_id, read_rows};
 use super::interactive::{ApiSession, InteractiveClient, ReadKind, decimal};
 use super::rest::{Call, XtsError, bad, send, session};
 
@@ -182,7 +182,7 @@ impl InteractiveClient {
     }
 
     /// The account's trade book (C5): today's executions, with how many could not be read. One try, in its turn.
-    pub async fn trade_book(&self, api_session: &ApiSession) -> Result<(Vec<BrokerTrade>, usize), XtsError> {
+    pub async fn trade_book(&self, api_session: &ApiSession) -> Result<(Vec<BrokerTrade>, Unread), XtsError> {
         let result = self.read(api_session, ReadKind::TradeBook, "/orders/trades", &[]).await?;
         read_trade_book(&result)
     }
@@ -198,48 +198,40 @@ pub fn read_placed(result: &Value) -> Result<String, XtsError> {
 }
 
 /// The trade book's `result`: a list of executions. A row the app cannot read (no order or trade number, or no
-/// quantity or price) is left out; how many were left out is returned with the rest, for the log.
-pub fn read_trade_book(result: &Value) -> Result<(Vec<BrokerTrade>, usize), XtsError> {
+/// quantity or price) is left out and counted.
+pub fn read_trade_book(result: &Value) -> Result<(Vec<BrokerTrade>, Unread), XtsError> {
     let rows = match result {
         Value::Array(rows) => rows,
         Value::Object(_) => ["tradeBook", "TradeBook"]
             .iter()
             .find_map(|name| result.get(*name).and_then(Value::as_array))
             .ok_or_else(|| bad("the trade book answer is not a list"))?,
-        Value::Null => return Ok((Vec::new(), 0)),
+        Value::Null => return Ok((Vec::new(), Unread::default())),
         _ => return Err(bad("the trade book answer is not a list")),
     };
-    let mut trades = Vec::new();
-    let mut skipped = 0;
-    for row in rows {
-        match read_trade(row) {
-            Some(trade) => trades.push(trade),
-            None => skipped += 1,
-        }
-    }
-    Ok((trades, skipped))
+    Ok(read_rows(rows, read_trade))
 }
 
-fn read_trade(row: &Value) -> Option<BrokerTrade> {
+fn read_trade(row: &Value) -> Result<BrokerTrade, &'static str> {
     let text = |name: &str| row.get(name).and_then(id_text);
-    let quantity = row.get("LastTradedQuantity").and_then(whole)?;
-    let price = row.get("LastTradedPrice").and_then(decimal)?;
-    Some(BrokerTrade {
-        broker_order_id: text("AppOrderID").filter(|id| !id.is_empty())?,
-        trade_number: text("ExecutionID").filter(|id| !id.is_empty())?,
+    let numbered = |name: &'static str| text(name).filter(|id| !id.is_empty()).ok_or(name);
+    let quantity = row.get("LastTradedQuantity").and_then(whole).filter(|units| *units > 0);
+    let price = row.get("LastTradedPrice").and_then(decimal).filter(|price| *price >= Decimal::ZERO);
+    Ok(BrokerTrade {
+        broker_order_id: numbered("AppOrderID")?,
+        trade_number: numbered("ExecutionID")?,
         tag: text("OrderUniqueIdentifier").unwrap_or_default(),
         segment: text("ExchangeSegment").unwrap_or_default(),
-        instrument_id: text("ExchangeInstrumentID").and_then(|id| id.parse().ok()).unwrap_or_default(),
+        instrument_id: instrument_id(row).unwrap_or_default(),
         side: match text("OrderSide").as_deref().map(str::to_ascii_uppercase).as_deref() {
             Some("BUY") => Some(OrderSide::Buy),
             Some("SELL") => Some(OrderSide::Sell),
             _ => None,
         },
-        quantity,
-        price,
+        quantity: quantity.ok_or("LastTradedQuantity")?,
+        price: price.ok_or("LastTradedPrice")?,
         at: text("LastExecutionTransactTime").as_deref().and_then(broker_time),
     })
-    .filter(|trade| trade.quantity > 0 && trade.price >= Decimal::ZERO)
 }
 
 /// An id given as a number or as text.
@@ -332,8 +324,8 @@ mod tests {
             "ExecutionReportIndex": 3, "IsSpread": false, "MessageCode": 9005, "MessageVersion": 4, "TokenID": 0,
             "ApplicationType": 0, "SequenceNumber": 0
         }]);
-        let (trades, skipped) = read_trade_book(&book).unwrap();
-        assert_eq!(skipped, 0);
+        let (trades, unread) = read_trade_book(&book).unwrap();
+        assert_eq!(unread, Unread::default());
         let trade = &trades[0];
         assert_eq!((trade.broker_order_id.as_str(), trade.trade_number.as_str()), ("648468731", "3308927"));
         assert_eq!((trade.tag.as_str(), trade.instrument_id, trade.side), ("123abc", 16921, Some(OrderSide::Buy)));
@@ -346,11 +338,14 @@ mod tests {
         let book = json!([
             { "AppOrderID": 1, "LastTradedQuantity": 1, "LastTradedPrice": 10 },
             { "ExecutionID": "9", "LastTradedQuantity": 1, "LastTradedPrice": 10 },
-            { "AppOrderID": "7", "ExecutionID": "9", "LastTradedQuantity": "2", "LastTradedPrice": "10.50" }
+            { "AppOrderID": "7", "ExecutionID": "9", "LastTradedQuantity": "2", "LastTradedPrice": "10.50",
+              "ExchangeInstrumentId": "35234" }
         ]);
-        let (trades, skipped) = read_trade_book(&book).unwrap();
-        assert_eq!((trades.len(), skipped), (1, 2));
+        let (trades, unread) = read_trade_book(&book).unwrap();
+        assert_eq!((trades.len(), unread.rows), (1, 2));
+        assert_eq!(unread.field_names(), "AppOrderID, ExecutionID", "rule X3");
         assert_eq!((trades[0].quantity, trades[0].price), (2, dec!(10.50)));
+        assert_eq!(trades[0].instrument_id, 35234, "rule X1: either name of the contract number");
         assert_eq!(read_trade_book(&Value::Null).unwrap().0.len(), 0);
         assert!(read_trade_book(&json!("no")).is_err());
     }

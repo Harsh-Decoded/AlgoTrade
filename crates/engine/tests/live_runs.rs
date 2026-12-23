@@ -19,7 +19,7 @@ mod support;
 use engine::platform::config::TradingMode;
 use engine::reporting::HistoryQuery;
 use engine::reporting::chain::ChainStep;
-use engine::runs::RunForm;
+use engine::runs::{RunCard, RunForm};
 use fake_xts::{Call, Failure, Fills, MarginAnswer, NO_ANSWER, OrderStatus};
 use rust_decimal::Decimal;
 
@@ -428,6 +428,59 @@ async fn e2_e3_e4_a_difference_with_the_broker_needs_attention_and_a_position_no
     paper.app.engine.runs().square_off_leftovers(run_id).await.unwrap();
     let card = paper.wait_card(run_id, "paused after Check positions", |card| card.status == "paused").await;
     assert!(card.attention.is_none());
+    paper.stop().await;
+}
+
+#[tokio::test]
+async fn x2_a_position_row_the_app_cannot_read_stops_no_run_and_the_next_minute_reads_again() {
+    let paper = live_paper().await;
+    let run_id = paper.start_live_run(paper.live_form("NIFTY ADC TF live")).await;
+    paper.post_side("Long", "11:23").await;
+    paper.wait_card(run_id, "Long", |card| card.state == "long").await;
+
+    // Left out, a row would count as 0 at the broker, and a right position would stop the run as a difference.
+    let words = "1 of 4 position rows are in a form this app does not know";
+    paper.fake.set_unknown_positions(1);
+    paper.prices_at(monday_at(11, 26, 1)).await;
+    let outcome = |card: &RunCard| card.broker_match.as_ref().map(|line| line.outcome);
+    let card =
+        paper.wait_card_ticking(run_id, "the minute's match, not read", |card| outcome(card) == Some("not_read")).await;
+    assert!(card.attention.is_none() && card.status == "following" && card.state == "long", "{card:#?}");
+    let matches = paper.app.engine.runs().published().broker_matches.clone();
+    assert_eq!(matches[0].detail.as_deref(), Some(words), "{matches:#?}");
+
+    // Check positions does not guess either.
+    let problem = paper.app.engine.runs().check_positions(run_id).await.unwrap_err();
+    assert_eq!((problem.status, problem.code.as_str()), (503, "runs.broker_unreadable"));
+    assert!(problem.detail.contains(words), "{}", problem.detail);
+
+    paper.fake.set_unknown_positions(0);
+    let next_minute = paper.app.now().checked_add(jiff::SignedDuration::from_mins(1)).unwrap();
+    paper.prices_at(next_minute).await;
+    let card = paper.wait_card_ticking(run_id, "matched the minute after", is_matched).await;
+    assert!(card.attention.is_none(), "{card:#?}");
+    assert_eq!(paper.fake.placed_orders().len(), 2, "nothing was sent for it");
+    paper.stop().await;
+}
+
+#[tokio::test]
+async fn x2_at_start_up_a_live_run_sends_no_order_until_every_position_row_is_read() {
+    let paper = live_paper().await;
+    paper.fake.set_unknown_positions(1);
+    let run_id = paper.start_run_with(paper.live_form("NIFTY ADC TF live")).await;
+    let not_read = |card: &RunCard| card.broker_match.as_ref().is_some_and(|line| line.outcome == "not_read");
+    paper.wait_card_ticking(run_id, "the start-up match, not read", not_read).await;
+    let decision_id = paper.post_side("Long", "11:23").await;
+    let decided = paper.settle(run_id, decision_id).await;
+    assert_eq!(decided, ("no_action".to_owned(), "waiting_for_broker_match".to_owned()));
+    assert_eq!(paper.fake.interactive_stats().orders_placed, 0);
+
+    // It is read again within seconds; once every row is read, the next message is matched.
+    paper.fake.set_unknown_positions(0);
+    paper.wait_card_ticking(run_id, "matched with the broker", is_matched).await;
+    paper.prices_at(monday_at(11, 25, 5)).await;
+    let decision_id = paper.post_side("Long", "11:24").await;
+    assert_eq!(paper.settle(run_id, decision_id).await.0, "enter_long");
     paper.stop().await;
 }
 

@@ -835,6 +835,33 @@ async fn c2_a_failed_read_keeps_the_last_values_and_is_tried_again_after_15_s_or
 }
 
 #[tokio::test]
+async fn x2_x3_a_position_row_the_app_cannot_read_fails_the_read_says_why_and_the_last_positions_stay() {
+    let h = Harness::start(ist(tuesday(), 10, 0)).await;
+    let id = h.add("CLIENT-04", INVESTOR).await.accounts[0].account_id;
+    h.accounts.keep_reading(id);
+    let first = h.wait_reads(id, "the first positions read", |r| r.positions.is_some()).await.positions.unwrap();
+    assert_eq!(first.value.len(), 2);
+
+    h.fake.set_unknown_positions(1);
+    h.watch_and_advance(id, 10);
+    let reads = h.wait_reads(id, "the failed read", |r| !r.failures.is_empty()).await;
+    let (kind, failure) = &reads.failures[0];
+    assert_eq!(*kind, ReadKind::Positions);
+    let words = "1 of 2 position rows are in a form this app does not know";
+    assert_eq!(failure.reason, format!("the broker’s answer could not be read: {words}"));
+    assert_eq!(reads.positions, Some(first), "the last positions stay, with their time");
+    h.wait_logged("broker.read_failed").await;
+    assert!(h.log_text().await.contains(words), "{}", h.log_text().await);
+
+    h.fake.set_unknown_positions(0);
+    h.watch_and_advance(id, 15);
+    let read_again = |r: &ReadsSnapshot| r.positions.as_ref().is_some_and(|p| p.at > ist(tuesday(), 10, 0));
+    let reads = h.wait_reads(id, "the retry", read_again).await;
+    assert!(reads.failures.is_empty());
+    h.stop().await;
+}
+
+#[tokio::test]
 async fn b6_a_read_that_finds_the_session_refused_ends_it_with_one_alert() {
     let h = Harness::start(ist(tuesday(), 10, 0)).await;
     let id = h.add("CLIENT-04", INVESTOR).await.accounts[0].account_id;

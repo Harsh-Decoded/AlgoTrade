@@ -331,18 +331,16 @@ impl Runs {
             ));
         };
         let read_at = self.markets.clock.now();
-        let (positions, skipped) = access.client.positions(&access.api).await.map_err(|error| {
-            tracing::warn!(event = "match.broker.not_read", mode = "live", run_id = %run_id, error = %error, trace_id = %trace_id.simple(), "The broker's positions could not be read for Check positions");
+        let positions = access.client.positions(&access.api).await.map_err(|error| {
+            let why = broker::not_read(&error);
+            tracing::warn!(event = "match.broker.not_read", mode = "live", run_id = %run_id, detail = %why, trace_id = %trace_id.simple(), "The broker's positions could not be read for Check positions");
             Problem::new(
                 503,
                 "runs.broker_unreadable",
-                format!("{}’s positions could not be read at the broker ({error}). Try again in a moment.", card.account_name),
+                format!("{}’s positions could not be read at the broker ({why}). Try again in a moment.", card.account_name),
                 trace_id,
             )
         })?;
-        if skipped > 0 {
-            tracing::warn!(event = "match.broker.rows_skipped", mode = "live", run_id = %run_id, skipped, "Some of the broker's position rows could not be read");
-        }
         Ok(Some(broker::BrokerView { read_at, positions }))
     }
 

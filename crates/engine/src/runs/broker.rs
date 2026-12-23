@@ -239,13 +239,7 @@ impl Service {
             if differed.is_some() {
                 tokio::time::sleep(SECOND_READ_AFTER).await;
             }
-            let positions = match access.client.positions(&access.api).await {
-                Ok((positions, _)) => Ok(positions),
-                Err(XtsError::SessionEnded { description, .. }) => {
-                    Err(format!("the broker session ended ({description})"))
-                }
-                Err(error) => Err(error.to_string()),
-            };
+            let positions = access.client.positions(&access.api).await.map_err(|error| not_read(&error));
             let read = PositionsRead { account_id, kind, differed, positions };
             let _ = done.send(Done::Broker(Box::new(read)));
         });
@@ -641,6 +635,15 @@ struct BrokerMatchRow {
     not_from_app: i32,
     detail: Option<Value>,
     trace_id: Uuid,
+}
+
+/// Why the broker's positions could not be read, in the words the screens show.
+pub(super) fn not_read(error: &XtsError) -> String {
+    match error {
+        XtsError::SessionEnded { description, .. } => format!("the broker session ended ({description})"),
+        XtsError::BadAnswer(problem) => problem.clone(),
+        other => other.to_string(),
+    }
 }
 
 /// E2, E4: per contract, the broker's net quantity against what the live runs hold; contracts with orders out sit out.

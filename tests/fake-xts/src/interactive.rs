@@ -183,6 +183,8 @@ pub(crate) struct Desk {
     pub(crate) margin: MarginAnswer,
     /// The balance's net margin available in place of the book's, such as "50000.00" (brief ALG-9 C3).
     pub(crate) net_margin_available: Option<String>,
+    /// How many of the positions' rows, the first ones, name their contract in a way the app does not know (rule X2).
+    pub(crate) unknown_positions: usize,
     pub(crate) stats: InteractiveStats,
 }
 
@@ -200,6 +202,7 @@ impl Desk {
             book: Book::Sample,
             margin: MarginAnswer::Normal,
             net_margin_available: None,
+            unknown_positions: 0,
             stats: InteractiveStats::default(),
         }
     }
@@ -624,8 +627,41 @@ async fn book_read(shared: &Shared, headers: &HeaderMap, query: Option<&str>, re
             for (contract, bought, sold, value) in orders::own_positions(&world, &client) {
                 rows.push(orders::position_row(&client, &contract, bought, sold, value));
             }
-            success("s-portfolio-0001", "Success position", Value::Array(rows))
+            let mut rows: Vec<Value> = rows.into_iter().map(owners_broker_position).collect();
+            for row in rows.iter_mut().take(world.interactive.unknown_positions) {
+                if let Some(fields) = row.as_object_mut()
+                    && let Some(contract) = fields.remove("ExchangeInstrumentId")
+                {
+                    fields.insert("InstrumentToken".to_owned(), contract);
+                }
+            }
+            success("s-portfolio-0009", "Success get position", json!({ "positionList": rows }))
         }
+    }
+}
+
+/// A position of the document's shape as the owner's broker gives it (his read-only test of 2026-12-23): every value as
+/// text, the contract number as `ExchangeInstrumentId`.
+fn owners_broker_position(row: Value) -> Value {
+    let Value::Object(fields) = row else { return row };
+    fields
+        .into_iter()
+        .map(|(name, value)| match (name.as_str(), value) {
+            ("ExchangeInstrumentID", value) => ("ExchangeInstrumentId".to_owned(), text_of(value)),
+            ("statisticsLevel", value) => ("StatisticsLevel".to_owned(), value),
+            ("isInterOpPosition", _) => ("IsInterOpPosition".to_owned(), json!(false)),
+            ("MessageCode" | "MessageVersion" | "TokenID" | "ApplicationType" | "SequenceNumber", value) => {
+                (name, value)
+            }
+            (_, value) => (name, text_of(value)),
+        })
+        .collect()
+}
+
+fn text_of(value: Value) -> Value {
+    match value {
+        Value::Number(number) => Value::String(number.to_string()),
+        other => other,
     }
 }
 

@@ -30,7 +30,7 @@ use tokio::sync::Mutex;
 use tokio::time::Instant;
 use url::Url;
 
-use super::book::{BrokerOrder, BrokerPosition, NET_POSITIONS, read_order_book, read_positions};
+use super::book::{BrokerOrder, BrokerPosition, NET_POSITIONS, Unread, read_order_book, read_positions};
 use super::margin::{MARGIN_TIMEOUT, MarginAnswer, MarginLine, margin_request, read_margin};
 use super::rest::{CALL_TIMEOUT, Call, LOGIN_SOURCE, XtsError, bad, http_client, send, session};
 use crate::brokers::{ApiVersion, ServerAddress};
@@ -288,18 +288,26 @@ impl InteractiveClient {
         read_balance(&result)
     }
 
-    /// The account's order book at the broker (rule C3): today's orders, read-only, with how many could not be read.
-    /// One try: the screen reads it again 10 s later.
-    pub async fn order_book(&self, session: &ApiSession) -> Result<(Vec<BrokerOrder>, usize), XtsError> {
+    /// The account's order book at the broker (rule C3): today's orders, read-only, with the rows that could not be
+    /// read. One try: the screen reads it again 10 s later.
+    pub async fn order_book(&self, session: &ApiSession) -> Result<(Vec<BrokerOrder>, Unread), XtsError> {
         let result = self.read(session, ReadKind::OrderBook, "/orders", &[]).await?;
         read_order_book(&result)
     }
 
-    /// The account's net positions at the broker (rule C3), read-only, with how many could not be read.
-    pub async fn positions(&self, session: &ApiSession) -> Result<(Vec<BrokerPosition>, usize), XtsError> {
+    /// The account's net positions at the broker (rule C3), read-only. A row the app cannot read fails the read (rule
+    /// X2): left out, it would pass for a contract the broker does not hold.
+    pub async fn positions(&self, session: &ApiSession) -> Result<Vec<BrokerPosition>, XtsError> {
         let result =
             self.read(session, ReadKind::Positions, "/portfolio/positions", &[("dayOrNet", NET_POSITIONS)]).await?;
-        read_positions(&result)
+        let (positions, unread) = read_positions(&result)?;
+        if unread.rows > 0 {
+            let all = positions.len() + unread.rows;
+            tracing::warn!(event = "broker.rows_unreadable", kind = "positions", rows = unread.rows, all, fields = %unread.field_names(), "Some of the broker's position rows could not be read, so its positions count as not read");
+            let problem = format!("{} of {all} position rows are in a form this app does not know", unread.rows);
+            return Err(XtsError::BadAnswer(problem));
+        }
+        Ok(positions)
     }
 
     /// The broker's margin calculator (brief ALG-8 C6, PICK 11): what these orders need, asked within 3 seconds. It

@@ -231,6 +231,12 @@ impl FakeXts {
         lock(&self.shared).interactive.book = book;
     }
 
+    /// Interactive: how many of the positions' rows, the first ones, name their contract in a way the app does not know
+    /// (rule X2).
+    pub fn set_unknown_positions(&self, rows: usize) {
+        lock(&self.shared).interactive.unknown_positions = rows;
+    }
+
     /// Interactive: how the margin calculator answers from now on (brief ALG-8 C6).
     pub fn set_margin_answer(&self, answer: MarginAnswer) {
         lock(&self.shared).interactive.margin = answer;
