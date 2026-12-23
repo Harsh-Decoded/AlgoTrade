@@ -862,6 +862,25 @@ async fn x2_x3_a_position_row_the_app_cannot_read_fails_the_read_says_why_and_th
 }
 
 #[tokio::test]
+async fn x7_a_refusal_in_the_brokers_other_forms_shows_its_reason() {
+    let h = Harness::start(ist(tuesday(), 10, 0)).await;
+    let id = h.add("CLIENT-04", INVESTOR).await.accounts[0].account_id;
+    h.accounts.keep_reading(id);
+    h.wait_reads(id, "the first book read", |r| r.orders.is_some()).await;
+    // The nested form {"err": true, "data": {...}}, then a page of the web server in front of XTS.
+    let forms =
+        [(Failure::TooSoon, "have reached max limit for"), (Failure::WebPage, "the server answered with a web page")];
+    for (n, (failure, words)) in (1..).zip(forms) {
+        h.fake.fail_next(Call::Orders, failure, 1);
+        h.watch_and_advance(id, 15 * n);
+        let failed = |r: &ReadsSnapshot| r.failures.first().is_some_and(|(_, failure)| failure.attempts == n as u32);
+        let reads = h.wait_reads(id, words, failed).await;
+        assert!(reads.failures[0].1.reason.contains(words), "{}", reads.failures[0].1.reason);
+    }
+    h.stop().await;
+}
+
+#[tokio::test]
 async fn b6_a_read_that_finds_the_session_refused_ends_it_with_one_alert() {
     let h = Harness::start(ist(tuesday(), 10, 0)).await;
     let id = h.add("CLIENT-04", INVESTOR).await.accounts[0].account_id;

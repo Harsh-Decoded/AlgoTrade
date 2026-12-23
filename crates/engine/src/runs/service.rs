@@ -785,7 +785,7 @@ impl Service {
                 tracing::warn!(event = "margin.not_checked", decision_id = preparing.decision_id, detail = %detail, "The margin could not be checked");
                 self.after_timer_refusal(index, preparing);
                 let t = self.runs[index].record.run.on_margin_refused(MarginRefusal::NotChecked);
-                let text = format!("Margin could not be checked: {detail}. Nothing was sent and the run is paused.");
+                let text = format!("{}. Nothing was sent and the run is paused.", capitalised(&detail));
                 self.notify(index, "margin_not_checked", "Margin could not be checked", text);
                 self.apply(index, t, why.with(json!({ "detail": detail }))).await;
             }

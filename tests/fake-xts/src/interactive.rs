@@ -161,6 +161,8 @@ pub enum MarginAnswer {
     AccountShort,
     /// Not valid for another reason: the margin cannot be checked.
     Refused,
+    /// Every request refused, as the owner's broker did on 2026-12-23: HTTP 400, "Request Failed".
+    RequestFailed,
 }
 
 /// The pretend Interactive API's state.
@@ -522,6 +524,11 @@ async fn margin_details(State(shared): State<Shared>, headers: HeaderMap, body: 
     let Some(portfolio) = request["portfolio"].as_array().filter(|lines| !lines.is_empty()) else {
         return error(400, "e-margin-0001", "portfolio is mandatory");
     };
+    let request_failed = || error(400, "e-calculatemargin-0003", "Request Failed");
+    // The document's example gives the price as a number (rule X4).
+    if portfolio.iter().any(|line| !line["price"].is_number()) {
+        return request_failed();
+    }
     let mut required_paise = 0_i64;
     for line in portfolio {
         let id = line["exchangeInstrumentId"].as_u64().unwrap_or_default();
@@ -538,6 +545,7 @@ async fn margin_details(State(shared): State<Shared>, headers: HeaderMap, body: 
         MarginAnswer::Normal => (true, required * 2.0, 0.0, ""),
         MarginAnswer::AccountShort => (false, required / 2.0, required / 2.0, "Insufficient margin"),
         MarginAnswer::Refused => (false, 0.0, 0.0, "Order not allowed in this contract"),
+        MarginAnswer::RequestFailed => return request_failed(),
     };
     success(
         "s-orders-0005",

@@ -182,7 +182,8 @@ const PAUSE_BODY: Record<string, string> = {
   by_owner: 'Messages are logged and not followed, and the missing-signal watch is off. The hedge, the roll and max loss keep working. Resume: the next message is matched.',
   margin_short:
     'The margin a trade needs is more than the paper ledger has available, so no order was sent. Add paper money or lower the lots with Modify, then Resume: the next message is matched.',
-  margin_not_checked: 'The broker’s margin calculator did not answer, so no order was sent. Resume once the broker login works: the next message is matched.',
+  // rule X5: the event's own words come first and say what happened
+  margin_not_checked: 'No order was sent. Resume to try again: the next message is matched.',
   order_failed: 'An order failed and nothing more was sent. See the event log, then Resume: the next message is matched.',
   signals_missing: 'No message came in time, so the position was squared off. Resume once TradingView sends again: the next message is matched.',
   positions_checked: 'Its positions were checked. Resume to follow the next message, or stop the run.',

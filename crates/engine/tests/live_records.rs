@@ -248,6 +248,8 @@ async fn u_c2_d1_e4_an_order_filled_in_part_shows_its_lots_and_the_rest_goes_as_
     let form = RunForm { lots: "3".to_owned(), ..paper.live_form("NIFTY live") };
     paper.app.engine.runs().modify(run_id, form).await.unwrap();
     paper.wait_card(run_id, "following with 3 lots", |card| card.status == "following" && card.lots == 3).await;
+    // 3 lots need more than the sample account has, the bought leg's premium included.
+    paper.fake.set_net_margin_available(Some("1000000.00"));
     // Each order fills 2 lots at once; the rest of a limit stays open until its check.
     paper.fake.set_fills(Fills::Part(2));
     paper.post_side("Long", "11:23").await;

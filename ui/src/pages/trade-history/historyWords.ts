@@ -329,7 +329,7 @@ function whyNotRolled(row: RollRow): string | null {
     case 'not_rolled_margin_short':
       return row.missing ? `margin short by ${rupees(row.missing)}` : 'margin short'
     case 'not_rolled_margin_not_checked':
-      return row.detail ?? 'the broker’s margin calculator did not answer'
+      return row.detail ?? 'the broker gave no margin figure'
     default:
       return null
   }

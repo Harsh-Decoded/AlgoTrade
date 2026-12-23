@@ -101,7 +101,7 @@ describe('the roll log (rule E7)', () => {
   it('a roll not made says why; one under way says its orders are out', () => {
     const notChecked = rollRow({ from: { ...rollRow().from!, call_price: null, put_price: null, booked: null }, to: { ...rollRow().to!, call_price: null, put_price: null }, outcome: 'not_rolled_margin_not_checked', detail: null })
     expect(rollFrom(notChecked).subs).toEqual(['kept: no order sent'])
-    expect(rollTo(notChecked).subs).toEqual(['the broker’s margin calculator did not answer'])
+    expect(rollTo(notChecked).subs).toEqual(['the broker gave no margin figure'])
     const underWay = rollRow({ from: { ...rollRow().from!, call_price: null, put_price: null, booked: null }, outcome: 'under_way' })
     expect(rollFrom(underWay).subs).toEqual(['orders out'])
     expect(rollOutcomeWords({ outcome: 'under_way', trade: 4, failed_order: null, from: null })).toEqual({ tone: 'warning', word: 'Under way', sub: 'orders out' })

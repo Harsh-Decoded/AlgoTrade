@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use domain::orders::OrderSide;
 use rust_decimal::Decimal;
+use rust_decimal::prelude::ToPrimitive;
 use serde_json::{Value, json};
 
 use super::Segment;
@@ -70,7 +71,8 @@ pub fn margin_request(dealer_client: Option<&str>, user_id: &str, lines: &[Margi
                 "orderType": ORDER_TYPE,
                 "orderSide": match line.side { OrderSide::Buy => "BUY", OrderSide::Sell => "SELL" },
                 "quantity": line.lots,
-                "price": line.price,
+                // A number, as in the document's example (rule X4); a Decimal alone would go out as text.
+                "price": line.price.to_f64().map_or(json!(0), |price| json!(price)),
                 "stopPrice": 0,
                 "userID": user_id,
                 "orderSessionType": SESSION_TYPE,
@@ -149,6 +151,31 @@ mod tests {
         assert_eq!(portfolio[0]["userID"], "SMIT01");
         let dealer = margin_request(Some("CLIENT04"), "DEALER1", &lines);
         assert_eq!(dealer["clientID"], "CLIENT04");
+    }
+
+    #[test]
+    fn x4_every_field_of_the_request_has_the_type_of_the_documents_example() {
+        let document = json!({
+            "clientID": "SYMP",
+            "portfolio": [{
+                "exchange": 1, "exchangeInstrumentId": 2885, "productType": "NRML", "orderType": "LIMIT",
+                "orderSide": "BUY", "quantity": 1, "price": 1200, "stopPrice": 1180, "userID": "SYMP",
+                "orderSessionType": "NORMAL",
+            }],
+        });
+        let line = MarginLine {
+            segment: Segment::NseCash,
+            instrument_id: 2885,
+            side: OrderSide::Buy,
+            lots: 1,
+            price: dec!(182.40),
+        };
+        let body = margin_request(Some("SYMP"), "SYMP", &[line]);
+        let types = |line: &Value| -> Vec<(String, bool)> {
+            line.as_object().unwrap().iter().map(|(name, value)| (name.clone(), value.is_number())).collect()
+        };
+        assert_eq!(types(&body["portfolio"][0]), types(&document["portfolio"][0]));
+        assert_eq!(body["portfolio"][0]["price"], json!(182.4));
     }
 
     #[test]

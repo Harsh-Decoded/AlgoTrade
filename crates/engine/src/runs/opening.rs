@@ -448,26 +448,68 @@ async fn ask_margin(markets: &Markets, account_id: Uuid, lines: &[MarginLine]) -
     let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     match answer {
         Ok(answer) if answer.is_refused() => {
-            tracing::warn!(
-                event = "margin.not_checked",
-                duration_ms,
-                "The broker's margin calculator refused the orders"
-            );
-            Err(match answer.error_message {
-                Some(words) => format!("the broker refused: {words}"),
-                None => "the broker refused the orders".to_owned(),
-            })
+            let words = answer.error_message.unwrap_or_else(|| "it gave no reason".to_owned());
+            tracing::warn!(event = "margin.not_checked", duration_ms, reason = "refused", error = %words, "The broker refused the margin check");
+            Err(format!("the broker refused the margin check: {words}"))
         }
         Ok(answer) => {
             tracing::info!(event = "margin.checked", duration_ms, required = %answer.required, "The broker's margin calculator answered");
             Ok(answer.required)
         }
         Err(error) => {
-            tracing::warn!(event = "margin.not_checked", duration_ms, error = %error, "The broker's margin calculator did not answer");
-            Err(match error {
-                XtsError::Timeout { .. } => "the broker’s margin calculator did not answer within 3 seconds".to_owned(),
-                other => format!("the margin calculator: {other}"),
-            })
+            let status = if let XtsError::Refused { status, .. } = &error { Some(*status) } else { None };
+            tracing::warn!(event = "margin.not_checked", duration_ms, reason = error.code(), status, error = %error, "The broker's margin calculator gave no margin");
+            Err(no_margin_words(&error))
         }
+    }
+}
+
+/// Rule X5: why the calculator gave no margin, as the run's banner, the alert and the records say it.
+fn no_margin_words(error: &XtsError) -> String {
+    match error {
+        XtsError::Refused { .. } | XtsError::SessionEnded { .. } => {
+            format!("the broker refused the margin check: {error}")
+        }
+        XtsError::TooManyRequests => "the broker refused the margin check: too many requests".to_owned(),
+        XtsError::Timeout { secs } => format!("the broker’s margin calculator did not answer within {secs} seconds"),
+        XtsError::Unreachable(cause) => format!("the broker’s margin calculator could not be reached: {cause}"),
+        XtsError::BadAnswer(problem) => {
+            format!("the broker’s margin calculator gave an answer this app cannot read: {problem}")
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn x5_the_words_say_what_happened_to_the_margin_check() {
+        let words = |error: XtsError| no_margin_words(&error);
+        let refused = XtsError::Refused {
+            status: 400,
+            code: "e-calculatemargin-0003".to_owned(),
+            description: "Request Failed".to_owned(),
+        };
+        assert_eq!(words(refused), "the broker refused the margin check: Request Failed (e-calculatemargin-0003)");
+        assert_eq!(words(XtsError::TooManyRequests), "the broker refused the margin check: too many requests");
+        let ended =
+            XtsError::SessionEnded { code: "e-session-0007".to_owned(), description: "Invalid Token".to_owned() };
+        assert_eq!(
+            words(ended),
+            "the broker refused the margin check: the session is no longer valid: Invalid Token (e-session-0007)"
+        );
+        assert_eq!(
+            words(XtsError::Timeout { secs: 3 }),
+            "the broker’s margin calculator did not answer within 3 seconds"
+        );
+        assert_eq!(
+            words(XtsError::Unreachable("Connection refused".to_owned())),
+            "the broker’s margin calculator could not be reached: Connection refused"
+        );
+        assert_eq!(
+            words(XtsError::BadAnswer("the margin answer has no IsValid".to_owned())),
+            "the broker’s margin calculator gave an answer this app cannot read: the margin answer has no IsValid"
+        );
     }
 }

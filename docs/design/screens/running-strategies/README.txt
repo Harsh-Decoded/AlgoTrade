@@ -75,3 +75,27 @@ the preview's form ("Paused · margin short", "Paused by you", "Holds Long · si
 hedge's expiry in the schedule, the roll named after the expiry it rolls to and shown from the
 day the legs are entered, max loss used as "₹0 of ₹5,00,000", an empty schedule saying "Nothing
 scheduled: it holds nothing", and Quit naming the runs that hold positions.
+
+VERSION 2: THE MARGIN CHECK'S WORDS (ALG-17)
+Version 2 | Approved 2026-12-23 by Smit (owner) | Task ALG-17 | Standard 17.0 | Decision 0046
+
+FILE
+2026-12-23_v2_margin-words_preview.html: the clickable preview of a run paused at the margin check, for
+the brief .agent/briefs/ALG-16-18_CALENDAR_MARGIN_POSITIONS.txt, approved 2026-12-23 at 05:29 UTC
+("Approve all three"). In the chat only its changed parts were shown: the red line over the paused run
+and the alert, in the old and the new words. Open it in a browser; fonts load from a public CDN and
+fall back to system fonts offline. Throwaway mockup code: the app does not reuse it. All data in it is
+fake.
+
+WHAT WAS APPROVED
+Only words change; the layout stays. Views: the broker refused ("The broker refused the margin check:
+Request Failed (e-calculatemargin-0003). No order was sent. Resume to try again: the next message is
+matched."); no answer in 3 seconds ("The broker's margin calculator did not answer within 3 seconds.
+...", the same second and third sentence); today's words (0.3.5), for comparison. The alert says the
+same reason and "Nothing was sent and the run is paused."
+
+BUILT SCREEN COMPARED WITH THIS PREVIEW
+2026-12-23: the words are built as shown and proven by tests (runWords.test.ts for the red line, the
+engine's x5_... and c6_... tests for the reason, the event log and the alert); no screenshot was made,
+because nothing else of the screen changes. Two more reasons use the same sentence: the calculator could
+not be reached, and an answer the app cannot read.

@@ -228,7 +228,7 @@ export function notSentWords(row: NotSent): { tone: Tone; word: string; why: str
       return { tone: 'destructive', word: 'Margin short', why: `${needed}${available}${freed}`, missing: row.missing ? `${rupees(row.missing)} missing` : null, after: 'the run paused' }
     }
     case 'margin_not_checked':
-      return { tone: 'destructive', word: 'Margin not checked', why: row.detail ?? 'the broker’s margin calculator did not answer', missing: null, after: 'the run paused' }
+      return { tone: 'destructive', word: 'Margin not checked', why: row.detail ?? 'the broker gave no margin figure', missing: null, after: 'the run paused' }
     default:
       return { tone: 'warning', word: 'Nothing sent', why: row.detail ?? 'no strike had fresh prices within 10 s', missing: null, after: 'the next message tries again' }
   }

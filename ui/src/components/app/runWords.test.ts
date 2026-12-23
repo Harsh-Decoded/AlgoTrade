@@ -170,6 +170,15 @@ describe('the banner over a run', () => {
     expect(b?.body).toMatch(/^Margin ₹71,40,600.00 needed, ₹62,95,166.75 available, ₹8,45,433.25 missing\. The margin a trade needs/)
   })
 
+  it('paused because the broker gave no margin: red, what happened first, then what to do (rule X5)', () => {
+    const events = [eventLine({ event: 'run.margin_refused', reason: 'margin_not_checked', tone: 'error', detail: 'the broker refused the margin check: Request Failed (e-calculatemargin-0003)' })]
+    const b = runBanner(runCard({ status: 'paused', status_reason: 'margin_not_checked', status_words: 'Paused: margin could not be checked', state: 'flat' }), events, NOW)
+    expect(b).toMatchObject({ tone: 'destructive', icon: 'paused' })
+    expect(b?.title).toMatch(/: margin could not be checked$/)
+    expect(b?.body).toBe('The broker refused the margin check: Request Failed (e-calculatemargin-0003). No order was sent. Resume to try again: the next message is matched.')
+    expect(b?.action).toBeUndefined()
+  })
+
   it('paused by you: amber', () => {
     expect(runBanner(runCard({ status: 'paused', status_reason: 'by_owner', status_words: 'Paused: by you' }), [], NOW)?.tone).toBe('warning')
     const paused = [eventLine({ event: 'run.paused', reason: 'by_owner', trigger: 'owner', at: '2026-12-15T05:50:14Z' }), eventLine({ event: 'run.paused', at: '2026-12-15T04:00:00Z' })]

@@ -1,0 +1,43 @@
+DECISION 0046: The margin check says what the broker did; position rows the app cannot read never count as zero (ALG-17, ALG-18)
+DATE: 2026-12-23
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+On the owner's first paper runs with 0.3.5 (2026-12-23, 09:53 IST) every new trade paused with "The
+margin calculator: Request Failed (e-calculatemargin-0003)", and the app log counted 22 position rows
+it could not read. The owner approved the brief .agent/briefs/ALG-16-18_CALENDAR_MARGIN_POSITIONS.txt
+the same day ("Approve all three"):
+  ALG-17, the margin check
+  - The price goes to the broker's margin calculator as a number, as the XTS document shows it, not as
+    text. Nothing else of the request changes.
+  - The screens, the alert and the app log say what happened: the broker refused (with its own words
+    and code), did not answer within 3 seconds, could not be reached, or gave an answer the app cannot
+    read. "Did not answer" and "once the broker login works" are no longer said for a refusal.
+  - Refusals of the Interactive API that come nested or as a web page show their reason, as Market
+    Data's do since decision 0044 (K-65).
+  - The rule stays: one request, 3 seconds; without a figure nothing is sent and the run pauses (plan
+    p.19 rule 1; ALG-8 C6).
+  ALG-18, the broker's positions
+  - The contract number is read as ExchangeInstrumentID or ExchangeInstrumentId, in positions, the
+    order book and the trade book.
+  - When any position row cannot be read, the whole read of the positions fails with its reason. The
+    match with the broker then says "not read": no run is stopped, it is read again a minute later, a
+    live run sends no order at start-up until the positions are read, and Check positions refuses.
+    A missing row is never taken as "the broker holds 0".
+  - The app log names the fields a row lacks, never a value.
+Amends decision 0037 (the match with the broker) only for rows the app cannot read. Q-23 stands: a
+difference that is really there, read twice, still stops the runs in that contract.
+
+WHY / SOURCE:
+The owner's app log of 2026-12-23 and two runs of read-only test scripts on his PC the same day (10:56
+and 11:17 IST; the scripts stay outside the repository). The first showed the positions' contract
+number as ExchangeInstrumentId (24 rows); the app itself reads them on his PC only with this fix
+installed (UNVERIFIED until then). The second showed that the broker's calculator refuses every form
+of the question, with prices as numbers too, and the document's own example with the same words: the
+text price was wrong, but it was not the only cause. The calculator does not work for this account and
+only the broker can change that (K-69); what trades do until then is open question Q-31.
+
+REVISIT WHEN:
+The broker's calculator works (then the quantity's unit and the price's part in it are checked, K-35),
+or a broker names the contract number a third way.

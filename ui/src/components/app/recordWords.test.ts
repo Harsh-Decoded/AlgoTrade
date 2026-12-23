@@ -169,7 +169,7 @@ describe('a decision picked (rule A6)', () => {
 describe('an opening that sent nothing (rule C4)', () => {
   it('margin short, margin not checked, no fresh prices', () => {
     expect(notSentWords(notSent())).toEqual({ tone: 'destructive', word: 'Margin short', why: '₹71,40,600.00 needed, ₹62,95,166.75 available', missing: '₹8,45,433.25 missing', after: 'the run paused' })
-    expect(notSentWords(notSent({ outcome: 'margin_not_checked', detail: null })).why).toBe('the broker’s margin calculator did not answer')
+    expect(notSentWords(notSent({ outcome: 'margin_not_checked', detail: null })).why).toBe('the broker gave no margin figure')
     expect(notSentWords(notSent({ outcome: 'not_placed', detail: null }))).toEqual({ tone: 'warning', word: 'Nothing sent', why: 'no strike had fresh prices within 10 s', missing: null, after: 'the next message tries again' })
   })
 

@@ -252,7 +252,7 @@ impl XtsClient {
         if !query.is_empty() {
             url.set_query(Some(query));
         }
-        exchange(&self.http, Call { method, url, token, body, timeout }, market_data_answer).await
+        send(&self.http, Call { method, url, token, body, timeout }).await
     }
 }
 
@@ -279,18 +279,9 @@ pub(super) struct Call<'a> {
     pub timeout: Duration,
 }
 
-/// Sends one request to the Interactive API and reads XTS's answer.
+/// Sends one request to either XTS API and reads its answer. Logs the path, never the query (it can name a client) or
+/// the body.
 pub(super) async fn send(http: &reqwest::Client, call: Call<'_>) -> Result<Value, XtsError> {
-    exchange(http, call, envelope).await
-}
-
-/// Sends one request and reads the answer with `read`. Logs the path, never the query (it can name a client) or the
-/// body.
-async fn exchange(
-    http: &reqwest::Client,
-    call: Call<'_>,
-    read: fn(StatusCode, &[u8]) -> Result<Value, XtsError>,
-) -> Result<Value, XtsError> {
     let Call { method, url, token, body, timeout } = call;
     let path = url.path().to_owned();
     let mut request = http.request(method, url).timeout(timeout);
@@ -312,12 +303,12 @@ async fn exchange(
         bytes = bytes.len(),
         "XTS answered"
     );
-    read(status, &bytes)
+    read_answer(status, &bytes)
 }
 
-/// Reads an answer of the JSON Market Data server: XTS's own shape ([`envelope`]), or a refusal of the owner's broker
-/// that does not have it ([`broker_refusal`]).
-fn market_data_answer(status: StatusCode, body: &[u8]) -> Result<Value, XtsError> {
+/// Reads an answer: XTS's own shape ([`envelope`]), or a refusal of the owner's broker that does not have it
+/// ([`broker_refusal`]; rule X7: on the Interactive API too).
+fn read_answer(status: StatusCode, body: &[u8]) -> Result<Value, XtsError> {
     envelope(status, body).map_err(|error| match &error {
         XtsError::Refused { code, .. } if code.is_empty() => broker_refusal(status, body).unwrap_or(error),
         _ => error,
@@ -510,18 +501,18 @@ mod tests {
     #[test]
     fn k_65_a_nested_refusal_is_read_with_its_code_and_without_the_user_id() {
         let body = br#"{"err":true,"data":{"type":"error","code":"e-apirl-0004","description":"PRETEND1 have reached max limit for POST /instruments/subscription to call this api.","result":{}}}"#;
-        let error = market_data_answer(StatusCode::NOT_FOUND, body).unwrap_err();
+        let error = read_answer(StatusCode::NOT_FOUND, body).unwrap_err();
         assert_eq!(
             error.to_string(),
             "have reached max limit for POST /instruments/subscription to call this api. (e-apirl-0004)"
         );
         assert!(error.is_too_soon() && !error.is_for_good());
         let body = br#"{"err":true,"data":{"type":"error","code":"e-apirl-0001","description":"PRETEND1 for this user DELETE /auth/logout not available in system"}}"#;
-        let error = market_data_answer(StatusCode::NOT_FOUND, body).unwrap_err();
+        let error = read_answer(StatusCode::NOT_FOUND, body).unwrap_err();
         assert!(error.is_not_available() && !error.is_too_soon());
         assert!(!error.to_string().contains("PRETEND1"), "{error}");
         let body = br#"{"err":true,"data":{"type":"error","code":"e-quotes-0003","description":"In subscription api only 100 instruments allowed per request.Your are sending 181 instruments"}}"#;
-        let error = market_data_answer(StatusCode::BAD_REQUEST, body).unwrap_err();
+        let error = read_answer(StatusCode::BAD_REQUEST, body).unwrap_err();
         assert_eq!(
             error.to_string(),
             "In subscription api only 100 instruments allowed per request.Your are sending 181 instruments \
@@ -533,14 +524,14 @@ mod tests {
     #[test]
     fn k_65_a_web_page_is_named_as_one_and_an_http_404_page_means_too_soon() {
         let page = b"<html>\r\n<head><title>404 Not Found</title></head>\r\n<body><center>nginx</center></body></html>";
-        let error = market_data_answer(StatusCode::NOT_FOUND, page).unwrap_err();
+        let error = read_answer(StatusCode::NOT_FOUND, page).unwrap_err();
         assert_eq!(error.to_string(), "the server answered with a web page (HTTP 404 Not Found)");
         assert!(error.is_too_soon() && !error.is_for_good());
-        let error = market_data_answer(StatusCode::BAD_GATEWAY, page).unwrap_err();
+        let error = read_answer(StatusCode::BAD_GATEWAY, page).unwrap_err();
         assert_eq!(error.to_string(), "the server answered with a web page (HTTP 502 Bad Gateway)");
         assert!(!error.is_too_soon() && !error.is_for_good() && error.is_worth_retrying());
-        assert_eq!(market_data_answer(StatusCode::NOT_FOUND, b"").unwrap_err().to_string(), "HTTP 404", "no ()");
-        assert_eq!(market_data_answer(StatusCode::TOO_MANY_REQUESTS, page).unwrap_err(), XtsError::TooManyRequests);
+        assert_eq!(read_answer(StatusCode::NOT_FOUND, b"").unwrap_err().to_string(), "HTTP 404", "no ()");
+        assert_eq!(read_answer(StatusCode::TOO_MANY_REQUESTS, page).unwrap_err(), XtsError::TooManyRequests);
         assert!(XtsError::TooManyRequests.is_too_soon());
         assert!(!XtsError::Timeout { secs: 15 }.is_for_good());
     }
@@ -548,10 +539,10 @@ mod tests {
     #[test]
     fn k_65_xts_own_answers_read_as_before() {
         let body = br#"{"type":"success","code":"s-quotes-0001","description":"ok","result":{"listQuotes":[]}}"#;
-        assert_eq!(market_data_answer(StatusCode::OK, body).unwrap(), json!({"listQuotes": []}));
+        assert_eq!(read_answer(StatusCode::OK, body).unwrap(), json!({"listQuotes": []}));
         let body =
             br#"{"type":"error","code":"e-instrument-0001","description":"Invalid instrument","data":{"code":"x"}}"#;
-        let error = market_data_answer(StatusCode::BAD_REQUEST, body).unwrap_err();
+        let error = read_answer(StatusCode::BAD_REQUEST, body).unwrap_err();
         assert_eq!(error.to_string(), "Invalid instrument (e-instrument-0001)");
         assert!(error.is_for_good());
     }
