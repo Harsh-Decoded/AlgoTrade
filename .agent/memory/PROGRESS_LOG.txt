@@ -1369,3 +1369,34 @@ NEXT STEP: with GitHub's checks green the owner makes the tag v0.3.6 on GitHub; 
 BLOCKERS / WAITING ON: the owner's tag; his broker's answers (the calculator, Q-24, Q-30, Q-1). The Live
   switch stays off until then.
 DECISIONS MADE: none.
+
+DATE: 2026-12-23   AGENT/PERSON: Claude   TASKS: release 0.3.6 on the owner's PC (ALG-7, ALG-14 to ALG-20), ALG-21
+DONE: Release 0.3.6: GitHub's checks on bb45f37 passed (main run 51276591648); the owner made the tag
+  v0.3.6 (07:45 UTC); Installers run 51279200287 passed every job and made the draft release v0.3.6
+  (Windows setup, .deb, SHA256SUMS.txt).
+  The owner sent his app log of the day to confirm it ("Here are live logs to confirm", 09:04 UTC; 00:00
+  to 14:33 IST, every line in paper mode). Read line by line against the code, it shows:
+  - 0.3.6 runs on his PC since 13:54 IST; the calendar has 2026 and 2027, the warning is gone (K-67).
+  - The first paper trade on his PC: run #6 (NIFTY, ADC TF) started 13:55 IST. At 13:56:03 the Short
+    message came, the calculator refused the price sent as a number too (HTTP 400, K-69), the opening
+    went ahead with "margin not known", and 5,005 units (77 lots, in three orders a leg) of the 25450 PE
+    were bought at 136.70 and of the 25450 CE sold at 132.00, 0.13 s after the message. Held Short to
+    the end of the log: 37 more Short messages, no order, 38 minute matches without a mismatch.
+  - TradingView's messages reach the alert address on his domain once a minute (K-32), prices streamed
+    from 09:52 to 13:54 IST without a break and none was unreadable, no clock warning (K-63).
+  - Three broker logins ended this morning (09:21, 09:23 and 09:42 IST), the price stream closing with the
+    first and the last, as when the same keys log in elsewhere (one session per key); two more ended with
+    his test scripts (10:57 and 11:17 IST). From 13:46 IST the login held.
+  - A bug: a second start of the app at 09:16:22 IST stopped the running copy's database for about 9 s
+    (K-73). Nothing was lost.
+  So ALG-7, ALG-14, ALG-15, ALG-16 and ALG-17 are done; K-32, K-65, K-66 and K-67 resolved.
+  A brief for that bug (ALG-21) went to the owner with a card; he chose "Only write it down" (09:15 UTC,
+  Q-32): K-73 stays open, nothing built. These records are committed on the same word.
+IN PROGRESS: nothing.
+NEXT STEP: on his PC: Interactive API lists his positions (ALG-18, K-28); his log after 15:30 IST for the
+  15:15 hedge, later a reverse, the 09:16 hedge sale and the 13:30 roll (ALG-19, K-10).
+BLOCKERS / WAITING ON: the owner (the two looks above); his broker (the calculator, Q-24, Q-30, Q-1).
+  The Live switch stays off until his broker has answered.
+DECISIONS MADE: none.
+NOTES: The log carries his broker's server address and account numbers: it is in no file here. The app
+  reads the broker's positions only while Interactive API is open, so no paper log can show ALG-18.

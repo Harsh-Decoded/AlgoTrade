@@ -147,19 +147,24 @@ refusals in the server's words, BSE times from 1970, and no strike chosen until 
 instrument streams. Built 2026-12-22 in its own thread, committed and made version 0.3.5 for a release on
 the owner's word (2026-12-22); the owner made its tag v0.3.5 on GitHub and the Installers run made the
 draft release (no database change since 0.3.4). With 0.3.5 the strikes subscribe on his PC in market hours
-(2026-12-23; K-61 and K-64 resolved). ALG-14 and ALG-15 count as done after a paper run there with fresh
-prices (addendum B.2), as the parts before them.
+(2026-12-23; K-61 and K-64 resolved).
 His first paper runs (2026-12-23) stopped at the margin check: his broker's margin calculator refuses
 every question, the XTS document's own example too (K-69); only the broker can repair it. In one
 project thread, with two briefs approved 2026-12-23 (decisions 0045 to 0047), five parts are built,
 committed and made version 0.3.6 for a release on the owner's word (2026-12-23; no database change
-since 0.3.5; its tag v0.3.6 is made by the owner on GitHub): ALG-16 the 2027 holidays of NSE F&O and
-BSE F&O (crates/engine/calendar/2027.toml), needed on his PC by the evening of 2026-12-30; ALG-17 the
-margin question's price as a number and words that say what the broker did (rules list section X);
+since 0.3.5; the owner made its tag v0.3.6 on GitHub and the Installers run made the draft release):
+ALG-16 the 2027 holidays of NSE F&O and BSE F&O (crates/engine/calendar/2027.toml); ALG-17 the margin
+question's price as a number and words that say what the broker did (rules list section X);
 ALG-18 his broker's spelling of the contract number in the positions, and a position row the app
 cannot read never counts as zero; ALG-19 trades go ahead without the margin check while the calculator
 gives no figure, on paper and live (his choice, a change to the plan's safety rule 1; rules list
 section Y); ALG-20 the broker's order and trade books read in units.
+0.3.6 is on his PC since 2026-12-23 13:54 IST, where the first paper trade opened at 13:56 IST (run #6,
+NIFTY, Short, both legs filled at live prices, without a margin figure): ALG-7 and ALG-14 to ALG-17 are
+done. Still to be seen there: his broker's positions on Interactive API (ALG-18), a reverse, the hedge and
+the roll (ALG-19, K-10). His log of that day also showed that a second start of the app stops the running
+copy's database for some seconds (K-73): written down only, on his choice (Q-32); a fix is briefed as
+ALG-21, not approved to build. Until then the window is reopened from the tray icon, not the shortcut.
 LIVE TRADING IS NOT READY ON HIS BROKER: the last try of every live order is a market order (K-71), and
 Place Order's unit and the algo ID are open (Q-24, Q-1). The Live switch stays off until his broker has
 answered and a brief of its own is built.
