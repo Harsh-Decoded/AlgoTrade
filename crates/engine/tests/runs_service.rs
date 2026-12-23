@@ -1014,8 +1014,10 @@ async fn database_down_refuses_messages_and_sends_no_order_until_it_is_back() {
     let database = paper.app.database.clone();
     let allow = |allowed: bool| format!("ALTER DATABASE {database} ALLOW_CONNECTIONS {allowed}");
     sqlx::raw_sql(sqlx::AssertSqlSafe(allow(false))).execute(&mut admin).await.unwrap();
+    // (Not an autovacuum worker that happens to be in it: this user may not end one.)
     sqlx::query(
-        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()",
+        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity \
+         WHERE datname = $1 AND backend_type = 'client backend' AND pid <> pg_backend_pid()",
     )
     .bind(&database)
     .execute(&mut admin)
