@@ -1,5 +1,5 @@
 PROJECT CONTEXT: ALGOTRADE APP
-Updated: 2026-12-22
+Updated: 2026-12-23
 
 WHAT IT IS
 A desktop app that receives each strategy's current side (Long/Short/Flat) from
@@ -145,8 +145,10 @@ with a read-only test script on his PC). ALG-15 (brief and preview approved 2026
 at least 10 s apart, sent again after growing waits when refused (crates/engine/src/market_data/queue.rs),
 refusals in the server's words, BSE times from 1970, and no strike chosen until every strike of the
 instrument streams. Built 2026-12-22 in its own thread, committed and made version 0.3.5 for a release on
-the owner's word (2026-12-22); its tag v0.3.5 is made by the owner on GitHub (no database change since
-0.3.4). It is proven once his PC shows NIFTY's strikes ticking in market hours (K-61).
+the owner's word (2026-12-22); the owner made its tag v0.3.5 on GitHub and the Installers run made the
+draft release (no database change since 0.3.4). With 0.3.5 the strikes subscribe on his PC in market hours
+(2026-12-23; K-61 and K-64 resolved). ALG-14 and ALG-15 count as done after a paper run there with fresh
+prices (addendum B.2), as the parts before them.
 
 STACK (decisions 0005-0008, 0019)
 Rust engine (stable 1.100.x, edition 2024) in a Tauri 2 desktop shell; UI Vite + React 19

@@ -1291,3 +1291,17 @@ NEXT STEP: with GitHub's checks green the owner makes the tag v0.3.5 on GitHub; 
   (K-63), Disconnect without a warning (K-66), a paper run with fresh prices, on SENSEX too.
 BLOCKERS / WAITING ON: the owner's tag.
 DECISIONS MADE: none.
+
+DATE: 2026-12-23   AGENT/PERSON: Claude   TASKS: ALG-14, ALG-15, release 0.3.5
+DONE: GitHub Checks on 4050783 passed (main 51027850731, branch 51027846251). The owner made the tag
+  v0.3.5 on GitHub (2026-12-22 about 10:20 UTC); Installers run 51032626562 passed every job (checks,
+  both installers, both smoke tests) and made the draft release v0.3.5 (Windows setup, .deb,
+  SHA256SUMS.txt). On his PC with 0.3.5 in market hours the strikes subscribe (2026-12-23 09:45 IST:
+  "installer 0.3.5 worked for market data issue, strikes was correctly subscribed."): K-61 and K-64
+  resolved.
+IN PROGRESS: nothing. ALG-14 and ALG-15 stay in review until the paper run.
+NEXT STEP: on the owner's PC in market hours: SENSEX "Fresh" and no clock warning (K-63), Disconnect
+  without a warning (K-66), then a paper run with fresh prices (addendum B.2), on SENSEX too. Before
+  2027-01-01: the 2027 trading calendar (K-67); NSE and BSE published their lists on 2026-12-22.
+BLOCKERS / WAITING ON: none for these records.
+DECISIONS MADE: none.
