@@ -140,6 +140,8 @@ pub struct RunCard {
     pub positions_open: Option<Decimal>,
     /// The margin the run blocks on its paper ledger (E8).
     pub margin_blocked: Decimal,
+    /// Something it holds or is opening went ahead without a margin figure, so it blocks nothing for it (rule Y3).
+    pub margin_not_known: bool,
     /// The decision number of the operation under way.
     pub decision_id: Option<i64>,
     pub schedule: Vec<ScheduledAction>,
@@ -474,6 +476,7 @@ impl Service {
             positions,
             positions_open,
             margin_blocked: extras.margin_blocked(),
+            margin_not_known: extras.margin_not_known(),
             decision_id: extras.decision_id,
             schedule: self.schedule_of(entry, moment),
         }

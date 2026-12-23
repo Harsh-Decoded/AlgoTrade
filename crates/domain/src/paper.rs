@@ -122,11 +122,27 @@ impl LedgerMoney {
     }
 }
 
-/// The margin check on paper (brief ALG-8 C6, PICK 11): the money available, plus, for a reverse or a roll, the margin
-/// the old legs free, against what the broker's calculator says the opening needs. `Err` holds what is missing.
-pub fn check_paper_margin(required: Decimal, available: Decimal, freed: Decimal) -> Result<(), Decimal> {
-    let missing = required - (available + freed);
-    if missing > Decimal::ZERO { Err(missing) } else { Ok(()) }
+/// What the margin check before an opening says (safety rule 1; decision 0047).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MarginCheck {
+    Enough,
+    /// What is missing.
+    Short(Decimal),
+    /// The money available alone does not cover the opening, and what the old legs free is not known: they were opened
+    /// without a margin figure.
+    CannotTell,
+}
+
+/// The margin check (brief ALG-8 C6, PICK 11): the money available, plus, for a reverse or a roll, the margin the old
+/// legs free, against what the broker's calculator says the opening needs. `freed` is `None` when it is not known
+/// (brief ALG-19).
+pub fn check_margin(required: Decimal, available: Decimal, freed: Option<Decimal>) -> MarginCheck {
+    let missing = required - (available + freed.unwrap_or_default());
+    match freed {
+        _ if missing <= Decimal::ZERO => MarginCheck::Enough,
+        Some(_) => MarginCheck::Short(missing),
+        None => MarginCheck::CannotTell,
+    }
 }
 
 /// D8 (PICK 17): what an option is worth at expiry from the last spot price: a call spot - strike, a put strike - spot,
@@ -239,8 +255,15 @@ mod tests {
     #[test]
     fn c6_the_paper_margin_check_names_what_is_missing() {
         // The brief's example: ₹71,40,600 needed, ₹62,95,166.75 available: ₹8,45,433.25 missing.
-        assert_eq!(check_paper_margin(dec!(7140600), dec!(6295166.75), Decimal::ZERO), Err(dec!(845433.25)));
-        assert_eq!(check_paper_margin(dec!(7140600), dec!(6295166.75), dec!(845433.25)), Ok(()), "freed margin counts");
+        let check = |freed: Decimal| check_margin(dec!(7140600), dec!(6295166.75), Some(freed));
+        assert_eq!(check(Decimal::ZERO), MarginCheck::Short(dec!(845433.25)));
+        assert_eq!(check(dec!(845433.25)), MarginCheck::Enough, "freed margin counts");
+    }
+
+    #[test]
+    fn y7_without_what_the_old_legs_free_only_enough_money_can_be_told() {
+        assert_eq!(check_margin(dec!(118000), dec!(120000), None), MarginCheck::Enough, "enough without it");
+        assert_eq!(check_margin(dec!(118000), dec!(20000), None), MarginCheck::CannotTell, "never a guess");
     }
 
     #[test]

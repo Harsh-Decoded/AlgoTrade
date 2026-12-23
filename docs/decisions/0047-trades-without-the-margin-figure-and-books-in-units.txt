@@ -1,0 +1,61 @@
+DECISION 0047: While the broker's margin calculator gives no figure, trades go ahead without the margin check, on paper and live; the broker's order and trade books count in units (ALG-19, ALG-20)
+DATE: 2026-12-23
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+The owner's broker's margin calculator refuses every question (K-69), so by the plan's safety rule 1
+(p.19: no order without the margin check) every entry, reverse, roll and hedge buy paused, on paper
+too. The owner asked for other ways, picked "No check on paper and live" among four on a card
+(2026-12-23 06:29 UTC, Q-31) and approved the brief .agent/briefs/ALG-19-20_NO_MARGIN_FIGURE_LIVE_UNITS.txt
+with its preview the same day (06:39 UTC, "Approve both"):
+  ALG-19, the margin check
+  - The calculator is still asked first at every entry, reverse, roll and hedge buy, for at most 3
+    seconds. When it gives a figure, the check works as before: enough opens, short pauses. So the
+    check comes back by itself the day the broker repairs the calculator.
+  - When it gives none (it refused, did not answer in 3 seconds, could not be reached, or answered
+    something the app cannot read), the trade goes ahead without the check, on paper and live alike.
+    The event log, the decision's chain, Orders and Trade history say "margin not known" with the
+    reason.
+  - Paper: such a position takes no margin off the paper money; the screens say "Not known", never
+    a zero amount. Check positions can take it, and a restart keeps it.
+  - Live: the broker checks each order itself. A Buy leg it refuses leaves nothing open; a Sell leg it
+    refuses after the Buy leg filled has the Buy leg sold back; both pause the run until the owner
+    resumes it (the plan's rule 3, as before).
+  - Live: the margin available is still read at the same moment. Without it the broker is not
+    answering: nothing is sent and the run pauses. The same without today's broker login, on paper
+    too.
+  - Live: when the calculator works again while a position opened without a figure is still held, what
+    closing that position frees is not known. A reverse or roll that needs more than is available then
+    goes ahead without the check; one that fits is checked.
+  ALG-20, the broker's books
+  - The order book and the trade book count in units, as the owner's read-only test showed (65 for one
+    NIFTY lot). Filled lots are the broker's units divided by the contract's lot size.
+  - Units that are not whole lots, or more than was ordered: nothing more is sent and the run needs
+    attention.
+  - Place Order still asks for lots, as the XTS document says (UNVERIFIED, Q-24).
+Changes the plan's safety rule 1 (p.19) as the owner's word for the case above; everything else of it
+stands. Amends decision 0031 (the paper margin check), decision 0037 (the live margin check and how
+the books are read) and decision 0046 ("without a figure nothing is sent").
+
+WHY / SOURCE:
+The owner's question ("Could we continue to place order without margin calculator, what are the other
+option first confirm with me") and his two read-only tests of 2026-12-23 (10:56 and 11:17 IST). The
+other ways on the card: a margin per lot that the owner types on each run (recommended; not picked,
+not built), no check on paper only, and waiting for the broker. The two features belong together:
+until now the failing margin check was what kept a live run from sending anything at this broker;
+without the check it would send, and with the books read as lots the first filled order would have
+stopped the run with one bought option open (K-70).
+
+WHAT IT COSTS:
+On paper, trades can open that the paper money would not cover. On live, a refused Sell leg costs the
+price difference and the charges of one option bought and sold.
+
+NOT DECIDED HERE:
+Live trading at this broker stays off: the last try as a market order (Q-30, K-71), the unit of Place
+Order (Q-24), the algo ID (Q-1) and BSE F&O at the broker wait for the broker's answers and a brief of
+their own.
+
+REVISIT WHEN:
+The broker repairs the calculator (then its figure for 1 lot is compared with the broker's terminal,
+K-35), or the owner wants a margin of his own as a guard.

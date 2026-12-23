@@ -268,16 +268,17 @@ export function planWords(step: PlanStep): { title: string; text: string } {
   }
 }
 
-/** The margin check of a plan, when it had one or stopped it (approved preview: "Margin checked: enough"). */
-export function marginWords(step: PlanStep): { title: string; text: string; tone: 'ok' | 'error' } | null {
+/** The margin check of a plan, when it had one, went ahead without one or stopped it (approved preview: "Margin checked: enough"). */
+export function marginWords(step: PlanStep): { title: string; text: string; tone: 'ok' | 'warn' | 'error' } | null {
   const needed = step.margin_required ? `${rupees(step.margin_required)} needed` : null
   const available = step.margin_available ? `${rupees(step.margin_available)} available` : null
   const freed = step.margin_freed && !/^0(\.0+)?$/.test(step.margin_freed) ? ` + ${rupees(step.margin_freed)} the legs it closes free` : ''
   const amounts = [needed, available ? `${available}${freed}` : null].filter(Boolean).join(' · ')
   switch (step.outcome) {
     case 'placed':
-      if (!needed) return null
-      return { title: 'Margin checked: enough', text: amounts, tone: 'ok' }
+      // rules Y2, Y7: no figure from the broker's calculator, or not known what the legs it closes free
+      if (step.margin_detail) return { title: 'Margin not known: sent without it', text: `${capital(step.margin_detail)}.`, tone: 'warn' }
+      return needed ? { title: 'Margin checked: enough', text: amounts, tone: 'ok' } : null
     case 'margin_short': {
       const missing = missingMargin(step)
       return { title: 'Margin short: nothing sent', text: `${amounts}${missing ? ` · ${rupees(missing)} missing` : ''}`, tone: 'error' }

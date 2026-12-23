@@ -1073,6 +1073,8 @@ export type RunCard = {
   positions: PositionLine[]
   positions_open: DecimalText | null
   margin_blocked: DecimalText
+  /** something it holds or is opening went ahead without a margin figure, so it blocks nothing for it (rule Y3) */
+  margin_not_known: boolean
   decision_id: number | null
   schedule: ScheduledAction[]
 }
@@ -1212,6 +1214,8 @@ export type EventView = {
   tone: 'ok' | 'note' | 'warn' | 'error'
   words: string
   detail: string | null
+  /** `warn` when the detail itself asks for attention: an opening without a margin figure (rule Y2) */
+  detail_tone: 'warn' | null
   /** how many events the line stands for */
   count: number
 }
@@ -1518,6 +1522,8 @@ export type DecisionView = {
   margin_required: DecimalText | null
   margin_available: DecimalText | null
   margin_freed: DecimalText | null
+  /** its opening was sent without a margin figure (rule Y2) */
+  margin_not_known: boolean
   orders: number
   filled: number
 }
@@ -1720,6 +1726,8 @@ export type TradeStep = {
   margin: DecimalText | null
   /** a live opening: the margin available at the broker when it was checked (9b E4) */
   margin_available: DecimalText | null
+  /** an opening sent without a margin figure (rule Y2) */
+  margin_not_known: boolean
   booked: DecimalText
 }
 
@@ -1949,6 +1957,7 @@ export type PlanStep = {
   margin_required: DecimalText | null
   margin_available: DecimalText | null
   margin_freed: DecimalText | null
+  /** why nothing was sent, or why it was sent without the margin check (rule Y2) */
   margin_detail: string | null
   planned_orders: number
   /** from the run's decision to this plan: the wait for fresh prices and the margin check */

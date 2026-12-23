@@ -137,6 +137,7 @@ describe('Interactive API page', () => {
     expect(text).toContain('Available margin ₹5,74,999.50 Cash available ₹5,00,000.00 Collateral ₹2,00,000.00 Margin used ₹1,25,000.50 MTM (broker) +848.25')
     expect(text).toContain('Read at 11:24:25 IST · every 15 s on this page')
     expect(text).toContain('A live run checks the margin a trade needs against this, plus what its own close frees, before it sends an order (safety rule 1).')
+    expect(text).toContain('When the broker’s calculator gives no figure, the order goes out without this check.')
   })
 
   it('c3 c4 the order book and positions, newest first, each “Not from AlgoTrade”, with no order action anywhere', () => {

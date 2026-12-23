@@ -12,7 +12,7 @@ use domain::decision::{RunDecision, RunNoAction, Wait};
 use domain::instruments::InstrumentKey;
 use domain::market_time::MarketMoment;
 use domain::orders::{Leg, OptionType, OrderSide, bought_leg, legs_to_close, legs_to_open, plan_orders, split_lots};
-use domain::paper::check_paper_margin;
+use domain::paper::{MarginCheck, check_margin};
 use domain::run::{
     Legs, MarginRefusal, NotPlacedReason, Operation, RunEvent, RunStatus, Step, StepFailure, Transition,
 };
@@ -30,7 +30,7 @@ use super::cards::{LastMatch, Published};
 use super::executor::{self, Paper, PlannedOrder, Route, StepJob, StepReport};
 use super::ledger::{self, Ledger};
 use super::live::Live;
-use super::opening::{self, IntentDraft, Markets, Opening, OpeningKind, OpeningRequest};
+use super::opening::{self, IntentDraft, MarginNeeded, Markets, Opening, OpeningKind, OpeningRequest};
 use super::record::{Contract, Extras, HeldHedge, HeldLegs, KeptMessage, LastMessage, OpenTrade, Prepared, RunRecord};
 use super::settings::RunSettings;
 use super::store::{self, DecisionRow, EventRow, IntentRow, RecordRow, Snapshots, Switch};
@@ -102,6 +102,24 @@ pub(super) struct Preparing {
     pub trace_id: Uuid,
     pub since: Timestamp,
     abort: AbortHandle,
+}
+
+/// What the margin check says of a prepared opening (rules C6, Y1, Y2).
+enum MarginVerdict {
+    Enough {
+        required: Decimal,
+        available: Decimal,
+    },
+    Short {
+        required: Decimal,
+        available: Decimal,
+        freed: Decimal,
+        missing: Decimal,
+    },
+    /// No check could be made, and why: the opening goes ahead without it (decision 0047).
+    NotKnown(String),
+    /// The money available is not known: nothing is placed (rule E6).
+    NoMoney(String),
 }
 
 /// What asked for the opening.
@@ -683,7 +701,7 @@ impl Service {
     }
 
     /// An opening that was prepared before its operation (rule C5): decided again with the switch as it is now, then
-    /// started if its margin fits the paper ledger (rule C6), or not placed (Q-17), or refused for margin.
+    /// started if its margin fits (rule C6) or is not known (rule Y2), or not placed (Q-17), or refused for margin.
     async fn finish_opening(&mut self, index: usize, preparing: &Preparing, opening: Opening) {
         let moment = self.moment();
         let gate = self.switch.gate;
@@ -714,42 +732,26 @@ impl Service {
         }
         let mode = self.runs[index].settings.mode;
         match opening {
-            Opening::Priced { prepared, required, broker_available, intent } => {
-                let freed = match operation {
-                    Some(Operation::Reverse(_) | Operation::Roll(_)) => {
-                        self.runs[index].extras().legs.as_ref().map_or(Decimal::ZERO, |legs| legs.margin)
-                    }
-                    _ => Decimal::ZERO,
-                };
-                let Some(available) = self.available_for(index, broker_available) else {
-                    let detail = match mode {
-                        TradingMode::Live => "the broker’s net margin available was not read".to_owned(),
-                        TradingMode::Paper => {
-                            "the paper ledger’s open P&L is unknown, so its available money is too".to_owned()
-                        }
-                    };
-                    self.write_intent(
-                        index,
-                        preparing,
-                        intent,
-                        "not_placed",
-                        Some(detail.clone()),
-                        (None, Some(freed)),
-                    )
-                    .await;
-                    self.not_placed(index, preparing, NotPlacedReason::PricesMissing, detail).await;
-                    return;
-                };
-                match check_paper_margin(required, available, freed) {
-                    Ok(()) => {
-                        self.write_intent(index, preparing, intent, "placed", None, (Some(available), Some(freed)))
-                            .await;
-                        tracing::info!(event = "margin.checked", mode = mode.as_str(), decision_id = preparing.decision_id, required = %required, available = %available, freed = %freed, "The margin fits");
+            Opening::Priced { prepared, needed, broker_available, intent } => {
+                let freed = self.freed_by(index, operation);
+                let available = self.available_for(index, broker_available);
+                match self.margin_verdict(index, &needed, available, freed) {
+                    MarginVerdict::Enough { required, available } => {
+                        self.write_intent(index, preparing, intent, "placed", None, (Some(available), freed)).await;
+                        tracing::info!(event = "margin.checked", mode = mode.as_str(), decision_id = preparing.decision_id, required = %required, available = %available, freed = ?freed, "The margin fits");
                         self.runs[index].record.extras.prepared.push(*prepared);
                         let details = json!({ "margin_required": required, "margin_available": available, "margin_freed": freed });
                         self.apply(index, t, why.with(details)).await;
                     }
-                    Err(missing) => {
+                    MarginVerdict::NotKnown(no_figure) => {
+                        self.note_margin_not_known(index, preparing, &no_figure);
+                        let details = json!({ "margin_not_known": no_figure });
+                        self.write_intent(index, preparing, intent, "placed", Some(no_figure), (available, freed))
+                            .await;
+                        self.runs[index].record.extras.prepared.push(*prepared);
+                        self.apply(index, t, why.with(details)).await;
+                    }
+                    MarginVerdict::Short { required, available, freed, missing } => {
                         self.write_intent(
                             index,
                             preparing,
@@ -772,6 +774,11 @@ impl Service {
                         );
                         self.notify(index, "margin_short", "Margin short", text);
                         self.apply(index, t, why.with(details)).await;
+                    }
+                    MarginVerdict::NoMoney(detail) => {
+                        self.write_intent(index, preparing, intent, "not_placed", Some(detail.clone()), (None, freed))
+                            .await;
+                        self.not_placed(index, preparing, NotPlacedReason::PricesMissing, detail).await;
                     }
                 }
             }
@@ -829,18 +836,25 @@ impl Service {
             return;
         };
         match opening {
-            Opening::Priced { prepared, required, broker_available, intent } => match self
-                .available_for(index, broker_available)
-            {
-                Some(available) => match check_paper_margin(required, available, Decimal::ZERO) {
-                    Ok(()) => {
-                        self.write_intent(index, preparing, intent, "placed", None, (Some(available), None)).await;
+            Opening::Priced { prepared, needed, broker_available, intent } => {
+                let available = self.available_for(index, broker_available);
+                let verdict = self.margin_verdict(index, &needed, available, Some(Decimal::ZERO));
+                match verdict {
+                    MarginVerdict::Enough { .. } | MarginVerdict::NotKnown(_) => {
+                        let no_figure = match verdict {
+                            MarginVerdict::NotKnown(no_figure) => Some(no_figure),
+                            _ => None,
+                        };
+                        if let Some(no_figure) = &no_figure {
+                            self.note_margin_not_known(index, preparing, no_figure);
+                        }
+                        self.write_intent(index, preparing, intent, "placed", no_figure, (available, None)).await;
                         self.runs[index].record.extras.prepared.push(*prepared);
                         if let Some(step) = self.runs[index].record.run.current_step() {
                             self.followups.push_back(FollowUp::Dispatch { run_id, step });
                         }
                     }
-                    Err(missing) => {
+                    MarginVerdict::Short { required, available, missing, .. } => {
                         self.write_intent(index, preparing, intent, "margin_short", None, (Some(available), None))
                             .await;
                         let text = format!(
@@ -858,17 +872,14 @@ impl Service {
                             detail,
                         });
                     }
-                },
-                None => {
-                    let detail = match self.runs[index].settings.mode {
-                        TradingMode::Live => "the broker’s net margin available was not read".to_owned(),
-                        TradingMode::Paper => "the paper ledger’s open P&L is unknown".to_owned(),
-                    };
-                    self.write_intent(index, preparing, intent, "not_placed", Some(detail.clone()), (None, None)).await;
-                    let failure = StepFailure::NotFilled(domain::run::Leftover::Nothing);
-                    self.followups.push_back(FollowUp::Fail { run_id, step, failure, detail });
+                    MarginVerdict::NoMoney(detail) => {
+                        self.write_intent(index, preparing, intent, "not_placed", Some(detail.clone()), (None, None))
+                            .await;
+                        let failure = StepFailure::NotFilled(domain::run::Leftover::Nothing);
+                        self.followups.push_back(FollowUp::Fail { run_id, step, failure, detail });
+                    }
                 }
-            },
+            }
             Opening::NotPlaced { detail, intent, .. } | Opening::MarginNotChecked { detail, intent } => {
                 self.write_intent(index, preparing, intent, "not_placed", Some(detail.clone()), (None, None)).await;
                 let failure = StepFailure::NotFilled(domain::run::Leftover::Nothing);
@@ -876,6 +887,58 @@ impl Service {
                 self.followups.push_back(FollowUp::Fail { run_id, step, failure, detail });
             }
         }
+    }
+
+    /// The margin check before an opening (rules C6, Y1, Y2): the calculator's figure against what is available and what
+    /// the legs it closes free. Without a figure there is no check and the opening goes ahead, on paper and on live
+    /// (decision 0047).
+    fn margin_verdict(
+        &self,
+        index: usize,
+        needed: &MarginNeeded,
+        available: Option<Decimal>,
+        freed: Option<Decimal>,
+    ) -> MarginVerdict {
+        let required = match needed {
+            MarginNeeded::NotKnown(why) => return MarginVerdict::NotKnown(why.clone()),
+            MarginNeeded::Figure(required) => *required,
+        };
+        let Some(available) = available else {
+            return MarginVerdict::NoMoney(match self.runs[index].settings.mode {
+                TradingMode::Live => "the broker’s net margin available was not read".to_owned(),
+                TradingMode::Paper => {
+                    "the paper ledger’s open P&L is unknown, so its available money is too".to_owned()
+                }
+            });
+        };
+        match check_margin(required, available, freed) {
+            MarginCheck::Enough => MarginVerdict::Enough { required, available },
+            MarginCheck::Short(missing) => {
+                MarginVerdict::Short { required, available, freed: freed.unwrap_or_default(), missing }
+            }
+            MarginCheck::CannotTell => MarginVerdict::NotKnown(format!(
+                "{} needed and {} available, but what the legs it closes free is not known",
+                rupees(required),
+                rupees(available)
+            )),
+        }
+    }
+
+    /// The margin the legs a reverse or a roll closes free (rule C5). Legs opened without a figure free nothing on paper,
+    /// where nothing was blocked for them (rule Y3); on live what they free is not known (rule Y7).
+    fn freed_by(&self, index: usize, operation: Option<Operation>) -> Option<Decimal> {
+        let entry = &self.runs[index];
+        match (operation, &entry.extras().legs) {
+            (Some(Operation::Reverse(_) | Operation::Roll(_)), Some(legs)) => {
+                legs.margin.or((!entry.settings.mode.is_live()).then_some(Decimal::ZERO))
+            }
+            _ => Some(Decimal::ZERO),
+        }
+    }
+
+    /// The app log's line for an opening that goes ahead without the margin check (rule Y2).
+    fn note_margin_not_known(&self, index: usize, preparing: &Preparing, no_figure: &str) {
+        tracing::warn!(event = "margin.not_known", mode = self.runs[index].settings.mode.as_str(), run_id = %self.runs[index].run_id(), decision_id = preparing.decision_id, reason = %no_figure, "No margin figure: the opening goes ahead without the margin check");
     }
 
     /// What an opening of the run may use: the paper ledger's available money (paper), or the broker's net margin
@@ -896,9 +959,7 @@ impl Service {
                             && other.settings.mode.is_live()
                     })
                     .flat_map(|other| other.extras().prepared.iter())
-                    .map(|prepared| match prepared {
-                        Prepared::Legs { margin, .. } | Prepared::Hedge { margin, .. } => *margin,
-                    })
+                    .filter_map(Prepared::margin)
                     .sum();
                 broker_available.map(|available| available - pending)
             }

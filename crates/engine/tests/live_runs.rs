@@ -4,7 +4,7 @@
 //! written before it is sent and carrying its tag and the account's algo ID (C1 to C4, C11, D1), held only once the
 //! broker's trade book shows both filled (C5), the Event log's chain with the live orders and trades (G4), Stop & square
 //! off at the broker; a limit not filled by its check cancelled and sent again at the new best price, then as a market
-//! order (C6, Q-22); the broker's margin short or not checked (C3); a rejection never sent again (C7); an order without
+//! order (C6, Q-22); the broker's margin short (C3); a rejection never sent again (C7); an order without
 //! an answer looked up by its tag and never sent twice (C8); a cancel never confirmed (C8, C13); a session the broker ends
 //! as an order goes out (C13); repeated and out-of-order rows counted once (EDGE CASES); units that are not whole lots
 //! (rule Y9); a difference with the broker (E2, E3) and a position not from the app (E4); a position row the app cannot
@@ -20,7 +20,7 @@ use engine::platform::config::TradingMode;
 use engine::reporting::HistoryQuery;
 use engine::reporting::chain::ChainStep;
 use engine::runs::{RunCard, RunForm};
-use fake_xts::{Call, Failure, Fills, MarginAnswer, NO_ANSWER, OrderStatus};
+use fake_xts::{Call, Failure, Fills, NO_ANSWER, OrderStatus};
 use rust_decimal::Decimal;
 
 use support::days::{
@@ -240,10 +240,10 @@ async fn c6_a_market_order_the_exchange_fills_in_part_fails_the_leg_and_the_run_
 }
 
 #[tokio::test]
-async fn c3_a_live_run_checks_the_brokers_margin_short_or_unread_it_sends_nothing_and_pauses() {
+async fn c3_a_live_run_short_of_the_brokers_margin_sends_nothing_and_pauses() {
     let paper = live_paper().await;
     let run_id = paper.start_live_run(paper.live_form("NIFTY ADC TF live")).await;
-    // Short: the calculator's margin for the two legs is more than the broker's net margin available.
+    // The calculator's margin for the two legs is more than the broker's net margin available.
     paper.fake.set_net_margin_available(Some("50000.00"));
     let decision_id = paper.post_side("Long", "11:23").await;
     let card = paper.wait_card(run_id, "paused, margin short", |card| card.status == "paused").await;
@@ -256,18 +256,6 @@ async fn c3_a_live_run_checks_the_brokers_margin_short_or_unread_it_sends_nothin
             .unwrap();
     assert_eq!(available, "50000.00", "the broker's figure, not paper money");
     assert!(required.parse::<Decimal>().unwrap() > Decimal::from(50_000), "{required}");
-    assert_eq!(paper.fake.interactive_stats().order_calls, 0, "nothing was sent");
-
-    // Not checked: the calculator refuses the orders; resumed, the run's next message sends nothing either.
-    paper.fake.set_net_margin_available(None);
-    paper.fake.set_margin_answer(MarginAnswer::Refused);
-    paper.app.engine.runs().resume(run_id).await.unwrap();
-    paper.prices_at(monday_at(11, 25, 5)).await;
-    paper.post_side_after("Long", "Long", "11:24").await;
-    let card = paper
-        .wait_card(run_id, "paused, margin not checked", |card| card.status_reason == Some("margin_not_checked"))
-        .await;
-    assert_eq!((card.state, card.status), ("flat", "paused"));
     assert_eq!(paper.fake.interactive_stats().order_calls, 0, "nothing was sent");
     paper.stop().await;
 }

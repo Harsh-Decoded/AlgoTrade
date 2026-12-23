@@ -148,7 +148,7 @@ export function stepLine(step: TradeStep, trade: TradeDetail['trade']): StepLine
         ? step.margin_available !== null
           ? `margin at the broker: ${rupees(step.margin)} needed, ${rupees(step.margin_available)} available`
           : `margin ${rupees(step.margin)} needed`
-        : null
+        : step.margin_not_known && 'margin not known'
       const main = `${openedWords(trade.opened_by, trade.direction)}: ${dealsWords(step.legs)}${lots ? `, ${lots}` : ''}`
       return { ...base, key: step.kind === 'entry' ? 'Entry' : 'Taken', when: tradeMoment(step.at), main, facts: [spot, margin].filter(isText), booked: isZero(step.booked) ? null : step.booked }
     }

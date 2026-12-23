@@ -165,6 +165,16 @@ describe('Logs and alerts: Event log', () => {
     expect(text).toContain('Audit No audit entry carries D-5092 the message’s entries (alert received, decision recorded) are under D-5090')
   })
 
+  it('a chain sent without a margin figure: the step says so in amber, with the broker’s words (rule y2)', () => {
+    const chain = reverseChain()
+    const detail = 'the broker refused the margin check: Request Failed (e-calculatemargin-0003)'
+    const steps = chain.steps.map((s) => (s.kind === 'plan' ? { ...s, margin_required: null, margin_freed: null, margin_detail: detail } : s))
+    const { text, html } = draw(events({ chain: { ...chain, steps } }))
+    expect(text).toContain('Margin not known: sent without it The broker refused the margin check: Request Failed (e-calculatemargin-0003).')
+    expect(html).toContain('text-warning">Margin not known: sent without it<')
+    expect(text).not.toContain('Margin checked')
+  })
+
   it('the chain of D-5196: margin short, nothing sent, the run paused with an alert, and its audit entries (rule C2)', () => {
     const { text } = draw(events({ chain: marginShortChain(), picked: 5196 }))
     expect(text).toContain('D-5196 Not placed: margin short Message · BANKNIFTY EMA Band #1 · Enter Long · trace a90b14c7… Open the run')

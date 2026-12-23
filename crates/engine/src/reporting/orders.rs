@@ -183,6 +183,8 @@ pub struct DecisionView {
     pub margin_required: Option<Decimal>,
     pub margin_available: Option<Decimal>,
     pub margin_freed: Option<Decimal>,
+    /// Its opening was sent without a margin figure (rule Y2).
+    pub margin_not_known: bool,
     pub orders: u32,
     pub filled: u32,
 }
@@ -852,7 +854,8 @@ async fn decision_view(
     let decided_at = decision.try_get::<jiff_sqlx::Timestamp, _>("decided_at")?.to_jiff();
     let opening = sqlx::query(
         "SELECT operation, created_at, expiry, strike::text AS strike, strike_table, margin_required::text AS required, \
-                margin_available::text AS available, margin_freed::text AS freed \
+                margin_available::text AS available, margin_freed::text AS freed, \
+                (outcome = 'placed' AND margin_required IS NULL) AS margin_not_known \
            FROM order_intent WHERE decision_id = $1 AND run_id = $2 AND step IN ('open_legs', 'buy_hedge') \
           ORDER BY created_at LIMIT 1",
     )
@@ -885,6 +888,7 @@ async fn decision_view(
         margin_required: None,
         margin_available: None,
         margin_freed: None,
+        margin_not_known: false,
         orders: count("orders")?,
         filled: count("filled")?,
     };
@@ -897,6 +901,7 @@ async fn decision_view(
         view.margin_required = optional_decimal(&opening, "required")?;
         view.margin_available = optional_decimal(&opening, "available")?;
         view.margin_freed = optional_decimal(&opening, "freed")?;
+        view.margin_not_known = opening.try_get("margin_not_known")?;
         let table: Option<serde_json::Value> = opening.try_get("strike_table")?;
         if let Some(chosen) = table.as_ref().and_then(|table| chosen_row(table, view.strike)) {
             view.call_price = chosen.0;

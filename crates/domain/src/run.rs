@@ -42,8 +42,9 @@ pub enum PauseReason {
     OrderFailed,
     /// The margin check found too little margin, so no order was sent (safety rule 1).
     MarginShort,
-    /// The broker's margin calculator did not answer in time, refused, or gave an answer the app does not understand,
-    /// so no order was sent (brief ALG-8 C6, PICK 11).
+    /// The broker did not answer the margin check at all: its session has ended, or a live run's margin available could
+    /// not be read, so no order was sent (brief ALG-8 C6, PICK 11). A calculator that gives no figure does not pause a
+    /// run (decision 0047).
     MarginNotChecked,
     /// Messages stayed missing past the square-off limit (rule F3).
     SignalsMissing,
@@ -460,7 +461,8 @@ impl NotPlacedReason {
 pub enum MarginRefusal {
     /// The margin needed is more than the margin available.
     Short,
-    /// The calculator did not answer within 3 seconds, refused, or gave an answer the app does not understand.
+    /// The broker's session has ended, or a live run's margin available could not be read (decision 0047: a calculator
+    /// that gives no figure refuses nothing).
     NotChecked,
 }
 

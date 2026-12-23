@@ -487,6 +487,9 @@ async fn margin_line(facts: &Facts<'_>, markets: &Markets, direction: Option<Dir
         MarginNow::Needs { required, .. } => {
             line(format!("{} a trade needs now (broker’s calculator) · {available_words}", rupees(required)), "ok")
         }
+        MarginNow::NotKnown { why, .. } => {
+            line(format!("Not known, {why}. A paper trade opens without it · {available_words}"), "warn")
+        }
         MarginNow::NoStrike => line(
             format!("no strike qualifies on this moment’s prices; worked out again shortly · {available_words}"),
             "note",
@@ -540,7 +543,14 @@ async fn live_margin_line(
             ),
             "ok",
         ),
-        MarginNow::Needs { .. } => {
+        MarginNow::NotKnown { why, broker_available: Some(available) } => line(
+            format!(
+                "Not known, {why}. A live trade goes out without it; the broker checks each order itself · {} available at the broker",
+                rupees(available)
+            ),
+            "warn",
+        ),
+        MarginNow::Needs { .. } | MarginNow::NotKnown { .. } => {
             line("could not be worked out now: the broker gave no margin available".to_owned(), "warn")
         }
         MarginNow::NoStrike => {

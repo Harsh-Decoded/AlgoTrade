@@ -174,6 +174,18 @@ describe('the chain (rules C2, C3)', () => {
     })
     const short = marginWords(step('plan', marginShortChain().steps) as PlanStep)
     expect(short).toEqual({ title: 'Margin short: nothing sent', text: '₹71,40,600.00 needed · ₹62,95,166.75 available · ₹8,45,433.25 missing', tone: 'error' })
+    // y2: the broker's calculator gave no figure, so the orders went out without the check
+    const refused = 'the broker refused the margin check: Request Failed (e-calculatemargin-0003)'
+    const without = { ...(step('plan') as PlanStep), margin_required: null, margin_freed: null, margin_detail: refused }
+    expect(marginWords(without)).toEqual({ title: 'Margin not known: sent without it', text: `T${refused.slice(1)}.`, tone: 'warn' })
+    expect(marginWords({ ...without, margin_detail: null }), 'a plan that needs no margin').toBeNull()
+    // y7: a live figure above what is available, while what the closing legs free is not known
+    const freedUnknown = '₹1,15,000.00 needed and ₹42,118.50 available, but what the legs it closes free is not known'
+    expect(marginWords({ ...without, margin_required: '115000.00', margin_detail: freedUnknown })).toEqual({
+      title: 'Margin not known: sent without it',
+      text: `${freedUnknown}.`,
+      tone: 'warn',
+    })
     expect(missingMargin({ margin_required: '0.30', margin_available: '0.10', margin_freed: '0.10' })).toBe('0.10')
     expect(missingMargin({ margin_required: '100', margin_available: '100', margin_freed: null })).toBeNull()
   })

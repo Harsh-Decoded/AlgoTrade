@@ -212,6 +212,8 @@ export function decisionFacts(d: DecisionView): string[] {
     const available = d.margin_available !== null ? `; ${rupees(d.margin_available)} available` : ''
     const freed = d.margin_freed !== null && !/^[0.]+$/.test(d.margin_freed) ? ` + ${rupees(d.margin_freed)} the closing legs free` : ''
     facts.push(`margin ${rupees(d.margin_required)} needed${available}${freed}`)
+  } else if (d.margin_not_known) {
+    facts.push('margin not known')
   }
   facts.push(d.orders === 0 ? 'no order' : `${fmtInt(d.orders)} ${d.orders === 1 ? 'order' : 'orders'}, ${d.filled === d.orders ? (d.orders === 1 ? 'filled' : 'all filled') : `${fmtInt(d.filled)} filled`}`)
   return facts

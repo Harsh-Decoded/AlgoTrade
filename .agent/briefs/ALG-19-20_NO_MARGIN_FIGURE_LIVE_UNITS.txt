@@ -1,0 +1,134 @@
+FEATURE BRIEF (Standard 2.7) WITH ITS VERDICT RECORD (Standard 2.4)
+FEATURES: ALG-19  Trades go ahead while your broker's margin calculator gives no figure (paper and live)
+          ALG-20  Live orders: your broker's order and trade books are read in units
+STATUS: APPROVED by the owner on 2026-12-23 (06:39 UTC, card: "Approve both"): this brief (v1) with the
+preview of the words and the one tile shown with it (docs/design/screens/margin-not-known/); decision
+0047. BUILT 2026-12-23; what was built, how it was checked and what is left are in TASK_TRACKER and
+PROGRESS_LOG (2026-12-23). Committed only on the owner's word. The text below speaks to the owner as
+"you".
+SOURCE: your message of 2026-12-23 ("Could we continue to place order without margin calculator ...") and
+your pick the same day, "No check on paper and live"; your two tests of 10:56 and 11:17 IST; the plan's
+safety rules 1 and 3 (p.19-20); rules C5, C6, E7, E8 (paper), T C3 and T C5 (live); known issues K-69, K-70.
+
+------------------------------------------------------------------------------------------------
+VERDICT RECORD
+------------------------------------------------------------------------------------------------
+VERDICT: ASK
+RISK LEVEL: R3 (addendum B.1: the margin pre-check, orders).
+WHY: ALG-19 changes the plan's safety rule 1, which is yours to change. ALG-20 belongs with it: today the
+  failing margin check is what keeps a live run from sending anything at your broker. Without the check a
+  live run would send, and the app would misread what filled.
+OPTIONS:
+  A (recommended)  ALG-19 on paper and live, together with ALG-20. Both in version 0.3.6.
+  B                ALG-19 on paper only. Live keeps pausing until its fixes come together, later.
+  C                Change something first.
+
+------------------------------------------------------------------------------------------------
+ALG-19: WHAT CHANGES
+------------------------------------------------------------------------------------------------
+USER FLOW
+1. A message comes and the run chooses its strike. The app asks your broker's calculator, as today.
+2. The calculator gives a figure: the check works as today. Enough: the trade goes. Short: nothing is sent
+   and the run pauses.
+3. It gives no figure: the trade goes ahead without the check. The event log says "margin not known" and
+   gives your broker's reason.
+
+BUSINESS RULES
+N1  The calculator is asked first at every entry, reverse, roll and hedge buy, for at most 3 seconds. The day
+    your broker repairs it, the check is back by itself, with nothing for you to change.
+N2  "No figure" is any of: it refused, it did not answer in 3 seconds, it could not be reached, or its answer
+    cannot be read. The same rule holds on paper and on live.
+N3  Paper: no margin is taken off the paper money for such a position. The screens say "Not known", never ₹0.
+N4  Live: your broker checks each order itself. It refuses the Buy leg: nothing is open, the run pauses and
+    alerts. It refuses the Sell leg after the Buy leg filled: the app sells the Buy leg back, alerts, and the
+    run stays paused until you resume it. This is the plan's rule 3 and works like this today. Each such time
+    costs the price difference and the charges of one option bought and sold.
+N5  Live: the margin available is still read from your broker at the same moment. If that does not come
+    either, your broker is not answering: nothing is sent and the run pauses, as today.
+N6  Without today's broker login nothing is sent, as today.
+
+EDGE CASES
+  - The calculator works again while a position opened without a figure is still open. Paper: closing it frees
+    no margin, because none was taken off. Live: when the new trade needs more than is available and the app
+    cannot tell what the closing position frees, it goes ahead without the check.
+  - One position with a figure and one without: Paper trading shows the known amount and says how many
+    positions are not known.
+  - Check positions can take such a position back. Today it refuses one whose margin is not known.
+  - A restart keeps "not known".
+
+SCREENS (preview in the chat; only words and one tile change)
+  New strategy run, Modify   the Margin line, also in the Start dialog
+  Running strategies         the event log line of the opening
+  Paper trading              the tiles Margin blocked and Available, and the runs' table
+  Logs and alerts            the margin step of a decision's chain
+  Orders, Trade history      "margin not known" where they show the amount today
+  Interactive API            one sentence under the margin
+
+------------------------------------------------------------------------------------------------
+ALG-20: WHAT CHANGES
+------------------------------------------------------------------------------------------------
+WHY: your first test showed that your broker's order book and trade book count in units: 65 for 1 lot of
+  NIFTY. The app reads them as lots. After the first live order it would see "65 lots filled for an order of
+  1", stop with "Needs attention" and not send the Sell leg. One bought option would stay open.
+U1  Filled lots = the broker's units / the contract's lot size. Fills are recorded with the broker's units.
+U2  Units that are not whole lots, or more than was ordered: nothing more is sent and the run needs
+    attention, as today.
+U3  What the app sends does not change: it asks for lots, as your broker's document says. If your broker wants
+    units there too, it refuses the order and nothing opens. Its answer to the email settles this.
+No screen changes.
+
+------------------------------------------------------------------------------------------------
+IN SCOPE / OUT OF SCOPE
+------------------------------------------------------------------------------------------------
+IN: the rules and words above.
+OUT: the margin per lot that you type (not picked, not built); the last try as a market order, the algo ID,
+  lots or units in the order itself, BSE F&O at your broker. These wait for your broker's answers.
+KEEP THE LIVE SWITCH OFF until then, also with this built. I never switch it on.
+
+------------------------------------------------------------------------------------------------
+TECHNICAL IMPACT
+------------------------------------------------------------------------------------------------
+  - No database change and no new dependency. An opening without a figure is stored as sent, with an empty
+    margin amount and the broker's reason.
+  - Engine: runs (opening, service, record, store, owner, cards, plan, view, live), reporting (chain, orders,
+    history). UI: the words and the tiles above.
+  - How orders are built and sent does not change.
+  - The pretend broker used by the tests: its books count in units, as yours do; it can refuse Sell orders only.
+  - App log: margin.not_known (mode, reason, the broker's words) for every opening that goes without a figure.
+  - Records: rules list, decision 0047, known issues, open questions, changelog, live trading runbook, notes on
+    the broker's API.
+
+------------------------------------------------------------------------------------------------
+ACCEPTANCE CRITERIA
+------------------------------------------------------------------------------------------------
+ALG-19
+  - Given a paper run and a calculator that refuses, when a Long message comes, then the run holds Long, the
+    event log says "margin not known" with the broker's words, and Paper trading shows "Not known".
+  - The same for a reverse, the 13:30 roll and the 15:15 hedge.
+  - Given a calculator that answers, then its figure is checked: enough opens, short pauses, as today.
+  - Given a live run, a calculator that refuses and the margin available read, then both legs go out.
+  - Given a live run whose Sell leg the broker refuses, then the Buy leg is sold back, nothing is open, the
+    run is paused and the alert carries the broker's words.
+  - Given a live run and a broker that gives neither figure, then nothing is sent and the run pauses.
+ALG-20
+  - Given a broker whose books count in units, when a 1 lot order fills with 65 units, then the leg counts as
+    1 lot filled and the Sell leg follows.
+  - Given an order for 3 lots that fills 130 units by its check, then 1 lot is missing and only 1 lot goes again.
+  - Given 40 units for a lot of 65, then the run needs attention and nothing more is sent.
+
+------------------------------------------------------------------------------------------------
+TEST PLAN
+------------------------------------------------------------------------------------------------
+  Unit tests of the margin rule and of units to lots; run and live-run tests against the pretend broker with
+  its calculator refusing everything, as yours does; Check positions and a restart; the scenario suite; the
+  screens' tests; all local checks. On your PC, on paper: one run enters, reverses and buys its hedge while
+  your broker's calculator refuses. No live order is part of these tests.
+SIZE: medium. Main uncertainty: none on paper. Live is only proven by your first live order of 1 lot.
+ROLLBACK: square off the positions opened without a figure, then install 0.3.5 again.
+QUESTION FOR YOU: the one on the card.
+
+------------------------------------------------------------------------------------------------
+FOUND WHILE BUILDING
+------------------------------------------------------------------------------------------------
+Paper trading listed every run of the account, live ones too, under "Paper runs on ...". Brief ALG-9 B7
+(paper money and paper runs apart from live ones) says otherwise: the table now lists paper runs only.

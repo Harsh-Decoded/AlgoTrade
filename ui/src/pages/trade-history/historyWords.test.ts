@@ -62,6 +62,7 @@ describe('what made a trade’s P&L (rule E6)', () => {
       spot: '24306.40',
       margin: null,
       margin_available: null,
+      margin_not_known: false,
       booked: '272772.50',
       legs: [
         { contract: 'NIFTY 15 Dec 24250 CE', side: 'sold' as const, lots: 77, order_lots: [], units: 5005, price: '60.85', quote: 'bid' as const, booked: '-353355.00', decision_id: 5459, closes: true, orders: [] },
@@ -74,6 +75,12 @@ describe('what made a trade’s P&L (rule E6)', () => {
     expect(line.key).toBe('Roll')
     expect(line.main).toBe('Rolled to 22 Dec: CE 24250 15 Dec sold at 60.85 (best bid), PE bought back at 1.10 (best ask); CE 24350 22 Dec bought at 186.80 (best ask), PE sold at 201.95 (best bid)')
     expect(line.facts).toEqual(['spot 24,306.40', 'the expiring legs booked +₹2,72,772.50'])
+  })
+
+  it('an opening sent without a margin figure says so, on paper and live (y2)', () => {
+    const entry = { ...detail.steps[0]!, margin: null, margin_available: null, margin_not_known: true }
+    expect(stepLine(entry, detail.trade).facts.at(-1)).toBe('margin not known')
+    expect(stepLine({ ...entry, margin_available: '342118.50' }, detail.trade).facts.at(-1)).toBe('margin not known')
   })
 
   it('a hedge still held when the trade ended', () => {

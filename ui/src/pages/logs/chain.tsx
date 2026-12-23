@@ -266,7 +266,12 @@ function PlanRows({ step, day }: { step: PlanStep; day: string | null }) {
         {table && <StrikeTableView rows={table.rows} chosen={table.chosen} />}
       </Step>
       {margin && (
-        <Step time={stepTime(step.at, day)} icon={WalletIcon} tone={margin.tone === 'ok' ? 'ok' : 'error'} title={margin.title}>
+        <Step
+          time={stepTime(step.at, day)}
+          icon={WalletIcon}
+          tone={margin.tone}
+          title={margin.tone === 'warn' ? <span className="text-warning">{margin.title}</span> : margin.title}
+        >
           {margin.text}
         </Step>
       )}

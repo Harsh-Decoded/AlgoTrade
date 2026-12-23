@@ -225,6 +225,8 @@ pub struct StepView {
     pub margin: Option<Decimal>,
     /// A live opening: the margin available at the broker when it was checked (9b E4).
     pub margin_available: Option<Decimal>,
+    /// An opening sent without a margin figure (rule Y2).
+    pub margin_not_known: bool,
     pub booked: Decimal,
 }
 
@@ -671,8 +673,9 @@ pub async fn detail(
             step.legs.extend(legs);
             step.booked += part.booked;
             step.spot = step.spot.or(spot);
-            step.margin = step.margin.or(margin.map(|(required, _)| required));
+            step.margin = step.margin.or(margin.and_then(|(required, _)| required));
             step.margin_available = step.margin_available.or(margin.and_then(|(_, available)| available));
+            step.margin_not_known |= margin.is_some_and(|(required, _)| required.is_none());
             continue;
         }
         let number = (part.kind == PartKind::HedgeBuy).then(|| {
@@ -687,8 +690,9 @@ pub async fn detail(
             until: part.last_at,
             legs,
             spot,
-            margin: margin.map(|(required, _)| required),
+            margin: margin.and_then(|(required, _)| required),
             margin_available: margin.and_then(|(_, available)| available),
+            margin_not_known: margin.is_some_and(|(required, _)| required.is_none()),
             booked: part.booked,
         });
     }
@@ -805,16 +809,17 @@ fn legs_spot(records: &AccountRecords, run_id: Uuid, part: &Part) -> Option<Deci
     part.fills.iter().find_map(|share| records.fill(run_id, share.fill).and_then(|fill| fill.spot))
 }
 
-/// The margin each opening of the trade needed and had (its order intent), by decision.
+/// The margin each opening of the trade needed and had (its order intent), by decision; what it needed is `None` when
+/// it was sent without a margin figure (rule Y2).
 async fn opening_margins(
     pool: &PgPool,
     run_id: Uuid,
     decisions: &[i64],
-) -> Result<HashMap<i64, (Decimal, Option<Decimal>)>, sqlx::Error> {
+) -> Result<HashMap<i64, (Option<Decimal>, Option<Decimal>)>, sqlx::Error> {
     let rows = sqlx::query(
         "SELECT decision_id, margin_required::text AS required, margin_available::text AS available \
            FROM order_intent \
-          WHERE run_id = $1 AND decision_id = ANY($2) AND step = 'open_legs' AND margin_required IS NOT NULL",
+          WHERE run_id = $1 AND decision_id = ANY($2) AND step = 'open_legs' AND outcome = 'placed'",
     )
     .bind(run_id)
     .bind(decisions)
@@ -822,9 +827,8 @@ async fn opening_margins(
     .await?;
     let mut margins = HashMap::new();
     for row in rows {
-        if let Some(required) = optional_decimal(&row, "required")? {
-            margins.insert(row.try_get("decision_id")?, (required, optional_decimal(&row, "available")?));
-        }
+        let margin = (optional_decimal(&row, "required")?, optional_decimal(&row, "available")?);
+        margins.insert(row.try_get("decision_id")?, margin);
     }
     Ok(margins)
 }

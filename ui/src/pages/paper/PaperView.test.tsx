@@ -5,7 +5,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { FillRow, FillsPage } from '@/lib/engine/types'
-import { TODAY, ledgerCard, published, runCard } from '@/test/runs'
+import { TODAY, ledgerCard, liveCard, published, runCard } from '@/test/runs'
 import { PaperScreen, type PaperScreenProps } from './PaperPage'
 
 const ENTITY: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', '#x27': "'" }
@@ -91,6 +91,35 @@ describe('Paper trading', () => {
     expect(text).toContain('Total ₹86,58,650.00 +₹1,46,841.50')
     // another account's run is on that account's ledger, not here
     expect(text).not.toContain('SENSEX ADC TF #1')
+  })
+
+  it('a position opened without a margin figure: not known, never ₹0, and nothing taken off (rule y3)', () => {
+    const run = runCard({ margin_blocked: '0', margin_not_known: true })
+    const { text, html } = draw({ published: published({ runs: [run], ledgers: [ledgerCard({ blocked: '0', balance: '501240.00', available: '501240.00' })] }) })
+    expect(text).toContain('Margin blocked Not known 1 open position')
+    expect(text).toContain('Available ₹5,01,240.00 no margin taken off')
+    expect(text).toContain('NIFTY 15 Dec 24250 · 77 lots Not known +₹2,14,714.50')
+    expect(text).toContain('Total Not known +₹2,14,714.50')
+    expect(text).not.toContain('₹0.00')
+    expect(html).toMatch(/text-warning">Not known</)
+  })
+
+  it('one position with a figure and one without: the known amount, and how many are not known (rule y3)', () => {
+    const without = runCard({ run_id: 'r2', label: 'NIFTY EMA Band #1', margin_blocked: '0', margin_not_known: true })
+    // its legs have a figure, its hedge has none
+    const part = runCard({ run_id: 'r3', label: 'SENSEX ADC TF #1', margin_blocked: '120000.00', margin_not_known: true })
+    const { text } = draw({ published: published({ runs: [runCard(), without, part], ledgers: [ledgerCard({ blocked: '8778650.00', available: '11258391.50' })] }) })
+    expect(text).toContain('Margin blocked ₹87,78,650.00 3 open positions, 2 not known')
+    expect(text).toContain('Available ₹1,12,58,391.50 balance − the known margin')
+    expect(text).toContain('₹1,20,000.00 + not known')
+    expect(text).toContain('Total ₹87,78,650.00 + not known')
+  })
+
+  it('a live run on the account is not counted: its money is the broker’s (brief ALG-9 B7)', () => {
+    const { text } = draw({ published: published({ runs: [runCard(), liveCard({ margin_blocked: '0', margin_not_known: true })] }) })
+    expect(text).toContain('Margin blocked ₹1,38,62,170.00 1 open position')
+    expect(text).not.toContain('NIFTY ADC TF #2')
+    expect(text).not.toMatch(/not known/i)
   })
 
   it('an unknown P&L makes the total unknown, never a guess (rule E6)', () => {

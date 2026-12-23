@@ -245,6 +245,16 @@ describe('Running strategies', () => {
   })
 })
 
+describe('Running strategies: an opening without a margin figure (brief ALG-19)', () => {
+  it('y2 the event log says margin not known and why, in amber', () => {
+    const detail = 'margin not known, the broker refused the margin check: Request Failed (e-calculatemargin-0003)'
+    const entering = eventLine({ event: 'run.entering_long', reason: null, words: 'Entering Long', detail, detail_tone: 'warn' })
+    const { text, html } = draw({ events: [entering] })
+    expect(text).toContain(`Entering Long ${detail}`)
+    expect(html).toContain(`text-warning">${detail}<`)
+  })
+})
+
 describe('Running strategies: a live run (brief ALG-9 G1)', () => {
   const liveEvents = [
     eventLine({

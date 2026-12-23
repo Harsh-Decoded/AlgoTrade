@@ -419,7 +419,8 @@ pub struct IntentRow {
     pub decision_id: i64,
     pub operation: &'static str,
     pub step: &'static str,
-    /// `placed`, `not_placed`, `margin_short` or `margin_not_checked`.
+    /// `placed` (without a `margin_required` when the calculator gave no figure, `margin_detail` saying why: rule Y2),
+    /// `not_placed`, `margin_short` or `margin_not_checked`.
     pub outcome: &'static str,
     pub expiry: Option<Date>,
     pub expiry_reason: Option<&'static str>,
@@ -915,7 +916,7 @@ pub async fn read_live_order_lines(pool: &PgPool, run_id: Uuid, limit: i64) -> R
 }
 
 /// The margin the broker's calculator gave for the intent whose orders filled a contract last (Check positions takes
-/// a position as the record with it, rule E8).
+/// a position as the record with it, rule E8); `None` when it gave none (rule Y3).
 pub async fn margin_of_line(pool: &PgPool, run_id: Uuid, instrument_id: u64) -> Result<Option<Decimal>, sqlx::Error> {
     let text: Option<String> = sqlx::query_scalar(
         "SELECT i.margin_required::text FROM ( \

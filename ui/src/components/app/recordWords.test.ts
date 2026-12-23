@@ -161,6 +161,11 @@ describe('a decision picked (rule A6)', () => {
     expect(facts).toEqual(['Showing D-5099 only: NIFTY EMA Band #1, hedge sale at 09:16 by its timer at 09:16:00', '1 order, filled'])
   })
 
+  it('sent without a margin figure: margin not known (y2)', () => {
+    const facts = decisionFacts(decisionView({ margin_required: null, margin_available: '342118.50', margin_freed: null, margin_not_known: true }))
+    expect(facts.slice(-2)).toEqual(['margin not known', '8 orders, all filled'])
+  })
+
   it('some orders not filled yet', () => {
     expect(decisionFacts(decisionView({ orders: 8, filled: 6 })).at(-1)).toBe('8 orders, 6 filled')
   })

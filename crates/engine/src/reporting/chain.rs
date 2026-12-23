@@ -252,7 +252,8 @@ pub struct PlanStep {
     pub step: String,
     /// What its orders were for, in the Orders screen's words.
     pub what_for: Option<String>,
-    /// `placed`, `not_placed`, `margin_short` or `margin_not_checked`.
+    /// `placed` (with a `margin_detail` when it was sent without the margin check: rule Y2), `not_placed`,
+    /// `margin_short` or `margin_not_checked`.
     pub outcome: String,
     pub expiry: Option<Date>,
     /// `nearest`, `expiry_day` or `day_before_expiry`.

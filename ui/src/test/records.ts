@@ -163,6 +163,7 @@ export const decisionView = (over: Partial<DecisionView> = {}): DecisionView => 
   margin_required: '4205210.00',
   margin_available: '3998120.50',
   margin_freed: '612500.00',
+  margin_not_known: false,
   orders: 8,
   filled: 8,
   ...over,
@@ -404,7 +405,7 @@ export const tradeLeg = (over: Partial<TradeLeg> = {}): TradeLeg => ({
   ...over,
 })
 
-export const step = (over: Partial<TradeStep>): TradeStep => ({ kind: 'entry', number: null, decisions: [2803], at: '2026-12-10T08:35:12Z', until: '2026-12-10T08:35:12Z', legs: [], spot: null, margin: null, margin_available: null, booked: '0', ...over })
+export const step = (over: Partial<TradeStep>): TradeStep => ({ kind: 'entry', number: null, decisions: [2803], at: '2026-12-10T08:35:12Z', until: '2026-12-10T08:35:12Z', legs: [], spot: null, margin: null, margin_available: null, margin_not_known: false, booked: '0', ...over })
 
 /** What made NIFTY EMA Band #1's trade 3: its entry, one hedge sold after the trade ended, its exit. */
 export const tradeDetail = (over: Partial<TradeDetail> = {}): TradeDetail => ({

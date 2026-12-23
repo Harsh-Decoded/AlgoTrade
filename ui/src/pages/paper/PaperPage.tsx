@@ -31,6 +31,8 @@ import { workspace } from '@/workspace/controller'
 
 const NUMBER = 'text-right font-mono tabular-nums'
 
+const isZero = (amount: string) => /^[0.]+$/.test(amount)
+
 /** "2 open positions": the runs on the account holding legs. */
 function openPositionsWords(runs: RunCard[]): string {
   const n = runs.filter((r) => r.positions.some((p) => p.kind === 'call_leg' || p.kind === 'put_leg')).length
@@ -49,8 +51,23 @@ function Tile({ name, children, sub }: { name: string; children: ReactNode; sub?
 
 const Money = ({ value }: { value: string | null }) => (value === null ? <span className="text-muted-foreground">unknown</span> : <span className="font-mono tabular-nums">{rupees(value)}</span>)
 
+/** What is blocked: the known margin, and in words what went ahead without a figure, which blocks nothing (rule Y3). */
+function Blocked({ amount, notKnown }: { amount: string; notKnown: boolean }) {
+  const known = isZero(amount) ? '' : rupees(amount)
+  if (!notKnown) return known
+  return (
+    <>
+      {known && `${known} + `}
+      <span className="font-sans text-warning">{known ? 'not known' : 'Not known'}</span>
+    </>
+  )
+}
+
 function LedgerTiles({ ledger, runs }: { ledger: LedgerCard; runs: RunCard[] }) {
   const period = ledger.period!
+  // rule Y3: opened without a margin figure, so nothing is taken off for it
+  const notKnown = runs.filter((r) => r.margin_not_known).length
+  const noneKnown = notKnown > 0 && isZero(ledger.blocked)
   return (
     <CardContent className="flex flex-col gap-3">
       <div className="grid grid-cols-2 gap-x-3 gap-y-3 md:grid-cols-3 xl:grid-cols-6">
@@ -66,10 +83,10 @@ function LedgerTiles({ ledger, runs }: { ledger: LedgerCard; runs: RunCard[] }) 
         <Tile name="Balance" sub="money + booked + open">
           <Money value={ledger.balance} />
         </Tile>
-        <Tile name="Margin blocked" sub={openPositionsWords(runs)}>
-          <Money value={ledger.blocked} />
+        <Tile name="Margin blocked" sub={`${openPositionsWords(runs)}${notKnown > 0 && !noneKnown ? `, ${fmtInt(notKnown)} not known` : ''}`}>
+          {noneKnown ? <Blocked amount={ledger.blocked} notKnown /> : <Money value={ledger.blocked} />}
         </Tile>
-        <Tile name="Available" sub="balance − blocked">
+        <Tile name="Available" sub={notKnown === 0 ? 'balance − blocked' : noneKnown ? 'no margin taken off' : 'balance − the known margin'}>
           <Money value={ledger.available} />
         </Tile>
       </div>
@@ -117,7 +134,8 @@ function LedgerSection({ ledger, runs, onSetMoney, onNewPeriod }: { ledger: Ledg
 }
 
 function RunsSection({ ledger, runs }: { ledger: LedgerCard; runs: RunCard[] }) {
-  const blocked = sumAmounts(runs.map((r) => r.margin_blocked))
+  const blocked = sumAmounts(runs.map((r) => r.margin_blocked)) ?? '0'
+  const notKnown = runs.some((r) => r.margin_not_known)
   const total = sumAmounts(runs.map((r) => (r.money.unknown ? null : r.money.since_start)))
   return (
     <Card className="gap-3">
@@ -145,7 +163,9 @@ function RunsSection({ ledger, runs }: { ledger: LedgerCard; runs: RunCard[] }) 
                   <Lamp tone={lightTone(r.light.tone)} word={r.light.short} title={r.light.words} />
                 </TableCell>
                 <TableCell className="font-mono">{positionWords(r)}</TableCell>
-                <TableCell className={NUMBER}>{/^[0.]+$/.test(r.margin_blocked) ? '' : rupees(r.margin_blocked)}</TableCell>
+                <TableCell className={NUMBER}>
+                  <Blocked amount={r.margin_blocked} notKnown={r.margin_not_known} />
+                </TableCell>
                 <TableCell className="text-right">
                   <Pl value={r.money.unknown ? null : r.money.since_start} />
                 </TableCell>
@@ -153,7 +173,7 @@ function RunsSection({ ledger, runs }: { ledger: LedgerCard; runs: RunCard[] }) 
             ))}
             <TableRow className="font-medium">
               <TableCell colSpan={3}>Total</TableCell>
-              <TableCell className={NUMBER}>{blocked === null ? '' : rupees(blocked)}</TableCell>
+              <TableCell className={NUMBER}>{notKnown ? <Blocked amount={blocked} notKnown /> : rupees(blocked)}</TableCell>
               <TableCell className="text-right">
                 <Pl value={total} />
               </TableCell>
@@ -277,7 +297,8 @@ export type PaperScreenProps = {
 /** The page without its data sources, so every state can be drawn from plain values (tests). */
 export function PaperScreen({ published, error, accountId, fills, fillsError, dbDown, today, onRetry, onRetryFills, onSetMoney, onNewPeriod, onAccounts, onTrades }: PaperScreenProps) {
   const ledger = published?.ledgers.find((l) => l.account_id === accountId) ?? null
-  const runs = published?.runs.filter((r) => r.account_id === accountId) ?? []
+  // the paper ledger counts the account's paper runs only (brief ALG-9 B7)
+  const runs = published?.runs.filter((r) => r.account_id === accountId && r.mode === 'paper') ?? []
   return (
     <div className="mx-auto flex w-full max-w-[1280px] flex-col gap-4 p-4">
       {dbDown && published && (

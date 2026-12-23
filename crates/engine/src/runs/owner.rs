@@ -855,7 +855,7 @@ impl Service {
             .filter(|entry| {
                 entry.is_busy()
                     || !self.ledger.open_lines_of(entry.run_id()).is_empty()
-                    || !entry.extras().margin_blocked().is_zero()
+                    || !entry.extras().held_contracts().is_empty()
             })
             .map(|entry| entry.settings.label.clone())
             .collect();
@@ -1158,9 +1158,9 @@ impl Service {
         let units = u32::try_from(call.units.unsigned_abs()).map_err(|_| unknown())?;
         let lots = units / call_contract.lot_size.max(1);
         let pool = &self.deps.pool;
-        let no_margin = || "The margin it was opened with is not known; square it off instead.".to_owned();
-        let legs_margin =
-            store::margin_of_line(pool, run_id, call.instrument_id).await.ok().flatten().ok_or_else(no_margin)?;
+        // A position opened without a margin figure is taken without one (brief ALG-19, rule Y3).
+        let unread = |e: sqlx::Error| format!("The margin it was opened with could not be read: {}", db::describe(&e));
+        let legs_margin = store::margin_of_line(pool, run_id, call.instrument_id).await.map_err(unread)?;
         let mut words = format!(
             "{}, {} in {}",
             words::direction_words(direction),
@@ -1171,11 +1171,7 @@ impl Service {
             None => (Hedge::None, None),
             Some(line) => {
                 let contract = self.contract_of_line(instrument, line).ok_or_else(unknown)?;
-                let margin = store::margin_of_line(pool, run_id, line.instrument_id)
-                    .await
-                    .ok()
-                    .flatten()
-                    .ok_or_else(no_margin)?;
+                let margin = store::margin_of_line(pool, run_id, line.instrument_id).await.map_err(unread)?;
                 let bought_at =
                     store::last_fill_at(pool, run_id, line.instrument_id).await.ok().flatten().ok_or_else(unknown)?;
                 let bought_on = crate::accounts::words::ist_date(bought_at);

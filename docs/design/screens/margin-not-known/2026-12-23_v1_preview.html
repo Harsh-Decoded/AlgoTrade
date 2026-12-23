@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ALG-19 Margin not known preview</title>
+<!-- The chat widget takes these colours from its host page; they are set here so the file opens on its own. -->
+<style>:root{--text-primary:#1f1f1f;--text-secondary:#5f6368;--text-muted:#80868b;--text-accent:#1967d2;--text-success:#188038;--text-warning:#b06000;--text-danger:#d93025;--border:#dadce0;--surface-1:#ffffff;--surface-0:#f8f9fa}body{margin:16px;background:#fff}</style>
+</head>
+<body>
+<style>
+#nm{font-family:Inter,ui-sans-serif,system-ui,sans-serif;font-size:13px;line-height:1.5;color:var(--text-primary);display:flex;flex-direction:column;gap:14px}
+#nm .k{font-size:12px;color:var(--text-secondary);margin:0 0 5px}
+#nm .k b{color:var(--text-primary);font-weight:600}
+#nm .c{border:1px solid var(--border);border-radius:8px;background:var(--surface-1);padding:10px 14px}
+#nm .r{display:grid;grid-template-columns:84px 1fr;gap:6px 12px}
+#nm .n,#nm .s{color:var(--text-secondary)}
+#nm .w{color:var(--text-warning)}
+#nm .x{color:var(--text-danger)}
+#nm .m{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+#nm .g{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+#nm .v{font-size:17px;line-height:1.35;font-weight:500}
+#nm .s{font-size:12px}
+#nm .e{display:grid;grid-template-columns:64px 1fr;gap:5px 12px}
+#nm .f{font-size:12px;color:var(--text-muted);margin:0}
+@media (max-width:460px){#nm .r,#nm .e{grid-template-columns:1fr;gap:2px 0}#nm .r span:nth-child(odd),#nm .e span:nth-child(odd){margin-top:4px}}
+</style>
+<div id="nm">
+  <div><p class="k"><b>New strategy run</b>, the Margin line before you start</p>
+    <div class="c r"><span class="n">Paper</span><span class="w">Not known, the broker refused the margin check: Request Failed (e-calculatemargin-0003). A paper trade opens without it · ₹5,00,000.00 available</span>
+      <span class="n">Live</span><span class="w">Not known, the broker refused the margin check: Request Failed (e-calculatemargin-0003). A live trade goes out without it; the broker checks each order itself · ₹3,42,118.50 available at the broker</span></div></div>
+  <div><p class="k"><b>Running strategies</b>, the event log when the trade opens, paper and live</p>
+    <div class="c e"><span class="m">11:32:02</span><span>Holds Long <span class="s">· Bought NIFTY 29 Dec 26250 CE: 1 lot at 182.40 · Sold NIFTY 29 Dec 26250 PE: 1 lot at 171.15</span></span>
+      <span class="m">11:32:01</span><span>Entering Long <span class="w">· margin not known, the broker refused the margin check: Request Failed (e-calculatemargin-0003)</span></span></div></div>
+  <div><p class="k"><b>Running strategies, live only</b>, when your broker refuses the Sell leg for margin (works like this today)</p>
+    <div class="c e"><span class="m">11:47:06</span><span>Flat <span class="s">· Sold NIFTY 29 Dec 26250 CE: 1 lot at 181.90</span></span>
+      <span class="m">11:47:04</span><span class="x">Entry failed: squaring off the bought leg</span>
+      <span class="m">11:47:04</span><span><span class="x">PE sale rejected by the broker</span> <span class="s">· “RMS: Margin Exceeds”</span></span>
+      <span class="n">Then</span><span>Paused: an order failed <span class="s">· the run waits for your Resume</span></span></div></div>
+  <div><p class="k"><b>Paper trading</b>, while the position is open</p>
+    <div class="c g"><div><span class="n">Balance</span><div class="v m">₹5,01,240.00</div><span class="s">money + booked + open</span></div>
+      <div><span class="n">Margin blocked</span><div class="v w">Not known</div><span class="s">1 open position</span></div>
+      <div><span class="n">Available</span><div class="v m">₹5,01,240.00</div><span class="s">no margin taken off</span></div></div></div>
+  <div><p class="k"><b>Logs and alerts</b>, the decision's chain</p>
+    <div class="c"><span class="w" style="font-weight:600">Margin not known: sent without it</span><br><span class="n">The broker refused the margin check: Request Failed (e-calculatemargin-0003).</span></div></div>
+  <div><p class="k"><b>Interactive API</b>, under the margin</p>
+    <div class="c n">A live run checks the margin a trade needs against this, plus what its own close frees, before it sends an order (safety rule 1). When the broker's calculator gives no figure, the order goes out without this check.</div></div>
+  <p class="f">When the calculator gives a figure, all of these look and work as today: enough opens the trade, short pauses the run. Sample run, prices, amounts and times.</p>
+</div>
+</body>
+</html>

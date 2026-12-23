@@ -488,7 +488,7 @@ function EventRow({ event, today, onChain }: { event: EventView; today: string; 
       <Icon aria-hidden="true" className={cn('mt-0.5 size-3.5', EVENT_TONE[event.tone])} />
       <div className="min-w-0">
         <div className={cn(event.tone === 'error' && 'text-destructive')}>{event.words}</div>
-        {event.detail && <div className="text-muted-foreground">{event.detail}</div>}
+        {event.detail && <div className={event.detail_tone === 'warn' ? 'text-warning' : 'text-muted-foreground'}>{event.detail}</div>}
       </div>
       <EventRef event={event} onChain={onChain} />
     </li>

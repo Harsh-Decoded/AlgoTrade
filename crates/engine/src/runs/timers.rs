@@ -785,13 +785,13 @@ mod tests {
                 put: contract(2, "put"),
                 units: 5005,
                 lots: 77,
-                margin: dec!(1),
+                margin: Some(dec!(1)),
             }),
             hedge: with_hedge.then(|| HeldHedge {
                 contract: contract(3, "put"),
                 units: 5005,
                 lots: 77,
-                margin: dec!(1),
+                margin: Some(dec!(1)),
             }),
             ..Extras::default()
         };

@@ -43,6 +43,8 @@ pub struct EventView {
     pub tone: &'static str,
     pub words: String,
     pub detail: Option<String>,
+    /// `warn` when the detail itself asks for attention: an opening that went ahead without a margin figure (rule Y2).
+    pub detail_tone: Option<&'static str>,
     /// How many events the line stands for.
     pub count: u32,
 }
@@ -118,6 +120,7 @@ fn live_order_views(order: &LiveOrderLine) -> Vec<EventView> {
         tone,
         words,
         detail: Some(parts.join(" · ")),
+        detail_tone: None,
         count: 1,
     };
     let mut lines = vec![sent_line];
@@ -133,6 +136,7 @@ fn live_order_views(order: &LiveOrderLine) -> Vec<EventView> {
             tone,
             words,
             detail: Some(detail),
+            detail_tone: None,
             count: 1,
         });
     }
@@ -289,6 +293,7 @@ fn view_of(event: &EventLine) -> EventView {
         tone: tone_of(&event.event, event.reason.as_deref()),
         words,
         detail,
+        detail_tone: event.details.get("margin_not_known").map(|_| "warn"),
         count: 1,
     }
 }
@@ -345,6 +350,9 @@ pub(crate) fn detail_of(details: &Value) -> Option<String> {
             text.push_str(&format!(", {} missing", rupees(missing)));
         }
         parts.push(text);
+    }
+    if let Some(why) = details.get("margin_not_known").and_then(Value::as_str) {
+        parts.push(format!("margin not known, {why}"));
     }
     if let Some(detail) = details.get("detail").and_then(Value::as_str).filter(|detail| !detail.is_empty()) {
         parts.push(detail.to_owned());

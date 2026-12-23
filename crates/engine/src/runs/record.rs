@@ -90,8 +90,8 @@ pub struct HeldLegs {
     /// Units of each leg, as filled.
     pub units: u32,
     pub lots: u32,
-    /// The margin calculator's figure when the legs were opened (E8, PICK 23).
-    pub margin: Decimal,
+    /// The margin calculator's figure when the legs were opened (E8, PICK 23); `None` when it gave none (rule Y3).
+    pub margin: Option<Decimal>,
 }
 
 /// The hedge the run holds.
@@ -100,15 +100,23 @@ pub struct HeldHedge {
     pub contract: Contract,
     pub units: u32,
     pub lots: u32,
-    pub margin: Decimal,
+    pub margin: Option<Decimal>,
 }
 
 /// What the opening of the operation under way was prepared with (brief ALG-8 C5): its contracts, chosen before any
-/// order went out, and the margin it needed.
+/// order went out, and the margin it needed when the calculator gave a figure.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Prepared {
-    Legs { call: Contract, put: Contract, lots: u32, units: u32, margin: Decimal, intent_id: uuid::Uuid },
-    Hedge { contract: Contract, lots: u32, units: u32, margin: Decimal, intent_id: uuid::Uuid },
+    Legs { call: Contract, put: Contract, lots: u32, units: u32, margin: Option<Decimal>, intent_id: uuid::Uuid },
+    Hedge { contract: Contract, lots: u32, units: u32, margin: Option<Decimal>, intent_id: uuid::Uuid },
+}
+
+impl Prepared {
+    pub const fn margin(&self) -> Option<Decimal> {
+        match self {
+            Prepared::Legs { margin, .. } | Prepared::Hedge { margin, .. } => *margin,
+        }
+    }
 }
 
 /// The open trade (brief ALG-8 E2, E3): from the entry's fills until the position is squared off; a roll is not a new
@@ -199,19 +207,23 @@ impl Extras {
         legs.chain(hedge).chain(prepared).collect()
     }
 
-    /// The margin the run blocks on its account's paper ledger (E8): its legs and hedge, and an opening that passed the
-    /// margin check and is being filled.
+    /// The margin of each thing the run holds or is opening: its legs, its hedge, and an opening being filled; `None`
+    /// for one the calculator gave no figure for.
+    fn margins(&self) -> impl Iterator<Item = Option<Decimal>> {
+        let legs = self.legs.iter().map(|legs| legs.margin);
+        let hedge = self.hedge.iter().map(|hedge| hedge.margin);
+        legs.chain(hedge).chain(self.prepared.iter().map(Prepared::margin))
+    }
+
+    /// The margin the run blocks on its account's paper ledger (E8). What was opened without a figure blocks nothing
+    /// (rule Y3).
     pub fn margin_blocked(&self) -> Decimal {
-        let prepared: Decimal = self
-            .prepared
-            .iter()
-            .map(|prepared| match prepared {
-                Prepared::Legs { margin, .. } | Prepared::Hedge { margin, .. } => *margin,
-            })
-            .sum();
-        self.legs.as_ref().map_or(Decimal::ZERO, |legs| legs.margin)
-            + self.hedge.as_ref().map_or(Decimal::ZERO, |hedge| hedge.margin)
-            + prepared
+        self.margins().flatten().sum()
+    }
+
+    /// Whether something the run holds or is opening went ahead without a margin figure (rule Y3).
+    pub fn margin_not_known(&self) -> bool {
+        self.margins().any(|margin| margin.is_none())
     }
 
     /// The prepared legs of the opening under way, if any.

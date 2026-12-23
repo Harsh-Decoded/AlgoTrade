@@ -108,6 +108,7 @@ export const runCard = (over: Partial<RunCard> = {}): RunCard => ({
   positions: [leg(), leg({ kind: 'put_leg', contract: 'NIFTY 15 Dec 24250 PE', option: 'PE', side: 'sold', average_price: '125.85', last_price: '9.05', pnl: '584584.00' })],
   positions_open: '286035.75',
   margin_blocked: '8658650.00',
+  margin_not_known: false,
   decision_id: null,
   schedule: [
     { at: '2026-12-15T08:00:00Z', run_id: '0193f5a2-0000-7000-8000-000000000001', label: 'NIFTY ADC TF #1', kind: 'roll', what: 'Roll to 22 Dec: square off 15 Dec 24250, open Long in 22 Dec on a strike chosen again, 77 lots', waits: false },
@@ -194,6 +195,7 @@ export const eventLine = (over: Partial<EventView> = {}): EventView => ({
   tone: 'note',
   words: 'Long: nothing to do',
   detail: 'holds Long: nothing to do',
+  detail_tone: null,
   count: 1,
   ...over,
 })

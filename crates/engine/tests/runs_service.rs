@@ -2,8 +2,8 @@
 //! 8a test plan; addendum G.3 to G.5; decision 0031): paper money, a run started from the form, a Long message that
 //! opens the legs at the best ask and bid (Q-16) after the broker's margin calculator, the chain from the message to
 //! the fills (addendum D.1), Stop & square off, a restart that keeps the run Long after matching its record with the
-//! paper ledger (rule G1), a margin check the calculator refuses and paper money too small (rule C6), each message's
-//! Result from what its runs sent (B8) and a decision to trade that sent nothing before the app stopped (B7), a run that
+//! paper ledger (rule G1), paper money too small (rule C6; no_margin_figure.rs has the openings without a figure), each
+//! message's Result from what its runs sent (B8) and a decision to trade that sent nothing before the app stopped (B7), a run that
 //! cannot start without paper money (rule E9), an instrument a run uses that cannot be unpicked (rule J1), and not one
 //! order call reaching the broker (rule H1). The clock is a test clock and the pretend prices carry its time. Needs `just db-up`; `just test` loads
 //! APP_DB_PASSWORD and APP_DEMO_SECRET from .env.
@@ -179,33 +179,6 @@ async fn g1_a_restart_matches_the_record_with_the_paper_ledger_and_keeps_the_run
     wait_until("the 11:25 match", minute).await;
     let last = paper.app.engine.runs().published().last_match.expect("the minute match");
     assert_eq!((last.at, last.matched, last.not_matched), (monday_at(11, 25, 0), vec![run_id], vec![]));
-    paper.stop().await;
-}
-
-#[tokio::test]
-async fn c6_a_margin_check_the_calculator_refuses_places_nothing_and_pauses_the_run() {
-    let paper = Paper::start().await;
-    paper.prices_at(monday_at(11, 24, 5)).await;
-    let run_id = paper.start_run().await;
-    paper.fake.set_margin_answer(MarginAnswer::Refused);
-
-    let decision_id = paper.post_side("Long", "11:23").await;
-    let card = paper.wait_card(run_id, "paused", |card| card.status == "paused").await;
-    assert_eq!((card.state, card.status_reason), ("flat", Some("margin_not_checked")));
-    assert!(paper.orders(run_id).await.is_empty(), "nothing was sent");
-    let outcome: String = sqlx::query_scalar("SELECT outcome FROM order_intent WHERE decision_id = $1")
-        .bind(decision_id)
-        .fetch_one(&mut paper.app.db().await)
-        .await
-        .unwrap();
-    assert_eq!(outcome, "margin_not_checked");
-    assert_eq!(paper.fake.interactive_stats().order_calls, 0);
-    // Brief ALG-8 B8: nothing was sent, so the message is not Traded; the run's decision says why.
-    let lines = paper.decision_lines(decision_id).await;
-    let shown: Vec<_> = lines.iter().map(|l| (l.action.as_str(), l.outcome.as_deref(), l.detail.is_some())).collect();
-    assert_eq!(shown, [("enter_long", Some("margin_not_checked"), true)]);
-    let counts = paper.received_counts().await;
-    assert_eq!((counts.traded, counts.no_action), (0, 1));
     paper.stop().await;
 }
 
@@ -562,28 +535,6 @@ async fn p5_c4_strikes_that_do_not_all_stream_within_10_seconds_open_nothing_and
     paper.post_held("Long", "Flat", "11:23", "11:24").await;
     paper.wait_card(run_id, "Long on paper", |card| card.state == "long").await;
     assert_eq!(paper.orders(run_id).await.len(), 2);
-    paper.stop().await;
-}
-
-#[tokio::test]
-async fn c6_a_margin_calculator_slower_than_3_seconds_places_nothing_and_pauses_the_run() {
-    let paper = Paper::start().await;
-    paper.prices_at(monday_at(11, 24, 5)).await;
-    let run_id = paper.start_run().await;
-    paper.fake.fail_next(Call::Margin, Failure::Delay(Duration::from_secs(4)), 1);
-
-    let decision_id = paper.post_side("Long", "11:23").await;
-    let card = paper.wait_card(run_id, "paused", |card| card.status == "paused").await;
-    assert_eq!((card.state, card.status_reason), ("flat", Some("margin_not_checked")));
-    assert!(paper.orders(run_id).await.is_empty(), "nothing was sent");
-    let (outcome, detail): (String, Option<String>) =
-        sqlx::query_as("SELECT outcome, margin_detail FROM order_intent WHERE decision_id = $1")
-            .bind(decision_id)
-            .fetch_one(&mut paper.app.db().await)
-            .await
-            .unwrap();
-    assert_eq!(outcome, "margin_not_checked");
-    assert_eq!(detail.as_deref(), Some("the broker’s margin calculator did not answer within 3 seconds"));
     paper.stop().await;
 }
 

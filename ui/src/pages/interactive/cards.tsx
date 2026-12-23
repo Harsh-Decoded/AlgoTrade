@@ -251,7 +251,8 @@ export function MarginCard({ account, view, today }: { account: AccountView; vie
             ]}
           />
           <p className="px-4 pb-1 text-xs text-muted-foreground">
-            A live run checks the margin a trade needs against this, plus what its own close frees, before it sends an order (safety rule 1).
+            A live run checks the margin a trade needs against this, plus what its own close frees, before it sends an order (safety rule 1). When the broker’s
+            calculator gives no figure, the order goes out without this check.
           </p>
         </>
       )}
