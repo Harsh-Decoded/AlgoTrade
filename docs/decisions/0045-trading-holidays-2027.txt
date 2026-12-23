@@ -1,0 +1,29 @@
+DECISION 0045: The 2027 trading holidays of NSE F&O and BSE F&O (ALG-16)
+DATE: 2026-12-23
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+The owner approved the 2027 holiday file with the brief
+.agent/briefs/ALG-16-18_CALENDAR_MARGIN_POSITIONS.txt (2026-12-23, "Approve all three"), as rule C1 of
+the calendar asks. crates/engine/calendar/2027.toml holds 10 weekday holidays; NSE and BSE list the
+same days:
+  Tue 26 Jan  Republic Day                     Thu 15 Apr  Shri Ram Navami
+  Wed 10 Mar  Id-Ul-Fitr                       Mon 19 Apr  Shri Mahavir Jayanti
+  Mon 22 Mar  Holi                             Mon 17 May  Bakri Id
+  Fri 26 Mar  Good Friday                      Wed 16 Jun  Muharram
+  Wed 14 Apr  Dr. Baba Saheb Ambedkar Jayanti  Fri 29 Oct  Diwali Laxmi Pujan
+That leaves 251 trading days. Nine more holidays fall on weekends and change nothing. The evening
+Muhurat session on Fri 29 Oct is a special session and counts as closed (Q-11).
+
+WHY / SOURCE:
+NSE circular 179/2026 (NSE/FAOP/78112) of 22 Dec 2026, read. BSE notice 20261222-8 of 22 Dec 2026,
+read in Angel One's copy, because BSE's own page did not open from the build container. Without the
+file nothing new opens from Fri 1 Jan 2027 (rule C5), and already on Thu 31 Dec 2026 a new NIFTY trade
+and that day's hedge would take the 12 Jan expiry instead of 5 Jan (rule C2 of the strategy runs, K-15:
+Fri 1 and Mon 4 Jan would both count as possible holidays). So the version with this file has to be on
+the owner's PC by the evening of Wed 30 Dec 2026.
+
+REVISIT WHEN:
+An exchange adds or moves a holiday during 2027: the file is updated and approved the same way (rule
+C6). The 2028 lists come out in December 2027.

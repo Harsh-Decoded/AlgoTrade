@@ -1190,7 +1190,7 @@ async fn h3_check_now_runs_every_check() {
             ("subscriptions", CheckState::Pass),
             ("last_tick", CheckState::Pass),
             ("list", CheckState::Pass),
-            ("calendar", CheckState::Warning),
+            ("calendar", CheckState::Pass),
             ("clock", CheckState::Pass),
         ],
         "{:#?}",
@@ -1199,7 +1199,21 @@ async fn h3_check_now_runs_every_check() {
     let detail = |code: &str| report.checks.iter().find(|c| c.code == code).unwrap().detail.clone();
     assert!(detail("session").contains("The server answered in"), "{}", detail("session"));
     assert!(detail("subscriptions").ends_with("NIFTY streams its whole window."), "{}", detail("subscriptions"));
-    assert!(detail("calendar").contains("**2027 holiday file is missing**"), "{}", detail("calendar"));
+    assert_eq!(detail("calendar"), "Today is a trading day (2026 file, approved 14 Dec 2026, decision 0027).");
     assert_eq!(detail("clock"), "Within 1 s of the exchange.");
+    h.stop().await;
+}
+
+/// Rules C5 and H3: from 1 December the calendar check warns when next year's holiday file is missing.
+#[tokio::test]
+async fn h3_c5_the_calendar_check_warns_in_december_when_next_years_file_is_missing() {
+    let h = Harness::start(ist(date(2027, 12, 1), 11, 24)).await;
+    let report = h.md.check().await.unwrap();
+    let calendar = report.checks.iter().find(|check| check.code == "calendar").unwrap();
+    assert_eq!(calendar.state, CheckState::Warning);
+    assert_eq!(
+        calendar.detail,
+        "Today is a trading day. The **2028 holiday file is missing**: it is needed before Sat 1 Jan 2028."
+    );
     h.stop().await;
 }

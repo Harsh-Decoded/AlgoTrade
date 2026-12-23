@@ -22,8 +22,8 @@ pub fn xts_seconds(exchange: Exchange, at: Timestamp) -> i64 {
         }
 }
 
-/// Made-up data: the 2026 exchange holidays and Republic Day 2027, so pretend expiries move the way real ones do.
-const HOLIDAYS: [(i16, i8, i8); 17] = [
+/// Made-up data: the exchange holidays of 2026 and 2027, so pretend expiries move the way real ones do.
+const HOLIDAYS: [(i16, i8, i8); 26] = [
     (2026, 1, 15),
     (2026, 1, 26),
     (2026, 3, 3),
@@ -41,6 +41,15 @@ const HOLIDAYS: [(i16, i8, i8); 17] = [
     (2026, 11, 24),
     (2026, 12, 25),
     (2027, 1, 26),
+    (2027, 3, 10),
+    (2027, 3, 22),
+    (2027, 3, 26),
+    (2027, 4, 14),
+    (2027, 4, 15),
+    (2027, 4, 19),
+    (2027, 5, 17),
+    (2027, 6, 16),
+    (2027, 10, 29),
 ];
 
 /// The two exchanges and their XTS segments.

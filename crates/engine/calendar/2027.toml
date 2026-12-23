@@ -1,0 +1,33 @@
+# Trading holidays of NSE F&O and BSE F&O for 2027 (brief ALG-5, rules C1-C3; ALG-16; decision 0045).
+#
+# One calendar serves both: NSE and BSE share market hours, 09:15 to 15:30 IST (plan decision 17), and their 2027
+# holiday lists are the same days. Weekends are closed and are not listed. Nine 2027 holidays fall on weekends and
+# change nothing: Sat 6 Mar (Mahashivratri), Sat 1 May (Maharashtra Day), Sun 15 Aug (Independence Day), Sat 4 Sep
+# (Ganesh Chaturthi), Sat 2 Oct (Mahatma Gandhi Jayanti), Sat 9 Oct (Dussehra), Sat 30 Oct (Diwali-Balipratipada),
+# Sun 14 Nov (Prakash Gurpurb Sri Guru Nanak Dev) and Sat 25 Dec (Christmas). Muhurat trading on Fri 29 Oct is a
+# special session, which counts as closed (Q-11). Expiry dates never come from this file, only from the day's
+# instrument list.
+#
+# The app reads this file when it is built. Any change to it is approved by the owner first (rule C6) and recorded
+# in a decision.
+
+year = 2027
+approved_on = "2026-12-23"
+decision = "0045"
+sources = [
+  "NSE circular 179/2026 (NSE/FAOP/78112) of 22 Dec 2026: trading holidays for 2027, Futures & Options",
+  "BSE notice 20261222-8 of 22 Dec 2026: trading holidays for 2027, equity and equity derivatives segments",
+]
+
+holidays = [
+  { date = "2027-01-26", name = "Republic Day" },
+  { date = "2027-03-10", name = "Id-Ul-Fitr" },
+  { date = "2027-03-22", name = "Holi" },
+  { date = "2027-03-26", name = "Good Friday" },
+  { date = "2027-04-14", name = "Dr. Baba Saheb Ambedkar Jayanti" },
+  { date = "2027-04-15", name = "Shri Ram Navami" },
+  { date = "2027-04-19", name = "Shri Mahavir Jayanti" },
+  { date = "2027-05-17", name = "Bakri Id" },
+  { date = "2027-06-16", name = "Muharram" },
+  { date = "2027-10-29", name = "Diwali Laxmi Pujan" },
+]

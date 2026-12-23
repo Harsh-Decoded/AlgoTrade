@@ -1,0 +1,186 @@
+FIX BRIEF (Standard 2.7) WITH ITS VERDICT RECORD (Standard 2.4)
+THREE FIXES, each with its own approval and its own commit:
+  ALG-16  The 2027 holiday file (needed before Thu 31 Dec 2026)
+  ALG-17  The margin check: the request your broker refuses, and the words shown for it
+  ALG-18  The broker's positions the app cannot read, before live trading
+STATUS: APPROVED by the owner on 2026-12-23 (05:29 UTC, card: "Approve all three"): this brief (v1)
+with the preview of the margin check's words shown with it (docs/design/screens/running-strategies/,
+version 2); decisions 0045 and 0046. BUILT 2026-12-23; what was built, how it was checked and what is
+left are in TASK_TRACKER and PROGRESS_LOG (2026-12-23). What the owner's two broker tests showed after
+the approval is at the end of this file. Committed only on the owner's word. The text below speaks to
+the owner as "you".
+SOURCE: your message of 2026-12-23 with its log (09:52 to 09:54 IST, version 0.3.5); the code of 0.3.5;
+the XTS Interactive document (Regular Order Margin, Positions); the plan's safety rules 1, 6 and 15 and
+its expiry rules (p.16 to 21); rules C1-C6 (calendar), C6 (margin check), E1-E6 (match with the broker);
+decisions 0026, 0027, 0031, 0037; NSE and BSE's 2027 holiday lists.
+
+------------------------------------------------------------------------------------------------
+VERDICT RECORD
+------------------------------------------------------------------------------------------------
+VERDICT: ASK
+RISK LEVEL: R3 for all three (addendum B.1: the margin pre-check, the match with the broker, the
+  trading calendar that decides expiries).
+REQUEST: "First Identify issue. Take Live trade related issue and 2027 Calander with this."
+OPTIONS:
+  A (recommended): build all three now, tested here. You then approve the commit and one version,
+    0.3.6. The calendar is its own commit, so it can go out alone if the other two are held up.
+  B: the calendar only. Trades keep pausing at the margin check until ALG-17 is built.
+  C: wait with ALG-17 and ALG-18 until you paste the result of today's test.
+WHY A: the XTS document asks for a number, so ALG-17's change is needed whatever the test shows, and
+  reading both spellings in ALG-18 cannot do harm. If the test shows more (another refused field, a wait
+  between two requests), I come back to you with that before building it.
+
+------------------------------------------------------------------------------------------------
+ALG-16  THE 2027 HOLIDAY FILE
+------------------------------------------------------------------------------------------------
+WHY: the app has no holidays for 2027, so it treats every 2027 weekday as a possible holiday.
+  - From Fri 1 Jan 2027 it opens nothing new (rule C5). It keeps and can close what it holds.
+  - Already on Thu 31 Dec 2026, a new NIFTY trade and that day's 15:15 hedge go to the 12 Jan expiry
+    instead of 5 Jan: Fri 1 and Mon 4 Jan could both be holidays, so Thursday could be the last trading
+    day before 5 Jan (rule K-15). Checked by running the app's own expiry rule with and without the file.
+  So the version has to be on your PC by the evening of Wed 30 December. Trading days left before that:
+  24, 28, 29 and 30 December.
+THE DATES (10 weekday holidays; NSE and BSE list the same days):
+  Tue 26 Jan  Republic Day                     Thu 15 Apr  Shri Ram Navami
+  Wed 10 Mar  Id-Ul-Fitr                       Mon 19 Apr  Shri Mahavir Jayanti
+  Mon 22 Mar  Holi                             Mon 17 May  Bakri Id
+  Fri 26 Mar  Good Friday                      Wed 16 Jun  Muharram
+  Wed 14 Apr  Dr. Baba Saheb Ambedkar Jayanti  Fri 29 Oct  Diwali Laxmi Pujan
+  The evening Muhurat session on Fri 29 Oct counts as closed, as you decided for 2026 (Q-11).
+  Nine more holidays fall on weekends and change nothing. That leaves 251 trading days.
+  Sources: NSE circular 179/2026 (NSE/FAOP/78112) of 22 Dec 2026, read; BSE notice 20261222-8 of 22 Dec
+  2026, read in Angel One's copy because BSE's own page did not open here.
+WHAT CHANGES: crates/engine/calendar/2027.toml and its line in the app's list of year files; a test with
+  these ten days; the tests that expected 2027 to be missing; a decision record with your approval.
+ACCEPTANCE:
+  - Given the version with 2027, when it starts, then Instruments no longer says the 2027 calendar is
+    missing.
+  - Given Thu 31 Dec 2026, when a NIFTY trade opens, then it takes the 5 Jan expiry.
+  - Given Tue 26 Jan 2027, then the day is closed; Fri 1 Jan 2027 is a trading day.
+
+------------------------------------------------------------------------------------------------
+ALG-17  THE MARGIN CHECK
+------------------------------------------------------------------------------------------------
+WHAT IS WRONG
+  1. The app sends each option's price to the broker's margin calculator as text ("182.40"). The XTS
+     document shows a number (182.40). Your broker refused that request after 25 ms with "Request Failed
+     (e-calculatemargin-0003)". Your login works; no new trade can pass this check, on paper or live.
+  2. The pretend broker used in our tests read the text as 0 and answered, so no test saw it.
+  3. The screen says "did not answer" and "once the broker login works", which is wrong here.
+WHAT CHANGES
+  1. The price goes out as a number, as live orders already do. Nothing else in the request changes.
+  2. The words follow what happened. One sentence says why, then: "No order was sent. Resume to try
+     again: the next message is matched."
+       refused          The broker refused the margin check: <the broker's own words and code>.
+       no answer        The broker's margin calculator did not answer within 3 seconds.
+       not reached      The broker's margin calculator could not be reached: <why>.
+       not understood   The broker's margin calculator gave an answer this app cannot read: <why>.
+     They show on Running strategies (red line and event log), in the alert, and in New strategy run,
+     Orders, Trade history and Logs and alerts. The layout stays. Preview: in the chat.
+  3. The app log says "refused" or "no answer" with the broker's status and code.
+  4. Refusals of the Interactive API that come in your broker's other form (the reason one level deeper,
+     or a web page; known issue K-65) show their reason too, for orders as well.
+  5. The pretend broker refuses a price sent as text, with your broker's words, so this cannot return.
+WHAT STAYS: the rule itself. One request, 3 seconds, and if it fails no order is sent and the run pauses
+  (plan p.19 rule 1; brief ALG-8 C6). The app does not resume a run by itself.
+ACCEPTANCE:
+  - Given a NIFTY run on paper, when a side message arrives, then the request holds "price": 182.4 as a
+    number, the broker's margin is read and the run enters.
+  - Given the broker refuses, then nothing is sent, the run pauses, and the red line gives its words.
+  - Given no answer in 3 seconds, then the red line says so.
+STILL TO CONFIRM: that your broker accepts the number. Today's test on your PC shows it.
+
+------------------------------------------------------------------------------------------------
+ALG-18  THE BROKER'S POSITIONS
+------------------------------------------------------------------------------------------------
+WHAT IS WRONG
+  1. All position rows from your broker were dropped (37 on 22 Dec, 22 on 23 Dec). The app looks for the
+     contract number as ExchangeInstrumentID; other software for XTS brokers reads ExchangeInstrumentId
+     in positions. Interactive API therefore shows no open position.
+  2. For a live run, a dropped row counts as "0 at the broker". Every minute the app compares what the
+     run holds with the broker (safety rule 6), so a right position would be read as a difference and
+     the run stopped with "differs from the broker" within a minute of its first trade.
+WHAT CHANGES
+  1. Both spellings are read, in positions, the order book and the trade book.
+  2. If any position row still cannot be read, the match says "not read" instead of guessing 0. Nothing
+     is stopped; it is read again a minute later. At start-up a live run then sends no order until the
+     positions are read, as today when the broker does not answer. Check positions says the same.
+     Interactive API shows the reason: "22 of 22 position rows are in a form this app does not know".
+  3. The app log names the fields that are missing. It never holds a value, an account or a price.
+  4. The pretend broker gives positions in your broker's form.
+WHAT STAYS: a difference that is really there still stops the run and alerts, read twice (Q-23).
+ACCEPTANCE:
+  - Given your broker's rows, when Interactive API reads the positions, then each open one is listed.
+  - Given a live run holding both legs, when the minute's match runs, then it says "Matches".
+  - Given one row that cannot be read, then the match says "Not read" and no run is stopped.
+
+------------------------------------------------------------------------------------------------
+OTHER OPEN ITEMS BEFORE THE FIRST LIVE ORDER (not in these three fixes)
+------------------------------------------------------------------------------------------------
+  TO ASK YOUR BROKER
+  a. Market orders through the API. The last try of every live order, also when a run squares off, is a
+     MARKET order (your choice, Q-22; decision 0037). NSE's FAQ on retail algos (3 Nov 2025, question 11)
+     says algo orders of type Market are not permitted. Ask: does your broker refuse them on NSE and BSE
+     options, or turn them into limit orders? If it refuses them, the last try needs another form, for
+     example a limit a set percentage beyond the best price. That would be your decision (new: Q-30).
+  b. The algo ID or tag that API orders must carry (Q-1, open since 14 Dec), and whether order calls must
+     come from a fixed IP address.
+  c. BSE F&O is not enabled on the account ("missing BSE F&O" at each login), so SENSEX cannot trade.
+  SETTLED BY TODAY'S TEST
+  d. Whether the broker counts an order in lots or in units (Q-24). The app sends lots, as the document
+     says; if the broker wants units, it refuses the first 1-lot order and nothing too large goes out.
+  e. The words of the order and trade books, as far as today's books show them (K-52).
+  SETTLED ON YOUR FIRST LIVE DAY, WITH 1 LOT
+  f. The rest of K-52 and the words the broker uses when it ends a session (K-24).
+  KNOWN, AND YOU CHOSE TO DO IT LATER
+  g. Records of trades made during a database outage are saved only once the database is back (K-49).
+
+------------------------------------------------------------------------------------------------
+IN SCOPE / OUT OF SCOPE
+------------------------------------------------------------------------------------------------
+IN: the three fixes above.
+OUT: a retry of the margin check, or a wait between two checks (only if the test shows it is needed);
+  average prices of overnight positions (looked at with the test's result); items a to g.
+
+------------------------------------------------------------------------------------------------
+TECHNICAL IMPACT
+------------------------------------------------------------------------------------------------
+  - brokers/xts/margin.rs (price), brokers/xts/rest.rs and interactive.rs (reasons), runs/opening.rs and
+    service.rs (words, log), brokers/xts/book.rs and orders.rs (both spellings), runs/broker.rs and
+    runs/mod.rs (not read), accounts/reads.rs (log), instruments/calendar.rs and calendar/2027.toml.
+  - ui: runWords, recordWords, historyWords (words only).
+  - tests/fake-xts: refuses a text price; positions in your broker's form.
+  - No database change, no new dependency, no change to how orders are built, sent or counted.
+  - Records: rules list, XTS notes, changelog, known issues, tracker, decisions 0045 (2027 holidays) and
+    0046 (margin check and positions).
+
+------------------------------------------------------------------------------------------------
+TEST PLAN
+------------------------------------------------------------------------------------------------
+  - New tests that fail on today's code first: the request compared with the document's example, the
+    refused text price, each reason's words, both spellings, a row that cannot be read, the ten holidays,
+    the 31 Dec expiry.
+  - The run and live-run tests against the pretend broker, the scenario suite, all local checks.
+  - On your PC, on paper: one run enters after the margin check, and Interactive API lists the positions
+    (addendum B.2). No live order is part of these tests.
+SIZE: small (calendar), small (margin), medium (positions). Main uncertainty: your broker's own answer.
+ROLLBACK: install 0.3.5 again; there is no database change.
+
+------------------------------------------------------------------------------------------------
+AFTER THE APPROVAL: WHAT THE TWO READ-ONLY TESTS ON THE OWNER'S PC SHOWED (2026-12-23)
+------------------------------------------------------------------------------------------------
+The scripts only log in, read and ask the calculator; they stay outside the repository.
+  10:56 IST  - ALG-18's cause is right: the positions (24 rows) write ExchangeInstrumentId, with text
+               values. The order book and the trade book use the document's ExchangeInstrumentID.
+             - The order book, the trade book and the positions count in units (65 for one NIFTY lot).
+               The app reads the live books as lots: known issue K-70, for a brief of its own.
+             - The margin calculator refused the price as a number too.
+  11:17 IST  - The margin calculator refuses every form of the question, the document's own example too,
+               with the same words. So the text price was wrong, but not the only cause: the calculator
+               does not work for this account and only the broker can repair it (known issue K-69).
+What this changes in the brief:
+  - ALG-17 is built as approved. Its first acceptance line ("the broker's margin is read and the run
+    enters") holds against the pretend broker; on the owner's PC it waits for his broker. What a trade
+    does until then is the owner's choice (Q-31).
+  - ALG-18's rule for a row that cannot be read is applied to the whole positions read, so Interactive
+    API, the match with the broker and Check positions all say the same.

@@ -9,7 +9,8 @@ use serde::Deserialize;
 use thiserror::Error;
 
 /// The year files, oldest first. A year joins this list when the owner approves its file.
-const YEAR_FILES: &[(&str, &str)] = &[("2026.toml", include_str!("../../calendar/2026.toml"))];
+const YEAR_FILES: &[(&str, &str)] =
+    &[("2026.toml", include_str!("../../calendar/2026.toml")), ("2027.toml", include_str!("../../calendar/2027.toml"))];
 
 /// One year file as written (see crates/engine/calendar/2026.toml).
 #[derive(Debug, Deserialize)]
@@ -133,7 +134,7 @@ mod tests {
     #[test]
     fn the_built_in_year_files_are_valid() {
         let calendar = Calendar::built_in().unwrap();
-        assert_eq!(calendar.years.iter().map(|year| year.year).collect::<Vec<_>>(), vec![2026]);
+        assert_eq!(calendar.years.iter().map(|year| year.year).collect::<Vec<_>>(), vec![2026, 2027]);
     }
 
     #[test]
@@ -167,26 +168,54 @@ mod tests {
     }
 
     #[test]
-    fn c3_every_2026_date_is_a_trading_day_only_on_a_weekday_off_the_list() {
+    fn c3_the_2027_file_holds_the_10_weekday_holidays_of_the_circulars() {
         let calendar = calendar();
-        let mut day = date(2026, 1, 1);
-        let mut trading_days = 0;
-        while day.year() == 2026 {
-            let expected = if day.weekday().to_monday_one_offset() > 5 {
-                CalendarDay::Weekend
-            } else if calendar.holiday(day).is_some() {
-                CalendarDay::Holiday
-            } else {
-                CalendarDay::Trading
-            };
-            assert_eq!(calendar.trading.day(day), expected, "{day}");
-            if expected == CalendarDay::Trading {
-                trading_days += 1;
+        let listed: Vec<(Date, &str)> =
+            calendar.years[1].holidays.iter().map(|holiday| (holiday.date, holiday.name.as_str())).collect();
+        assert_eq!(
+            listed,
+            vec![
+                (date(2027, 1, 26), "Republic Day"),
+                (date(2027, 3, 10), "Id-Ul-Fitr"),
+                (date(2027, 3, 22), "Holi"),
+                (date(2027, 3, 26), "Good Friday"),
+                (date(2027, 4, 14), "Dr. Baba Saheb Ambedkar Jayanti"),
+                (date(2027, 4, 15), "Shri Ram Navami"),
+                (date(2027, 4, 19), "Shri Mahavir Jayanti"),
+                (date(2027, 5, 17), "Bakri Id"),
+                (date(2027, 6, 16), "Muharram"),
+                (date(2027, 10, 29), "Diwali Laxmi Pujan"),
+            ]
+        );
+        assert_eq!(calendar.years[1].sources.len(), 2, "both exchanges' lists");
+        assert_eq!((calendar.years[1].approved_on, calendar.years[1].decision.as_str()), (date(2026, 12, 23), "0045"));
+    }
+
+    #[test]
+    fn c3_every_date_of_the_files_is_a_trading_day_only_on_a_weekday_off_the_list() {
+        let calendar = calendar();
+        let trading_days = |year: i16| {
+            let mut day = date(year, 1, 1);
+            let mut trading_days = 0;
+            while day.year() == year {
+                let expected = if day.weekday().to_monday_one_offset() > 5 {
+                    CalendarDay::Weekend
+                } else if calendar.holiday(day).is_some() {
+                    CalendarDay::Holiday
+                } else {
+                    CalendarDay::Trading
+                };
+                assert_eq!(calendar.trading.day(day), expected, "{day}");
+                if expected == CalendarDay::Trading {
+                    trading_days += 1;
+                }
+                day = day.checked_add(1.day()).unwrap();
             }
-            day = day.checked_add(1.day()).unwrap();
-        }
-        // 365 days: 104 weekend days, 16 weekday holidays.
-        assert_eq!(trading_days, 245);
+            trading_days
+        };
+        // 365 days: 104 weekend days in each year, 16 weekday holidays in 2026 and 10 in 2027.
+        assert_eq!(trading_days(2026), 245);
+        assert_eq!(trading_days(2027), 251);
     }
 
     #[test]
@@ -202,8 +231,8 @@ mod tests {
     }
 
     #[test]
-    fn acceptance_on_14_dec_2026_the_2027_file_is_missing_and_fri_1_jan_2027_is_unknown() {
-        let calendar = calendar();
+    fn acceptance_without_the_2027_file_14_dec_2026_warns_and_fri_1_jan_2027_is_unknown() {
+        let calendar = Calendar::from_files(&YEAR_FILES[..1]).unwrap();
         assert_eq!(calendar.warnings(date(2026, 12, 14)), vec![CalendarWarning::YearMissing { year: 2027 }]);
         assert_eq!(calendar.trading.day(date(2027, 1, 1)), CalendarDay::Unknown);
         assert_eq!(
@@ -211,6 +240,42 @@ mod tests {
             vec![CalendarWarning::YearMissing { year: 2027 }, CalendarWarning::DayUnknown { date: date(2027, 1, 1) }]
         );
         assert_eq!(calendar.warnings(date(2026, 11, 30)), vec![], "no warning before 1 December");
+    }
+
+    #[test]
+    fn acceptance_with_the_2027_file_nothing_warns_and_fri_1_jan_2027_is_a_trading_day() {
+        let calendar = calendar();
+        assert_eq!(calendar.warnings(date(2026, 12, 23)), vec![]);
+        assert_eq!(calendar.warnings(date(2027, 1, 1)), vec![]);
+        assert_eq!(calendar.trading.day(date(2027, 1, 1)), CalendarDay::Trading);
+        // The next file is due in December 2027.
+        assert_eq!(calendar.warnings(date(2027, 12, 1)), vec![CalendarWarning::YearMissing { year: 2028 }]);
+    }
+
+    #[test]
+    fn acceptance_a_new_trade_on_thu_31_dec_2026_takes_the_nearest_expiry_only_with_the_2027_file() {
+        let expiries = [date(2027, 1, 5), date(2027, 1, 12)];
+        let chosen = |calendar: &Calendar| {
+            let choice = expiry_for_new_trade(date(2026, 12, 31), &expiries, &calendar.trading).unwrap();
+            (choice.expiry, choice.reason)
+        };
+        assert_eq!(chosen(&calendar()), (date(2027, 1, 5), ExpiryReason::Nearest));
+        let without = Calendar::from_files(&YEAR_FILES[..1]).unwrap();
+        assert_eq!(
+            chosen(&without),
+            (date(2027, 1, 12), ExpiryReason::DayBeforeExpiry),
+            "Fri 1 Jan could be a holiday"
+        );
+    }
+
+    #[test]
+    fn acceptance_the_day_before_an_expiry_skips_the_2027_holidays() {
+        let calendar = calendar();
+        // NIFTY's expiry moves from Tue 26 Jan (Republic Day) to Mon 25 Jan: the day before it is Fri 22 Jan.
+        assert_eq!(calendar.trading.previous_trading_day(date(2027, 1, 25)), date(2027, 1, 22));
+        // SENSEX's moves from Thu 15 Apr (Wed 14 and Thu 15 are both closed) to Tue 13 Apr.
+        assert_eq!(calendar.trading.previous_trading_day(date(2027, 4, 15)), date(2027, 4, 13));
+        assert_eq!(calendar.trading.previous_trading_day(date(2027, 4, 13)), date(2027, 4, 12));
     }
 
     #[test]
@@ -222,6 +287,16 @@ mod tests {
         // A signal from the session is matched at 09:15 on Mon 9 Nov; Tue 10 Nov is Diwali-Balipratipada.
         assert_eq!(calendar.trading.next_open(session.at), ist_timestamp(date(2026, 11, 9), MARKET_OPEN));
         assert_eq!(calendar.trading.next_trading_day(date(2026, 11, 9)), date(2026, 11, 11));
+    }
+
+    #[test]
+    fn c4_muhurat_trading_on_fri_29_oct_2027_counts_as_closed() {
+        let calendar = calendar();
+        let session = calendar.trading.moment(ist_timestamp(date(2027, 10, 29), Time::constant(18, 15, 0, 0)));
+        assert_eq!(calendar.trading.day(date(2027, 10, 29)), CalendarDay::Holiday);
+        assert!(!session.is_market_open());
+        // A signal from the session is matched at 09:15 on Mon 1 Nov.
+        assert_eq!(calendar.trading.next_open(session.at), ist_timestamp(date(2027, 11, 1), MARKET_OPEN));
     }
 
     #[test]

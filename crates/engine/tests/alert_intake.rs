@@ -438,7 +438,7 @@ async fn reports_a_missing_settings_file() {
 async fn the_started_engine_runs_on_the_built_in_trading_calendar() {
     let app = TestApp::start().await;
     let calendar = app.engine.calendar();
-    assert_eq!(calendar.years.iter().map(|year| year.year).collect::<Vec<_>>(), [2026]);
+    assert_eq!(calendar.years.iter().map(|year| year.year).collect::<Vec<_>>(), [2026, 2027]);
     let christmas = jiff::civil::date(2026, 12, 25);
     assert_eq!(calendar.holiday(christmas).map(|holiday| holiday.name.as_str()), Some("Christmas"));
     app.stop().await;
