@@ -1,6 +1,13 @@
 RUNBOOK: GOING LIVE, WATCHING LIVE RUNS AND GOING BACK TO PAPER
 Decision 0037; brief .agent/briefs/ALG-9_LIVE_TRADING.txt (part 9a); rules list section T.
-Written 2026-12-17.
+Written 2026-12-17; the note below and section 4 changed 2026-12-23.
+
+NOT YET (2026-12-23): keep the Live switch off until your broker has answered:
+  - Does it take market orders through the API? The last try of every live order is one, a square-off
+    too, and the exchange's rules for algo orders may not allow it (known issue K-71).
+  - Does an order's quantity go in lots or in units (Q-24), which algo ID does it want (Q-1), and is
+    BSE F&O enabled on your key?
+A change of its own follows the answers, before the first live run. Paper runs are not affected.
 
 A live run sends real orders to the broker on its client account: real money. Nothing turns live
 trading on or makes a run live but you, on the app's screens (rule A5). A development build (just
@@ -56,8 +63,13 @@ C12): trade live only from an installed copy.
 ------------------------------------------------------------------------------------------------
   Paused, Margin short: the broker's net margin available is less than the margin the trade
     needs (both read together). Nothing was sent. Add funds or lower the quantity, then Resume.
-  Paused, Margin could not be checked: the broker's calculator or balance did not answer in 3 s,
-    or refused. Nothing was sent. Resume once the broker answers (Interactive API: Try now).
+  Paused, Margin could not be checked: the broker does not answer: its margin available could not
+    be read within 3 s, or the session has ended. The red line says which. Nothing was sent.
+    Resume to try again: the next message is matched.
+  Not a stop: "margin not known" in the event log. The broker's margin calculator gave no figure, so
+    the orders went out without the app's margin check (decision 0047; K-69: only the broker can
+    repair the calculator). The broker checks each order itself. When it refuses the Sell leg, the
+    Buy leg is sold back and the run waits, "Paused, Order failed" (next).
   Paused, Order failed: the broker rejected an order (the alert quotes its words), or an order
     was still not filled in full after its market order. What the Buy leg filled alone was sold
     back. Read the broker's words, check the account at the broker, then Resume or Stop.
@@ -66,6 +78,9 @@ C12): trade live only from an installed copy.
     runs in that contract act on nothing and nothing is sent for the difference (Q-23). Open Check
     positions on the run: take the broker's whole position as the run's, or square off what the
     broker holds for it (LIVE in the confirmation). The run is then Paused: Resume or Stop.
+  Broker match "Not read" (the run is not stopped): the broker did not answer, or gave position
+    rows the app cannot read. It is read again a minute later. After a start of the app a live run
+    sends nothing until the positions are read.
   Needs attention, an order's outcome is not known (no answer, or a cancel never confirmed): the
     app never sends it again. Look for the order at the broker by its tag, then Check positions.
   Needs attention, the session ended (another login with the same key, the day's end): log the

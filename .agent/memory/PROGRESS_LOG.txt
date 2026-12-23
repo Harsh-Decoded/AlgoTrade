@@ -1305,3 +1305,47 @@ NEXT STEP: on the owner's PC in market hours: SENSEX "Fresh" and no clock warnin
   2027-01-01: the 2027 trading calendar (K-67); NSE and BSE published their lists on 2026-12-22.
 BLOCKERS / WAITING ON: none for these records.
 DECISIONS MADE: none.
+
+DATE: 2026-12-23   AGENT/PERSON: Claude   TASKS: ALG-16, ALG-17, ALG-18, ALG-19, ALG-20
+DONE: On the owner's report (04:27 UTC: with 0.3.5 every new paper trade paused with "The margin
+  calculator: Request Failed (e-calculatemargin-0003)") and his ask to "First Identify issue" and to take
+  the live trade issue and the 2027 calendar with it, in its own project thread. Found from his app log,
+  the code and the XTS document: the price went out as text (K-69), his broker names the contract number
+  ExchangeInstrumentId in the positions, so the match with the broker could have stopped a live run for
+  no reason (K-28), and there is no 2027 calendar (K-67). Brief with three features APPROVED 05:29 UTC
+  ("Approve all three": build and test, then ask before the commit and version 0.3.6), decisions 0045 and
+  0046; what was built: TASK_TRACKER ALG-16 to ALG-18.
+  The owner ran two read-only test scripts (written for him, not in the repository) on his PC. 10:56 IST:
+  the forms of his broker's positions, order book and trade book. 11:17 IST: the calculator refuses all 16
+  forms of the question, the document's own example too, so only the broker can repair it (K-69); an email
+  to the broker is drafted for him. On the way: the books count in units while live orders were read as
+  lots (K-70), and the last try of a live order is a market order (K-71).
+  He then asked for other ways than waiting for the calculator, picked "No check on paper and live"
+  (06:29 UTC, Q-31) and approved the brief of ALG-19 (trades go ahead without the margin figure) and
+  ALG-20 (the books in units) with its preview (06:39 UTC, "Approve both"), decision 0047. Both built:
+  TASK_TRACKER ALG-19, ALG-20; rules list section Y.
+  With the old behaviour put back these fail: the seven tests of no_margin_figure.rs, live_runs.rs y9_...,
+  live_records.rs u_c2_d1_e4_y8_..., and 12 of the screens' tests on the screens as they were.
+  Checks run on the code of all five, the steps of just check one by one (the tests in parts side by
+  side): fmt, clippy -D warnings, oxlint, typecheck, 864 Rust tests, 606 UI tests, the UI build, cargo
+  deny, npm licences, gitleaks (git and dir) pass. Not run: the end-to-end test (K-56).
+  Prepared for the commits: the code after each feature on its own. On the way a run test that can fail
+  by chance was found and fixed (K-72).
+IN PROGRESS: none. All five are in review and not committed.
+NEXT STEP: on the owner's word commit them (one commit for each feature) and make version 0.3.6; he makes
+  the tag. 0.3.6 has to be installed on his PC by the evening of Wed 2026-12-30: without the 2027 calendar
+  a NIFTY trade on Thu 2026-12-31 takes the 12 Jan expiry instead of 5 Jan, and nothing new opens from
+  2027-01-01. Then a paper run there that enters, reverses and buys its hedge; runs that paused for the
+  margin in 0.3.5 stay paused until he presses Resume.
+BLOCKERS / WAITING ON: the owner's word for the commit; his broker's answers (the calculator, Q-24, Q-30,
+  Q-1). The Live switch stays off until then (the owner was told).
+DECISIONS MADE: 0045, 0046, 0047.
+NOTES: The owner's pasted logs and test results carry his broker's server address and account numbers: they
+  are in no file here and must stay out. Judgement calls for the owner: (1) one position row the app
+  cannot read fails the whole read, on every screen that shows positions, not only in the match with the
+  broker; (2) one reader of refusals serves both APIs, so an order's refusal is read the same way (K-65);
+  (3) an order the broker's book calls Filled is taken as filled for all that was ordered, so a trade book
+  that never shows as much makes the run need attention; (4) Paper trading's table lists paper runs only
+  (it listed live runs too, against brief ALG-9 B7); (5) going back to 0.3.5 needs the positions opened
+  without a figure squared off first: 0.3.5 cannot read such a run's record (read from the code, not
+  tried).

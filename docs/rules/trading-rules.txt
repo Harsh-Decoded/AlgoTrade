@@ -29,7 +29,13 @@ Section V: feature ALG-12 (the API version of a client account, sent by its host
 Rules K5, K6 and P6 changed for ALG-14 (Market Data on XTS's JSON server, every price of a second
 kept, the stream's counts logged at every end; no brief: the fix the owner approved on
 2026-12-22). Decision 0043.
-Updated: 2026-12-22
+Rules J C3-C5 with the 2027 holiday file (ALG-16; decision 0045), and section X: features ALG-17 (the
+margin check) and ALG-18 (the broker's positions). Brief:
+.agent/briefs/ALG-16-18_CALENDAR_MARGIN_POSITIONS.txt. Decision 0046.
+Section Y: features ALG-19 (trades go ahead while the broker's margin calculator gives no figure) and
+ALG-20 (the broker's order and trade books read in units); rules Q C6, Q E8, T C3, T C5 and X5 changed
+with it. Brief: .agent/briefs/ALG-19-20_NO_MARGIN_FIGURE_LIVE_UNITS.txt. Decision 0047.
+Updated: 2026-12-23
 
 How to read this file
   Each rule has its brief id, its source and where it is proven. Tests are named after the rule:
@@ -1142,17 +1148,15 @@ Q. STRATEGY RUNS ON PAPER (ALG-8 part 8a; addendum B.1: the side-matching rule, 
       service: d3_... (the margin the old legs free counts)
   C6  Margin check before an entry, a reverse, a roll and a hedge buy: the broker's calculator for
       what the step opens, against the paper ledger's available money (plus what the old legs
-      free). Short: nothing sent, the run pauses (Margin short) and says how much is missing; no
-      answer in 3 seconds, a refusal or an answer not understood: nothing sent, the run pauses
-      [plan p.19 rule 1, decision 5; PICK 11].
+      free). Short: nothing sent, the run pauses (Margin short) and says how much is missing. No
+      figure (no answer in 3 seconds, a refusal, an answer not understood): the step goes ahead
+      without the check (Y2) [plan p.19 rule 1, decision 5; PICK 11; changed by decision 0047].
       run::tests::c6_a_margin_refusal_before_an_opening_keeps_everything_pauses_and_alerts
       run::tests::c6_a_stopped_run_stays_stopped_after_a_margin_refusal_and_orders_in_progress_...
       domain paper::tests::c6_the_paper_margin_check_names_what_is_missing
       engine brokers::xts::margin::tests::c6_the_request_puts_both_legs_in_one_portfolio_in_lots
       engine brokers::xts::margin::tests::c6_reads_the_documents_answer (and two more c6_ tests)
-      service: c6_a_margin_check_the_calculator_refuses_places_nothing_and_pauses_the_run
       service: c6_paper_money_too_small_places_nothing_pauses_the_run_and_says_how_much_is_missing
-      service: c6_a_margin_calculator_slower_than_3_seconds_places_nothing_and_pauses_the_run
       service: c6_a_real_account_short_of_margin_does_not_stop_a_paper_run
   C7  Paper fills: at once and in full at the best ask (buy) or best bid (sell) of a quote from the
       last 60 seconds; otherwise at the first quote update with a price on that side; no charges
@@ -1239,8 +1243,9 @@ Q. STRATEGY RUNS ON PAPER (ALG-8 part 8a; addendum B.1: the side-matching rule, 
       available [plan p.22; PICK 22].
       domain paper::tests::e7_balance_is_money_booked_and_open_and_available_takes_off_the_...
       UI: PaperView ("the ledger: paper money, booked and open P&L, balance, margin blocked ...")
-  E8  Margin blocked: the calculator's figure when each position opened, released when it closes
-      [PICK 23]. service: c7_... (blocked while held, zero after the stop)
+  E8  Margin blocked: the calculator's figure when each position opened, released when it closes;
+      nothing for a position opened without a figure (Y3) [PICK 23].
+      service: c7_... (blocked while held, zero after the stop)
   E9  Paper money before the first paper run; a new paper period only while nothing is open
       [PICK 24]. engine runs::owner::tests::e9_paper_money_is_whole_rupees_above_zero
       service: e9_a_run_cannot_start_before_the_account_has_paper_money
@@ -1286,7 +1291,7 @@ Q. STRATEGY RUNS ON PAPER (ALG-8 part 8a; addendum B.1: the side-matching rule, 
       service: database_down_refuses_messages_and_sends_no_order_until_it_is_back
   H1  The run's mode picks its order adapter; the rules know no paper or live; no order call
       reaches the broker; the session serves the margin calculator only [addendum C.11, B.2].
-      service: c7_... (margin asked, order calls 0), c6_a_margin_check_...
+      service: c7_... (margin asked, order calls 0), y1_y2_y3_... (section Y; the same)
   H2  PAPER on every run, confirmation, screen, log line and audit entry [addendum F.1; standard
       14.6]. UI: RunningView, NewRunView, PaperView; service: c7_... (mode paper)
   I1  Each run: signal card, state in words, legs and hedge, P&L, max loss, schedule, event log
@@ -1649,9 +1654,10 @@ T. LIVE TRADING (ALG-9 part 9a; rules A-H of the brief .agent/briefs/ALG-9_LIVE_
       c2_a_market_sell_for_a_dealers_client_with_an_algo_id_carries_them_and_no_price; engine
       live_runs: c1_c5_...
   C3  Margin from the broker: the calculator's figure against the net margin available (less the
-      account's other live openings under way), both within 3 s; short or not checked: no order,
-      the run pauses [plan p.19 rule 1; PICK 99].
-      engine live_runs: c3_a_live_run_checks_the_brokers_margin_short_or_unread_it_sends_...
+      account's other live openings under way), both within 3 s. Short, or the margin available not
+      read (Y5): no order, the run pauses. No figure from the calculator: the orders go out without
+      the check (Y2) [plan p.19 rule 1; PICK 99; changed by decision 0047].
+      engine live_runs: c3_a_live_run_short_of_the_brokers_margin_sends_nothing_and_pauses
   C4  A limit's price: the best ask (buy) or bid (sell) made worse by the room, rounded to the
       tick, at least a tick unless the room is 0% [Q-22; PICK 100].
       live::tests::c4_a_limit_is_the_best_price_made_worse_by_the_room_and_rounded_to_the_tick,
@@ -1659,7 +1665,8 @@ T. LIVE TRADING (ALG-9 part 9a; rules A-H of the brief .agent/briefs/ALG-9_LIVE_
       c4_a_sell_never_goes_below_one_tick_and_no_price_comes_from_nothing; engine live_runs:
       c1_c5_... (each limit within the room, on the tick)
   C5  Following an order: the order book once a second while orders are out, each execution from
-      the trade book by its trade number, written once; one reader per account [PICK 101].
+      the trade book by its trade number, written once, both books in units (Y8); one reader per
+      account [PICK 101].
       runs::live::tests::c5_an_execution_counts_once_and_a_finished_order_never_goes_back_to_open,
       c5_the_documents_statuses_are_followed_and_any_other_counts_as_open;
       brokers::xts::orders::tests::c5_reads_the_documents_place_order_answer_and_trade_book,
@@ -2009,11 +2016,110 @@ W. HOW A CLIENT ACCOUNT LOGS IN: KEY AND SECRET, OR THE BROKER'S PAGE (ALG-13; a
       client (pretend-pro-key, PRETENDPRO, client PRETEND03).
       service: w1_w4_... and w10_...; fake-xts unit tests
 
+X. THE MARGIN CHECK AND THE BROKER'S POSITIONS (ALG-17, ALG-18; addendum B.1: the margin pre-check,
+   the match with the broker; brief .agent/briefs/ALG-16-18_CALENDAR_MARGIN_POSITIONS.txt; decision
+   0046)
+  Where the tests are: engine brokers::xts::book::tests, brokers::xts::margin::tests and
+  runs::opening::tests; service: crates/engine/tests/accounts_service.rs, runs_service.rs and
+  live_runs.rs, against the pretend XTS, which gives its positions in the owner's broker's form and
+  refuses a margin question with a price sent as text, as that broker does.
+  X1  The broker's contract number is read under both of its names, ExchangeInstrumentID (the XTS
+      document) and ExchangeInstrumentId (the owner's broker's positions), as a number or as text, in
+      the positions, the order book and the trade book.
+      brokers::xts::book::tests::x1_reads_the_owners_brokers_positions_with_exchange_instrument_id_...
+      brokers::xts::book::tests::x1_an_order_is_read_with_either_name_of_the_contract_number
+      brokers::xts::orders::tests::c5_an_execution_without_its_numbers_... (the trade book)
+  X2  A position row the app cannot read never counts as "the broker holds 0": the whole read fails
+      with its reason. The match with the broker says "not read", stops no run and reads again a
+      minute later (T E2); at start-up a live run sends no order until every row is read (T E1);
+      Check positions refuses; Interactive API keeps the last positions and says why (N C2b).
+      service (accounts_service.rs): x2_x3_a_position_row_the_app_cannot_read_fails_the_read_...
+      service (live_runs.rs): x2_a_position_row_the_app_cannot_read_stops_no_run_and_the_next_...
+      service (live_runs.rs): x2_at_start_up_a_live_run_sends_no_order_until_every_position_row_...
+  X3  The app log names the fields an unread row lacks (broker.rows_unreadable), never a value.
+      brokers::xts::book::tests::x3_a_position_the_app_cannot_read_is_counted_with_the_names_of_...
+  X4  The margin question's price goes out as a number, as in the document's example [K-69].
+      brokers::xts::margin::tests::x4_every_field_of_the_request_has_the_type_of_the_documents_...
+      service: every run test that opens a trade (the pretend XTS refuses a price sent as text)
+  X5  Without a margin figure the screens say what happened: the broker refused (its own words and
+      code), did not answer within 3 seconds, could not be reached, or gave an answer the app cannot
+      read; the trade then goes ahead without the check (Y2). Where a run still pauses because the
+      broker does not answer at all (Y5, Y6), the alert and the run's red line say it too, then: "No
+      order was sent. Resume to try again: the next message is matched."
+      runs::opening::tests::x5_the_words_say_what_happened_to_the_margin_check
+      service (no_margin_figure.rs): y1_y2_y3_..., y2_a_calculator_that_is_too_slow_or_refuses_...
+      UI: runWords (a run paused because its margin was not checked), recordWords, historyWords
+  X6  The app log's line margin.not_checked gives the reason (refused, timeout, unreachable,
+      bad_answer, session_ended, too_many_requests), the HTTP status of a refusal and the broker's
+      words. By construction: runs/opening.rs ask_margin.
+  X7  A refusal of the Interactive API that comes nested ({"err": true, "data": {...}}) or as a web
+      page shows its reason, as on Market Data (P5), for orders too [K-65].
+      service (accounts_service.rs): x7_a_refusal_in_the_brokers_other_forms_shows_its_reason
+
+Y. TRADES WITHOUT THE BROKER'S MARGIN FIGURE, AND THE BROKER'S BOOKS IN UNITS (ALG-19, ALG-20;
+   addendum B.1: the margin pre-check, the fill check; rules N1-N6 and U1-U3 of the brief
+   .agent/briefs/ALG-19-20_NO_MARGIN_FIGURE_LIVE_UNITS.txt; decision 0047, the owner's change to
+   safety rule 1)
+  Where the tests are: domain paper::tests; engine runs::live::tests; service:
+  crates/engine/tests/no_margin_figure.rs (paper and live runs while the pretend calculator refuses
+  every question in the owner's broker's words), live_runs.rs and live_records.rs, all against the
+  pretend XTS, whose order and trade books count in units as the owner's broker's do; UI:
+  RunningView.test.tsx, PaperView.test.tsx, LogsView.test.tsx, InteractiveView.test.tsx,
+  logWords.test.ts, recordWords.test.ts, historyWords.test.ts.
+  Not provable here (T C12): what the owner's broker does with a live order it has no margin for, and
+  the unit of Place Order (Q-24).
+  Y1  The calculator is asked first at every entry, reverse, roll and hedge buy, for at most 3
+      seconds. A figure is checked as in Q C6 and T C3, so the check is back by itself once the
+      calculator works [N1].
+      service: y1_y2_y3_a_paper_run_opens_without_a_figure_blocks_nothing_and_the_next_figure_is_...
+  Y2  No figure (it refused, did not answer in 3 seconds, could not be reached, or its answer cannot
+      be read): the opening goes ahead without the check, on paper and on live. The event log says
+      "margin not known" with the reason, in amber; the decision's chain, Orders, Trade history and
+      the app log (margin.not_known) say it too; New strategy run says it before a start [N2].
+      service: y1_y2_y3_..., y2_a_calculator_that_is_too_slow_or_refuses_the_contract_holds_...,
+      y2_the_15_15_hedge_and_the_13_30_roll_go_ahead_without_a_figure, y2_y5_a_live_run_trades_...
+      UI: RunningView ("y2 the event log says margin not known ..."), LogsView ("a chain sent
+      without a margin figure: ..."), logWords, recordWords, historyWords ("... (y2)"),
+      InteractiveView ("c2 the margin card: ...")
+  Y3  Paper: such a position blocks no paper money. Paper trading says "Not known", never a zero
+      amount, and how many positions are not known; Check positions can take it; a restart keeps it
+      [N3]. service: y1_y2_y3_..., y3_a_restart_and_check_positions_keep_a_position_whose_margin_...
+      UI: PaperView ("a position opened without a margin figure: ...", "one position with a figure
+      and one without: ...")
+  Y4  Live: the broker checks each order itself. It refuses the Buy leg: nothing is open (T C7). It
+      refuses the Sell leg after the Buy leg filled: the Buy leg is sold back. Either way an alert
+      with its words goes, and the run is paused until Resume [N4; plan p.20 rule 3].
+      service: y4_a_sell_leg_the_broker_refuses_sells_the_buy_leg_back_and_pauses_the_run
+      service (live_runs.rs): c7_an_order_the_broker_rejects_is_never_sent_again_and_the_run_...
+  Y5  Live: the margin available is still read at the same moment. Not read within 3 seconds:
+      nothing is sent and the run pauses, whatever the calculator said [N5].
+      service: y2_y5_a_live_run_trades_without_a_figure_but_not_without_the_brokers_margin_available
+  Y6  Without today's broker session nothing is sent, on paper too [N6; Q A11].
+      service (runs_service.rs): a11_a_run_without_todays_broker_login_sends_nothing_and_...
+  Y7  The calculator works again while a position opened without a figure is held. Paper: it frees
+      nothing, as nothing was taken off. Live: what it frees is not known, so an opening that needs
+      more than is available goes ahead without the check, and one that fits counts as checked
+      [brief, edge cases].
+      domain paper::tests::y7_without_what_the_old_legs_free_only_enough_money_can_be_told
+      service: y7_a_live_reverse_goes_ahead_when_what_its_closing_legs_free_is_not_known, y1_y2_y3_...
+      UI: logWords ("sent without a margin figure ...")
+  Y8  The broker's order book and trade book count in units: filled lots are the units divided by
+      the contract's lot size, and each fill is recorded with the broker's units [U1; K-70].
+      runs::live::tests::y8_the_books_units_count_as_lots_and_y9_only_as_whole_lots_of_what_was_...
+      service (live_records.rs): u_c2_d1_e4_y8_an_order_filled_in_part_shows_its_lots_and_the_rest_...
+      service (live_runs.rs): c1_c5_... (65 units are the 1 lot ordered; the Sell leg follows)
+  Y9  Units that are not whole lots, more than was ordered, or two books that disagree: nothing more
+      is sent and the run needs attention [U2; addendum C.9, C.13].
+      service (live_runs.rs): y9_units_that_are_not_whole_lots_make_the_run_need_attention_and_...
+  Place Order still asks for lots, as the XTS document says (T C2; U3).
+
 FAILURE HANDLING ACROSS RULES (safety rules 1, 3-5; addendum C.9, C.13)
   Safety rule 1, margin short before an entry, a reverse, a roll or a hedge: nothing is sent,
   the run pauses and alerts. A margin report for a plain square-off is unexpected: needs
   attention. run::tests::safety_rule_1_margin_short_sends_nothing_alerts_and_pauses
   run::tests::a_margin_report_for_a_plain_square_off_needs_attention
+  While the calculator gives no figure these steps go ahead without the check (section Y; the
+  owner's change, decision 0047).
   A fill or failure the run did not expect: needs attention.
   run::tests::reports_the_run_did_not_expect_need_attention
   A run that needs attention acts on nothing (messages, roll, hedge) until its position is
@@ -2022,12 +2128,14 @@ FAILURE HANDLING ACROSS RULES (safety rules 1, 3-5; addendum C.9, C.13)
   The way out of "needs attention" comes with the position match (reconciliation brief).
 
 SAFETY RULES 1-15 (plan p.19-20)
-  1 Margin check ............. see FAILURE HANDLING; the check on paper: Q C5, C6; live T C3
+  1 Margin check ............. see FAILURE HANDLING; the check on paper: Q C5, C6; live T C3;
+                              the words and the broker's refusals: X4-X7; no figure from the
+                              calculator: Y1-Y7 (changed by the owner, decision 0047)
   2 Buy leg first ............ D1-D3, D5; on paper Q C1
-  3 Margin rejection mid-trade A7; at the broker T C7
-  4 Fill check every 10-15 s . on paper Q C8; live T C5, C6
+  3 Margin rejection mid-trade A7; at the broker T C7, Y4
+  4 Fill check every 10-15 s . on paper Q C8; live T C5, C6, Y8, Y9
   5 Both legs together ....... A7; the retries on paper Q C8
-  6 Position match ........... on paper Q G2; with the broker's positions T E2, E3
+  6 Position match ........... on paper Q G2; with the broker's positions T E2, E3, X1, X2
   7 Order splitting .......... D4; on paper Q C1
   8 Maximum loss ............. G1-G3; on paper Q D6
   9 Finished candles only .... a TradingView alert setting; nothing in the app

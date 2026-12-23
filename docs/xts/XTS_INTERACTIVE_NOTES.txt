@@ -10,7 +10,11 @@ and crates/engine/src/runs/broker.rs (the match with the broker's positions). AL
 .agent/briefs/ALG-12_API_VERSION.txt, decision 0041) makes the host lookup's version a setting of each
 client account. ALG-13 (brief .agent/briefs/ALG-13_KEY_AND_SECRET_LOGIN.txt, decision 0042; built
 2026-12-18) adds the key-and-secret login: each account's "Log in with" (migration 0012,
-crates/engine/src/accounts/login.rs).
+crates/engine/src/accounts/login.rs). ALG-17 and ALG-18 (2026-12-23, brief
+.agent/briefs/ALG-16-18_CALENDAR_MARGIN_POSITIONS.txt, decision 0046) follow what the owner's broker
+really answers: the positions' field names, refusals in its other forms, the margin question. ALG-19
+and ALG-20 (the same day, brief .agent/briefs/ALG-19-20_NO_MARGIN_FIGURE_LIVE_UNITS.txt, decision
+0047): what a trade does without the calculator's figure, and the books' quantities in units.
 
 SOURCES
 - The owner's copy of the XTS API documents (folder RISHI-STE/XTS-API-Docs on Smit's PC):
@@ -27,6 +31,9 @@ SOURCES
   login made, the code of XTS's own login page on Symphony's demo server.
 - Items marked UNVERIFIED are not settled by the documents. The owner's first real login (on his
   PC, with his own key) settles them; nothing from that login comes into this repository.
+- Two runs of read-only test scripts on the owner's PC against his broker (2026-12-23, 10:56 and
+  11:17 IST; the scripts stay outside the repository): field names, forms and counts only, no
+  account data. "The owner's broker (2026-12-23)" below means these.
 
 SERVER AND SECURITY
 - The account's "Interactive API server" is the broker's base address, such as
@@ -153,12 +160,23 @@ THE ORDER BOOK AND POSITIONS (part 6b, rule C3; read-only)
   OrderAverageTradedPrice (shown only when something is filled), OrderStatus,
   OrderGeneratedDateTime (IST, "14-05-2021 11:17:29" in the document, or ISO) and
   CancelRejectReason.
+  The owner's broker (2026-12-23): result is a plain list; the contract number is the document's
+  ExchangeInstrumentID, a number; a filled order says OrderStatus "Filled", OrderType "Market",
+  ProductType "NRML", TimeInForce "DAY"; times as dd-mm-yyyy hh:mm:ss; quantities in units (65 for
+  one NIFTY lot), not lots.
 - Positions: GET <connectionString>/portfolio/positions?dayOrNet=NetWise -> result.positionList
-  (or PositionList). Fields read: ExchangeSegment, ExchangeInstrumentID, TradingSymbol,
-  ProductType, Quantity (net; else OpenBuyQuantity - OpenSellQuantity), BuyAveragePrice,
-  SellAveragePrice (shown only for a side with quantity) and MTM.
-  UNVERIFIED: the dayOrNet value. The request example says DayWise (so net would be NetWise), the
-  code examples daywise, and the login answer lists DAY and NET (known issue K-28).
+  (or PositionList). Fields read: ExchangeSegment, ExchangeInstrumentID or ExchangeInstrumentId,
+  TradingSymbol, ProductType, Quantity (net; else OpenBuyQuantity - OpenSellQuantity),
+  BuyAveragePrice, SellAveragePrice (shown only for a side with quantity) and MTM.
+  The owner's broker (2026-12-23) takes NetWise and answers positionList with these fields as text
+  and the contract number as ExchangeInstrumentId (the document writes ExchangeInstrumentID), in
+  units. The app read only the document's name until 0.3.5 and dropped every row (37 on 2026-12-22,
+  22 on 2026-12-23); since ALG-18 it reads both names in the positions, the order book and the
+  trade book. The names of the averages of a position carried overnight are not checked.
+- A position row the app cannot read (no known segment, contract number or quantity) fails the
+  whole read, with how many rows of how many: a missing row must never read as "0 at the broker"
+  (rules list X2). An order row it cannot read is left out and counted. The app log names the
+  missing fields, never a value.
 - Contract names come from the day's instrument list by segment and instrument id ("NIFTY 22 Dec
   2026 24300 PE"); a row the list does not hold shows the broker's segment and id.
 - A row whose OrderUniqueIdentifier is a live run's tag ("R12-48213": run 12) names that run on
@@ -186,9 +204,9 @@ LIVE ORDERS (ALG-9 part 9a, rules C2 to C13; decision 0037)
 - Following orders: the order book (above) once a second while the account has orders out, and
   the trade book GET <connectionString>/orders/trades for each execution: AppOrderID,
   ExecutionID (the trade number; an execution counts once), OrderUniqueIdentifier,
-  ExchangeSegment, ExchangeInstrumentID, OrderSide, LastTradedQuantity, LastTradedPrice and
-  LastExecutionTransactTime (IST). A row without its numbers, quantity or price is left out and
-  counted in the app log. Statuses read (any case): Filled, PartiallyFilled, Cancelled (or
+  ExchangeSegment, ExchangeInstrumentID (or ExchangeInstrumentId), OrderSide, LastTradedQuantity,
+  LastTradedPrice and LastExecutionTransactTime (IST). A row without its numbers, quantity or price
+  is left out and counted in the app log. Statuses read (any case): Filled, PartiallyFilled, Cancelled (or
   Canceled) and Rejected; any other word (New, Open, PendingNew, PendingCancel ...) counts as
   open until one of these comes, and a finished order never goes back to open (rule C5).
 - The broker's limits as the document gives them: order calls (place and cancel) 10 a second,
@@ -196,14 +214,25 @@ LIVE ORDERS (ALG-9 part 9a, rules C2 to C13; decision 0037)
 - The match with the broker (rules E1, E2): the positions read (above, NetWise) at start-up after
   the login and every whole minute in market hours for an account with a live run; per contract
   the net Quantity against the sum the account's live runs hold.
+- The order book's and trade book's quantities are read in units (CumulativeQuantity,
+  LastTradedQuantity: 65 for one NIFTY lot), as the owner's broker writes them (2026-12-23) and the
+  document describes them ("the total number of shares bought/sold on a single order"); "In terms of
+  Lots" stands only beside what a request orders. Filled lots are the units divided by the contract's
+  lot size; units that are not whole lots, or more than was ordered, make the run need attention
+  (rules list Y8, Y9; K-70, fixed with ALG-20). Whether Place Order takes lots or units is still open
+  (Q-24): the app sends lots.
 - UNVERIFIED until the owner's first live day with 1 lot (known issue K-52): the quantity in lots
   ("Quantity to transact. In terms of Lots"; units would make the exchange reject a 1-lot order,
   so the first order shows it, with the broker's words); orderType written LIMIT and MARKET as in
   the request example (the login's list writes Limit and Market); algoID and algoCategory, which
   only the code examples show; the Cancel Order's orderUniqueIdentifier (its parameter list asks
-  for it, its examples send only appOrderID); the trade book's field names; the statuses' exact
-  words. A wrong guess shows as a rejected first order with the broker's words: the run pauses and
-  nothing else is sent.
+  for it, its examples send only appOrderID); the statuses' exact words for an open, cancelled or
+  rejected order. A wrong guess shows as a rejected first order with the broker's words: the run
+  pauses and nothing else is sent. Settled 2026-12-23 on the owner's broker: the trade book answers
+  with the document's field names, one row for each execution ("PartiallyFilled", the last "Filled").
+- Market orders: NSE's questions and answers on retail algo trading (3 Nov 2025, question 11) say
+  algo orders of type Market are not permitted. The app's last try of every live order is a market
+  order (Q-22): whether the broker refuses it is open question Q-30.
 
 THE MARGIN CALCULATOR (ALG-8 part 8a, brief rule C6, PICK 11; decision 0031)
 - Source: the document's "Regular Order Margin". Code: crates/engine/src/brokers/xts/margin.rs,
@@ -211,13 +240,15 @@ THE MARGIN CALCULATOR (ALG-8 part 8a, brief rule C6, PICK 11; decision 0031)
 - POST <connectionString>/orders/margindetails with the session token, before an entry, a
   reverse, a roll or a hedge buy opens anything (paper runs too: a paper run needs the account's
   login for it). Nothing is placed by it. No answer within 3 seconds, a refusal or an answer the
-  app cannot read: the margin could not be checked, nothing is sent and the run pauses.
+  app cannot read: the margin is not known, and the opening goes ahead without the check, on paper
+  and on live (decision 0047; rules list Y2). An ended session still stops it (Y6).
 - Request: {clientID (dealer key only: "Client ID Mandatory in case of Dealer"), portfolio: [one
-  line per order: exchange (segment name, NSEFO or BSEFO), exchangeInstrumentId, productType NRML
-  (carried overnight), orderType LIMIT, orderSide BUY or SELL, quantity (in lots, as the document
-  says), price (the price the paper fill would use), stopPrice 0, userID, orderSessionType
-  NORMAL]}. Both legs of a synthetic future go in one portfolio, so the broker can count the
-  bought leg against the sold one; a hedge buy is one line.
+  line per order: exchange (the segment's number: 2 for NSEFO, 12 for BSEFO), exchangeInstrumentId,
+  productType NRML (carried overnight), orderType LIMIT, orderSide BUY or SELL, quantity (in lots,
+  as the document says), price (the price the paper fill would use, a number as in the document's
+  example; text until 0.3.5), stopPrice 0, userID, orderSessionType NORMAL]}. Both legs of a
+  synthetic future go in one portfolio, so the broker can count the bought leg against the sold one;
+  a hedge buy is one line.
 - Answer: result.brokerageDeatils (the document's spelling) {IsValid, MarginRequired,
   MarginAvailable, MarginShortfall, ErrorMessage}. The app reads MarginRequired (the margin the
   step needs) and measures it against the paper ledger's available money (a paper run) or the
@@ -225,15 +256,22 @@ THE MARGIN CALCULATOR (ALG-8 part 8a, brief rule C6, PICK 11; decision 0031)
   live run, ALG-9 rule C3; both answers within 3 s), plus, for a reverse or a roll, the margin the
   old legs free. IsValid false with a shortfall is the real account's margin: it does not stop a
   paper run, and a live run goes by netMarginAvailable; IsValid false without one is a refusal (an
-  unknown contract, a closed segment): the margin could not be checked.
-- UNVERIFIED until the owner's first paper day on his PC: that quantity is in lots (not units),
-  that a LIMIT line with a price counts a bought option's premium, the segment names the
-  calculator takes, IsValid as a boolean (text "true"/"false" is read too), and how long the
-  broker takes to answer (the 3-second limit, rule C6; the 500 ms target to the first paper order
-  includes it, PICK 15).
+  unknown contract, a closed segment): the margin is not known.
+- THE OWNER'S BROKER'S CALCULATOR DOES NOT WORK (2026-12-23, known issue K-69). It refuses every
+  question at once (25 to 90 ms) with HTTP 400, e-calculatemargin-0003 "Request Failed". Tried: the
+  price as text and as a number; one leg and both; the quantity in units and in lots; the contract
+  number as text; the segment by its name; LIMIT, and MARKET with price 0; a stop price; session type
+  NORMAL, DAY and 1; the client code, the login's user ID and none; NRML, MIS and CNC; the document's
+  own example (a share), as printed. Without a client ID it says e-calculatemargin-0006 "Data not
+  found". The login and the balance work. Only the broker can change this. Until then trades go ahead
+  without the margin check, the owner's choice (Q-31, decision 0047); a live opening still needs the
+  balance's netMarginAvailable, read at the same moment (rules list Y5).
+- So still UNVERIFIED: that quantity is in lots (not units), that a LIMIT line with a price counts a
+  bought option's premium, and IsValid as a boolean (text "true"/"false" is read too).
 - The pretend XTS answers it with made-up figures (twice the margin as available) and can be told
-  to answer that the real account is short, to refuse the contract, to answer late or with an
-  HTTP error (tests/fake-xts, MarginAnswer and Failure).
+  to answer that the real account is short, to refuse the contract, to refuse everything as the
+  owner's broker does, to answer late or with an HTTP error (tests/fake-xts, MarginAnswer and
+  Failure). It refuses a price sent as text with the owner's broker's words.
 
 LOG OUT (rules A9, B1)
 - DELETE <connectionString>/user/session with the session token. It ends the API session only, not
@@ -257,10 +295,13 @@ THE PRETEND XTS (tests/fake-xts, "just fake-xts")
 - --auto-login makes its page log in by itself as PRETEND01: the end-to-end test uses it, because
   WebDriver cannot reach the private login window on Linux (known issue K-22).
 - Its order book and positions are the preview's sample (two filled NIFTY legs, a cancelled limit
-  order, two open positions); --empty-book gives none, with no margin used.
+  order, two open positions); --empty-book gives none, with no margin used. Its positions come in
+  the owner's broker's form (positionList, values as text, ExchangeInstrumentId), and a test can add
+  rows with a contract number under a name the app does not know. Its order and trade books count in
+  units, as the owner's broker's do; Place Order takes lots.
 - Its pretend exchange fills the orders it takes (ALG-9): in full, in part, not at all (a limit
   the price runs past stays open; a market order with no one on the other side is cancelled by the
-  exchange), or rejects them with given words; it can answer late, end the session, leave a cancel
-  unconfirmed, fill an order just before its cancel, repeat book rows, and show a trade placed
-  elsewhere. Its positions are worked out from its own fills. It counts every order call, so the
-  paper tests prove a paper run makes none (ALG-8 rule H1).
+  exchange), or rejects them, or only the sells that open a sold position, with given words; it can
+  answer late, end the session, leave a cancel unconfirmed, fill an order just before its cancel,
+  repeat book rows, and show a trade placed elsewhere. Its positions are worked out from its own
+  fills. It counts every order call, so the paper tests prove a paper run makes none (ALG-8 rule H1).

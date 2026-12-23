@@ -149,6 +149,18 @@ the owner's word (2026-12-22); the owner made its tag v0.3.5 on GitHub and the I
 draft release (no database change since 0.3.4). With 0.3.5 the strikes subscribe on his PC in market hours
 (2026-12-23; K-61 and K-64 resolved). ALG-14 and ALG-15 count as done after a paper run there with fresh
 prices (addendum B.2), as the parts before them.
+His first paper runs (2026-12-23) stopped at the margin check: his broker's margin calculator refuses
+every question, the XTS document's own example too (K-69); only the broker can repair it. In one project
+thread, with two briefs approved 2026-12-23 (decisions 0045 to 0047), five parts are built, not yet
+committed: ALG-16 the 2027 holidays of NSE F&O and BSE F&O (crates/engine/calendar/2027.toml), needed on
+his PC by the evening of 2026-12-30; ALG-17 the margin question's price as a number and words that say
+what the broker did (rules list section X); ALG-18 his broker's spelling of the contract number in the
+positions, and a position row the app cannot read never counts as zero; ALG-19 trades go ahead without
+the margin check while the calculator gives no figure, on paper and live (his choice, a change to the
+plan's safety rule 1; rules list section Y); ALG-20 the broker's order and trade books read in units.
+LIVE TRADING IS NOT READY ON HIS BROKER: the last try of every live order is a market order (K-71), and
+Place Order's unit and the algo ID are open (Q-24, Q-1). The Live switch stays off until his broker has
+answered and a brief of its own is built.
 
 STACK (decisions 0005-0008, 0019)
 Rust engine (stable 1.100.x, edition 2024) in a Tauri 2 desktop shell; UI Vite + React 19

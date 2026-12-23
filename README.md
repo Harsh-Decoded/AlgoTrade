@@ -16,10 +16,11 @@ Live switch in the header and start or modify that run as Live, with 1 lot first
 matches each account's positions at the broker every minute and stops a run that differs.
 Positions, Orders, Trades and Trade history show the live runs beside the paper ones, each with
 its mode, and never add their money together (part 9b, decision 0039).
-Runbook: `docs/runbooks/LIVE_TRADING.txt`. A development build sends live orders only to the
-pretend XTS on this computer. GitHub builds installers for Windows and Ubuntu from a version tag
-(ALG-10, decision 0034); an installed copy runs its own PostgreSQL, which it starts when it opens
-and stops on Quit.
+Runbook: `docs/runbooks/LIVE_TRADING.txt`; keep the Live switch off until the broker has said whether
+it takes market orders (known issue K-71), lots or units in an order, and which algo ID it wants. A
+development build sends live orders only to the pretend XTS on this computer. GitHub builds
+installers for Windows and Ubuntu from a version tag (ALG-10, decision 0034); an installed copy runs
+its own PostgreSQL, which it starts when it opens and stops on Quit.
 
 Project rules and memory: `.agent/README.txt`. Decisions: `docs/decisions/`.
 
@@ -105,9 +106,10 @@ session are then forgotten when the app stops).
 Strategy runs trade on paper: set the client account's paper money under Testing > Paper
 trading, then start a run under Trading > New strategy run (Ctrl+9) and follow it on Running
 strategies (Ctrl+8). A paper run needs Market Data and the account's login for today (the
-broker's margin calculator is asked before anything opens); in market hours (09:15 to 15:30
-IST on a trading day) `just send-alert --strategy "ADC TF" --secret` makes it trade on the
-pretend XTS's prices, which also answers the margin calculator with made-up figures. What the
+broker's margin calculator is asked before anything opens; when it gives no figure the trade goes
+ahead without the margin check, decision 0047); in market hours (09:15 to 15:30 IST on a trading
+day) `just send-alert --strategy "ADC TF" --secret` makes it trade on the pretend XTS's prices,
+which also answers the margin calculator with made-up figures. What the
 runs hold, sent, filled and finished is under Trading > Positions, Orders and Trades, and
 Records > Trade history (with the roll log); these screens only read. Records > Logs and alerts
 keeps every alert the app raised (the bell in the header counts the ones not seen yet), shows a

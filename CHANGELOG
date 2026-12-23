@@ -1,6 +1,53 @@
 CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Security)
 
 ## Unreleased
+### Added
+- The 2027 trading calendar (ALG-16, decision 0045): the 10 weekday holidays that NSE and BSE both
+  list for F&O. Without it nothing new would open from 1 January 2027, and already on Thursday
+  31 December 2026 a new NIFTY trade and that day's hedge would take the 12 January expiry instead of
+  5 January. This version has to be installed before that Thursday.
+
+### Fixed
+- The margin check says what happened (ALG-17, decision 0046): the broker refused, with its own words
+  and code; it did not answer within 3 seconds; it could not be reached; or it gave an answer the app
+  cannot read. Until now every one of these read "did not answer" and "Resume once the broker login
+  works". The app log's line margin.not_checked carries the same reason.
+- The price in the question to the broker's margin calculator goes out as a number, as the XTS
+  document shows it; it was text. The owner's broker's calculator still refuses every question, the
+  document's own example too (known issue K-69); what a trade does then is under Changed.
+- The broker's positions are read on the owner's broker (ALG-18, decision 0046): it writes the
+  contract number as ExchangeInstrumentId, the document ExchangeInstrumentID, and every position row
+  was left out. Interactive API then showed no position, and a live run's right position would have
+  counted as a difference with the broker. Both names are read, in the order and trade books too.
+- A position row the app cannot read never counts as "0 at the broker": the match with the broker then
+  says "Not read", no run is stopped, and it is read again a minute later. The app log names the
+  fields that are missing, never a value.
+- Refusals of the Interactive API that come nested or as a web page show the broker's reason, for
+  orders too, as Market Data's do since 0.3.5.
+- Live orders: the broker's order book and trade book are read in units, as the owner's broker writes
+  them (ALG-20, decision 0047, known issue K-70). They were read as lots, so the first filled order
+  would have stopped the run with one bought option open. Units that are not whole lots, or more than
+  was ordered, still make the run need attention.
+- Paper trading lists the account's paper runs only; its live runs were in the same table.
+
+### Changed
+- Trades go ahead while the broker's margin calculator gives no figure (ALG-19, decision 0047), on
+  paper and on live: it refused, did not answer within 3 seconds, could not be reached, or answered
+  something the app cannot read. Until now such an entry, reverse, roll or hedge buy was not sent and
+  the run paused. The calculator is still asked first each time, and a figure is checked as before.
+  - The event log, the decision's chain, Orders and Trade history say "margin not known" with the
+    broker's reason, and New strategy run says it before a start.
+  - Paper: such a position takes no margin off the paper money; Paper trading says "Not known".
+    Check positions can take it as the run's position.
+  - Live: the broker checks each order itself. When it refuses the Sell leg, the Buy leg is sold back
+    and the run waits for Resume. When its margin available cannot be read either, nothing is sent
+    and the run pauses.
+- Live trading: keep the Live switch off for now, also with this version. The last try of every live
+  order is a market order, which the exchange's rules for algo orders may not allow (known issue
+  K-71), and the broker has not said whether Place Order takes lots or units, or which algo ID it
+  wants.
+- Database: no change since 0.3.5 (no new migration). Before going back to 0.3.5, square off the
+  positions that were opened without a margin figure: 0.3.5 cannot read such a run's record.
 
 ## 0.3.5 - 2026-12-22
 ### Fixed
