@@ -155,7 +155,7 @@ pub struct LiveOrdersView {
     pub limit_room_percent: Decimal,
     pub retry_after_secs: u32,
     pub retries_at_best: u32,
-    /// "Limit 1% · not filled in 10 s: 1 try at the new best price, then market".
+    /// "Limit 1% · not filled in 10 s: 1 try at the new best price, then 1 with 2% room".
     pub words: String,
 }
 

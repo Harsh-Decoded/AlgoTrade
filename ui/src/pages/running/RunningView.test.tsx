@@ -285,7 +285,7 @@ describe('Running strategies: a live run (brief ALG-9 G1)', () => {
     expect(text).toContain('at the broker')
     expect(text).toContain('Broker match Matches the broker · 11:24:00')
     expect(text).toContain('checked every minute in market hours against CLIENT-04’s positions')
-    expect(text).toContain('Live orders Limit 1% · not filled in 10 s: 1 try at the new best price, then market')
+    expect(text).toContain('Live orders Limit 1% · not filled in 10 s: 1 try at the new best price, then 1 with 2% room')
     expect(text).toContain('At the broker')
     expect(text).toContain('Messages, orders at the broker, fills, hedges, matches and alerts, newest first.')
     expect(text).toContain('Sell PE 24300 22 Dec 1 lot, limit 146.75 (best bid 148.25) · broker order 2190766871 · filled at 148.20, trade 7104')

@@ -191,12 +191,12 @@ mode (of a strategy run): Paper or Live. A paper run's orders fill in the paper 
   run's orders go to the broker on its client account's session. A live run starts with 1 lot.
 live order: an order a live run sends to the broker (XTS Place Order, NRML, for the day),
   written to the database before it is sent.
-Live orders (a run's settings): Order type Limit or Market, Limit room, Retry after and Retries
-  at the best price (Q-22).
+Live orders (a run's settings): Order type Limit or Market (sent as a limit with 2% room), Limit
+  room, Retry after and Retries at the best price (Q-22; decision 0048).
 limit room: how far a limit may be from the best price: the best ask plus the room for a buy,
   the best bid less it for a sell, rounded to the tick; 1% by default, 0% sends the best price.
 try (of an order): one order sent for a child: the first, each retry at the new best price,
-  then one market order for what is still missing.
+  then a last limit with 2% room for what is still missing (no market order: decision 0048).
 tag (order tag): R<run number>-<number>, sent with each live order as its unique identifier;
   the app finds its orders by it and names the run that placed each.
 broker order number: the broker's number for an order (XTS AppOrderID). trade number: the

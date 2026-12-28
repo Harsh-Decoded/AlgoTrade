@@ -1,7 +1,7 @@
 //! The records screens with live runs (brief ALG-9b part 9b test plan; rules A to E; decision 0039), through the whole
 //! engine against the pretend XTS and a throwaway database: a live run beside a paper run on one client account, each
 //! row with its mode and the Mode filter on Orders, Trades and Trade history (A1 to A3); a live order's type, try and
-//! the broker's order number, its statuses in the 9b words: tries not filled at their check, then a market order (C2);
+//! the broker's order number, its statuses in the 9b words: tries not filled at their check, then the last try (C2);
 //! a rejection (C2, D3); an order filled in part whose rest goes as the next try (C2, D1); an order without an answer
 //! found by its tag (C2); each execution with the broker's trade number and its order (D1, D3); the totals and the tie
 //! lines per mode, never added (E2); the From date reaching back to the first live order (E3); a live trade's detail
@@ -152,7 +152,7 @@ async fn u_a1_a3_c1_d1_e1_e4_a_live_and_a_paper_trade_stand_side_by_side_each_wi
 }
 
 #[tokio::test]
-async fn u_c2_c3_d3_each_try_of_a_live_order_is_a_row_not_filled_at_its_check_then_the_market_order_fills() {
+async fn u_c2_c3_d3_each_try_of_a_live_order_is_a_row_not_filled_at_its_check_then_the_last_try_fills() {
     let paper = live_paper().await;
     let run_id = paper.start_live_run(paper.live_form("NIFTY ADC TF live")).await;
     let reporting = paper.app.engine.reporting();
@@ -169,9 +169,9 @@ async fn u_c2_c3_d3_each_try_of_a_live_order_is_a_row_not_filled_at_its_check_th
     paper.wait_live_open(run_id, 2).await;
     paper.fake.set_fills(Fills::Full);
     past_the_check(&paper).await;
-    paper.wait_card(run_id, "Long after the market order", |card| card.state == "long").await;
+    paper.wait_card(run_id, "Long after the last try", |card| card.state == "long").await;
 
-    // C2: newest first, the put, the call's market order, then its two limits not filled at their check.
+    // C2: newest first, the put, the call's last try, then its two limits not filled at their check.
     let orders = reporting.orders(&today(&paper)).await.unwrap();
     let rows: Vec<(&str, u32, &str, &str)> = orders
         .rows
@@ -182,7 +182,7 @@ async fn u_c2_c3_d3_each_try_of_a_live_order_is_a_row_not_filled_at_its_check_th
         rows,
         [
             ("sell", 1, "filled", "limit"),
-            ("buy", 3, "filled", "market"),
+            ("buy", 3, "filled", "limit"),
             ("buy", 2, "not_filled", "limit"),
             ("buy", 1, "not_filled", "limit")
         ]
@@ -192,14 +192,14 @@ async fn u_c2_c3_d3_each_try_of_a_live_order_is_a_row_not_filled_at_its_check_th
         assert_eq!((live.state.as_deref(), live.filled_lots, live.executions), (Some("cancelled"), 0, 0));
         assert!(row.cancelled_at.is_some() && row.price.is_none(), "{row:#?}");
     }
-    assert!(
-        orders.rows[1].live.as_ref().is_some_and(|live| live.limit_price.is_none() && live.room_percent.is_none()),
-        "a market order"
-    );
-    // C1: "Market, after 2 limit tries".
-    let limits_before: Vec<u32> =
-        orders.rows.iter().filter_map(|row| row.live.as_ref()).map(|live| live.limit_tries_before).collect();
-    assert_eq!(limits_before, [0, 2, 1, 0]);
+    // C1, ALG-23 L2: the last try is a limit too, "best ask 184.60 + 2%", the others the run's own 1%.
+    let rooms: Vec<Option<String>> = orders
+        .rows
+        .iter()
+        .map(|row| row.live.as_ref().and_then(|live| live.room_percent).map(|room| room.to_string()))
+        .collect();
+    assert_eq!(rooms, [Some("1"), Some("2"), Some("1"), Some("1")].map(|room| room.map(str::to_owned)));
+    assert!(orders.rows[1].live.as_ref().is_some_and(|live| live.limit_price.is_some() && live.best_price.is_some()));
     let summary = &orders.summary;
     assert_eq!((summary.orders, summary.live, summary.filled, summary.not_filled), (4, 4, 2, 2), "{summary:#?}");
     // C3: the chip's filter.

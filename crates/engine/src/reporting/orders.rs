@@ -127,7 +127,7 @@ pub struct LiveOrderView {
     pub room_percent: Option<Decimal>,
     /// "try 2 of 3" (9a C6).
     pub tries_at_most: u32,
-    /// The limit tries of its child before it ("Market, after 2 limit tries").
+    /// The limit tries of its child before it ("Market, after 2 limit tries", in rows stored before ALG-23).
     pub limit_tries_before: u32,
     pub broker_order_id: Option<String>,
     /// Its last state as stored (9a C11): `answered`, `open`, `part_filled`, `filled`, `cancel_sent`, `cancelled`,

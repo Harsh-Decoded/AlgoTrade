@@ -1,6 +1,15 @@
 CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Security)
 
 ## Unreleased
+### Changed
+- No live order goes out as a market order any more (ALG-23, decision 0048, known issue K-71): NSE does
+  not permit them from apps. The last try of a Limit run, and both tries of a Market run, are now limit
+  orders 2% past the best price (a Limit run with a larger room of its own uses that). It holds for
+  every live order: entry, reverse, roll, hedge, square-off and a lone leg sold back. The screens say
+  "with 2% room" where they said market. Paper runs are not changed.
+- When a live order's last try has no fresh price to go out with, the event log and the alert say so. The
+  "needs attention" alert of a live square-off that did not fill now gives the reason too.
+
 ### Security
 - zbus, which the app uses on Linux for the key store, notifications and opening links, moves to 5.19.1 and
   6.9.0 (RUSTSEC-2026-0724: another program on the same PC could cut an app off from the desktop's message

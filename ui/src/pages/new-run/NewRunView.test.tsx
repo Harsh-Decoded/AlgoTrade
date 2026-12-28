@@ -176,7 +176,7 @@ describe('New strategy run: Live (brief ALG-9 B1 to B3, B9)', () => {
   const livePlan = (algoDone: boolean): RunPlan =>
     plan({
       will_do: [
-        { key: 'orders', label: 'Orders', lead: 'Real orders at the broker for CLIENT-04.', words: 'Limit 1% · not filled in 10 s: 1 try at the new best price, then market', tone: 'ok' },
+        { key: 'orders', label: 'Orders', lead: 'Real orders at the broker for CLIENT-04.', words: 'Limit 1% · not filled in 10 s: 1 try at the new best price, then 1 with 2% room', tone: 'ok' },
         { key: 'quantity', label: 'Quantity', lead: null, words: '1 lot = 65 units: one order per leg (freeze quantity 1,800 units, 27 lots)', tone: 'ok' },
         { key: 'margin', label: 'Margin', lead: null, words: '₹1,13,120.00 a trade needs now (broker’s calculator) · ₹18,42,310.40 available at the broker', tone: 'ok' },
       ],
@@ -201,7 +201,7 @@ describe('New strategy run: Live (brief ALG-9 B1 to B3, B9)', () => {
     expect(text).toContain('Retries at best price')
     expect(html).toContain('value="1.0"')
     expect(text).toContain('Worked out now from today’s list, prices and the broker')
-    expect(text).toContain('Orders Real orders at the broker for CLIENT-04. Limit 1% · not filled in 10 s: 1 try at the new best price, then market')
+    expect(text).toContain('Orders Real orders at the broker for CLIENT-04. Limit 1% · not filled in 10 s: 1 try at the new best price, then 1 with 2% room')
     expect(text).toContain('What it needs to go live It cannot start live: 1 thing missing')
     expect(text).toContain('Algo ID for CLIENT-04’s orders: not set : to do Client accounts')
     expect(text).toContain('A live run starts only when all of these pass; it does not start and wait, as a paper run can.')

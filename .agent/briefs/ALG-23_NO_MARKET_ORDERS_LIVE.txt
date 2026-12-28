@@ -1,0 +1,176 @@
+FEATURE BRIEF (Standard 2.7) WITH ITS VERDICT RECORD (Standard 2.4)
+FEATURE: ALG-23  Live orders: the last try is a limit order 2% past the best price, not a market order
+STATUS: v1, APPROVED 2026-12-28 12:15 IST by Smit: option A ("Approve: 2% limit, no market orders"); decision 0048.
+SOURCE: your three answers of 2026-12-28; your XTS document v2.0; NSE's circulars and questions and answers;
+your order settings of 2026-12-17 (Q-22, decision 0037; rules T B9, C2, C4, C6, C7); known issues K-52, K-71;
+open questions Q-1, Q-24, Q-30.
+
+------------------------------------------------------------------------------------------------
+VERDICT RECORD
+------------------------------------------------------------------------------------------------
+VERDICT: ASK
+RISK LEVEL: R3 (addendum B.1: order building and placement).
+WHY: it changes how a live run's last order goes out, which you chose on 2026-12-17. It is needed before the
+  first live run: today a refused last order can leave a position open.
+OPTIONS:
+  A (recommended)  No order of the app goes out as Market. Where one goes out today, a limit order 2% past
+                   the best price goes instead.
+  B                The same as A, and 2% is also the farthest any order may be priced: pick this if you meant
+                   that your broker refuses prices more than 2% away.
+  C                Keep market orders as they are today.
+  D                Change something first.
+
+------------------------------------------------------------------------------------------------
+YOUR THREE ANSWERS AND WHAT I FOUND
+------------------------------------------------------------------------------------------------
+1. "For broker XTS both are allowed and we have have +- 2% Limit too"
+   Agrees:    your XTS document lists both Market and Limit for Place Order.
+   Disagrees: NSE does not allow it. "Algo orders with order type as Market Order are not permitted."
+              (NSE questions and answers on retail algo trading, question 11, 3 Nov 2025) [1]. NSE counts
+              every order a client sends through an API as an algo order (question 8), and in F&O it refuses
+              algo market orders by itself since 4 Aug 2025 (circular NSE/FAOP/69296) [2]. Some brokers turn
+              an API market order into a limit order before it reaches NSE; others refuse it. What yours
+              does is not known. For BSE I found the same ban only in a compliance site's summary.
+   +-2%:      your XTS document and the plan do not mention it, and it is not NSE's price limit for index
+              options (that is 40%). Most likely it is your broker's "market price protection": a market
+              order turned into a limit order 2% away. Option A sends exactly such an order itself, so it
+              fits. Only if your broker refuses every price more than 2% away is option B needed.
+2. "Place order API take Order Quantity in term of lots"
+   Agrees:    your XTS document says "Quantity to transact. In terms of Lots" for Place Order.
+   Disagrees: the same document says "in units/lots depending on segment" for GTT orders, its NSE F&O
+              spread order asks for "75", and its brokerage example charges 75 as 75 units. A public log of
+              another broker's XTS server (Sept 2024, lot size 50) shows quantity 1 and quantity 75 refused
+              with "Supplied Quantity is not in multiple of LotSize" and quantity 50 filled [3]. Your own
+              broker's order book and positions count in units (your test of 2026-12-23).
+   So:        your answer stays in the app (rule L7), marked as not proven. It is safe to try: see L7.
+3. "Not needed both I think"
+   Algo ID:   probably right. Below 10 orders a second the broker adds a general ID itself, so the app sends
+              none. You tick "needs none" on the client account. No change in the app.
+   Fixed IP:  NSE's rule says otherwise: "The need for static IP is mandatory for API access for client
+              generated algos" (NSE/INVG/67858) [4], in force for all brokers since 1 Apr 2026. Some brokers
+              check it only when an order comes, so your login working today does not show it is not needed.
+              Nothing to build: ask your broker whether your fixed IP address must be registered.
+All three are recorded as your word, not as your broker's confirmation.
+
+------------------------------------------------------------------------------------------------
+WHAT CHANGES (OPTION A)
+------------------------------------------------------------------------------------------------
+In plain words: a limit order names the worst price you accept and fills at the best price on offer. With the
+best ask at 184.60, a buy goes out at 188.30 (2% above) and fills at 184.60 if enough is offered there. It
+acts like a market order, but never pays more than 2% extra.
+
+USER FLOW (a Limit run with your settings: room 1%, 10 seconds, 1 retry)
+1. Try 1: a limit order 1% past the best price. As today.
+2. Not filled in 10 seconds: cancelled, and what is missing goes again 1% past the new best price. As today.
+3. Not filled in 10 seconds: cancelled, and what is missing goes a last time, 2% past the new best price.
+   Today this last one is a market order.
+4. Still not filled in 10 seconds: cancelled, and the leg has failed. The plan's rule 5 acts, as today.
+
+BUSINESS RULES
+L1  No order of the app goes out as Market. A buy is priced at the best ask plus 2%, a sell at the best bid
+    less 2%, rounded to the tick, always at least one tick past the best price; a sell never below one tick.
+L2  A run with order type Limit: only its last try changes. If the run's own room is larger than 2%, the last
+    try uses the run's room.
+L3  A run with order type Market: both of its tries go out as in L1. The choice stays on the screen and says so.
+L4  2% is fixed and shown in words. No new setting.
+L5  It holds for every live order: entry, reverse, 13:30 roll, hedge, square-off, and selling back a lone leg.
+    Paper runs do not change.
+L6  A limit order needs a fresh price. If none comes within the run's 10 seconds, that try sends nothing and
+    counts as not filled, as limit tries do today. An entry then opens nothing or sells back what filled, and
+    the run pauses. A closing order, or selling back a lone leg, that fails this way leaves it open; the run
+    needs attention and alerts you.
+L7  Quantity stays in lots. A run's first live order is always 1 lot (rule B3), so it sends quantity 1. If your
+    broker counts in units, it refuses 1 as not a multiple of the lot size, nothing opens, the run pauses and
+    the alert shows your broker's words. I then change it to units in a small release. I do not start with
+    units: a broker that counts in lots would read 65 as 65 lots.
+L8  An order your broker refuses is never sent again, as today (rule C7).
+
+IF YOU PICK B, ALSO
+L9  The run's own room goes from 0 to 2% (today 0 to 5%), and no order is priced more than 2% from the last
+    traded price either.
+
+WHAT IT COSTS
+  - In a very fast market the price can run more than 2% away before the order arrives. A market order would
+    then fill at the worse price; this one does not fill and the leg fails (step 4).
+  - Without live prices a live position cannot be closed by the app (L6). Your log of 2026-12-23 showed prices
+    staying away until you pressed Reconnect. So I recommend building that fix (ALG-22, briefed, waiting)
+    before the first live run.
+
+EDGE CASES
+  - Part of an order fills: only what is missing goes again, as today.
+  - A very cheap option (a hedge at 0.05): the price is one tick past the best, since 2% is less than a tick.
+  - Runs saved with order type Market stay as they are and follow L3.
+  - Past orders keep the words they were stored with.
+
+------------------------------------------------------------------------------------------------
+SCREENS (preview in the chat; only words change)
+------------------------------------------------------------------------------------------------
+  New strategy run, Modify   the hints under Order type and Retries at best price; the Orders line of "What
+                             this run will do"; the Start and Save dialogs
+  Running strategies         the run's Live orders line; the wording in Check positions
+  Orders, Logs and alerts    the last try shows as Limit with its price, like the tries before it
+
+------------------------------------------------------------------------------------------------
+IN SCOPE / OUT OF SCOPE
+------------------------------------------------------------------------------------------------
+IN: the rules and words above; the records and the live trading runbook.
+OUT: units in Place Order (only if your broker refuses lots, L7); SENSEX live (BSE F&O is not enabled on your
+  key as far as I know); the broker's margin calculator; ALG-21 and ALG-22; anything on paper.
+KEEP THE LIVE SWITCH OFF until this is installed, your broker has answered on the fixed IP, and Client accounts
+  says your algo ID choice. I never switch it on.
+
+------------------------------------------------------------------------------------------------
+TECHNICAL IMPACT
+------------------------------------------------------------------------------------------------
+  - Domain: crates/domain/src/live.rs (the kinds of try and the last try's room).
+  - Engine: runs/live.rs (pricing), runs/words.rs and runs/view.rs (words), brokers/xts/orders.rs (the code
+    that sends Market is taken out, so that it cannot go out by mistake).
+  - UI: runFields.tsx, runWords.ts and their tests.
+  - The pretend broker of the tests refuses every Market order, as NSE does.
+  - No database change, no new dependency, no new log or audit event.
+  - Records: rules list (B9, C2, C4, C6), decision 0048, known issues K-52 and K-71, open questions Q-1, Q-24
+    and Q-30, changelog, live trading runbook, notes on the broker's API.
+
+------------------------------------------------------------------------------------------------
+ACCEPTANCE CRITERIA
+------------------------------------------------------------------------------------------------
+  - Given a Limit run (1%, 10 s, 1 retry) and a price that runs away twice, when the third try goes out, then
+    it is a limit order 2% past the best price of that moment.
+  - Given a Limit run with room 3%, then its last try is 3% past the best price.
+  - Given a Market run, then its first and second tries are limit orders 2% past the best price.
+  - Given a broker that refuses every Market order, when a live run enters, reverses, rolls, hedges and
+    squares off, then nothing is refused and no request says Market.
+  - Given a lone Buy leg, then it is sold back with limit orders only.
+  - Given no fresh price while a position is closing, then nothing is sent, the run needs attention and an
+    alert says so.
+  - Given a broker that refuses quantity 1 as not a multiple of the lot size, then nothing opens, the run
+    pauses and the alert carries the broker's words.
+  - Every screen in the preview shows the new words; none says "market order" for an order of the app.
+
+------------------------------------------------------------------------------------------------
+TEST PLAN
+------------------------------------------------------------------------------------------------
+  Unit tests of the price and the tries; live-run tests against the pretend broker, including the plan's
+  worked days; the scenario suite; the screens' tests; all local checks (just check). No test sends an order
+  to a real broker. Paper runs do not use this code, so a paper day does not exercise it: your first live
+  order with 1 lot is the real proof.
+SIZE: small. Main uncertainty: what your broker does with +-2% and with the quantity; the first live order shows
+  the quantity.
+ROLLBACK: install 0.3.6 again; no data changes.
+
+QUESTION FOR YOU: the one on the card.
+
+------------------------------------------------------------------------------------------------
+ALSO FOUND, NOT PART OF THIS
+------------------------------------------------------------------------------------------------
+  NSE's F&O market is open until 15:45 since 2026-12-07; expiring contracts stop at 15:30 on expiry day [5].
+  The app treats 15:30 as the close, so from 15:30 to 15:45 it follows no message and sends no order. It is
+  written down as a known issue; a change would be a brief of its own.
+
+SOURCES
+  [1] https://nsearchives.nseindia.com/web/sites/default/files/inline-files/FAQ_Retail_Algo_03112025_NSE.pdf
+  [2] https://nsearchives.nseindia.com/content/circulars/FAOP69296.pdf
+  [3] https://github.com/svmypaul/Angle-1_XTS/blob/4835b43c06b4e1655eb71efc7093a07e0b4ab81a/logs/2024-09-13/app.log
+      (lines 301, 316 and 318)
+  [4] https://nsearchives.nseindia.com/content/circulars/INVG67858.pdf
+  [5] https://nsearchives.nseindia.com/web/mediaattachment/2026-11/FAQs_for_CM_and_FO_FOR_CAS_2.0_20261109152618.pdf

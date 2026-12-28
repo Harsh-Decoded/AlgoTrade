@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { runCard } from '@/test/runs'
-import { changesOf, checkValues, errorsFromEngine, toForm, valuesOf, type RunValues } from './runFields'
+import { liveCard, runCard } from '@/test/runs'
+import { changesOf, checkValues, errorsFromEngine, liveOrdersChangeWords, liveOrdersStartWords, toForm, valuesOf, type RunValues } from './runFields'
 import { moneyError } from './runsDialogs'
 
 /** NIFTY ADC TF #1's settings as the form shows them (Modify). */
@@ -100,6 +100,28 @@ describe('Modify’s list of changes (rule F2)', () => {
       { name: 'Distance from spot', before: '3.0%', after: '2.5%' },
       { name: 'Hedge bought at', before: '15:15', after: '15:10' },
     ])
+  })
+})
+
+describe('how a live run’s orders go, in its confirmations (brief ALG-9 B9; ALG-23 L2 to L4)', () => {
+  const live = (over: Partial<RunValues> = {}): RunValues => ({ ...valuesOf(liveCard()), ...over })
+
+  it('a Limit run: its own room, the new best price, then once more with 2% room', () => {
+    expect(liveOrdersStartWords(live())).toBe('Limit, up to 1% from the best price · not filled in 10 s: again at the new best price (1 time), then once more up to 2% from it · NRML, for the day')
+    expect(liveOrdersChangeWords(live())).toBe('Limit, 1% room · not filled in 10 s: again at the new best price once, then once more with 2% room')
+    const none = live({ liveRetriesAtBest: '0', liveLimitRoom: '0' })
+    expect(liveOrdersStartWords(none)).toBe('Limit at the best price · not filled in 10 s: once more, up to 2% from the new best price · NRML, for the day')
+    expect(liveOrdersChangeWords(none)).toBe('Limit at the best price · not filled in 10 s: once more with 2% room')
+  })
+
+  it('the last try keeps the run’s own room when that is larger than 2%', () => {
+    expect(liveOrdersChangeWords(live({ liveLimitRoom: '3.5', liveRetriesAtBest: '2' }))).toBe('Limit, 3.5% room · not filled in 10 s: again at the new best price 2 times, then once more with 3.5% room')
+  })
+
+  it('a Market run: a limit with 2% room, whatever room its form still shows, then once more', () => {
+    const market = live({ liveOrderType: 'market', liveLimitRoom: '3.5' })
+    expect(liveOrdersStartWords(market)).toBe('Market, sent as a limit up to 2% from the best price · not filled in 10 s: once more the same way · NRML, for the day')
+    expect(liveOrdersChangeWords(market)).toBe('Market (limit with 2% room) · not filled in 10 s: once more')
   })
 })
 

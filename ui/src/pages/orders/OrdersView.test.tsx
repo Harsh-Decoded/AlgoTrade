@@ -177,7 +177,7 @@ describe('Orders', () => {
     expect(text).toContain('2 of 3 within the 500 ms target; slowest 1.29 s ( D-6120 ’s put: after the call filled)')
   })
 
-  it('9b C2 (Q-22): not filled by its check, each try its own row with its own broker number, then a market order after 2 limit tries', () => {
+  it('9b C2 (Q-22): not filled by its check, each try its own row with its own broker number, then a market order after 2 limit tries, as stored before ALG-23', () => {
     const tryOne = livePutOrder({ status: 'not_filled', filled_at: null, price: null, cancelled_at: '2026-12-17T04:29:13.141Z' }, { state: 'cancelled', filled_lots: 0, executions: 0 })
     const tryTwo = livePutOrder(
       { order_id: '0193f5a2-0000-7000-8000-00000000e003', sent_at: '2026-12-17T04:29:13.355Z', attempt: 2, status: 'not_filled', filled_at: null, price: null, cancelled_at: '2026-12-17T04:29:23.704Z', latency_us: 11_943_000, latency_why: 'try 2, after its check' },

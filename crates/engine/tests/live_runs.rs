@@ -3,8 +3,9 @@
 //! broker at start-up (rule E1), a Long message whose legs go to the broker as limits, the whole Buy leg first, each
 //! written before it is sent and carrying its tag and the account's algo ID (C1 to C4, C11, D1), held only once the
 //! broker's trade book shows both filled (C5), the Event log's chain with the live orders and trades (G4), Stop & square
-//! off at the broker; a limit not filled by its check cancelled and sent again at the new best price, then as a market
-//! order (C6, Q-22); the broker's margin short (C3); a rejection never sent again (C7); an order without
+//! off at the broker; a limit not filled by its check cancelled and sent again at the new best price, then once with 2%
+//! room (C6; ALG-23 L1, L2), a Market run's two limits with 2% room (L3), nothing sent without a fresh price (L6), and
+//! no market order in any test, as the pretend exchange rejects them; the broker's margin short (C3); a rejection never sent again (C7); an order without
 //! an answer looked up by its tag and never sent twice (C8); a cancel never confirmed (C8, C13); a session the broker ends
 //! as an order goes out (C13); repeated and out-of-order rows counted once (EDGE CASES); units that are not whole lots
 //! (rule Y9); a difference with the broker (E2, E3) and a position not from the app (E4); a position row the app cannot
@@ -16,6 +17,7 @@
 
 mod support;
 
+use domain::live::LAST_TRY_ROOM_PERCENT;
 use engine::platform::config::TradingMode;
 use engine::reporting::HistoryQuery;
 use engine::reporting::chain::ChainStep;
@@ -46,6 +48,28 @@ async fn past_the_check(paper: &Paper) {
     paper.prices_at(at).await;
 }
 
+/// C4: the order went as a limit `room_percent` worse than the best price it names, rounded to the 0.05 tick (up for a
+/// buy, down for a sell), in the table and in the request the broker got; and it was no market order (ALG-23 L1).
+fn assert_limit_with_room(paper: &Paper, order: &LiveOrderRow, room_percent: Decimal) {
+    let placed = paper.fake.placed_orders().into_iter().find(|placed| placed.tag == order.tag);
+    assert_eq!(placed.map(|placed| placed.body).as_ref(), Some(&order.request), "sent as it was written");
+    assert_eq!(
+        (order.order_type.as_str(), order.request["orderType"].as_str()),
+        ("limit", Some("LIMIT")),
+        "{order:#?}"
+    );
+    let limit: Decimal = order.limit_price.as_deref().unwrap().parse().unwrap();
+    let best: Decimal = order.best_price.as_deref().unwrap().parse().unwrap();
+    assert_eq!(
+        order.request["limitPrice"].as_f64().unwrap().to_string().parse::<Decimal>().unwrap(),
+        limit.normalize()
+    );
+    let (room, tick) = (best * room_percent / Decimal::ONE_HUNDRED, Decimal::new(5, 2));
+    let past = if order.side == "buy" { limit - best } else { best - limit };
+    assert!(past >= room && past < room + tick, "{room_percent}% past {best} is not {limit}: {order:#?}");
+    assert_eq!(limit % tick, Decimal::ZERO, "on the tick");
+}
+
 #[tokio::test]
 async fn c1_c5_a_live_long_message_sends_the_buy_leg_then_the_sell_leg_as_limits_and_holds_long_once_both_fill() {
     let paper = live_paper().await;
@@ -53,7 +77,7 @@ async fn c1_c5_a_live_long_message_sends_the_buy_leg_then_the_sell_leg_as_limits
     let card = paper.card(run_id);
     assert_eq!((card.mode, card.state, card.lots, card.units), ("live", "flat", 1, Some(65)));
     let live = card.live_orders.as_ref().expect("a live run shows its live orders");
-    assert_eq!(live.words, "Limit 1% · not filled in 10 s: 1 try at the new best price, then market");
+    assert_eq!(live.words, "Limit 1% · not filled in 10 s: 1 try at the new best price, then 1 with 2% room");
 
     let decision_id = paper.post_side("Long", "11:23").await;
     let card = paper.wait_card(run_id, "Long at the broker", |card| card.state == "long").await;
@@ -70,7 +94,7 @@ async fn c1_c5_a_live_long_message_sends_the_buy_leg_then_the_sell_leg_as_limits
             (order.decision_id, order.purpose.as_str(), order.order_type.as_str()),
             (decision_id, "leg", "limit")
         );
-        assert_eq!((order.try_number, order.tries_at_most), (1, 3), "1 limit, 1 at the new best price, 1 market");
+        assert_eq!((order.try_number, order.tries_at_most), (1, 3), "1 limit, 1 at the new best price, 1 with 2% room");
         assert_eq!((order.state.as_deref(), order.filled_units), (Some("filled"), 65), "{order:#?}");
         assert!(order.tag.starts_with(&format!("R{}-", card.run_number)), "{}", order.tag);
         assert_eq!(order.request["orderUniqueIdentifier"], order.tag.as_str());
@@ -82,16 +106,7 @@ async fn c1_c5_a_live_long_message_sends_the_buy_leg_then_the_sell_leg_as_limits
             (order.request["algoID"].as_str(), order.request["algoCategory"].as_str()),
             (Some("21001"), Some("211"))
         );
-        let limit: Decimal = order.limit_price.as_deref().unwrap().parse().unwrap();
-        let best: Decimal = order.best_price.as_deref().unwrap().parse().unwrap();
-        // C4: 1% worse than the best price, rounded to the 0.05 tick (up for a buy, down for a sell).
-        let (room, tick) = (best / Decimal::from(100), Decimal::new(5, 2));
-        if order.side == "buy" {
-            assert!(limit > best && limit < best + room + tick, "a buy's limit {limit} from the ask {best}");
-        } else {
-            assert!(limit < best && limit > best - room - tick, "a sell's limit {limit} from the bid {best}");
-        }
-        assert_eq!(limit % tick, Decimal::ZERO, "on the tick");
+        assert_limit_with_room(&paper, order, Decimal::ONE);
     }
     let placed = paper.fake.placed_orders();
     assert_eq!(placed.len(), 2);
@@ -154,20 +169,25 @@ async fn c1_c5_a_live_long_message_sends_the_buy_leg_then_the_sell_leg_as_limits
 }
 
 #[tokio::test]
-async fn c6_a_limit_not_filled_by_its_check_is_cancelled_sent_again_at_the_new_best_price_then_as_a_market_order() {
+async fn c6_a_limit_not_filled_by_its_check_is_cancelled_sent_again_at_the_new_best_price_then_once_with_2_percent_room()
+ {
     let paper = live_paper().await;
     let run_id = paper.start_live_run(paper.live_form("NIFTY ADC TF live")).await;
     paper.fake.set_fills(Fills::Nothing);
     paper.post_side("Long", "11:23").await;
 
-    // Try 1: the limit stays open; at its check it is cancelled and sent again at the new best price.
+    // Try 1: the limit stays open while the price runs away; at its check it is cancelled and sent again at the new
+    // best price.
     paper.wait_live_open(run_id, 1).await;
+    let spot = paper.fake.dataset().underlying_mut("NIFTY").expect("NIFTY").spot_paise;
+    paper.fake.set_spot("NIFTY", spot + 2_000);
     past_the_check(&paper).await;
     paper.wait_live_open(run_id, 2).await;
-    // Try 2 stays open too; before its check the exchange gets sellers, so the market order of try 3 fills.
+    // Try 2 stays open too while the price runs on; the last try fills.
+    paper.fake.set_spot("NIFTY", spot + 4_000);
     paper.fake.set_fills(Fills::Full);
     past_the_check(&paper).await;
-    paper.wait_card(run_id, "Long after the market order", |card| card.state == "long").await;
+    paper.wait_card(run_id, "Long after the last try", |card| card.state == "long").await;
 
     let orders = paper.live_orders(run_id).await;
     let tries: Vec<(&str, i32, &str, Option<&str>)> = orders
@@ -179,15 +199,20 @@ async fn c6_a_limit_not_filled_by_its_check_is_cancelled_sent_again_at_the_new_b
         [
             ("call", 1, "limit", Some("cancelled")),
             ("call", 2, "limit", Some("cancelled")),
-            ("call", 3, "market", Some("filled")),
+            ("call", 3, "limit", Some("filled")),
             ("put", 1, "limit", Some("filled"))
         ]
     );
-    assert!(orders[2].limit_price.is_none() && orders[2].request["orderType"] == "MARKET");
+    // L1, L2: the run's own room, then 2% for the last try only, each from the best price of its own moment.
+    for (order, room) in orders.iter().zip([Decimal::ONE, Decimal::ONE, LAST_TRY_ROOM_PERCENT, Decimal::ONE]) {
+        assert_limit_with_room(&paper, order, room);
+    }
+    let best = |order: &LiveOrderRow| order.best_price.as_deref().unwrap().parse::<Decimal>().unwrap();
+    assert!(best(&orders[0]) < best(&orders[1]) && best(&orders[1]) < best(&orders[2]), "{orders:#?}");
     let stats = paper.fake.interactive_stats();
     assert_eq!((stats.orders_placed, stats.cancels), (4, 2));
 
-    // G1: the event log shows each try, each cancel on a line of its own, and the market order that filled.
+    // G1: the event log shows each try, each cancel on a line of its own, and the last try that filled.
     let detail = paper.app.engine.runs().detail(run_id).await.unwrap();
     let lines: Vec<(String, &str)> = detail
         .events
@@ -203,7 +228,7 @@ async fn c6_a_limit_not_filled_by_its_check_is_cancelled_sent_again_at_the_new_b
     assert_eq!(
         lines,
         [
-            (format!("{contract}: market order (try 3 of 3)"), "ok"),
+            (format!("{contract}: again at the new best price (try 3 of 3)"), "ok"),
             (cancelled.clone(), "warn"),
             (format!("{contract}: again at the new best price (try 2 of 3)"), "warn"),
             (cancelled, "warn"),
@@ -216,26 +241,125 @@ async fn c6_a_limit_not_filled_by_its_check_is_cancelled_sent_again_at_the_new_b
 }
 
 #[tokio::test]
-async fn c6_a_market_order_the_exchange_fills_in_part_fails_the_leg_and_the_run_pauses_with_nothing_left_open() {
+async fn c6_a_limit_the_exchange_cancels_goes_again_at_once_and_the_app_sends_no_cancel() {
+    let paper = live_paper().await;
+    let run_id = paper.start_live_run(paper.live_form("NIFTY ADC TF live")).await;
+    paper.fake.set_fills(Fills::Cancel);
+    paper.post_side("Long", "11:23").await;
+    let card = paper.wait_card(run_id, "paused after the failed leg", |card| card.status == "paused").await;
+    assert_eq!((card.status_reason, card.positions.len()), (Some("order_failed"), 0), "{card:#?}");
+    let orders = paper.live_orders(run_id).await;
+    let tries: Vec<(i32, i32, Option<&str>)> =
+        orders.iter().map(|o| (o.try_number, o.lots, o.state.as_deref())).collect();
+    assert_eq!(tries, [(1, 1, Some("cancelled")), (2, 1, Some("cancelled")), (3, 1, Some("cancelled"))]);
+    assert_eq!(paper.fake.interactive_stats().cancels, 0, "the exchange cancelled them, the app sent no cancel");
+    paper.stop().await;
+}
+
+#[tokio::test]
+async fn pick_117_a_market_run_sends_two_limits_with_2_percent_room_then_the_leg_fails_and_the_run_pauses() {
     let paper = live_paper().await;
     let form = RunForm { live_order_type: "market".to_owned(), ..paper.live_form("NIFTY market") };
     let run_id = paper.start_live_run(form).await;
     let card = paper.card(run_id);
     assert_eq!(
         card.live_orders.as_ref().map(|live| live.words.as_str()),
-        Some("Market · not filled in 10 s: once more as market")
+        Some("Market (limit with 2% room) · not filled in 10 s: once more")
     );
-    // Nobody on the other side: the market buy is cancelled by the exchange, then once more as a market order.
+    // Nobody on the other side: each limit stays open until its check cancels it.
     paper.fake.set_fills(Fills::Nothing);
     paper.post_side("Long", "11:23").await;
+    paper.wait_live_open(run_id, 1).await;
+    past_the_check(&paper).await;
+    paper.wait_live_open(run_id, 2).await;
+    past_the_check(&paper).await;
     let card = paper.wait_card(run_id, "paused after the failed leg", |card| card.status == "paused").await;
     assert_eq!(card.status_reason, Some("order_failed"));
     assert!(card.positions.is_empty(), "the buy leg filled nothing, so nothing is squared off: {:#?}", card.positions);
     let orders = paper.live_orders(run_id).await;
-    let tries: Vec<(i32, &str, Option<&str>)> =
-        orders.iter().map(|o| (o.try_number, o.order_type.as_str(), o.state.as_deref())).collect();
-    assert_eq!(tries, [(1, "market", Some("cancelled")), (2, "market", Some("cancelled"))]);
-    assert_eq!(paper.fake.interactive_stats().cancels, 0, "the exchange cancelled them, the app sent no cancel");
+    let tries: Vec<(i32, i32, Option<&str>)> =
+        orders.iter().map(|o| (o.try_number, o.tries_at_most, o.state.as_deref())).collect();
+    assert_eq!(tries, [(1, 2, Some("cancelled")), (2, 2, Some("cancelled"))]);
+    for order in &orders {
+        assert_limit_with_room(&paper, order, LAST_TRY_ROOM_PERCENT);
+    }
+    assert_eq!(paper.fake.interactive_stats().cancels, 2);
+    paper.stop().await;
+}
+
+#[tokio::test]
+async fn alg_23_l3_l5_a_market_run_enters_reverses_sells_back_a_lone_leg_and_squares_off_with_limits_only() {
+    // The pretend exchange rejects every market order, as NSE does: a single one would pause this run.
+    let paper = live_paper().await;
+    let form = RunForm { live_order_type: "market".to_owned(), ..paper.live_form("NIFTY market") };
+    let run_id = paper.start_live_run(form).await;
+    paper.post_side("Long", "11:23").await;
+    paper.wait_card(run_id, "Long at the broker", |card| card.state == "long").await;
+    paper.prices_at(monday_at(11, 25, 5)).await;
+    paper.post_side_after("Short", "Long", "11:24").await;
+    paper.wait_card(run_id, "Short at the broker", |card| card.state == "short").await;
+    paper.prices_at(monday_at(11, 26, 5)).await;
+    paper.post_side_after("Flat", "Short", "11:25").await;
+    paper.wait_card(run_id, "flat", |card| card.state == "flat").await;
+    // The put's sale is refused, so the call bought first is sold back.
+    paper.fake.set_fills(Fills::RejectShorts("RMS: Margin Exceeds, Required 1,24,300.00"));
+    paper.prices_at(monday_at(11, 27, 5)).await;
+    paper.post_side_after("Long", "Flat", "11:26").await;
+    let card = paper.wait_card(run_id, "paused and flat", |card| card.status == "paused" && card.state == "flat").await;
+    assert_eq!((card.status_reason, card.positions.len()), (Some("order_failed"), 0), "{card:#?}");
+
+    let orders = paper.live_orders(run_id).await;
+    let sent: Vec<String> = orders
+        .iter()
+        .map(|o| format!("{} {} {}", o.side, o.option_type, o.state.as_deref().unwrap_or_default()))
+        .collect();
+    let expected = [
+        ["buy call filled", "sell put filled"].as_slice(),
+        &["buy put filled", "sell call filled", "buy put filled", "sell call filled"],
+        &["buy call filled", "sell put filled"],
+        &["buy call filled", "sell put rejected", "sell call filled"],
+    ]
+    .concat();
+    assert_eq!(sent, expected);
+    for order in &orders {
+        assert_limit_with_room(&paper, order, LAST_TRY_ROOM_PERCENT);
+    }
+    assert!(paper.fake.placed_orders().iter().all(|order| !order.market));
+    paper.stop().await;
+}
+
+#[tokio::test]
+async fn alg_23_l6_a_closing_order_without_a_fresh_price_is_not_sent_and_the_run_needs_attention_and_says_why() {
+    let paper = live_paper().await;
+    let form = RunForm { live_retry_after_secs: 5, live_retries_at_best: 0, ..paper.live_form("NIFTY ADC TF live") };
+    let run_id = paper.start_live_run(form).await;
+    paper.post_side("Long", "11:23").await;
+    paper.wait_card(run_id, "Long at the broker", |card| card.state == "long").await;
+    let mut events = paper.app.engine.subscribe();
+
+    // Flat: the put is bought back first, but no one shows an ask and the last one is older than 60 seconds, so
+    // neither of its two tries has a price.
+    paper.fake.set_asks(false);
+    paper.prices_at(monday_at(11, 25, 45)).await;
+    paper.post_side_after("Flat", "Long", "11:24").await;
+    let card = paper.wait_card_ticking(run_id, "needs attention", |card| card.attention.is_some()).await;
+    assert_eq!(card.attention.as_ref().map(|a| a.code), Some("square_off_not_confirmed"), "{card:#?}");
+    let held: Vec<(&str, u32)> = card.positions.iter().map(|line| (line.kind, line.units)).collect();
+    assert_eq!(held, [("call_leg", 65), ("put_leg", 65)], "the position stays open");
+    let orders = paper.live_orders(run_id).await;
+    assert_eq!(orders.len(), 2, "the entry's two orders, nothing since: {orders:#?}");
+    assert_eq!(paper.fake.interactive_stats().order_calls, 2);
+
+    let words = "was not filled in full after 2 tries: 1 of 1 lots missing; the last try was not sent: no fresh price on \
+                 its side";
+    let detail = paper.app.engine.runs().detail(run_id).await.unwrap();
+    let said = detail.events.iter().find(|line| line.event == "run.needs_attention").and_then(|l| l.detail.clone());
+    assert!(said.as_deref().is_some_and(|said| said.contains(words)), "{said:?}");
+    let notice = wait_for_notice(&mut events, "needs attention").await;
+    assert!(
+        notice.text.starts_with("A square-off did not fill in full. ") && notice.text.contains(words),
+        "{notice:?}"
+    );
     paper.stop().await;
 }
 
@@ -283,6 +407,24 @@ async fn c7_an_order_the_broker_rejects_is_never_sent_again_and_the_run_pauses_w
         detail.events.iter().find(|line| line.reason.as_deref() == Some("rejected")).expect("a rejection line");
     assert_eq!((rejected.words.as_str(), rejected.tone), ("CE purchase rejected by the broker", "error"));
     assert!(rejected.detail.as_deref().is_some_and(|words| words.contains("“RMS: Margin Exceeds")), "{rejected:#?}");
+    paper.stop().await;
+}
+
+#[tokio::test]
+async fn alg_23_l7_a_broker_that_counts_units_refuses_the_first_lot_and_nothing_opens() {
+    let paper = live_paper().await;
+    let run_id = paper.start_live_run(paper.live_form("NIFTY ADC TF live")).await;
+    let mut events = paper.app.engine.subscribe();
+    let words = "Supplied Quantity is not in multiple of LotSize";
+    paper.fake.set_fills(Fills::Reject(words));
+    paper.post_side("Long", "11:23").await;
+    let card = paper.wait_card(run_id, "paused, nothing open", |card| card.status == "paused").await;
+    assert!(card.state == "flat" && card.positions.is_empty(), "{card:#?}");
+    let orders = paper.live_orders(run_id).await;
+    let sent: Vec<_> = orders.iter().map(|order| order.request["orderQuantity"].as_u64()).collect();
+    assert_eq!(sent, [Some(1)], "1 lot goes as quantity 1, once");
+    let notice = wait_for_notice(&mut events, "LIVE").await;
+    assert!(notice.text.contains(words), "{notice:?}");
     paper.stop().await;
 }
 
@@ -612,29 +754,37 @@ async fn plan_p10_live_a_restart_finds_both_legs_at_the_broker_keeps_long_and_th
 
 #[tokio::test]
 async fn plan_p18_live_the_13_30_roll_on_expiry_day_moves_both_legs_to_the_next_expiry_at_the_broker() {
-    // Plan p.17-18 once more with a live run, its hedge off so that only the roll trades: EMA Band says Long from
-    // Friday; the run enters in the 15 Dec expiry on Friday afternoon and keeps it on Monday, the day before expiry. On
-    // Tuesday, expiry day, the 13:30 roll squares off both legs at the broker, the sold put bought back first, then opens
-    // Long in 22 Dec, the bought call first (safety rule 2), each order filled before the next goes.
+    // Plan p.17-18 once more with a live run of order type Market (ALG-23 L3, L5): EMA Band says Long from Friday; the
+    // run enters in the 15 Dec expiry on Friday afternoon and keeps it on Monday, the day before expiry, with a hedge
+    // bought at 15:15 and sold at 09:16 on both nights. On Tuesday, expiry day, the 13:30 roll squares off both legs at
+    // the broker, the sold put bought back first, then opens Long in 22 Dec, the bought call first (safety rule 2), each
+    // order filled before the next goes. Every one of these orders is a limit with 2% room.
     let paper = Paper::start_on(FRI, ema_band()).await;
     paper.go_live().await;
     paper.prices_at(ist(FRI, 15, 0, 0)).await;
     let form = RunForm {
-        hedge_on: false,
+        live_order_type: "market".to_owned(),
         alert_after_secs: 11 * 60,
         square_off_after_secs: 30 * 60,
         ..paper.live_form("NIFTY EMA Band live")
     };
     let run_id = paper.start_live_run(form).await;
+    let hedged = |card: &RunCard| card.decision_id.is_none() && card.positions.iter().any(|line| line.kind == "hedge");
+    let legs_only = |card: &RunCard| card.decision_id.is_none() && card.positions.len() == 2;
     for day in [FRI, MON, TUE] {
         if day != FRI {
             paper.morning(day).await;
+            paper.prices_at(ist(day, 9, 16, 0)).await;
+            paper.wait_card(run_id, "last night's hedge sold", legs_only).await;
         }
         let closes = ema_band_closes()
             .into_iter()
             .filter(|&close| close != (15, 30) && (day != FRI || close >= (15, 5)) && (day != TUE || close < (13, 30)));
         for close in closes {
             paper.prices_at(ist(day, close.0, close.1, 0)).await;
+            if close == (15, 15) {
+                paper.wait_card(run_id, "the overnight hedge held", hedged).await;
+            }
             let decision_id = paper.post_on(day, "Long", "Flat", (FRI, "09:15"), &ten_minute_candle(close)).await;
             let (action, reason) = paper.settle(run_id, decision_id).await;
             let expected = if (day, close) == (FRI, (15, 5)) { "enter_long" } else { "no_action" };
@@ -656,12 +806,23 @@ async fn plan_p18_live_the_13_30_roll_on_expiry_day_moves_both_legs_to_the_next_
     assert!(card.attention.is_none(), "{card:#?}");
     assert_eq!(card.status, "following");
     let orders = paper.live_orders(run_id).await;
-    let legs: Vec<String> = orders.iter().map(|o| format!("{} {}", o.side, o.option_type)).collect();
-    assert_eq!(legs, ["buy call", "sell put", "buy put", "sell call", "buy call", "sell put"]);
+    let sent: Vec<String> = orders.iter().map(|o| format!("{} {} {}", o.purpose, o.side, o.option_type)).collect();
+    let night = ["hedge buy put", "hedge sell put"];
+    let expected = [
+        ["leg buy call", "leg sell put"],
+        night,
+        night,
+        ["leg buy put", "leg sell call"],
+        ["leg buy call", "leg sell put"],
+    ];
+    assert_eq!(sent, expected.concat());
     assert!(orders.iter().all(|o| o.state.as_deref() == Some("filled") && o.try_number == 1), "{orders:#?}");
-    let roll: Vec<i64> = orders[2..].iter().map(|o| o.decision_id).collect();
-    assert!(roll.iter().all(|&id| id == roll[0]) && roll[0] != orders[0].decision_id, "one decision for the roll");
-    assert_eq!(paper.fake.interactive_stats().orders_placed, 6);
+    for order in &orders {
+        assert_limit_with_room(&paper, order, LAST_TRY_ROOM_PERCENT);
+    }
+    let roll: Vec<i64> = orders[6..].iter().map(|o| o.decision_id).collect();
+    assert!(roll.iter().all(|&id| id == roll[0]) && roll[0] != orders[5].decision_id, "one decision for the roll");
+    assert_eq!(paper.fake.interactive_stats().orders_placed, 10);
 
     // Part 9b E5: the roll log lists the live roll with its mode; the Mode filter on Paper leaves it out.
     let reporting = paper.app.engine.reporting();

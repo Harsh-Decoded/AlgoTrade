@@ -5,9 +5,10 @@
 //!
 //! What the document leaves unclear is marked UNVERIFIED and is settled by the broker's answers and the owner's first
 //! live day: the quantity is sent in lots ("Quantity to transact. In terms of Lots", Q-24), while the owner's broker
-//! gives the books' quantities in units (rule Y8); the order type is written as in the request example
-//! (`LIMIT`, `MARKET`; the login's list of values writes `Limit`, `Market`); the algo ID and category go as `algoID`
-//! and `algoCategory`, which only the code examples show.
+//! gives the books' quantities in units (rule Y8); the order type is written as in the request example (`LIMIT`; the
+//! login's list of values writes `Limit`); the algo ID and category go as `algoID` and `algoCategory`, which only the
+//! code examples show. This module can place limit orders only: NSE takes no market orders from apps (brief ALG-23 L1,
+//! decision 0048).
 
 use std::time::Duration;
 
@@ -17,7 +18,6 @@ use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 use serde_json::{Value, json};
 
-use domain::live::TryKind;
 use domain::orders::OrderSide;
 
 use super::book::{Unread, broker_time, instrument_id, read_rows};
@@ -29,6 +29,8 @@ use super::rest::{Call, XtsError, bad, send, session};
 pub const ORDER_CALL_TIMEOUT: Duration = Duration::from_secs(5);
 /// XTS's limit on an order's unique identifier.
 pub const MAX_TAG_CHARS: usize = 20;
+/// ALG-23 L1: every order of the app is a limit order.
+const ORDER_TYPE: &str = "LIMIT";
 /// C2 (PICK 98): live orders carry the position overnight (plan p.17), so they are NRML, valid for the day.
 const PRODUCT: &str = "NRML";
 const VALIDITY: &str = "DAY";
@@ -40,11 +42,10 @@ pub struct OrderRequest {
     pub segment: String,
     pub instrument_id: u64,
     pub side: OrderSide,
-    pub kind: TryKind,
     /// Whole lots (UNVERIFIED unit, see the module's note).
     pub lots: u32,
-    /// A limit's price (C4); `None` for a market order.
-    pub limit_price: Option<Decimal>,
+    /// The worst price it may fill at (C4).
+    pub limit_price: Decimal,
     /// The order's tag, sent as its unique identifier (C11, at most 20 characters).
     pub tag: String,
     /// The account's algo ID and category, when set (D1).
@@ -58,10 +59,7 @@ pub fn order_body(request: &OrderRequest, dealer_client: Option<&str>) -> Value 
         "exchangeSegment": request.segment,
         "exchangeInstrumentID": request.instrument_id,
         "productType": PRODUCT,
-        "orderType": match request.kind {
-            TryKind::Limit => "LIMIT",
-            TryKind::Market => "MARKET",
-        },
+        "orderType": ORDER_TYPE,
         "orderSide": match request.side {
             OrderSide::Buy => "BUY",
             OrderSide::Sell => "SELL",
@@ -71,7 +69,7 @@ pub fn order_body(request: &OrderRequest, dealer_client: Option<&str>) -> Value 
         "orderQuantity": request.lots,
         // A number, as in the document's example; a price has two decimal places, which a double keeps exactly
         // enough to be written back the same.
-        "limitPrice": request.limit_price.and_then(|price| price.to_f64()).map_or(json!(0), |price| json!(price)),
+        "limitPrice": request.limit_price.to_f64(),
         "stopPrice": 0,
         "orderUniqueIdentifier": request.tag,
     });
@@ -264,9 +262,8 @@ mod tests {
             segment: "NSEFO".to_owned(),
             instrument_id: 35_234,
             side: OrderSide::Buy,
-            kind: TryKind::Limit,
             lots: 1,
-            limit_price: Some(dec!(184.30)),
+            limit_price: dec!(184.30),
             tag: "R12-48213".to_owned(),
             algo_id: None,
             algo_category: None,
@@ -287,21 +284,20 @@ mod tests {
     }
 
     #[test]
-    fn c2_a_market_sell_for_a_dealers_client_with_an_algo_id_carries_them_and_no_price() {
+    fn c2_a_sell_for_a_dealers_client_with_an_algo_id_carries_them() {
         let request = OrderRequest {
             side: OrderSide::Sell,
-            kind: TryKind::Market,
             lots: 27,
-            limit_price: None,
+            limit_price: dec!(166.75),
             algo_id: Some("21001".to_owned()),
             algo_category: Some("211".to_owned()),
             ..request()
         };
         let body = order_body(&request, Some("PRETEND02"));
-        assert_eq!(body["orderType"], "MARKET");
+        assert_eq!(body["orderType"], "LIMIT", "every order is a limit order (ALG-23 L1)");
         assert_eq!(body["orderSide"], "SELL");
         assert_eq!(body["orderQuantity"], 27);
-        assert_eq!(body["limitPrice"], 0);
+        assert_eq!(body["limitPrice"], 166.75);
         assert_eq!(body["clientID"], "PRETEND02");
         assert_eq!((body["algoID"].as_str(), body["algoCategory"].as_str()), (Some("21001"), Some("211")));
         assert!(body.get("token").is_none() && body.get("Authorization").is_none(), "no token is stored");

@@ -1731,7 +1731,7 @@ impl Service {
     }
 
     fn notify_event(&mut self, index: usize, event: RunEvent) {
-        // Brief ALG-9 C7: a live order's failure says what the broker said.
+        // Brief ALG-9 C7, ALG-23 L6: a live order's failure says what the broker said, or why nothing was sent.
         let broker_said = self.runs[index]
             .failure_words
             .as_ref()
@@ -1760,7 +1760,7 @@ impl Service {
             RunEvent::NeedsAttention(attention) => (
                 attention.as_str(),
                 "needs attention",
-                format!("{} Open Check positions on the run.", words::attention_words(attention)),
+                format!("{}{broker_said} Open Check positions on the run.", words::attention_words(attention)),
             ),
             RunEvent::Started(Operation::SquareOff(reason)) => {
                 (reason.as_str(), words::square_off_words(reason), "Legs and hedge are being squared off.".to_owned())

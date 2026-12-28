@@ -123,7 +123,7 @@ export const LIMIT_ORDERS: LiveOrdersView = {
   limit_room_percent: '1.0',
   retry_after_secs: 10,
   retries_at_best: 1,
-  words: 'Limit 1% · not filled in 10 s: 1 try at the new best price, then market',
+  words: 'Limit 1% · not filled in 10 s: 1 try at the new best price, then 1 with 2% room',
 }
 
 /** NIFTY ADC TF #2: live since 09:58 with 1 lot, holding Long at the broker, matched at 11:24:00 (brief ALG-9). */

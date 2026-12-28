@@ -1009,7 +1009,7 @@ export type LiveOrdersView = {
   limit_room_percent: DecimalText
   retry_after_secs: number
   retries_at_best: number
-  /** "Limit 1% · not filled in 10 s: 1 try at the new best price, then market" */
+  /** "Limit 1% · not filled in 10 s: 1 try at the new best price, then 1 with 2% room" */
   words: string
 }
 
@@ -1470,7 +1470,7 @@ export type LiveOrderView = {
   /** how far the limit stood from it, in % ("best ask 182.45 + 1%") */
   room_percent: DecimalText | null
   tries_at_most: number
-  /** the limit tries of its child before it ("Market, after 2 limit tries") */
+  /** the limit tries of its child before it ("Market, after 2 limit tries", in rows stored before ALG-23) */
   limit_tries_before: number
   broker_order_id: string | null
   /**

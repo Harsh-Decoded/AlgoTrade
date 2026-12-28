@@ -2,11 +2,13 @@
 //! the plan's order (the whole Buy leg before the Sell leg, rule C1), each written to the database before it is sent
 //! (C11), sent on the run's client account session (C2) at most 10 order calls a second per account (C10), followed in
 //! the account's order book and trade book (C5) until it fills in full or the run's Retry after passes, then cancelled
-//! and sent again for what is missing: at the new best price as many times as the run says, then once as a market order
-//! (C6). A rejection is never sent again (C7); an order whose outcome is not known is looked up by its tag and never
-//! sent again (C8); a session that ends while orders are out, or anything the books do not settle, makes the run need
-//! attention, never a guess (C13; addendum C.9). A development build sends only to the pretend XTS on this computer
-//! (C12). The run's rules know nothing of this: the step's report is what a paper step reports (addendum C.11).
+//! and sent again for what is missing: at the new best price as many times as the run says, then once more with 2% room
+//! (C6). Every order is a limit order: NSE takes no market orders from apps (brief ALG-23 L1, decision 0048). A try
+//! that finds no fresh price sends nothing and counts as not filled (ALG-23 L6). A rejection is never sent again (C7);
+//! an order whose outcome is not known is looked up by its tag and never sent again (C8); a session that ends while
+//! orders are out, or anything the books do not settle, makes the run need attention, never a guess (C13; addendum
+//! C.9). A development build sends only to the pretend XTS on this computer (C12). The run's rules know nothing of
+//! this: the step's report is what a paper step reports (addendum C.11).
 //!
 //! The order book and the trade book count in units, as the broker's net positions do (rule Y8; the owner's broker,
 //! 2026-12-23), while Place Order takes lots, as the document says: UNVERIFIED until the broker answers (Q-24).
@@ -15,7 +17,7 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
-use domain::live::{NextTry, TryKind, limit_price};
+use domain::live::limit_price;
 use domain::orders::{OptionType, OrderSide};
 use domain::run::Attention;
 use jiff::{SignedDuration, Timestamp};
@@ -261,43 +263,51 @@ async fn child(
     let lot_size = planned.contract.lot_size.max(1);
     let mut rest = planned.units / lot_size;
     let orders = job.live_orders;
-    let mut kind = orders.first_try();
     let mut tries = 0;
-    loop {
+    let mut not_priced = None;
+    while let Some(room_percent) = orders.room_of_try(tries + 1) {
+        if tries > 0 {
+            tracing::warn!(event = "live.order.retried", mode = "live", decision_id = job.decision_id, run_number = job.run_number, symbol = %planned.contract.symbol, missing_lots = rest, room_percent = %room_percent, "Not filled in full by its check: what is missing goes again");
+        }
         tries += 1;
-        let ask = Try { kind, number: tries, at_most: orders.tries_at_most(), lots: rest };
-        let filled = one_try(live, job, access, desk, planned, &ask, report).await?;
-        rest -= filled.min(rest);
+        match price_limit(live, job, planned, room_percent).await {
+            Ok((limit, best)) => {
+                not_priced = None;
+                let ask = Try { number: tries, at_most: orders.tries_at_most(), lots: rest, limit, best };
+                let filled = one_try(live, job, access, desk, planned, &ask, report).await?;
+                rest -= filled.min(rest);
+            }
+            Err(why) => {
+                not_priced = Some(why);
+                tracing::warn!(event = "live.order.not_priced", mode = "live", decision_id = job.decision_id, symbol = %planned.contract.symbol, try_number = tries, why = %why, "No limit price by the check: this try counts as not filled");
+            }
+        }
         if rest == 0 {
             return Ok(());
         }
-        match orders.next_try(tries) {
-            NextTry::Send(next) => {
-                tracing::warn!(event = "live.order.retried", mode = "live", decision_id = job.decision_id, run_number = job.run_number, symbol = %planned.contract.symbol, missing_lots = rest, next = next.as_str(), "Not filled in full by its check: what is missing goes again");
-                kind = next;
-            }
-            NextTry::LegFailed => {
-                return Err(ChildEnd::Failed(format!(
-                    "{} {} was not filled in full after {tries} tries: {rest} of {} lots missing",
-                    side_words(planned.side),
-                    planned.contract.short_name(""),
-                    planned.units / lot_size
-                )));
-            }
-        }
     }
+    // ALG-23 L6: the reason also says when the last try could not go out, and why.
+    let last = not_priced.map(|why| format!("; the last try was not sent: {why}")).unwrap_or_default();
+    Err(ChildEnd::Failed(format!(
+        "{} {} was not filled in full after {tries} tries: {rest} of {} lots missing{last}",
+        side_words(planned.side),
+        planned.contract.short_name(""),
+        planned.units / lot_size
+    )))
 }
 
 /// One try of a child order.
 struct Try {
-    kind: TryKind,
     number: u32,
     at_most: u32,
     lots: u32,
+    /// Its limit price (C4), and the best price it was worked out from.
+    limit: Decimal,
+    best: Decimal,
 }
 
-/// One try: priced (a limit), written, sent, followed until it fills or its check, then cancelled for what is missing
-/// once the broker confirms the cancel. Returns the lots it filled.
+/// One priced try: written, sent, followed until it fills or its check, then cancelled for what is missing once the
+/// broker confirms the cancel. Returns the lots it filled.
 async fn one_try(
     live: &Live,
     job: &StepJob,
@@ -308,24 +318,13 @@ async fn one_try(
     report: &mut StepReport,
 ) -> Result<u32, ChildEnd> {
     let retry_after = Duration::from_secs(job.live_orders.retry_after_secs.into());
-    let (limit, best) = match ask.kind {
-        TryKind::Market => (None, None),
-        TryKind::Limit => match price_limit(live, job, planned, retry_after).await {
-            Ok(priced) => priced,
-            Err(why) => {
-                tracing::warn!(event = "live.order.not_priced", mode = "live", decision_id = job.decision_id, symbol = %planned.contract.symbol, try_number = ask.number, why = %why, "No limit price by the check: this try counts as not filled");
-                return Ok(0);
-            }
-        },
-    };
     let (algo_id, algo_category) = access.algo.order_fields();
     let mut request = OrderRequest {
         segment: planned.contract.segment.clone(),
         instrument_id: planned.contract.instrument_id,
         side: planned.side,
-        kind: ask.kind,
         lots: ask.lots,
-        limit_price: limit,
+        limit_price: ask.limit,
         tag: String::new(),
         algo_id,
         algo_category,
@@ -337,7 +336,7 @@ async fn one_try(
     let written = write_trying_again(job, LIVE_WRITE_RETRIED, "live order", || {
         let pool = live.pool.clone();
         let dealer = access.api.dealer_client.clone();
-        let row = OrderRow { order_id, written_at, job, planned, ask, limit, best, dealer };
+        let row = OrderRow { order_id, written_at, job, planned, ask, dealer };
         let mut request = request.clone();
         async move {
             let mut conn = pool.acquire().await?;
@@ -351,7 +350,7 @@ async fn one_try(
         Err(e) => return Err(ChildEnd::Failed(format!("the live order could not be written: {}", db::describe(&e)))),
     };
     live.bus.publish(EngineEvent::Records);
-    let what = order_words(planned, ask, limit, best);
+    let what = order_words(planned, ask);
     // C12: a development build reaches only the pretend XTS on this computer.
     if DEVELOPMENT_BUILD && !access.api.api.is_this_computer() {
         let detail = format!(
@@ -363,7 +362,7 @@ async fn one_try(
         return Err(ChildEnd::Failed(format!("{what}: {detail}")));
     }
     let sent = Instant::now();
-    tracing::info!(event = "live.order.sent", mode = "live", decision_id = job.decision_id, run_number = job.run_number, tag = %request.tag, symbol = %planned.contract.symbol, side = planned.side.as_str(), lots = ask.lots, order_type = ask.kind.as_str(), limit = ?limit, try_number = ask.number, tries_at_most = ask.at_most, "Live order sent");
+    tracing::info!(event = "live.order.sent", mode = "live", decision_id = job.decision_id, run_number = job.run_number, tag = %request.tag, symbol = %planned.contract.symbol, side = planned.side.as_str(), lots = ask.lots, order_type = "limit", limit = %ask.limit, best = %ask.best, try_number = ask.number, tries_at_most = ask.at_most, "Live order sent");
     let outcome = access.client.place_order(&access.api, &request).await;
     let answered_us = micros(sent.elapsed());
     let broker_order_id = match outcome {
@@ -414,23 +413,22 @@ async fn one_try(
     follow(live, job, access, desk, planned, &followed, check_at, &what, report).await
 }
 
-/// C4: the limit's price from a fresh best price, made worse by the run's room and rounded to the tick; it waits for a
-/// price up to the check, as a paper order does (ALG-8 C7).
+/// C4: a try's limit price and the fresh best price it comes from, made worse by the try's room and rounded to the tick;
+/// it waits for a price up to the check, as a paper order does (ALG-8 C7).
 async fn price_limit(
     live: &Live,
     job: &StepJob,
     planned: &PlannedOrder,
-    retry_after: Duration,
-) -> Result<(Option<Decimal>, Option<Decimal>), &'static str> {
+    room_percent: Decimal,
+) -> Result<(Decimal, Decimal), &'static str> {
     let instrument = planned.contract.instrument().ok_or("the contract's segment is not known")?;
-    let wait = SignedDuration::try_from(retry_after).unwrap_or(SignedDuration::from_secs(10));
-    let deadline = live.clock.now() + wait;
+    let deadline = live.clock.now() + SignedDuration::from_secs(job.live_orders.retry_after_secs.into());
     let (best, _) = wait_for_price(&live.prices, &live.clock, instrument, planned.side, deadline)
         .await
         .ok_or("no fresh price on its side")?;
     let tick = planned.tick.ok_or("the contract's tick size is not in today's list")?;
-    let price = limit_price(planned.side, best, job.live_orders.limit_room_percent, tick).ok_or("no usable price")?;
-    Ok((Some(price), Some(best)))
+    let limit = limit_price(planned.side, best, room_percent, tick).ok_or("no usable price")?;
+    Ok((limit, best))
 }
 
 /// C8: an order whose outcome is not known, looked for in the order book by its tag for 10 seconds.
@@ -566,8 +564,7 @@ async fn follow(
         return Ok(filled);
     }
     if status == Some(OrderStatus::Cancelled) && !cancelled_by_app {
-        // EDGE CASES: the exchange cancelled what a market order could not fill within its band (or found no one on
-        // the other side); C6 goes on with what is missing.
+        // EDGE CASES: cancelled at the exchange or the broker, not by the app; C6 goes on with what is missing.
         let row = State::new("cancelled").broker(order.broker_order_id).filled(filled).detail(&reason);
         state(live, job, order.order_id, row).await;
         tracing::warn!(event = "live.order.cancelled", mode = "live", decision_id = job.decision_id, tag = %order.tag, filled_lots = filled, reason = %reason, "The exchange cancelled the rest of the order");
@@ -710,24 +707,19 @@ fn session_ended(what: &str, reason: &str) -> ChildEnd {
     )
 }
 
-/// "Buy NIFTY 22 Dec 24300 CE: 1 lot, limit 184.30 (best ask 182.45 plus 1%)", for the event log and alerts.
-fn order_words(planned: &PlannedOrder, ask: &Try, limit: Option<Decimal>, best: Option<Decimal>) -> String {
+/// "Buy NIFTY 22 Dec 24300 CE (1 lot, limit 184.30 (best ask 182.45), try 1 of 3)", for the event log and alerts.
+fn order_words(planned: &PlannedOrder, ask: &Try) -> String {
     let lots = super::words::lots_words(u64::from(ask.lots));
-    let price = match (limit, best) {
-        (Some(limit), Some(best)) => format!(
-            "limit {limit} (best {} {best})",
-            match planned.side {
-                OrderSide::Buy => "ask",
-                OrderSide::Sell => "bid",
-            }
-        ),
-        (Some(limit), None) => format!("limit {limit}"),
-        _ => "market".to_owned(),
+    let touch = match planned.side {
+        OrderSide::Buy => "ask",
+        OrderSide::Sell => "bid",
     };
     format!(
-        "{} {} ({lots}, {price}, try {} of {})",
+        "{} {} ({lots}, limit {} (best {touch} {}), try {} of {})",
         side_words(planned.side),
         planned.contract.symbol,
+        ask.limit,
+        ask.best,
         ask.number,
         ask.at_most
     )
@@ -752,8 +744,6 @@ struct OrderRow<'a> {
     job: &'a StepJob,
     planned: &'a PlannedOrder,
     ask: &'a Try,
-    limit: Option<Decimal>,
-    best: Option<Decimal>,
     dealer: Option<String>,
 }
 
@@ -773,8 +763,8 @@ async fn write_order(
         "INSERT INTO live_order (order_id, tag, run_id, run_number, decision_id, intent_id, account_id, purpose, \
          child_number, try_number, tries_at_most, order_type, exchange_segment, instrument_id, symbol, expiry, strike, \
          option_type, side, lots, lot_size, limit_price, best_price, request, written_at, latency_us, mode, trace_id) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::numeric, $18, \
-         $19::order_side, $20, $21, $22::numeric, $23::numeric, $24, $25, $26, 'live', $27)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'limit', $12, $13, $14, $15, $16::numeric, $17, \
+         $18::order_side, $19, $20, $21::numeric, $22::numeric, $23, $24, $25, 'live', $26)",
     )
     .bind(row.order_id)
     .bind(&request.tag)
@@ -787,7 +777,6 @@ async fn write_order(
     .bind(i32::try_from(row.planned.child_number).unwrap_or(i32::MAX))
     .bind(i32::try_from(row.ask.number).unwrap_or(i32::MAX))
     .bind(i32::try_from(row.ask.at_most).unwrap_or(i32::MAX))
-    .bind(row.ask.kind.as_str())
     .bind(&contract.segment)
     .bind(i64::try_from(contract.instrument_id).unwrap_or(i64::MAX))
     .bind(&contract.symbol)
@@ -797,8 +786,8 @@ async fn write_order(
     .bind(row.planned.side.as_str())
     .bind(i32::try_from(row.ask.lots).unwrap_or(i32::MAX))
     .bind(i32::try_from(contract.lot_size).unwrap_or(i32::MAX))
-    .bind(row.limit.map(|price| price.to_string()))
-    .bind(row.best.map(|price| price.to_string()))
+    .bind(row.ask.limit.to_string())
+    .bind(row.ask.best.to_string())
     .bind(&body)
     .bind(jiff_sqlx::Timestamp::from(row.written_at))
     .bind(latency_us)

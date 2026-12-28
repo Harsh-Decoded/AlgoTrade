@@ -42,3 +42,12 @@ The built screens follow the previews, with these differences in words (K-53):
   card's Next gives the next minute.
 - Positions, Orders, Trades and Trade history say "Paper runs only" while live trading is on or a
   run is live, with a link to Interactive API, until part 9b (brief G4, K-54; gone since 9b).
+
+ALG-23, LIVE ORDERS WITHOUT MARKET ORDERS (approved 2026-12-28, 06:45 UTC; decision 0048)
+2026-12-28_v1_live_orders_words_preview.html: the words that change, for a Limit and a Market run: the
+form's hints under Order type and Retries at best price, the Orders line of "What this run will do",
+the run's Live orders line, and three tries on the Orders screen. Approved with the brief
+.agent/briefs/ALG-23_NO_MARKET_ORDERS_LIVE.txt. All data in it is fake. No layout changes. Built with
+these words; the Start and Modify confirmations and Check positions say the same in their own short
+forms (runFields.test.ts, runWords.test.ts). The "Retried, then market" state of the 2026-12-17 preview
+is replaced by it.

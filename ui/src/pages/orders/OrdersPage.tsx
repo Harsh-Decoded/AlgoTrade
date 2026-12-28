@@ -1,11 +1,11 @@
 // Orders (brief ALG-8b C1-C5, A1-A6; part 9b C1-C5, A1-A3; approved previews docs/design/screens/orders-and-trades):
 // every order sent for the header's client account on one IST trading day, paper and live together, each with its mode,
 // one row per child order and try, newest first, 100 a page; its run, decision and trade, what it was for, the order (a
-// live limit with where its price came from, a market order, or a paper order at the best bid or ask), its status (a live
-// one in the broker's terms, with the broker's order number and its words), the price it filled at and its latency, amber
-// above the 500 ms target with why, and a live order's answer time. Above them, the openings that sent no order. A
-// decision number shows only that decision's orders; the Mode filter shows one mode. Read-only (rule A2): these rows
-// come from what the app stored, and the screen never calls the broker (9b A5).
+// live limit with where its price came from, a market order stored before ALG-23, or a paper order at the best bid or
+// ask), its status (a live one in the broker's terms, with the broker's order number and its words), the price it
+// filled at and its latency, amber above the 500 ms target with why, and a live order's answer time. Above them, the
+// openings that sent no order. A decision number shows only that decision's orders; the Mode filter shows one mode.
+// Read-only (rule A2): these rows come from what the app stored, and the screen never calls the broker (9b A5).
 import { ClipboardListIcon, XIcon } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'

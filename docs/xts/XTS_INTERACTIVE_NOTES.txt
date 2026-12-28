@@ -190,8 +190,8 @@ LIVE ORDERS (ALG-9 part 9a, rules C2 to C13; decision 0037)
   the database before it is sent (rule C11); its body holds no token or key and is stored as sent.
 - Place Order: POST <connectionString>/orders with the session token, one try within 5 s. Body:
   exchangeSegment (NSEFO or BSEFO), exchangeInstrumentID, productType NRML (carried overnight),
-  orderType LIMIT or MARKET, orderSide BUY or SELL, timeInForce DAY, disclosedQuantity 0,
-  orderQuantity (in lots), limitPrice (the limit, 0 for a market order), stopPrice 0,
+  orderType LIMIT (never MARKET, ALG-23, decision 0048), orderSide BUY or SELL, timeInForce DAY, disclosedQuantity 0,
+  orderQuantity (in lots), limitPrice (the limit), stopPrice 0,
   orderUniqueIdentifier (the run's tag, at most 20 characters), clientID (a dealer key only), and
   algoID with algoCategory when the account has them (rule D1). Answer: result.AppOrderID (the
   broker's order number); placing is asynchronous, the order book says what follows.
@@ -223,16 +223,26 @@ LIVE ORDERS (ALG-9 part 9a, rules C2 to C13; decision 0037)
   (Q-24): the app sends lots.
 - UNVERIFIED until the owner's first live day with 1 lot (known issue K-52): the quantity in lots
   ("Quantity to transact. In terms of Lots"; units would make the exchange reject a 1-lot order,
-  so the first order shows it, with the broker's words); orderType written LIMIT and MARKET as in
-  the request example (the login's list writes Limit and Market); algoID and algoCategory, which
+  so the first order shows it, with the broker's words); orderType written LIMIT as in the
+  request example (the login's list writes Limit); algoID and algoCategory, which
   only the code examples show; the Cancel Order's orderUniqueIdentifier (its parameter list asks
   for it, its examples send only appOrderID); the statuses' exact words for an open, cancelled or
   rejected order. A wrong guess shows as a rejected first order with the broker's words: the run
   pauses and nothing else is sent. Settled 2026-12-23 on the owner's broker: the trade book answers
   with the document's field names, one row for each execution ("PartiallyFilled", the last "Filled").
-- Market orders: NSE's questions and answers on retail algo trading (3 Nov 2025, question 11) say
-  algo orders of type Market are not permitted. The app's last try of every live order is a market
-  order (Q-22): whether the broker refuses it is open question Q-30.
+- Market orders: the document lists Market for Place Order and the owner says his broker takes them
+  (2026-12-28, Q-30), but NSE's questions and answers on retail algo trading (3 Nov 2025, question
+  11) say algo orders of type Market are not permitted, and NSE refuses them in F&O itself (circular
+  NSE/FAOP/69296, since 4 Aug 2025). So the app sends none: the last try of every live order is a
+  limit 2% past the best price (ALG-23, rules list Z).
+- "+- 2% Limit": the owner says his broker has one (2026-12-28). Neither the document nor the plan
+  names it; most likely it is the broker's market price protection, a market order turned into a
+  limit 2% away. A broker that refuses every price more than 2% away would refuse a run's room above
+  2%: the run then pauses with the broker's words.
+- Lots or units: the owner says Place Order takes lots (2026-12-28, Q-24), and the document's table
+  says so; its GTT row says "in units/lots depending on segment", and a public log of another
+  broker's XTS server refuses 1 and 75 and fills 50 at a lot size of 50. The app sends lots (rule Z
+  L7).
 
 THE MARGIN CALCULATOR (ALG-8 part 8a, brief rule C6, PICK 11; decision 0031)
 - Source: the document's "Regular Order Margin". Code: crates/engine/src/brokers/xts/margin.rs,
@@ -300,8 +310,7 @@ THE PRETEND XTS (tests/fake-xts, "just fake-xts")
   rows with a contract number under a name the app does not know. Its order and trade books count in
   units, as the owner's broker's do; Place Order takes lots.
 - Its pretend exchange fills the orders it takes (ALG-9): in full, in part, not at all (a limit
-  the price runs past stays open; a market order with no one on the other side is cancelled by the
-  exchange), or rejects them, or only the sells that open a sold position, with given words; it can
+  the price runs past stays open; every market order is rejected, as NSE rejects those of apps), or rejects them, or only the sells that open a sold position, with given words; it can
   answer late, end the session, leave a cancel unconfirmed, fill an order just before its cancel,
   repeat book rows, and show a trade placed elsewhere. Its positions are worked out from its own
   fills. It counts every order call, so the paper tests prove a paper run makes none (ALG-8 rule H1).

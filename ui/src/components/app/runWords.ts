@@ -524,22 +524,32 @@ export function signedUnits(units: number): string {
 /** A percent as typed: "1", "1.5" (the engine sends "1.0"). */
 const percentWords = (value: string) => String(Number(value))
 
+/** Brief ALG-23 L1, L4: the room, in %, of an order that goes out in place of a market order (the engine's
+ * LAST_TRY_ROOM_PERCENT in crates/domain/src/live.rs). */
+const LAST_TRY_ROOM = 2
+
+/** The room, in %, of a live order's last try (ALG-23 L2, L3): 2%, or a Limit run's own `room` when that is larger. */
+export function lastTryRoom(orderType: LiveOrdersView['order_type'], room: number): number {
+  return orderType === 'limit' && room > LAST_TRY_ROOM ? room : LAST_TRY_ROOM
+}
+
 /**
  * How a live run's orders go, in a sentence (Q-22): "a limit with up to 1% room, sent again at the new best price after
- * 10 s and then as a market order if not filled".
+ * 10 s and then once more with 2% room if not filled".
  */
 export function liveOrdersSentence(live: LiveOrdersView): string {
   const wait = `${live.retry_after_secs} s`
-  if (live.order_type === 'market') return `a market order, sent once more as market if not filled in ${wait}`
+  const last = `${lastTryRoom(live.order_type, Number(live.limit_room_percent))}% room`
+  if (live.order_type === 'market') return `a limit with ${last}, sent once more if not filled in ${wait}`
   const room = `a limit with up to ${percentWords(live.limit_room_percent)}% room`
-  if (live.retries_at_best === 0) return `${room}, then a market order if not filled in ${wait}`
+  if (live.retries_at_best === 0) return `${room}, then once more with ${last} if not filled in ${wait}`
   const times = live.retries_at_best === 1 ? '' : ` (up to ${live.retries_at_best} times)`
-  return `${room}, sent again at the new best price after ${wait}${times} and then as a market order if not filled`
+  return `${room}, sent again at the new best price after ${wait}${times} and then once more with ${last} if not filled`
 }
 
 /** The same, short, for Check positions: "a limit with up to 1% room, then the retries". */
 export function liveOrdersShort(live: LiveOrdersView): string {
-  return live.order_type === 'market' ? 'a market order, then once more as market' : `a limit with up to ${percentWords(live.limit_room_percent)}% room, then the retries`
+  return live.order_type === 'market' ? `a limit with ${LAST_TRY_ROOM}% room, then once more` : `a limit with up to ${percentWords(live.limit_room_percent)}% room, then the retries`
 }
 
 /** A live run's Broker match line (E6), as the line over its cards shows it. */

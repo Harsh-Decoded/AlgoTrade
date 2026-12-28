@@ -271,11 +271,12 @@ describe('the words beside the run name', () => {
 
 describe('a live run (brief ALG-9)', () => {
   it('says how its orders go, in a sentence and in short (Q-22)', () => {
-    expect(liveOrdersSentence(LIMIT_ORDERS)).toBe('a limit with up to 1% room, sent again at the new best price after 10 s and then as a market order if not filled')
-    expect(liveOrdersSentence({ ...LIMIT_ORDERS, retries_at_best: 2 })).toBe('a limit with up to 1% room, sent again at the new best price after 10 s (up to 2 times) and then as a market order if not filled')
-    expect(liveOrdersSentence({ ...LIMIT_ORDERS, retries_at_best: 0, limit_room_percent: '0.5' })).toBe('a limit with up to 0.5% room, then a market order if not filled in 10 s')
-    expect(liveOrdersSentence({ ...LIMIT_ORDERS, order_type: 'market', retry_after_secs: 15 })).toBe('a market order, sent once more as market if not filled in 15 s')
+    expect(liveOrdersSentence(LIMIT_ORDERS)).toBe('a limit with up to 1% room, sent again at the new best price after 10 s and then once more with 2% room if not filled')
+    expect(liveOrdersSentence({ ...LIMIT_ORDERS, retries_at_best: 2 })).toBe('a limit with up to 1% room, sent again at the new best price after 10 s (up to 2 times) and then once more with 2% room if not filled')
+    expect(liveOrdersSentence({ ...LIMIT_ORDERS, retries_at_best: 0, limit_room_percent: '0.5' })).toBe('a limit with up to 0.5% room, then once more with 2% room if not filled in 10 s')
+    expect(liveOrdersSentence({ ...LIMIT_ORDERS, order_type: 'market', retry_after_secs: 15 })).toBe('a limit with 2% room, sent once more if not filled in 15 s')
     expect(liveOrdersShort(LIMIT_ORDERS)).toBe('a limit with up to 1% room, then the retries')
+    expect(liveOrdersShort({ ...LIMIT_ORDERS, order_type: 'market' })).toBe('a limit with 2% room, then once more')
     expect(signedUnits(65)).toBe('+65')
     expect(signedUnits(-1300)).toBe('−1,300')
     expect(signedUnits(0)).toBe('0')

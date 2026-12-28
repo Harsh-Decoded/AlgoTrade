@@ -69,7 +69,7 @@ impl Paper {
     }
 
     /// The New strategy run form for a live run: 1 lot (plan p.27), the brief's live order defaults (limit with 1%
-    /// room, retry after 10 s, 1 try at the new best price, then market).
+    /// room, retry after 10 s, 1 try at the new best price, then the last try with 2% room).
     pub fn live_form(&self, label: &str) -> RunForm {
         RunForm { mode: "live".to_owned(), lots: "1".to_owned(), ..self.form(label) }
     }

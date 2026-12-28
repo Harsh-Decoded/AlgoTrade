@@ -23,17 +23,18 @@ pub fn live_needs_algo(account_name: &str) -> String {
 }
 
 /// A live run's orders on its card and in its confirmations (brief ALG-9 B9, G1): "Limit 1% · not filled in 10 s:
-/// 1 try at the new best price, then market".
+/// 1 try at the new best price, then 1 with 2% room" (the last try's room, brief ALG-23 L4).
 pub fn live_orders_short(orders: &LiveOrders) -> String {
     let wait = format!("not filled in {} s", orders.retry_after_secs);
+    let last = orders.last_try_room_percent().normalize();
     match orders.order_type {
-        LiveOrderType::Market => format!("Market · {wait}: once more as market"),
+        LiveOrderType::Market => format!("Market (limit with {last}% room) · {wait}: once more"),
         LiveOrderType::Limit => {
             let room = format!("Limit {}%", orders.limit_room_percent.normalize());
             match orders.retries_at_best {
-                0 => format!("{room} · {wait}: market"),
-                1 => format!("{room} · {wait}: 1 try at the new best price, then market"),
-                tries => format!("{room} · {wait}: {tries} tries at the new best price, then market"),
+                0 => format!("{room} · {wait}: once more with {last}% room"),
+                1 => format!("{room} · {wait}: 1 try at the new best price, then 1 with {last}% room"),
+                tries => format!("{room} · {wait}: {tries} tries at the new best price, then 1 with {last}% room"),
             }
         }
     }
@@ -41,13 +42,15 @@ pub fn live_orders_short(orders: &LiveOrders) -> String {
 
 /// The New strategy run panel's words for a live run's orders (B9, C4, C6): "Each leg a limit at the best ask (buy)
 /// or best bid (sell) with up to 1% room. Not filled in 10 s: cancelled and sent again at the new best price, 1 time,
-/// then as a market order".
+/// then once more with 2% room".
 pub fn live_orders_words(orders: &LiveOrders) -> String {
     let wait = format!("Not filled in {} s", orders.retry_after_secs);
+    let last = orders.last_try_room_percent().normalize();
     match orders.order_type {
-        LiveOrderType::Market => {
-            format!("Each leg a market order. {wait}: what is missing goes once more as a market order")
-        }
+        LiveOrderType::Market => format!(
+            "Each leg a limit at the best ask (buy) or best bid (sell) with {last}% room. {wait}: what is missing goes \
+             once more the same way, at the new best price"
+        ),
         LiveOrderType::Limit => {
             let room = orders.limit_room_percent.normalize();
             let limit = if room.is_zero() {
@@ -56,11 +59,13 @@ pub fn live_orders_words(orders: &LiveOrders) -> String {
                 format!("Each leg a limit at the best ask (buy) or best bid (sell) with up to {room}% room")
             };
             let then = match orders.retries_at_best {
-                0 => "cancelled and sent as a market order".to_owned(),
-                1 => "cancelled and sent again at the new best price, 1 time, then as a market order".to_owned(),
-                tries => {
-                    format!("cancelled and sent again at the new best price, {tries} times, then as a market order")
+                0 => format!("cancelled and sent once more at the new best price with {last}% room"),
+                1 => {
+                    format!("cancelled and sent again at the new best price, 1 time, then once more with {last}% room")
                 }
+                tries => format!(
+                    "cancelled and sent again at the new best price, {tries} times, then once more with {last}% room"
+                ),
             };
             format!("{limit}. {wait}: {then}")
         }
@@ -249,29 +254,37 @@ mod tests {
         let defaults = LiveOrders::default();
         assert_eq!(
             live_orders_short(&defaults),
-            "Limit 1% · not filled in 10 s: 1 try at the new best price, then market"
+            "Limit 1% · not filled in 10 s: 1 try at the new best price, then 1 with 2% room"
         );
         assert_eq!(
             live_orders_words(&defaults),
             "Each leg a limit at the best ask (buy) or best bid (sell) with up to 1% room. Not filled in 10 s: \
-             cancelled and sent again at the new best price, 1 time, then as a market order"
+             cancelled and sent again at the new best price, 1 time, then once more with 2% room"
         );
         let two = LiveOrders { retries_at_best: 2, retry_after_secs: 15, ..defaults };
         assert_eq!(
             live_orders_short(&two),
-            "Limit 1% · not filled in 15 s: 2 tries at the new best price, then market"
+            "Limit 1% · not filled in 15 s: 2 tries at the new best price, then 1 with 2% room"
         );
         let none = LiveOrders { retries_at_best: 0, limit_room_percent: Decimal::ZERO, ..defaults };
-        assert_eq!(live_orders_short(&none), "Limit 0% · not filled in 10 s: market");
+        assert_eq!(live_orders_short(&none), "Limit 0% · not filled in 10 s: once more with 2% room");
         assert_eq!(
             live_orders_words(&none),
-            "Each leg a limit at the best ask (buy) or best bid (sell). Not filled in 10 s: cancelled and sent as a market order"
+            "Each leg a limit at the best ask (buy) or best bid (sell). Not filled in 10 s: cancelled and sent once more at \
+             the new best price with 2% room"
+        );
+        // ALG-23 L2: the last try's room is the run's own when that is larger.
+        let wide = LiveOrders { limit_room_percent: Decimal::from(3), ..defaults };
+        assert_eq!(
+            live_orders_short(&wide),
+            "Limit 3% · not filled in 10 s: 1 try at the new best price, then 1 with 3% room"
         );
         let market = LiveOrders { order_type: LiveOrderType::Market, ..defaults };
-        assert_eq!(live_orders_short(&market), "Market · not filled in 10 s: once more as market");
+        assert_eq!(live_orders_short(&market), "Market (limit with 2% room) · not filled in 10 s: once more");
         assert_eq!(
             live_orders_words(&market),
-            "Each leg a market order. Not filled in 10 s: what is missing goes once more as a market order"
+            "Each leg a limit at the best ask (buy) or best bid (sell) with 2% room. Not filled in 10 s: what is \
+             missing goes once more the same way, at the new best price"
         );
     }
 }

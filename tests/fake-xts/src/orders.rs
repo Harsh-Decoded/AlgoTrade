@@ -3,8 +3,10 @@
 //! shapes of the owner's Interactive document. A test says how orders fill ([`Fills`]) and which fault comes next
 //! (a rejection, no answer, a slow cancel, repeated rows, a fill just before a cancel, a trade made elsewhere); prices
 //! are the pretend's own made-up touchlines. Every order call is counted, so a paper trading test can check that none
-//! came (brief ALG-8 H1). Place Order takes lots, as the document says (UNVERIFIED, Q-24); the order book, the trade
-//! book and the positions count in units, as the owner's broker does (his read-only test of 2026-12-23, rule Y8).
+//! came (brief ALG-8 H1). Every market order is rejected, as NSE rejects those of apps (brief ALG-23; decision 0048),
+//! so a test in which the app sent one fails. Place Order takes lots, as the document says (UNVERIFIED, Q-24); the
+//! order book, the trade book and the positions count in units, as the owner's broker does (his read-only test of
+//! 2026-12-23, rule Y8).
 
 use std::time::Duration;
 
@@ -24,20 +26,24 @@ const MAX_TAG_CHARS: usize = 20;
 /// India's offset from UTC, +05:30: the broker writes its times in IST.
 const IST_SECONDS: i32 = 5 * 3600 + 30 * 60;
 
-/// How the pretend exchange fills the orders placed from now on.
+/// The words a market order is rejected with.
+const NO_MARKET_ORDERS: &str = "Algo orders with order type as Market Order are not permitted";
+
+/// How the pretend exchange fills the limit orders placed from now on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Fills {
-    /// A market order fills in full at once, at the ask (a buy) or the bid (a sell); a limit order fills in full at
-    /// once at that price when it is as good as the limit, else it stays open until it is cancelled.
+    /// An order fills in full at once, at the ask (a buy) or the bid (a sell), when that price is as good as its limit;
+    /// else it stays open until it is cancelled.
     #[default]
     Full,
-    /// Each order fills this many lots at once (at most its quantity), as above; the rest of a limit stays open, the
-    /// rest of a market order is cancelled by the exchange (outside its price band).
+    /// Each order fills this many lots at once (at most its quantity), as above; the rest stays open.
     Part(u32),
     /// As `Part`, in units: a number that is not whole lots is a book the app cannot read (rule Y9).
     PartUnits(u32),
-    /// Nothing fills: a limit stays open, a market order is cancelled by the exchange (no one on the other side).
+    /// Nothing fills: every order stays open.
     Nothing,
+    /// Nothing fills and the exchange cancels each order at once.
+    Cancel,
     /// The broker takes each order, then its risk check rejects it with these words (such as a margin shortfall).
     Reject(&'static str),
     /// As `Reject` for a sell order that opens a sold position, the one that needs margin; every other order fills in
@@ -288,6 +294,7 @@ fn take_order(world: &mut World, pretend: PretendKey, request: Value) -> Result<
     });
     let index = world.exchange.orders.len() - 1;
     let refused = match world.exchange.fills {
+        _ if market => Some(NO_MARKET_ORDERS),
         Fills::Reject(words) => Some(words),
         Fills::RejectShorts(words) if !buy && net_units(world, &client, &contract) <= 0 => Some(words),
         _ => None,
@@ -296,6 +303,10 @@ fn take_order(world: &mut World, pretend: PretendKey, request: Value) -> Result<
         let order = &mut world.exchange.orders[index];
         order.status = Status::Rejected;
         order.reason = words.to_owned();
+    } else if world.exchange.fills == Fills::Cancel {
+        let order = &mut world.exchange.orders[index];
+        order.status = Status::Cancelled;
+        order.reason = "Cancelled by the exchange".to_owned();
     } else {
         let units = match world.exchange.fills {
             Fills::Part(part) => part * contract.lot_size,
@@ -312,32 +323,18 @@ fn take_order(world: &mut World, pretend: PretendKey, request: Value) -> Result<
     ))
 }
 
-/// Fills up to `units` of a new order against the touch: all of a limit's at the touch when it is as good as the limit;
-/// what a market order cannot fill is cancelled by the exchange.
+/// Fills up to `units` of a new limit order at the touch, when that is as good as the limit.
 fn match_order(world: &mut World, index: usize, units: u32) {
     let order = world.exchange.orders[index].clone();
     let Some(contract) = world.contract((order.segment, order.instrument_id)) else {
         return;
     };
     let touch = touch_paise(world, &contract, order.buy);
-    let crosses = |touch: i64| match order.limit_paise {
-        None => true,
-        Some(limit) if order.buy => limit >= touch,
-        Some(limit) => limit <= touch,
-    };
+    let crosses =
+        |touch: i64| order.limit_paise.is_some_and(|limit| if order.buy { limit >= touch } else { limit <= touch });
     let now = (world.time)();
     if let Some(price) = touch.filter(|touch| crosses(*touch)) {
         world.exchange.fill(index, units, price, now);
-    }
-    let order = &mut world.exchange.orders[index];
-    if order.market && !order.status.is_finished() {
-        order.status = Status::Cancelled;
-        order.reason = if order.filled_units > 0 {
-            "Unfilled quantity cancelled by the exchange: outside the price band".to_owned()
-        } else {
-            "Cancelled by the exchange: no one on the other side".to_owned()
-        };
-        order.updated_at = now;
     }
 }
 

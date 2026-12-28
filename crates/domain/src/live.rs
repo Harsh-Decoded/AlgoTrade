@@ -1,6 +1,7 @@
 //! Live orders (brief ALG-9 B9, C4, C6, C7; Q-22, decision 0037; PICK 100, 115 to 117): a live run's order settings,
-//! the price of a limit order and what comes after a try that did not fill in full. The rules of a run know no paper
-//! or live (addendum C.11): only the engine's live order route uses these.
+//! the price of a limit order and how far each try may go. Every order is a limit order: NSE takes no market orders
+//! from apps, so where one would go, a limit with 2% room goes (brief ALG-23 L1 to L4, decision 0048). The rules of a
+//! run know no paper or live (addendum C.11): only the engine's live order route uses these.
 
 use rust_decimal::Decimal;
 use thiserror::Error;
@@ -13,15 +14,20 @@ pub const MAX_LIMIT_ROOM_PERCENT: Decimal = Decimal::from_parts(5, 0, 0, false, 
 /// to 15 seconds, safety rule 4).
 pub const MIN_RETRY_AFTER_SECS: u32 = 5;
 pub const MAX_RETRY_AFTER_SECS: u32 = 60;
-/// PICK 115: 0 to 5 tries at the new best price before the market order (Limit runs only).
+/// PICK 115: 0 to 5 tries at the new best price before the last try (Limit runs only).
 pub const MAX_RETRIES_AT_BEST: u32 = 5;
+/// ALG-23 L1, L4 (PICK 150): the room of an order that goes out in place of a market order: 2% past the best price.
+/// The UI's words use the same number (LAST_TRY_ROOM in ui/src/components/app/runWords.ts).
+pub const LAST_TRY_ROOM_PERCENT: Decimal = Decimal::TWO;
 
 /// How a live run's orders go to the broker (B9).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LiveOrderType {
-    /// At the best price made worse by the run's room (C4); unfilled, at the new best price, then as a market order.
+    /// At the best price made worse by the run's room (C4); unfilled, at the new best price, then once with the last
+    /// try's room.
     Limit,
-    /// With no price; unfilled, once more as a market order (PICK 117).
+    /// As close to a market order as NSE lets an app go: a limit with the last try's room; unfilled, once more (PICK
+    /// 117; ALG-23 L3).
     Market,
 }
 
@@ -124,43 +130,9 @@ fn ticks_down(price: Decimal, tick: Decimal) -> Decimal {
     (price / tick).floor() * tick
 }
 
-/// What one try of a leg's order is (C6).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TryKind {
-    /// A limit at the best price of the moment (C4).
-    Limit,
-    /// A market order: no price.
-    Market,
-}
-
-impl TryKind {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            TryKind::Limit => "limit",
-            TryKind::Market => "market",
-        }
-    }
-}
-
-/// What comes after a try that did not fill in full (C6, PICK 117).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NextTry {
-    Send(TryKind),
-    /// Every try is used: the leg has failed and the run's rules act (safety rule 5).
-    LegFailed,
-}
-
 impl LiveOrders {
-    /// The first try: a limit on a Limit run, a market order on a Market run.
-    pub const fn first_try(&self) -> TryKind {
-        match self.order_type {
-            LiveOrderType::Limit => TryKind::Limit,
-            LiveOrderType::Market => TryKind::Market,
-        }
-    }
-
-    /// The most tries a leg's order gets: on a Limit run the first limit, its tries at the new best price and one market
-    /// order; on a Market run two market orders.
+    /// The most tries a leg's order gets: on a Limit run the first limit, its tries at the new best price and the last
+    /// try; on a Market run two (PICK 117).
     pub const fn tries_at_most(&self) -> u32 {
         match self.order_type {
             LiveOrderType::Limit => self.retries_at_best + 2,
@@ -168,16 +140,23 @@ impl LiveOrders {
         }
     }
 
-    /// What follows when `tries_made` tries (counted from 1, a limit that found no fresh price included) have not filled
-    /// the order in full.
-    pub const fn next_try(&self, tries_made: u32) -> NextTry {
-        let at_most = self.tries_at_most();
-        if tries_made >= at_most {
-            return NextTry::LegFailed;
-        }
+    /// The room of the try that has to fill (ALG-23 L1, L2): 2%, or a Limit run's own room when that is larger.
+    pub fn last_try_room_percent(&self) -> Decimal {
         match self.order_type {
-            LiveOrderType::Limit if tries_made + 1 < at_most => NextTry::Send(TryKind::Limit),
-            LiveOrderType::Limit | LiveOrderType::Market => NextTry::Send(TryKind::Market),
+            LiveOrderType::Limit => self.limit_room_percent.max(LAST_TRY_ROOM_PERCENT),
+            LiveOrderType::Market => LAST_TRY_ROOM_PERCENT,
+        }
+    }
+
+    /// How far from the best price of its moment try `number` (counted from 1, a try that found no fresh price included)
+    /// may go (C6; ALG-23 L1 to L3). `None` when every try is used: the leg has failed and the run's rules act (safety
+    /// rule 5).
+    pub fn room_of_try(&self, number: u32) -> Option<Decimal> {
+        let at_most = self.tries_at_most();
+        match self.order_type {
+            _ if number > at_most => None,
+            LiveOrderType::Limit if number < at_most => Some(self.limit_room_percent),
+            LiveOrderType::Limit | LiveOrderType::Market => Some(self.last_try_room_percent()),
         }
     }
 }
@@ -254,42 +233,64 @@ mod tests {
         assert_eq!(limit_price(OrderSide::Buy, dec!(100), dec!(1), dec!(0)), None);
     }
 
-    #[test]
-    fn c6_a_limit_run_tries_at_the_new_best_price_then_once_as_a_market_order() {
-        let orders = LiveOrders::default();
-        assert_eq!(orders.first_try(), TryKind::Limit);
-        assert_eq!(orders.tries_at_most(), 3);
-        assert_eq!(orders.next_try(1), NextTry::Send(TryKind::Limit));
-        assert_eq!(orders.next_try(2), NextTry::Send(TryKind::Market));
-        assert_eq!(orders.next_try(3), NextTry::LegFailed);
+    /// The rooms of every try, in order, until the leg has failed.
+    fn rooms(orders: &LiveOrders) -> Vec<Decimal> {
+        (1..).map_while(|number| orders.room_of_try(number)).collect()
     }
 
     #[test]
-    fn c6_with_no_tries_at_the_best_price_the_market_order_comes_straight_after_the_first_check() {
-        let orders = LiveOrders { retries_at_best: 0, ..LiveOrders::default() };
+    fn c6_a_limit_run_tries_at_the_new_best_price_then_once_with_2_percent_room() {
+        let orders = LiveOrders::default();
+        assert_eq!(orders.tries_at_most(), 3);
+        assert_eq!(rooms(&orders), [dec!(1), dec!(1), dec!(2)]);
+        assert_eq!(orders.room_of_try(4), None, "the leg has failed");
+    }
+
+    #[test]
+    fn c6_with_no_tries_at_the_best_price_the_last_try_comes_straight_after_the_first_check() {
+        let orders = LiveOrders { retries_at_best: 0, limit_room_percent: dec!(0), ..LiveOrders::default() };
         assert_eq!(orders.tries_at_most(), 2);
-        assert_eq!(orders.next_try(1), NextTry::Send(TryKind::Market));
-        assert_eq!(orders.next_try(2), NextTry::LegFailed);
+        assert_eq!(rooms(&orders), [dec!(0), dec!(2)]);
     }
 
     #[test]
     fn c6_five_tries_at_the_best_price_make_seven_orders_at_most() {
         let orders = LiveOrders { retries_at_best: 5, ..LiveOrders::default() };
         assert_eq!(orders.tries_at_most(), 7);
-        for made in 1..=5 {
-            assert_eq!(orders.next_try(made), NextTry::Send(TryKind::Limit), "after {made} tries");
-        }
-        assert_eq!(orders.next_try(6), NextTry::Send(TryKind::Market));
-        assert_eq!(orders.next_try(7), NextTry::LegFailed);
+        assert_eq!(rooms(&orders), [dec!(1), dec!(1), dec!(1), dec!(1), dec!(1), dec!(1), dec!(2)]);
     }
 
     #[test]
-    fn pick_117_a_market_run_sends_one_more_market_order_then_the_leg_has_failed() {
-        let orders = LiveOrders { order_type: LiveOrderType::Market, retries_at_best: 3, ..LiveOrders::default() };
-        assert_eq!(orders.first_try(), TryKind::Market);
-        assert_eq!(orders.tries_at_most(), 2, "tries at the best price are for Limit runs only");
-        assert_eq!(orders.next_try(1), NextTry::Send(TryKind::Market));
-        assert_eq!(orders.next_try(2), NextTry::LegFailed);
+    fn alg_23_l2_the_last_try_uses_the_runs_own_room_when_that_is_larger() {
+        for (own, last) in [(dec!(0), dec!(2)), (dec!(1.9), dec!(2)), (dec!(2), dec!(2)), (dec!(3), dec!(3))] {
+            let orders = LiveOrders { limit_room_percent: own, ..LiveOrders::default() };
+            assert_eq!(rooms(&orders), [own, own, last]);
+        }
+    }
+
+    #[test]
+    fn pick_117_a_market_run_sends_two_limits_with_2_percent_room_then_the_leg_has_failed() {
+        // The room and the tries at the best price are for Limit runs only: a Market run's stored ones change nothing.
+        let orders = LiveOrders {
+            order_type: LiveOrderType::Market,
+            limit_room_percent: dec!(4),
+            retries_at_best: 3,
+            ..LiveOrders::default()
+        };
+        assert_eq!(orders.tries_at_most(), 2);
+        assert_eq!(rooms(&orders), [dec!(2), dec!(2)]);
+    }
+
+    #[test]
+    fn alg_23_l1_the_last_trys_price_is_2_percent_past_the_best_price_on_the_tick() {
+        let room = LAST_TRY_ROOM_PERCENT;
+        // The preview's example: the best ask 184.60 becomes 188.30 (188.292 rounded up).
+        assert_eq!(limit_price(OrderSide::Buy, dec!(184.60), room, TICK), Some(dec!(188.30)));
+        // A sell: the best bid 184.60 less 2% is 180.908, rounded down to 180.90.
+        assert_eq!(limit_price(OrderSide::Sell, dec!(184.60), room, TICK), Some(dec!(180.90)));
+        // A very cheap hedge: one tick past the best price, and a sell never below one tick.
+        assert_eq!(limit_price(OrderSide::Buy, dec!(0.05), room, TICK), Some(dec!(0.10)));
+        assert_eq!(limit_price(OrderSide::Sell, dec!(0.05), room, TICK), Some(dec!(0.05)));
     }
 
     #[test]

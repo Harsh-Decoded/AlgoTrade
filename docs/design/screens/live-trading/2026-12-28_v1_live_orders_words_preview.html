@@ -1,0 +1,60 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ALG-23 preview: live orders without market orders</title><style>:root{--text-primary:#1c1c1a;--text-secondary:#66645e;--text-accent:#1f5fbf;--surface-1:#f7f6f3;--border:#dcdad3}@media(prefers-color-scheme:dark){:root{--text-primary:#ecebe6;--text-secondary:#a5a39b;--text-accent:#7fb0f5;--surface-1:#262624;--border:#43423e}body{background:#1b1b19}}body{font-family:system-ui,sans-serif;max-width:860px;margin:24px auto;padding:0 16px}</style></head><body>
+<style>
+.w{color:var(--text-primary);font-size:14px;line-height:1.45;display:flex;flex-direction:column;gap:14px}
+.w h3{font-size:14px;font-weight:600;margin:0 0 6px}
+.w .m{color:var(--text-secondary);font-size:12.5px}
+.w .p{border:1px solid var(--border);border-radius:10px;padding:12px;background:var(--surface-1)}
+.w .chips{display:flex;gap:6px;flex-wrap:wrap}
+.w button{font:inherit;font-size:13px;color:var(--text-primary);background:transparent;border:1px solid var(--border);border-radius:8px;padding:5px 11px;cursor:pointer}
+.w button[aria-pressed=true]{border-color:var(--text-accent);color:var(--text-accent);font-weight:600}
+.w .g{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.w label{display:block;font-size:12.5px;font-weight:500;margin-bottom:4px}
+.w .in{border:1px solid var(--border);border-radius:7px;padding:5px 9px;font-variant-numeric:tabular-nums;display:flex;justify-content:space-between}
+.w .off{opacity:.5}
+.w .seg{display:inline-flex;border:1px solid var(--border);border-radius:7px;overflow:hidden}
+.w .seg span{padding:5px 13px}.w .seg .on{background:var(--border);font-weight:600}
+.w .new{color:var(--text-accent)}
+.w table{width:100%;border-collapse:collapse;font-size:13px}
+.w th{text-align:left;font-weight:500;color:var(--text-secondary);font-size:12px}
+.w th,.w td{padding:6px 8px 6px 0;border-bottom:1px solid var(--border);vertical-align:top}
+.w .n{font-variant-numeric:tabular-nums;white-space:nowrap}
+.w .sc{overflow-x:auto}
+</style>
+<div class="w">
+  <div class="m">Room is how far past the best price an order may go; it still fills at the best price on offer. Made-up prices. Blue words are new.</div>
+  <div class="chips" role="group" aria-label="Order type of the run">
+    <button data-k="limit" aria-pressed="true">Limit run</button><button data-k="market" aria-pressed="false">Market run</button>
+  </div>
+  <div class="p"><h3>New strategy run and Modify: Live orders</h3><div class="g" id="f"></div></div>
+  <div class="p"><h3>What this run will do: Orders</h3><div id="o"></div></div>
+  <div class="p"><h3>Running strategies: Live orders</h3><div id="r"></div></div>
+  <div class="p"><h3>Orders: one leg whose price runs away</h3><div class="sc"><table><thead><tr><th>Try</th><th>Order</th><th>Status</th></tr></thead><tbody id="t"></tbody></table></div></div>
+</div>
+<script>
+(function(){
+const root=document.currentScript?document.currentScript.parentNode:document;
+const N=t=>'<span class="new">'+t+'</span>';
+const fld=(l,c,h)=>'<div><label>'+l+'</label>'+c+'<div class="m" style="margin-top:4px">'+h+'</div></div>';
+const inp=(v,u,off)=>'<div class="in'+(off?' off':'')+'"><span>'+v+'</span><span class="m">'+(u||'')+'</span></div>';
+const seg=m=>'<span class="seg"><span class="'+(m?'':'on')+'">Limit</span><span class="'+(m?'on':'')+'">Market</span></span>';
+const row=(a,b,c,d)=>'<tr><td class="n">'+a+'</td><td><div class="n">'+b+'</div><div class="m">'+c+'</div></td><td>'+d+'</td></tr>';
+const V={
+limit:{
+ f:fld('Order type',seg(0),'Capped at the best price plus the room')+fld('Limit room',inp('1.0','%'),'0 to 5%; 0% = the best price')+fld('Retry after',inp('10','s'),'Not filled by then: cancelled and sent again (5 to 60 s)')+fld('Retries at best price',inp('1'),N('Then one last limit with 2% room')+' for what is missing (0 to 5)'),
+ o:'Each leg a limit at the best ask (buy) or best bid (sell) with up to 1% room. Not filled in 10 s: cancelled and sent again at the new best price, 1 time, '+N('then once more with 2% room'),
+ r:'Limit 1% · not filled in 10 s: 1 try at the new best price, '+N('then 1 with 2% room'),
+ t:row('1 of 3','Limit 180.80','best ask 179.00 + 1%','Cancelled, not filled')+row('2 of 3','Limit 183.35','best ask 181.50 + 1%','Cancelled, not filled')+row('3 of 3',N('Limit 188.30'),N('best ask 184.60 + 2%'),'Filled at 184.60')
+},
+market:{
+ f:fld('Order type',seg(1),N('Sent as a limit with 2% room: NSE takes no market orders from apps'))+fld('Limit room',inp('1.0','%',1),'Limit only')+fld('Retry after',inp('10','s'),'Not filled by then: cancelled and sent again (5 to 60 s)')+fld('Retries at best price',inp('1','',1),'Limit only: a Market run '+N('tries once more with 2% room')),
+ o:N('Each leg a limit at the best ask (buy) or best bid (sell) with 2% room')+'. Not filled in 10 s: what is missing goes once more '+N('the same way, at the new best price'),
+ r:'Market '+N('(limit with 2% room)')+' · not filled in 10 s: once more',
+ t:row('1 of 2',N('Limit 182.60'),N('best ask 179.00 + 2%'),'Cancelled, not filled')+row('2 of 2',N('Limit 188.30'),N('best ask 184.60 + 2%'),'Filled at 184.60')
+}};
+const show=k=>{for(const id of ['f','o','r','t'])root.querySelector('#'+id).innerHTML=V[k][id];
+ root.querySelectorAll('button[data-k]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.k===k)));};
+root.querySelectorAll('button[data-k]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.k)));
+show('limit');
+})();
+</script>
+</body></html>

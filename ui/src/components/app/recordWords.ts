@@ -116,7 +116,8 @@ export const isFailedOrder = (row: Pick<RunOrderRow, 'status'>) => row.status ==
 
 /**
  * The order column (9b C1): a live order's type and price, with where a limit came from ("best ask 182.45 + 1%") or
- * what a market order followed ("after 2 limit tries"); a paper order at the best ask or bid of the paper ledger.
+ * what a market order followed ("after 2 limit tries"; only rows stored before ALG-23 have one); a paper order at the
+ * best ask or bid of the paper ledger.
  */
 export function orderTypeWords(row: Pick<RunOrderRow, 'side' | 'attempt' | 'live'>): { main: string; price: string | null; sub: string } {
   const quote = row.side === 'buy' ? 'ask' : 'bid'

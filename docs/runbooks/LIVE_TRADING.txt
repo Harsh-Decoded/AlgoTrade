@@ -1,13 +1,15 @@
 RUNBOOK: GOING LIVE, WATCHING LIVE RUNS AND GOING BACK TO PAPER
 Decision 0037; brief .agent/briefs/ALG-9_LIVE_TRADING.txt (part 9a); rules list section T.
-Written 2026-12-17; the note below and section 4 changed 2026-12-23.
+Written 2026-12-17; the note below and sections 2, 4 and 7 changed 2026-12-28 (ALG-23, decision 0048).
 
-NOT YET (2026-12-23): keep the Live switch off until your broker has answered:
-  - Does it take market orders through the API? The last try of every live order is one, a square-off
-    too, and the exchange's rules for algo orders may not allow it (known issue K-71).
-  - Does an order's quantity go in lots or in units (Q-24), which algo ID does it want (Q-1), and is
-    BSE F&O enabled on your key?
-A change of its own follows the answers, before the first live run. Paper runs are not affected.
+BEFORE YOU TURN LIVE ON (2026-12-28): keep the Live switch off until
+  - the version with ALG-23 is installed (0.3.6 still sends the last try as a market order, which
+    NSE does not permit from apps; known issue K-71);
+  - your broker has said whether your fixed IP address must be registered with them (NSE requires it
+    for API orders; you think it is not needed, Q-1);
+  - Client accounts says your algo ID choice (your answer: none needed).
+  Whether an order's quantity goes in lots or in units shows with the first live order, 1 lot (section
+  7; Q-24). SENSEX (BSE F&O) needs your key enabled for it. Paper runs are not affected.
 
 A live run sends real orders to the broker on its client account: real money. Nothing turns live
 trading on or makes a run live but you, on the app's screens (rule A5). A development build (just
@@ -32,8 +34,9 @@ C12): trade live only from an installed copy.
      account's checks. Type LIVE (capitals) and press Turn on live trading. The header shows LIVE
      in purple; every run is still PAPER. The audit log records it with the checks.
   2. New strategy run: Mode Live. The quantity is 1 lot. Live orders: Limit (default) with its
-     room (1%), Retry after (10 s) and Retries at the best price (1), or Market. The panel lists
-     what the run needs to go live; Start LIVE run… is on once all pass. The confirmation shows
+     room (1%), Retry after (10 s) and Retries at the best price (1), then a last limit with 2%
+     room; or Market, which goes out as a limit with 2% room, twice at most. No order goes out as
+     a market order: NSE takes none from apps. The panel lists what the run needs to go live; Start LIVE run… is on once all pass. The confirmation shows
      LIVE, the client account, the instrument, 1 lot and how its orders go.
      Or switch a running paper run: Modify, Mode Live, Save. It squares off its paper position in
      the paper ledger, then starts again live with 1 lot.
@@ -45,7 +48,7 @@ C12): trade live only from an installed copy.
 ------------------------------------------------------------------------------------------------
   - Running strategies: LIVE on the run, "Entering Long (waiting for fills)" until the broker has
     filled both legs, the Broker match line ("Matches the broker · 11:24:00"), "At the broker"
-    beside each leg, and each order in the event log with its limit or "market", the broker's
+    beside each leg, and each order in the event log with its limit, the broker's
     order number, its tries and its trades.
   - Interactive API: the Position match card (every minute in market hours) and the broker's order
     book and positions, each row naming the live run that placed it or "Not from AlgoTrade".
@@ -71,7 +74,7 @@ C12): trade live only from an installed copy.
     repair the calculator). The broker checks each order itself. When it refuses the Sell leg, the
     Buy leg is sold back and the run waits, "Paused, Order failed" (next).
   Paused, Order failed: the broker rejected an order (the alert quotes its words), or an order
-    was still not filled in full after its market order. What the Buy leg filled alone was sold
+    was still not filled in full after its last try (2% room). What the Buy leg filled alone was sold
     back. Read the broker's words, check the account at the broker, then Resume or Stop.
   Needs attention, Differs from the broker: the minute's match found a contract where the broker
     holds something else than the live runs (a manual trade, the broker's own square-off). The
@@ -81,6 +84,10 @@ C12): trade live only from an installed copy.
   Broker match "Not read" (the run is not stopped): the broker did not answer, or gave position
     rows the app cannot read. It is read again a minute later. After a start of the app a live run
     sends nothing until the positions are read.
+  Needs attention, a square-off did not fill in full: the closing order's tries did not fill, or no
+    fresh price came, so nothing could be sent (a limit needs one; the alert says "the last try was
+    not sent"). The position is still open: check the prices (Market Data, Reconnect), then Check
+    positions, or close it at the broker's terminal.
   Needs attention, an order's outcome is not known (no answer, or a cancel never confirmed): the
     app never sends it again. Look for the order at the broker by its tag, then Check positions.
   Needs attention, the session ended (another login with the same key, the day's end): log the
@@ -111,5 +118,7 @@ C12): trade live only from an installed copy.
 ------------------------------------------------------------------------------------------------
   With 1 lot, at the first live order, check it at the broker's terminal: 1 lot (65 units for
   NIFTY), NRML, LIMIT at about the price the event log shows, the run's tag, the algo ID. If the
+  broker refuses the 1 lot as not a multiple of the lot size, it counts in units: nothing is open; turn
+  the run to Paper and report it, the app is then changed to units (rule Z L7, Q-24). If the
   broker rejects it with a field error, the run pauses with the broker's words and sends nothing
   more: turn the run to Paper (or Stop) and report the words, so the order call can be adjusted.

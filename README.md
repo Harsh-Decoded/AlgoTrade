@@ -16,11 +16,12 @@ Live switch in the header and start or modify that run as Live, with 1 lot first
 matches each account's positions at the broker every minute and stops a run that differs.
 Positions, Orders, Trades and Trade history show the live runs beside the paper ones, each with
 its mode, and never add their money together (part 9b, decision 0039).
-Runbook: `docs/runbooks/LIVE_TRADING.txt`; keep the Live switch off until the broker has said whether
-it takes market orders (known issue K-71), lots or units in an order, and which algo ID it wants. A
-development build sends live orders only to the pretend XTS on this computer. GitHub builds
-installers for Windows and Ubuntu from a version tag (ALG-10, decision 0034); an installed copy runs
-its own PostgreSQL, which it starts when it opens and stops on Quit.
+Runbook: `docs/runbooks/LIVE_TRADING.txt`; keep the Live switch off until the broker has said
+whether a fixed IP address must be registered for API orders; every live order is a limit order, as NSE
+permits no market orders from apps (decision 0048). A development build sends live orders only to the
+pretend XTS on this computer. GitHub builds installers for Windows and Ubuntu from a version tag
+(ALG-10, decision 0034); an installed copy runs its own PostgreSQL, which it starts when it opens and
+stops on Quit.
 
 Project rules and memory: `.agent/README.txt`. Decisions: `docs/decisions/`.
 

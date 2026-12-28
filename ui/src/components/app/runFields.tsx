@@ -12,7 +12,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/in
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { LIVE_PRESSED } from '@/components/app/badges'
 import { Segmented } from '@/components/app/segmented'
-import { lotsWords } from '@/components/app/runWords'
+import { lastTryRoom, lotsWords } from '@/components/app/runWords'
 import { MAX_WATCH_SECS, durationWords, parseDuration } from '@/components/app/strategyWords'
 import type { AccountView, Exchange, LiveOrdersView, RunCard, RunForm, StartSetting, StrategyView, TradingMode } from '@/lib/engine/types'
 import { fmtInt } from '@/lib/format'
@@ -211,30 +211,35 @@ function checkLiveOrders(v: RunValues): RunErrors {
 }
 
 const roomOf = (v: RunValues) => Number(v.liveLimitRoom.trim().replace(/\s*%$/, ''))
+/** The last try's room for the form's words: "2%" (brief ALG-23 L2 to L4). */
+const lastRoomOf = (v: RunValues) => `${lastTryRoom(v.liveOrderType, roomOf(v))}%`
 const timesWord = (n: number) => (n === 1 ? 'once' : `${n} times`)
 
 /**
  * How a run's live orders go, for Start LIVE run's Orders row (brief ALG-9 B9): "Limit, up to 1% from the best price ·
- * not filled in 10 s: again at the new best price (1 time), then a market order · NRML, for the day".
+ * not filled in 10 s: again at the new best price (1 time), then once more up to 2% from it · NRML, for the day".
  */
 export function liveOrdersStartWords(v: RunValues): string {
   const wait = `not filled in ${wholeOr(v.liveRetryAfter)} s`
-  if (v.liveOrderType === 'market') return `Market · ${wait}: once more as a market order · NRML, for the day`
+  const last = lastRoomOf(v)
+  if (v.liveOrderType === 'market') return `Market, sent as a limit up to ${last} from the best price · ${wait}: once more the same way · NRML, for the day`
   const room = roomOf(v)
   const limit = room === 0 ? 'Limit at the best price' : `Limit, up to ${room}% from the best price`
   const tries = wholeOr(v.liveRetriesAtBest)
-  const then = tries === 0 ? 'a market order' : `again at the new best price (${tries} ${tries === 1 ? 'time' : 'times'}), then a market order`
+  const then = tries === 0 ? `once more, up to ${last} from the new best price` : `again at the new best price (${tries} ${tries === 1 ? 'time' : 'times'}), then once more up to ${last} from it`
   return `${limit} · ${wait}: ${then} · NRML, for the day`
 }
 
-/** The same in Modify's save step: "Limit, 1% room · not filled in 10 s: again at the new best price once, then a market order". */
+/** The same in Modify's save step: "Limit, 1% room · not filled in 10 s: again at the new best price once, then
+ * once more with 2% room". */
 export function liveOrdersChangeWords(v: RunValues): string {
   const wait = `not filled in ${wholeOr(v.liveRetryAfter)} s`
-  if (v.liveOrderType === 'market') return `Market · ${wait}: once more as a market order`
+  const last = lastRoomOf(v)
+  if (v.liveOrderType === 'market') return `Market (limit with ${last} room) · ${wait}: once more`
   const room = roomOf(v)
   const limit = room === 0 ? 'Limit at the best price' : `Limit, ${room}% room`
   const tries = wholeOr(v.liveRetriesAtBest)
-  const then = tries === 0 ? 'a market order' : `again at the new best price ${timesWord(tries)}, then a market order`
+  const then = tries === 0 ? `once more with ${last} room` : `again at the new best price ${timesWord(tries)}, then once more with ${last} room`
   return `${limit} · ${wait}: ${then}`
 }
 
@@ -372,6 +377,7 @@ function Locked({ id, label, value, hint, end, mono = false }: { id: string; lab
 /** Live orders (brief ALG-9 B9, C4, C6; the owner's Q-22 answer): shown for a live run, with the defaults of PICK 115. */
 function LiveOrdersFields({ values, set, errors, onLeave, busy }: { values: RunValues; set: (change: Partial<RunValues>) => void; errors: RunErrors; onLeave: (field: RunField) => void; busy: boolean }) {
   const market = values.liveOrderType === 'market'
+  const last = lastRoomOf(values)
   return (
     <section aria-label="Live orders" className="flex flex-col gap-2.5 rounded-lg border px-3 pt-2.5 pb-3">
       <h3 className="font-medium">Live orders · each leg NRML, for the day</h3>
@@ -387,7 +393,7 @@ function LiveOrdersFields({ values, set, errors, onLeave, busy }: { values: RunV
             ]}
             onChange={(liveOrderType) => set({ liveOrderType })}
           />
-          <FieldDescription>{market ? 'No price: the best there is' : 'Capped at the best price plus the room'}</FieldDescription>
+          <FieldDescription>{market ? `Sent as a limit with ${last} room: NSE takes no market orders from apps` : 'Capped at the best price plus the room'}</FieldDescription>
         </Field>
         <TextField
           id="run-live-room"
@@ -420,7 +426,7 @@ function LiveOrdersFields({ values, set, errors, onLeave, busy }: { values: RunV
           mono
           disabled={busy || market}
           error={errors.live_retries_at_best}
-          hint={market ? 'Limit only: a Market run sends one more market order' : 'Then one market order for what is missing (0 to 5)'}
+          hint={market ? `Limit only: a Market run tries once more with ${last} room` : `Then one last limit with ${last} room for what is missing (0 to 5)`}
           onChange={(liveRetriesAtBest) => set({ liveRetriesAtBest })}
           onBlur={() => onLeave('live_retries_at_best')}
         />

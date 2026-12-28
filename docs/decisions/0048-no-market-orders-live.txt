@@ -1,0 +1,49 @@
+DECISION 0048: No live order goes out as a market order; the last try is a limit 2% past the best price (ALG-23)
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+The owner approved the brief .agent/briefs/ALG-23_NO_MARKET_ORDERS_LIVE.txt with its preview on a card
+(2026-12-28 06:45 UTC, "Approve: 2% limit, no market orders", Q-35 option A):
+  - No order of the app goes out as Market. Where one went out until now, a limit order goes: a buy at
+    the best ask plus 2%, a sell at the best bid less 2%, rounded to the tick, at least one tick past
+    the best price; a sell never below one tick.
+  - A Limit run: only its last try changes. If the run's own room is larger than 2%, the last try uses
+    that room.
+  - A Market run: both of its tries go so. The choice stays on the screen and says so.
+  - 2% is fixed (PICK 150) and shown in words; there is no setting for it.
+  - It holds for every live order: entry, reverse, roll, hedge, square-off and a lone leg sold back.
+  - Without a fresh price that try sends nothing and counts as not filled. A closing order, or a lone
+    leg's sale, that fails so stays open: the run needs attention and alerts.
+  - The quantity stays in lots, as the owner says (Q-24, UNVERIFIED). The first live order is always 1
+    lot: a broker that counts units refuses it, nothing opens, and the app is then changed to units.
+Amends decision 0037 (Q-22: "then as a market order"; rules T B9, C2, C4, C6). Paper is not changed.
+
+WHY / SOURCE:
+The owner answered three open questions on 2026-12-28 (06:21 UTC): his broker takes both order types
+"and we have +- 2% Limit too", Place Order takes lots, and the algo ID and a fixed IP address are "Not
+needed both I think". NSE says otherwise on the first: "Algo orders with order type as Market Order are
+not permitted" (questions and answers on retail algo trading, 3 Nov 2025, question 11), and refuses them
+in F&O itself since 2025-08-04 (circular NSE/FAOP/69296). A refused last try could leave a square-off
+open (K-71). A limit 2% past the best price fills at the best price on offer, as a market order does,
+and is what a broker's market price protection makes of one.
+
+OPTIONS NOT PICKED:
+B: the same, and no order priced more than 2% away (if the broker refuses prices past 2%); C: keep market
+orders; D: change something first.
+
+WHAT IT COSTS:
+A limit needs a live price: without Market Data the app cannot close a live position. ALG-22 (Market
+Data logs in again by itself, briefed, not approved) is recommended before the first live run. In a
+market that runs more than 2% away in one try, the last try can stay unfilled; the leg has then failed
+and the rules act, as before.
+
+NOT DECIDED HERE:
+Whether a fixed IP address must be registered with the broker (NSE/INVG/67858 says so for clients' API
+orders since 2026-04-01; Q-1), units in Place Order (Q-24), BSE F&O on the owner's key, and the market
+hours until 15:45 (K-77).
+
+REVISIT WHEN:
+The first live order shows how the broker counts the quantity, or the broker refuses a price for being too
+far from the market.

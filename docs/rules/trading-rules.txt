@@ -35,7 +35,9 @@ margin check) and ALG-18 (the broker's positions). Brief:
 Section Y: features ALG-19 (trades go ahead while the broker's margin calculator gives no figure) and
 ALG-20 (the broker's order and trade books read in units); rules Q C6, Q E8, T C3, T C5 and X5 changed
 with it. Brief: .agent/briefs/ALG-19-20_NO_MARGIN_FIGURE_LIVE_UNITS.txt. Decision 0047.
-Updated: 2026-12-23
+Section Z: feature ALG-23 (live orders without market orders); rules T B9, T C2, T C4 and T C6 changed
+with it. Brief: .agent/briefs/ALG-23_NO_MARKET_ORDERS_LIVE.txt. Decision 0048.
+Updated: 2026-12-28
 
 How to read this file
   Each rule has its brief id, its source and where it is proven. Tests are named after the rule:
@@ -1640,7 +1642,8 @@ T. LIVE TRADING (ALG-9 part 9a; rules A-H of the brief .agent/briefs/ALG-9_LIVE_
       otherwise Paper")
   B9  Live orders per run: Limit (default) or Market, Limit room 1% (0 to 5%), Retry after 10 s
       (5 to 60 s), Retries at the best price 1 (0 to 5); every order of the run follows them
-      [Q-22; PICK 115, 116]. live::tests::b9_the_defaults_are_limit_one_percent_ten_seconds_...,
+      [Q-22; PICK 115, 116]. Market goes out as a limit with 2% room (Z L3).
+      live::tests::b9_the_defaults_are_limit_one_percent_ten_seconds_...,
       live::tests::pick_115_the_settings_stay_within_their_limits;
       runs::settings::tests::b9_a_live_forms_orders_are_checked_and_a_paper_forms_are_not;
       runs::words::tests::b9_g1_a_live_runs_orders_are_worded_as_the_previews_show_them;
@@ -1648,18 +1651,18 @@ T. LIVE TRADING (ALG-9 part 9a; rules A-H of the brief .agent/briefs/ALG-9_LIVE_
   C1  The paper order sequence: the whole Buy leg filled before the Sell leg is sent; a square-off
       buys back first; children under the freeze quantity [plan p.15, p.19-20 rules 2, 5, 7].
       engine live_runs: c1_c5_..., plan_p8_live_..., plan_p18_live_...
-  C2  Each child is a Place Order: segment and instrument, NRML, Limit or Market, DAY, the
-      quantity in lots (UNVERIFIED), the tag, a dealer's client code, the algo ID and category
-      [XTS; PICK 98]. brokers::xts::orders::tests::c2_a_limit_buy_goes_as_the_documents_place_...,
-      c2_a_market_sell_for_a_dealers_client_with_an_algo_id_carries_them_and_no_price; engine
-      live_runs: c1_c5_...
+  C2  Each child is a Place Order: segment and instrument, NRML, always Limit (Z L1), DAY, the
+      quantity in lots (UNVERIFIED, Z L7), the tag, a dealer's client code, the algo ID and category
+      [XTS; PICK 98; changed by decision 0048]. brokers::xts::orders::tests::
+      c2_a_limit_buy_goes_as_the_documents_place_...,
+      c2_a_sell_for_a_dealers_client_with_an_algo_id_carries_them; engine live_runs: c1_c5_...
   C3  Margin from the broker: the calculator's figure against the net margin available (less the
       account's other live openings under way), both within 3 s. Short, or the margin available not
       read (Y5): no order, the run pauses. No figure from the calculator: the orders go out without
       the check (Y2) [plan p.19 rule 1; PICK 99; changed by decision 0047].
       engine live_runs: c3_a_live_run_short_of_the_brokers_margin_sends_nothing_and_pauses
   C4  A limit's price: the best ask (buy) or bid (sell) made worse by the room, rounded to the
-      tick, at least a tick unless the room is 0% [Q-22; PICK 100].
+      tick, at least a tick unless the room is 0% [Q-22; PICK 100]. The last try's room: Z L1, L2.
       live::tests::c4_a_limit_is_the_best_price_made_worse_by_the_room_and_rounded_to_the_tick,
       c4_with_any_room_a_limit_is_at_least_one_tick_from_the_best_price_and_with_none_it_is_...,
       c4_a_sell_never_goes_below_one_tick_and_no_price_comes_from_nothing; engine live_runs:
@@ -1673,14 +1676,16 @@ T. LIVE TRADING (ALG-9 part 9a; rules A-H of the brief .agent/briefs/ALG-9_LIVE_
       c5_an_execution_without_its_numbers_is_left_out_and_counted_and_an_empty_book_is_nothing;
       engine live_runs: c1_c5_..., repeated_and_out_of_order_rows_count_each_execution_once_...
   C6  Fill check and tries: after Retry after, the rest is cancelled; once the cancel shows, it
-      goes again at the new best price (Limit, Retries at the best price times), then once as a
-      market order; not filled then: the leg has failed and the rules act (rule 5) [plan p.19-20
-      rules 4, 5; Q-22; PICK 115, 117]. live::tests::c6_a_limit_run_tries_at_the_new_best_price_...,
-      c6_with_no_tries_at_the_best_price_the_market_order_comes_straight_after_the_first_check,
+      goes again at the new best price (Limit, Retries at the best price times), then once with the
+      last try's room (Z L1, L2); not filled then: the leg has failed and the rules act (rule 5)
+      [plan p.19-20 rules 4, 5; Q-22; PICK 115, 117; changed by decision 0048].
+      live::tests::c6_a_limit_run_tries_at_the_new_best_price_then_once_with_2_percent_room,
+      c6_with_no_tries_at_the_best_price_the_last_try_comes_straight_after_the_first_check,
       c6_five_tries_at_the_best_price_make_seven_orders_at_most,
-      pick_117_a_market_run_sends_one_more_market_order_then_the_leg_has_failed; engine
+      pick_117_a_market_run_sends_two_limits_with_2_percent_room_then_the_leg_has_failed; engine
       live_runs: c6_a_limit_not_filled_by_its_check_is_cancelled_sent_again_at_the_new_best_...,
-      c6_a_market_order_the_exchange_fills_in_part_fails_the_leg_and_the_run_pauses_...
+      c6_a_limit_the_exchange_cancels_goes_again_at_once_and_the_app_sends_no_cancel,
+      pick_117_a_market_run_sends_two_limits_with_2_percent_room_then_the_leg_fails_and_the_...
   C7  An order the broker rejects is never sent again; the leg has failed at once, with the
       broker's words [plan p.20 rule 3; PICK 102].
       engine live_runs: c7_an_order_the_broker_rejects_is_never_sent_again_and_the_run_pauses_...
@@ -2113,6 +2118,44 @@ Y. TRADES WITHOUT THE BROKER'S MARGIN FIGURE, AND THE BROKER'S BOOKS IN UNITS (A
       service (live_runs.rs): y9_units_that_are_not_whole_lots_make_the_run_need_attention_and_...
   Place Order still asks for lots, as the XTS document says (T C2; U3).
 
+Z. LIVE ORDERS WITHOUT MARKET ORDERS (ALG-23; addendum B.1: order building and placement; rules L1-L8
+   of the brief .agent/briefs/ALG-23_NO_MARKET_ORDERS_LIVE.txt; decision 0048, the owner's change to
+   his answer Q-22)
+  Where the tests are: domain live::tests::; engine runs::words::tests::,
+  brokers::xts::orders::tests::; service crates/engine/tests/live_runs.rs, live_records.rs and
+  no_margin_figure.rs, against the pretend XTS, which rejects every market order as NSE does (so
+  every live test, the plan's worked days among them, fails if one goes out); UI
+  runFields.test.ts, runWords.test.ts, NewRunView.test.tsx, RunningView.test.tsx.
+  L1  No order of the app goes out as Market. Where one did, a limit goes: the best ask plus 2% (buy)
+      or the best bid less 2% (sell), rounded to the tick, at least one tick past the best price; a
+      sell never below one tick [PICK 150].
+      live::tests::alg_23_l1_the_last_trys_price_is_2_percent_past_the_best_price_on_the_tick;
+      live_runs: c6_a_limit_not_filled_by_its_check_..., alg_23_l3_l5_...
+  L2  A Limit run: only its last try changes; with a room of its own above 2%, the last try uses that.
+      live::tests::alg_23_l2_the_last_try_uses_the_runs_own_room_when_that_is_larger; UI: runFields
+      ("the last try keeps the run’s own room when that is larger than 2%")
+  L3  A Market run: both of its tries go as in L1; the choice stays on the screen and says so.
+      live_runs: pick_117_..., alg_23_l3_l5_a_market_run_enters_reverses_sells_back_a_lone_leg_...
+  L4  The 2% is fixed and shown in words; no setting [PICK 150]. LAST_TRY_ROOM_PERCENT in
+      crates/domain/src/live.rs, LAST_TRY_ROOM in ui/src/components/app/runWords.ts.
+      runs::words::tests::b9_g1_a_live_runs_orders_are_worded_as_the_previews_show_them; UI: runFields
+      ("how a live run’s orders go, in its confirmations ..."), runWords ("says how its orders go,
+      in a sentence and in short (Q-22)")
+  L5  Every live order: entry, reverse, roll, hedge, square-off, a lone leg sold back. One path sends
+      them all (runs/live.rs), and an order without a limit price cannot be written in it.
+      live_runs: alg_23_l3_l5_..., plan_p18_live_... (a Market run's entry, hedges and roll);
+      live_records: u_c2_c3_d3_... (the last try shows as a limit with its 2%)
+  L6  No fresh price on its side within Retry after: that try sends nothing and counts as not filled.
+      A closing order, or a lone leg's sale, that fails so stays open: the run needs attention, and
+      the alert and its event say the last try was not sent and why.
+      live_runs: alg_23_l6_a_closing_order_without_a_fresh_price_is_not_sent_and_the_run_needs_...
+  L7  The quantity goes in lots (the owner's word, UNVERIFIED, Q-24): the first live order is 1 lot
+      (T B3), so a broker that counts units refuses it, nothing opens and the alert has its words.
+      live_runs: alg_23_l7_a_broker_that_counts_units_refuses_the_first_lot_and_nothing_opens
+  L8  An order the broker refuses is never sent again (T C7, unchanged).
+  Orders stored before as "market" keep that word on the screens (view.rs, recordWords.ts,
+  logWords.ts, historyWords.ts).
+
 FAILURE HANDLING ACROSS RULES (safety rules 1, 3-5; addendum C.9, C.13)
   Safety rule 1, margin short before an entry, a reverse, a roll or a hedge: nothing is sent,
   the run pauses and alerts. A margin report for a plain square-off is unexpected: needs
@@ -2133,7 +2176,7 @@ SAFETY RULES 1-15 (plan p.19-20)
                               calculator: Y1-Y7 (changed by the owner, decision 0047)
   2 Buy leg first ............ D1-D3, D5; on paper Q C1
   3 Margin rejection mid-trade A7; at the broker T C7, Y4
-  4 Fill check every 10-15 s . on paper Q C8; live T C5, C6, Y8, Y9
+  4 Fill check every 10-15 s . on paper Q C8; live T C5, C6, Y8, Y9, Z L1-L6
   5 Both legs together ....... A7; the retries on paper Q C8
   6 Position match ........... on paper Q G2; with the broker's positions T E2, E3, X1, X2
   7 Order splitting .......... D4; on paper Q C1
