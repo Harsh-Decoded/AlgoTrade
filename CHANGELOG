@@ -1,5 +1,25 @@
 CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Security)
 
+## 0.3.9 - 2026-12-28
+Holds the changes of 0.3.7 and 0.3.8 too, which were not released on their own.
+
+### Changed
+- The app guards positions until 15:45, when NSE and BSE options now stop trading (ALG-24, decision 0050, known
+  issue K-77). Until now it closed its day at 15:30: for the last quarter of an hour a run had no max loss, no
+  P&L that alerts when prices are lost, and no minute check. The hedge, the roll and the watch for missing
+  messages still end at 15:30, and so do contracts that expire that day. NIFTY and SENSEX stand still from
+  15:30; the header says "ended 15:30". Today's P&L is kept at 15:45, and the broker login is checked until
+  16:00.
+- The message of the day's last candle (15:29) is traded when it comes, up to 15:32, instead of at 09:15 the next
+  day: when the side changed, the run reverses the same evening, with the hedge of the new side. If it cannot be
+  traded then (no login, no fresh prices), it waits for 09:15 as before.
+
+### Fixed
+- A message kept for 09:15 is still there when the app is closed and opened again before that. Until now it could
+  be lost, and the run waited for the next day's first message.
+- A paper position that expired while the app was closed is settled when the app is opened later the same day, once
+  spot has a price. Until now it was reported as not settled at once and never tried again.
+
 ## 0.3.8 - 2026-12-28
 Holds the changes of 0.3.7 too, which was not released on its own.
 
