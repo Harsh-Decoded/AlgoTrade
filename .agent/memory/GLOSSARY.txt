@@ -27,7 +27,8 @@ Stop new orders (kill switch): nothing new opens; a Flat signal still squares of
 signal light: the run's missing-signal light, green or red (plan p.10).
 
 Terms added by the trading calendar (ALG-5, 2026-12-14):
-trading calendar: which days NSE F&O and BSE F&O trade, 09:15 to 15:30 IST: weekdays except
+trading calendar: which days NSE F&O and BSE F&O trade, 09:15 to 15:45 IST (contracts expiring that
+  day until 15:30; NIFTY and SENSEX themselves stand still from 15:30): weekdays except
   the holidays of the year's file (crates/engine/calendar/<year>.toml, owner-approved).
 year file: one year's holidays with the circulars they come from; a later closure is added
   only once the owner approves it (rule C6).
@@ -154,8 +155,10 @@ open trade: a trade not ended yet: what its own orders booked (its legs, the leg
 finished trade: a trade whose legs were squared off; listed in Trade history with why it ended.
 roll log: every roll time action on an expiry day of a run holding the expiring contract, with
   its outcome: rolled, not rolled (no fresh prices, margin short) or squared off (rolls stopped).
-today's P&L: each run's P&L since start now, minus at the last close (15:30 or the next start-up).
-kept message: a message received while the market is closed, matched at the next 09:15.
+today's P&L: each run's P&L since start now, minus at the last close (15:45 or the next start-up).
+last message: the message of the day's last candle, just after 15:30; traded when it comes by 15:32.
+kept message: a message received while the market is closed, or a last message that could not be
+  traded when it came, matched at the next 09:15.
 fill check: 10 seconds after an order is sent; not filled, it is cancelled and sent once more,
   and a second miss fails the leg.
 child order: one of the whole-lot orders a leg above the freeze quantity is split into (77 lots

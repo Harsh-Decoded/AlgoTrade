@@ -1501,3 +1501,25 @@ BLOCKERS / WAITING ON: the owner (Q-34, the tag); his broker (the renewal of Mar
 DECISIONS MADE: 0049.
 NOTES: "just e2e" was not run. Trying the desktop app in a container: dbus-run-session with xvfb-run, and a program
   that owns org.kde.StatusNotifierWatcher on the bus, else closing the window asks instead of going to the tray.
+
+DATE: 2026-12-28   AGENT/PERSON: Claude   TASKS: ALG-24, K-77, K-80
+DONE: Version 0.3.8 is on main (2d6c2f2) and GitHub's checks for it are green on Ubuntu and Windows.
+  ALG-24 built as approved (option B, decision 0050): the day ends at 15:45, positions are guarded until then, the
+  last candle's message is traded when it comes by 15:32, contracts that expire today end at 15:30. New tests in
+  crates/engine/tests/last_quarter_hour.rs; the day replays use the new times. Rules list section AA, runbooks,
+  README, ALERT_MESSAGE, glossary and changelog updated.
+  Three independent readers reviewed the change and a second reader checked each finding. Fixed: a 1-minute
+  strategy's last message was late from 15:31 (domain alert.rs on_time_until); a message kept for 09:15 was not
+  saved, so a restart lost it (older than this change); one instrument's live options hid another's lost prices; the
+  red "change not made" stayed after the 09:15 try; a settlement right after start-up gave up without a spot price
+  (older); some words. Each has a test, and the tests were seen to fail without the fix. Left as K-80.
+  Checked: fmt, clippy -D warnings, all 899 Rust tests (desktop and own database included), 611 UI tests, UI lint,
+  types and build, cargo deny and gitleaks pass.
+  On the owner's word (card "Commit, push and make 0.3.9", 15:00 UTC) committed, pushed to main and made version 0.3.9.
+IN PROGRESS: nothing.
+NEXT STEP: with GitHub's checks green the owner makes the tag v0.3.9 when he wants the release; v0.3.7 and v0.3.8 get
+  no tag, as 0.3.9 holds their changes. Then the first paper day past 15:30 with a position held, on his PC.
+BLOCKERS / WAITING ON: the owner (the commit, the tag, Q-34); his broker (the renewal of Market Data that ends on
+  2026-12-30, the calculator, the fixed IP, BSE F&O, the unit of Place Order).
+DECISIONS MADE: 0050.
+NOTES: "just e2e" was not run.

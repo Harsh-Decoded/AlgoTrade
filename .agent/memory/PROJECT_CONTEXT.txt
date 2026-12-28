@@ -169,19 +169,20 @@ second start of the app stops the running copy's database for some seconds (K-73
 price when it closes the price stream, and logs in again when the login is over (rules list K4, K5); ALG-21,
 opening the app again shows the running window (tauri-plugin-single-instance), and a failed start-up stops
 only a database it started. Committed and made version 0.3.8 for a release on his word the same day (no
-database change since 0.3.7). Until 0.3.8 is on his PC he presses Reconnect when prices stay away, and
+database change since 0.3.7). Until 0.3.9 is on his PC he presses Reconnect when prices stay away, and
 reopens the window from the tray icon, not the shortcut.
 ALG-23 (brief and preview approved 2026-12-28, decision 0048) takes market orders out of live trading, as
 NSE does not permit them from apps: the last try of every live order is a limit 2% past the best price
 (rules list section Z). Built 2026-12-28, committed and made version 0.3.7 for a release on the owner's word
-the same day (no database change since 0.3.6). It was never tagged: he releases later, and the one tag v0.3.8
-holds both versions' changes.
-LIVE TRADING STAYS OFF until version 0.3.8 is on his PC and his broker has said whether a fixed IP
+the same day (no database change since 0.3.6). Neither 0.3.7 nor 0.3.8 is tagged: he releases later, and
+the one tag v0.3.9 holds the changes of all three.
+LIVE TRADING STAYS OFF until version 0.3.9 is on his PC and his broker has said whether a fixed IP
 address must be registered (Q-1). His word (2026-12-28), not yet proven: Place Order takes lots (Q-24) and no
 algo ID is needed. The first live order, 1 lot, shows the first (K-52).
-OPTIONS TRADE UNTIL 15:45 since 2026-12-07 (contracts expiring that day until 15:30), while the app closes its
-day at 15:30 (K-77). ALG-24, approved 2026-12-28 (Q-36, option B): the app guards positions until 15:45 and
-also trades the last candle's message when it comes by 15:32. Being built; not in 0.3.8.
+OPTIONS TRADE UNTIL 15:45 since 2026-12-07 (contracts expiring that day until 15:30); versions up to 0.3.8 close
+the day at 15:30 (K-77). ALG-24, approved 2026-12-28 (Q-36, option B; decision 0050; rules list section AA): the
+app guards positions until 15:45 and also trades the last candle's message when it comes by 15:32. Built
+2026-12-28, committed and made version 0.3.9 on his word the same day (no database change since 0.3.6).
 
 STACK (decisions 0005-0008, 0019)
 Rust engine (stable 1.100.x, edition 2024) in a Tauri 2 desktop shell; UI Vite + React 19
