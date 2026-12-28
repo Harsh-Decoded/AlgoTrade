@@ -304,8 +304,14 @@ impl Paper {
             self.fake.push_ticks();
             tokio::time::sleep(Duration::from_millis(10)).await;
         };
-        self.wait_card(run_id, "nothing under way", |card| card.decision_id.is_none() && card.preparing.is_none())
-            .await;
+        // The decision is stored before the card is published (K-79): a card from before this message shows nothing under
+        // way either, and a test that moved on by it would send the next message while the orders are still out.
+        self.wait_card(run_id, "nothing under way", |card| {
+            card.signal.decision_id.is_some_and(|shown| shown >= decision_id)
+                && card.decision_id.is_none()
+                && card.preparing.is_none()
+        })
+        .await;
         decided
     }
 

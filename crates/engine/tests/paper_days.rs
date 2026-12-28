@@ -43,7 +43,7 @@ async fn plan_p8_the_app_starts_at_09_58_enters_long_at_the_10_00_close_reverses
         .collect();
     assert_eq!(traded, [((10, 1), "enter_long"), ((10, 41), "reverse_to_short"), ((11, 16), "square_off")]);
     let same_side = decided.iter().filter(|(_, action, reason)| action == "no_action" && reason == "same_side").count();
-    assert_eq!(same_side, 39 + 34 + 14, "repeated sides change nothing");
+    assert_eq!(same_side, 39 + 34 + 14, "repeated sides change nothing: {decided:?}");
 
     // The Long opens Buy CE first; the reverse buys the sold PE back first, then opens the Short Buy PE first; Flat
     // buys the sold CE back first.
