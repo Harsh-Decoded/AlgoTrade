@@ -213,8 +213,8 @@ function SmallCard({ title, description, aside, children }: { title: string; des
   )
 }
 
-export function SignalCard({ card, today, now }: { card: RunCard; today: string; now: number }) {
-  const lamp = signalLamp(card, now)
+export function SignalCard({ card, today, now, marketOpen }: { card: RunCard; today: string; now: number; marketOpen: boolean }) {
+  const lamp = signalLamp(card, now, marketOpen)
   const since = sideSinceWords(card, today)
   const watching = card.status === 'following' && card.state !== 'needs_attention'
   return (

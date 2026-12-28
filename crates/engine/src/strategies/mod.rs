@@ -293,11 +293,11 @@ impl Strategies {
         }))
     }
 
-    /// Rule H1 (PICK 26): the alert rows quiet past their strategy's alert time during market hours, in the order the
-    /// Strategies screen lists them. Outside market hours none is, and nothing is read.
+    /// Rule H1 (PICK 26): the alert rows quiet past their strategy's alert time between 09:15 and 15:30, in the order
+    /// the Strategies screen lists them. Outside those hours none is, and nothing is read.
     pub async fn quiet_rows(&self) -> Result<Vec<QuietRow>, sqlx::Error> {
         let moment = self.deps().calendar.trading.moment(self.deps().clock.now());
-        if !moment.is_market_open() {
+        if !moment.is_spot_open() {
             return Ok(Vec::new());
         }
         let pool = &self.deps().pool;

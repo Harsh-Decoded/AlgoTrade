@@ -108,7 +108,7 @@ export function CalendarCard({ calendar: c }: { calendar: CalendarView }) {
     <Card className="gap-3">
       <CardHeader>
         <CardTitle className="text-sm">Trading calendar</CardTitle>
-        <CardDescription>NSE and BSE F&amp;O, 09:15 to 15:30 IST. Weekends and the listed holidays are closed.</CardDescription>
+        <CardDescription>NSE and BSE F&amp;O, 09:15 to 15:45 IST; contracts expiring that day until 15:30. Weekends and the listed holidays are closed.</CardDescription>
       </CardHeader>
       <Warnings c={c} />
       <KeyValues

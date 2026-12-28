@@ -72,7 +72,7 @@ fn every_minute(day: Date, from: (i8, i8), to: (i8, i8), side: Side) -> Vec<(Tim
 }
 
 /// EMA Band's messages for a whole day: each 10-minute candle close from 09:25 to 15:25, and the last candle's at
-/// 15:30, when the market is already closed.
+/// 15:30, when spot has just closed: it is still followed (brief ALG-24 N9).
 fn ema_band_day(day: Date, side: Side) -> Vec<(Timestamp, Input)> {
     let mut messages: Vec<_> = (0..=36i16)
         .map(|candle| {
@@ -163,7 +163,7 @@ fn plan_example_signals_stop_at_13_02_red_at_13_03_30_green_at_13_05_and_nothing
 fn sample_expiry_week_hedges_every_night_and_rolls_at_13_30_on_expiry_day() {
     // Plan p.17-18: EMA Band Long from Thursday 26 Nov to Wednesday 2 Dec.
     let inputs: Vec<_> = [THU, FRI, MON, TUE, WED].into_iter().flat_map(|day| ema_band_day(day, Side::Long)).collect();
-    let outcome = Replay::new(scenario(Some(ema_band_watch())), ist(THU, 9, 20, 0), inputs).until(ist(WED, 15, 30, 0));
+    let outcome = Replay::new(scenario(Some(ema_band_watch())), ist(THU, 9, 20, 0), inputs).until(ist(WED, 15, 45, 0));
     let sent: Vec<_> = outcome.sent().iter().map(|sent| (sent.at, sent.step, sent.expiry)).collect();
     let buy_hedge = Step::BuyHedge(LONG);
     assert_eq!(
@@ -184,15 +184,41 @@ fn sample_expiry_week_hedges_every_night_and_rolls_at_13_30_on_expiry_day() {
         ]
     );
     assert!(outcome.lights().is_empty(), "every message arrived in time");
-    assert_eq!(count(&outcome, RunEvent::MessageKept), 5, "each 15:30 message waits for the next open");
+    assert_eq!(count(&outcome, RunEvent::MessageKept), 0, "each 15:30 message is read when it comes");
     assert_eq!(count(&outcome, RunEvent::Finished(Operation::Roll(LONG))), 1);
 }
 
 #[test]
-fn a_15_29_candle_is_traded_at_09_15_and_last_nights_hedge_is_sold_at_09_16() {
-    // ADC TF's 15:29 candle says Short; it closes at 15:30, after the market.
+fn n9_the_last_candles_message_reverses_the_run_the_same_evening_with_its_hedge() {
+    // ADC TF's 15:29 candle says Short; TradingView sends it at 15:30:36. Nothing comes after it that day, and no
+    // missing message is held against the run.
     let mut inputs = every_minute(THU, (15, 0), (15, 29), Side::Long);
-    inputs.push(message(THU, 15, 30, Side::Short));
+    inputs.push((ist(THU, 15, 30, 36), Input::Message(Side::Short)));
+    inputs.extend(every_minute(FRI, (9, 16), (9, 30), Side::Short));
+    let outcome = Replay::new(scenario(Some(adc_tf_watch())), ist(THU, 14, 59, 0), inputs).until(ist(FRI, 9, 30, 0));
+    let at_once = ist(THU, 15, 30, 36);
+    assert_eq!(
+        steps(&outcome),
+        [
+            (ist(THU, 15, 0, 0), Step::OpenLegs(LONG)),
+            (ist(THU, 15, 15, 0), Step::BuyHedge(LONG)),
+            (at_once, Step::CloseLegs(LONG)),
+            (at_once, Step::SellHedge),
+            (at_once, Step::OpenLegs(SHORT)),
+            (at_once, Step::BuyHedge(SHORT)),
+            (ist(FRI, 9, 16, 0), Step::SellHedge),
+        ]
+    );
+    assert_eq!(count(&outcome, RunEvent::MessageKept), 0);
+    assert!(outcome.lights().is_empty(), "the watch ends at 15:30");
+    assert_eq!(outcome.run.state(), RunState::Short);
+}
+
+#[test]
+fn n9_a_message_from_15_32_is_traded_at_09_15_and_last_nights_hedge_is_sold_at_09_16() {
+    // ADC TF's 15:29 candle says Short, but its message is late: from 15:32 it waits for the next open.
+    let mut inputs = every_minute(THU, (15, 0), (15, 29), Side::Long);
+    inputs.push(message(THU, 15, 32, Side::Short));
     inputs.extend(every_minute(FRI, (9, 16), (9, 30), Side::Short));
     let outcome = Replay::new(scenario(Some(adc_tf_watch())), ist(THU, 14, 59, 0), inputs).until(ist(FRI, 9, 30, 0));
     assert_eq!(
@@ -205,7 +231,7 @@ fn a_15_29_candle_is_traded_at_09_15_and_last_nights_hedge_is_sold_at_09_16() {
             (ist(FRI, 9, 16, 0), Step::SellHedge),
         ]
     );
-    assert!(outcome.events().contains(&(ist(THU, 15, 30, 0), RunEvent::MessageKept)));
+    assert!(outcome.events().contains(&(ist(THU, 15, 32, 0), RunEvent::MessageKept)));
     assert!(outcome.lights().is_empty());
     assert_eq!(outcome.run.state(), RunState::Short);
 }

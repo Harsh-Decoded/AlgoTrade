@@ -6,6 +6,7 @@ use jiff::Timestamp;
 use rust_decimal::Decimal;
 
 use crate::code::Code;
+use crate::market_time::{MESSAGES_TRADED_UNTIL, SPOT_CLOSE, ist_timestamp, market_time_zone};
 use crate::secret::SecretText;
 use crate::side::Side;
 use crate::strategy::{
@@ -282,10 +283,14 @@ pub fn check_message(alert: &Alert, facts: &StrategyFacts, received_at: Timestam
     MessageVerdict::Proceed
 }
 
-/// C7 (Q-14): the last moment a message about this candle is on time: one candle length after the candle ends. The
-/// strategy runs use it too, for a message the app stopped before deciding (brief ALG-8 B7).
+/// C7 (Q-14): the last moment a message about this candle is on time: one candle length after the candle ends, and for
+/// the day's last candle at least until 15:32, while its message is still traded (brief ALG-24 N9). The strategy runs
+/// use it too, for a message the app stopped before deciding (brief ALG-8 B7).
 pub fn on_time_until(candle_time: Timestamp, candle: CandleLength) -> Timestamp {
-    plus(candle_end(candle_time, candle), candle.duration())
+    let end = candle_end(candle_time, candle);
+    let until = plus(end, candle.duration());
+    let ended = market_time_zone().to_datetime(end);
+    if ended.time() == SPOT_CLOSE { until.max(ist_timestamp(ended.date(), MESSAGES_TRADED_UNTIL)) } else { until }
 }
 
 /// What intake does with a message that passed every other check.
@@ -500,6 +505,16 @@ mod tests {
         assert_eq!(check_message(&alert, &adc_tf(true), ist(10, 2, 1)), MessageVerdict::Ignore(IgnoreReason::Late));
         // The same limit decides a message the app stopped before deciding (brief ALG-8 B7).
         assert_eq!(on_time_until(ist(10, 0, 0), CandleLength::One), ist(10, 2, 0));
+    }
+
+    #[test]
+    fn n9_adc_tfs_last_candle_is_on_time_while_its_message_is_still_traded() {
+        // The 15:29 candle ends at 15:30:00; its message is traded when it comes by 15:32 (brief ALG-24 N9).
+        let alert = message(ist(15, 29, 0));
+        assert_eq!(check_message(&alert, &adc_tf(true), ist(15, 32, 0)), MessageVerdict::Proceed);
+        assert_eq!(check_message(&alert, &adc_tf(true), ist(15, 32, 1)), MessageVerdict::Ignore(IgnoreReason::Late));
+        assert_eq!(on_time_until(ist(15, 28, 0), CandleLength::One), ist(15, 30, 0), "the candle before it as always");
+        assert_eq!(on_time_until(ist(15, 25, 0), CandleLength::Ten), ist(15, 40, 0), "one length is longer than that");
     }
 
     #[test]

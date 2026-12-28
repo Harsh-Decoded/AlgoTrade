@@ -151,7 +151,7 @@ describe('Logs and alerts: Event log', () => {
     const { text } = draw(events({}))
     expect(text).toContain('D-5092 Traded Market open · NIFTY EMA Band #1 · Reverse to Short, on the kept message D-5090 · 8 orders, all filled · trace 5c1e93fa… Orders of D-5092 Open the run')
     expect(text).toContain(
-      'Mon 15:30:02.104 Message received, kept for the open EMA Band · NIFTY · Short · 15:25 candle · accepted in 2 ms (secret code, strategy, candle finished, not a repeat) · the market was closed: kept for the 09:15 open · its own chain D-5090',
+      'Mon 15:30:02.104 Message received, kept for the open EMA Band · NIFTY · Short · 15:25 candle · accepted in 2 ms (secret code, strategy, candle finished, not a repeat) · not traded when it came: kept for the 09:15 open · its own chain D-5090',
     )
     expect(text).toContain('09:15:00.006 Decided at the open NIFTY EMA Band #1 held Long; the kept message asks Short: Reverse to Short (the side differs)')
     expect(text).toContain('09:15:03.771 Order plan: strike 24300 in 22 Dec Waited 3.77 s for fresh prices.')

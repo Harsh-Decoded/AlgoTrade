@@ -24,8 +24,8 @@ pub const LOGIN_REMINDERS: [Time; 2] = [Time::constant(8, 45, 0, 0), Time::const
 
 /// B6, PICK 7: sessions are checked with the broker every minute from 08:30 ...
 pub const SESSION_CHECKS_FROM: Time = Time::constant(8, 30, 0, 0);
-/// ... to 15:45 IST on trading days.
-pub const SESSION_CHECKS_UNTIL: Time = Time::constant(15, 45, 0, 0);
+/// ... to 16:00 IST on trading days, 15 minutes past the close (brief ALG-24 N8).
+pub const SESSION_CHECKS_UNTIL: Time = Time::constant(16, 0, 0, 0);
 pub const SESSION_CHECK_EVERY: SignedDuration = SignedDuration::from_mins(1);
 
 /// D2, PICK 14: an account's alert for one reason repeats at most once in this time.
@@ -162,7 +162,7 @@ pub fn start_up_reminder(moment: &MarketMoment) -> Option<Reminder> {
     Some(if moment.time < MARKET_OPEN { Reminder::BeforeOpen } else { Reminder::MarketOpen })
 }
 
-/// B6, PICK 7: the next session check after `now`: every minute from 08:30 to 15:45 IST on trading days. (The checks
+/// B6, PICK 7: the next session check after `now`: every minute from 08:30 to 16:00 IST on trading days. (The checks
 /// at start-up and before each read are made by the caller.)
 pub fn next_session_check(now: Timestamp, calendar: &TradingCalendar) -> Timestamp {
     let moment = calendar.moment(now);
@@ -336,18 +336,19 @@ mod tests {
     fn b5_the_start_up_reminder_depends_on_the_market() {
         assert_eq!(start_up_reminder(&moment("2026-12-15T08:10:00")), Some(Reminder::BeforeOpen));
         assert_eq!(start_up_reminder(&moment("2026-12-15T11:00:00")), Some(Reminder::MarketOpen));
-        assert_eq!(start_up_reminder(&moment("2026-12-15T15:30:00")), None, "after the close");
+        assert_eq!(start_up_reminder(&moment("2026-12-15T15:44:59")), Some(Reminder::MarketOpen));
+        assert_eq!(start_up_reminder(&moment("2026-12-15T15:45:00")), None, "after the close");
         assert_eq!(start_up_reminder(&moment("2026-12-16T08:10:00")), None, "a holiday");
     }
 
     #[test]
-    fn b6_sessions_are_checked_every_minute_from_08_30_to_15_45_on_trading_days() {
+    fn b6_n8_sessions_are_checked_every_minute_from_08_30_to_16_00_on_trading_days() {
         let calendar = calendar();
         assert_eq!(next_session_check(ist("2026-12-15T07:00:00"), &calendar), ist("2026-12-15T08:30:00"));
         assert_eq!(next_session_check(ist("2026-12-15T08:30:00"), &calendar), ist("2026-12-15T08:31:00"));
         assert_eq!(next_session_check(ist("2026-12-15T11:02:30"), &calendar), ist("2026-12-15T11:03:30"));
-        assert_eq!(next_session_check(ist("2026-12-15T15:44:00"), &calendar), ist("2026-12-15T15:45:00"));
-        assert_eq!(next_session_check(ist("2026-12-15T15:44:30"), &calendar), ist("2026-12-17T08:30:00"), "holiday");
+        assert_eq!(next_session_check(ist("2026-12-15T15:59:00"), &calendar), ist("2026-12-15T16:00:00"));
+        assert_eq!(next_session_check(ist("2026-12-15T15:59:30"), &calendar), ist("2026-12-17T08:30:00"), "holiday");
         assert_eq!(next_session_check(ist("2026-12-19T10:00:00"), &calendar), ist("2026-12-21T08:30:00"), "Saturday");
     }
 
@@ -374,7 +375,8 @@ mod tests {
         assert_eq!(broker_level(&[need], &moment("2026-12-15T08:45:00")), BrokerLevel::Warn);
         assert_eq!(broker_level(&[ok, need], &moment("2026-12-15T09:14:59")), BrokerLevel::Warn);
         assert_eq!(broker_level(&[ok, need], &moment("2026-12-15T09:15:00")), BrokerLevel::Error);
-        assert_eq!(broker_level(&[need], &moment("2026-12-15T15:30:00")), BrokerLevel::Warn, "after the close");
+        assert_eq!(broker_level(&[need], &moment("2026-12-15T15:44:59")), BrokerLevel::Error);
+        assert_eq!(broker_level(&[need], &moment("2026-12-15T15:45:00")), BrokerLevel::Warn, "after the close");
     }
 
     #[test]

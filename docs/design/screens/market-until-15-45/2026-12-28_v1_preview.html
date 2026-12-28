@@ -1,0 +1,48 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ALG-24 preview: the app until 15:45</title><style>:root{--text-primary:#1c1c1a;--text-secondary:#66645e;--text-accent:#1f5fbf;--surface-1:#f7f6f3;--border:#dcdad3;--text-muted:#99968e;--text-success:#2e7d4f}@media(prefers-color-scheme:dark){:root{--text-primary:#ecebe6;--text-secondary:#a5a39b;--text-accent:#7fb0f5;--surface-1:#262624;--border:#43423e}body{background:#1b1b19}}body{font-family:system-ui,sans-serif;max-width:860px;margin:24px auto;padding:0 16px}</style></head><body>
+<style>
+.w{color:var(--text-primary);font-size:14px;line-height:1.45;display:flex;flex-direction:column;gap:12px}
+.w h3{font-size:14px;font-weight:600;margin:0 0 6px}
+.w .m{color:var(--text-secondary);font-size:12.5px}
+.w .p{border:1px solid var(--border);border-radius:10px;padding:12px;background:var(--surface-1)}
+.w .chips{display:flex;gap:6px;flex-wrap:wrap}
+.w button{font:inherit;font-size:13px;color:var(--text-primary);background:transparent;border:1px solid var(--border);border-radius:8px;padding:5px 11px;cursor:pointer}
+.w button[aria-pressed=true]{border-color:var(--text-accent);color:var(--text-accent);font-weight:600}
+.w .r{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:5px 0;border-bottom:1px solid var(--border)}
+.w .r:last-child{border-bottom:0}
+.w .r>span:first-child{color:var(--text-secondary)}
+.w .n{font-variant-numeric:tabular-nums}
+.w .new{color:var(--text-accent)}
+.w .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:var(--text-muted)}
+.w .ok{background:var(--text-success)}
+</style>
+<div class="w">
+  <div class="m">The app at 15:36 IST, with option A. Made-up prices. Blue words are new.</div>
+  <div class="chips" role="group" aria-label="Which version">
+    <button data-k="after" aria-pressed="true">After the change</button><button data-k="now" aria-pressed="false">Today</button>
+  </div>
+  <div class="p"><h3>Header</h3><div id="h"></div></div>
+  <div class="p"><h3>Running strategies: NIFTY ADC TF #1 (PAPER), Long, 650 units = 10 lots</h3><div id="r"></div></div>
+  <div class="p"><h3>Dashboard: today’s schedule</h3><div id="d"></div></div>
+  <div class="p"><h3>Instruments: Trading calendar</h3><div id="c"></div></div>
+</div>
+<script>
+(function(){
+const root=document.currentScript?document.currentScript.parentNode:document;
+const N=t=>'<span class="new">'+t+'</span>';
+const row=(a,b)=>'<div class="r"><span>'+a+'</span><span class="n">'+b+'</span></div>';
+const V={
+after:{h:row('NIFTY','26,012.40 +0.31% · '+N('ended 15:30'))+row('Data','<span class="dot ok"></span>Prices live'),
+ r:row('Run','<span class="dot ok"></span>Following · '+N('the last message is matched at 09:15'))+row('Signal','<span class="dot"></span>'+N('Messages ended')+' · last at 15:30:36')+row('Open P&L',N('−₹4,225.00, moving'))+row('Max loss ₹25,000',N('on guard until 15:45')),
+ d:row('15:45',N('Market closes: today’s P&L kept'))+row('Tomorrow 09:15','NIFTY ADC TF #1: matches its last message')+row('Tomorrow 09:16','NIFTY ADC TF #1: sells its hedge'),
+ c:'NSE and BSE F&O, '+N('09:15 to 15:45 IST; contracts expiring that day until 15:30')+'. Weekends and the listed holidays are closed.'},
+now:{h:row('NIFTY','26,012.40 +0.31% · Close')+row('Data','<span class="dot"></span>Market closed'),
+ r:row('Run','<span class="dot ok"></span>Market closed: the last message is matched at 09:15')+row('Signal','<span class="dot"></span>Market closed · last at 15:30:36')+row('Open P&L','−₹4,225.00')+row('Max loss ₹25,000','does not act after 15:30'),
+ d:row('Tomorrow 09:15','NIFTY ADC TF #1: matches its last message')+row('Tomorrow 09:16','NIFTY ADC TF #1: sells its hedge'),
+ c:'NSE and BSE F&O, 09:15 to 15:30 IST. Weekends and the listed holidays are closed.'}};
+const show=k=>{for(const id of ['h','r','d','c'])root.querySelector('#'+id).innerHTML=V[k][id];
+ root.querySelectorAll('button[data-k]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.k===k)));};
+root.querySelectorAll('button[data-k]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.k)));
+show('after');
+})();
+</script>
+</body></html>

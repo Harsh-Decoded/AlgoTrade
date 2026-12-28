@@ -29,7 +29,7 @@ Project rules and memory: `.agent/README.txt`. Decisions: `docs/decisions/`.
 
 Installers come from the project's GitHub releases (a draft until it is published): the Windows
 setup `AlgoTrade_<version>_x64-setup.exe` and the Ubuntu package `AlgoTrade_<version>_amd64.deb`,
-with `SHA256SUMS.txt` to check a download. Install and update outside market hours (09:15 to 15:30
+with `SHA256SUMS.txt` to check a download. Install and update outside market hours (09:15 to 15:45
 IST).
 
 - Windows 10 or 11: run the setup. It is not signed yet, so SmartScreen says "Windows protected
@@ -108,8 +108,8 @@ Strategy runs trade on paper: set the client account's paper money under Testing
 trading, then start a run under Trading > New strategy run (Ctrl+9) and follow it on Running
 strategies (Ctrl+8). A paper run needs Market Data and the account's login for today (the
 broker's margin calculator is asked before anything opens; when it gives no figure the trade goes
-ahead without the margin check, decision 0047); in market hours (09:15 to 15:30 IST on a trading
-day) `just send-alert --strategy "ADC TF" --secret` makes it trade on the pretend XTS's prices,
+ahead without the margin check, decision 0047); from 09:15 to 15:30 IST on a trading
+day `just send-alert --strategy "ADC TF" --secret` makes it trade on the pretend XTS's prices,
 which also answers the margin calculator with made-up figures. What the
 runs hold, sent, filled and finished is under Trading > Positions, Orders and Trades, and
 Records > Trade history (with the roll log); these screens only read. Records > Logs and alerts

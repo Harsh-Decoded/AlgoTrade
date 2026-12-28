@@ -5,7 +5,7 @@
 //! screens never wait for it.
 
 use domain::hedge::{HedgeMode, hedge_option};
-use domain::market_time::{MARKET_CLOSE, MARKET_OPEN, MarketMoment, ist_timestamp};
+use domain::market_time::{MARKET_CLOSE, MARKET_OPEN, MarketMoment, SPOT_CLOSE, ist_timestamp};
 use domain::orders::{OptionType, OrderSide};
 use domain::paper::{LedgerMoney, points_since_entry, todays_profit_loss};
 use domain::risk::{MaxLossCheck, OpenProfitLoss, check_max_loss, line_profit_loss};
@@ -417,7 +417,8 @@ impl Service {
         let (positions, positions_open) = self.positions_of(entry);
         let money = self.money_of(entry, moment);
         let signal = signal_of(entry, moment);
-        let light = light_of(entry, waiting.as_ref(), money.unknown && positions_open.is_none(), preparing.as_ref());
+        let light =
+            light_of(entry, waiting.as_ref(), money.unknown && positions_open.is_none(), preparing.as_ref(), moment);
         let (status_name, status_reason) = match status {
             RunStatus::Following => ("following", None),
             RunStatus::Paused(reason) => ("paused", Some(reason.as_str())),
@@ -772,8 +773,9 @@ impl Service {
         let settings = &entry.settings;
         let extras = entry.extras();
         let calendar = &self.deps.calendar.trading;
-        let is_before_close = moment.is_trading_day && moment.time < MARKET_CLOSE;
-        let day = if is_before_close { moment.date } else { calendar.next_trading_day(moment.date) };
+        // The day whose timed actions are still to come: they end with spot at 15:30.
+        let is_today = moment.is_trading_day && moment.time < SPOT_CLOSE;
+        let day = if is_today { moment.date } else { calendar.next_trading_day(moment.date) };
         let next_day = calendar.next_trading_day(day);
         let waits = self.waits_for(settings, moment).is_some();
         let mut actions = Vec::new();
@@ -790,7 +792,7 @@ impl Service {
             });
         };
         if let Some(kept) = &extras.kept_message
-            && !moment.is_market_open()
+            && !moment.is_spot_open()
         {
             let what = format!("Match the kept message ({})", side_words(&kept.side));
             add(day, MARKET_OPEN, "kept_message", what, false);
@@ -978,7 +980,7 @@ fn signal_of(entry: &Entry, moment: &MarketMoment) -> SignalView {
             .into_iter()
             .flatten()
             .max();
-    let open_now = watching && moment.is_market_open();
+    let open_now = watching && moment.is_spot_open();
     SignalView {
         side: message.map(|m| m.side.clone()),
         side_since: message.map(|m| m.side_since),
@@ -1000,6 +1002,7 @@ fn light_of(
     waiting: Option<&WaitView>,
     pnl_unknown: bool,
     preparing: Option<&PreparingView>,
+    moment: &MarketMoment,
 ) -> LightView {
     let run = &entry.record.run;
     let extras = entry.extras();
@@ -1073,7 +1076,8 @@ fn light_of(
         return light("warn", format!("{doing} · waiting for fills"), format!("{short} · waiting for fills"));
     }
     if extras.kept_message.is_some() {
-        return light("warn", "Market closed: the last message is matched at 09:15".to_owned(), held);
+        let now = if moment.is_market_open() { "Following ·" } else { "Market closed:" };
+        return light("warn", format!("{now} the last message is matched at 09:15"), held);
     }
     let holds = if run.legs() == Legs::None { "Flat".to_owned() } else { format!("holds {held}") };
     light("ok", format!("Following · {holds}"), held)

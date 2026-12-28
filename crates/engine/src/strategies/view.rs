@@ -12,7 +12,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use domain::instruments::Exchange;
-use domain::market_time::{MARKET_CLOSE, MarketMoment, ist_timestamp};
+use domain::market_time::{MarketMoment, SPOT_CLOSE, ist_timestamp};
 use domain::strategy::{CandleLength, Preset, RowLight, candle_end, row_light, version_needs_copy};
 
 use super::activity::{HistoryEntry, LastMessage, ListInstrument, MessageVersion, NotFollowed, NotMapped, RowCounts};
@@ -378,7 +378,7 @@ fn last_candle(candle: CandleLength) -> (String, i64) {
     let start_at = ist_timestamp(day, start);
     let end = candle_end(start_at, candle);
     let minutes = end.duration_since(start_at).as_mins();
-    debug_assert!(end <= ist_timestamp(day, MARKET_CLOSE));
+    debug_assert!(end <= ist_timestamp(day, SPOT_CLOSE));
     (start.strftime("%H:%M").to_string(), minutes)
 }
 

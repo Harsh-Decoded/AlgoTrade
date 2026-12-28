@@ -155,7 +155,7 @@ fn a1_every_change_has_a_stable_event_name_and_reason() {
     assert_eq!((squaring_off.event.name(), squaring_off.event.reason()), ("run.squaring_off", Some("flat_signal")));
     let flat = fill(&squaring_off.run, Filled::LegsClosed, &at(11, 16));
     assert_eq!((flat.event.name(), flat.event.reason()), ("run.flat", Some("flat_signal")));
-    let kept = Run::new().on_signal(Side::Long, &at(15, 30), OPEN);
+    let kept = Run::new().on_signal(Side::Long, &at(15, 32), OPEN);
     assert_eq!((kept.event.name(), kept.event.reason()), ("run.message_kept", Some("market_closed")));
     assert_eq!(RunEvent::Started(Operation::Roll(LONG)).name(), "run.rolling");
     assert_eq!(RunEvent::Finished(Operation::Roll(SHORT)).name(), "run.held_short");
@@ -356,20 +356,41 @@ fn a8_one_position_per_run_a_repeated_side_never_adds() {
 
 #[test]
 fn a9_a_message_while_the_market_is_closed_is_kept_and_matched_at_the_next_open() {
-    // ADC TF's 15:29 candle closes at 15:30, when the market is closed (plan p.17).
+    // A message of the day's last candle that comes too late to be traded: from 15:32 (brief ALG-24 N9).
     let run = holding(LONG);
     let calendar = TradingCalendar::default();
-    let received = calendar.moment(ist_timestamp(TOMORROW, time(15, 30, 0, 0)));
+    let received = calendar.moment(ist_timestamp(TOMORROW, time(15, 32, 0, 0)));
     let kept = run.on_signal(Side::Short, &received, OPEN);
     assert_eq!((kept.event, kept.start), (RunEvent::MessageKept, None));
     assert_eq!(kept.run, run, "nothing is sent until the next open");
-    for closed in [on(date(2026, 11, 28), 11, 0), on(date(2026, 11, 30), 9, 14)] {
+    for closed in [on(TOMORROW, 15, 44), on(date(2026, 11, 28), 11, 0), on(date(2026, 11, 30), 9, 14)] {
         assert_eq!(run.on_signal(Side::Short, &closed, OPEN).event, RunEvent::MessageKept, "{closed:?}");
     }
     let next_open = calendar.moment(calendar.next_open(received.at));
     assert_eq!((next_open.date, next_open.time), (date(2026, 11, 30), time(9, 15, 0, 0)));
     let matched = run.on_signal(Side::Short, &next_open, OPEN);
     assert_eq!(matched.event, RunEvent::Started(Operation::Reverse(SHORT)), "traded at 09:15 on Monday");
+}
+
+#[test]
+fn n9_the_last_candles_message_is_traded_when_it_comes_and_a_reverse_changes_the_hedge_too() {
+    // ADC TF's 15:29 candle ends at 15:30; its message came at 15:30:36 in the owner's log of 2026-12-23.
+    let calendar = TradingCalendar::default();
+    let received = calendar.moment(ist_timestamp(TODAY, time(15, 30, 36, 0)));
+    let run = holding_with_hedge(LONG);
+    let reverse = run.on_signal(Side::Short, &received, OPEN);
+    assert_eq!(reverse.event, RunEvent::Started(Operation::Reverse(SHORT)));
+    let later = calendar.moment(ist_timestamp(TODAY, time(15, 32, 20, 0)));
+    let (reversed, steps, _) = fill_all(reverse, &later, EXPIRY);
+    assert_eq!(
+        steps,
+        [Step::CloseLegs(LONG), Step::SellHedge, Step::OpenLegs(SHORT), Step::BuyHedge(SHORT)],
+        "what has begun is finished, the new side's hedge with it"
+    );
+    assert_eq!(reversed.hedge(), Hedge::Held { protects: SHORT, bought_on: TODAY });
+    assert_eq!(run.on_signal(Side::Long, &received, OPEN).event, RunEvent::SideAlreadyHeld);
+    let flat = run.on_signal(Side::Flat, &received, OPEN);
+    assert_eq!(flat.event, RunEvent::Started(Operation::SquareOff(SquareOffReason::FlatSignal)));
 }
 
 #[test]
@@ -567,7 +588,7 @@ fn c2_the_roll_waits_for_its_day_its_time_and_orders_in_progress() {
     let run = holding(SHORT);
     let not_due = RunEvent::NothingToDo(NothingReason::NotDue);
     assert_eq!(run.on_roll_time(&on(date(2026, 11, 30), 13, 30), PLAN_ROLL_TIME, OPEN).event, not_due, "day before");
-    assert_eq!(run.on_roll_time(&on(EXPIRY, 15, 30), PLAN_ROLL_TIME, OPEN).event, not_due, "market closed");
+    assert_eq!(run.on_roll_time(&on(EXPIRY, 15, 30), PLAN_ROLL_TIME, OPEN).event, not_due, "it no longer trades");
     assert_eq!(run.on_roll_time(&on(EXPIRY, 14, 45), PLAN_ROLL_TIME, OPEN).start, Some(Step::CloseLegs(SHORT)), "late");
     let custom = time(14, 0, 0, 0);
     assert_eq!(run.on_roll_time(&on(EXPIRY, 13, 30), custom, OPEN).event, not_due, "roll time is a run setting");

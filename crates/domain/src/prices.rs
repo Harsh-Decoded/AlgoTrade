@@ -3,7 +3,7 @@
 
 use jiff::{SignedDuration, Timestamp};
 
-use crate::market_time::{MARKET_OPEN, MarketMoment, ist_timestamp};
+use crate::market_time::{MARKET_OPEN, MarketMoment, SPOT_CLOSE, ist_timestamp};
 use crate::strike::MAX_PRICE_AGE;
 
 /// Rule P3 (PICK 1): the same 60 seconds as the options' (Q-8). A spot the exchange has not updated in the last 60 s
@@ -29,7 +29,10 @@ pub enum SpotFreshness {
     Opening,
     /// Updated by the exchange within the last 60 s.
     Fresh,
-    /// Not updated by the exchange in the last 60 s of market hours, or no price at all.
+    /// From 15:30, while the options still trade until 15:45: spot stands still, and this is its last price of 15:30 (or
+    /// the closing price that follows it), updated no earlier than 60 s before 15:30 (brief ALG-24 N5, N9).
+    Ended,
+    /// Not updated by the exchange in the last 60 s in which spot moves, or no price at all.
     Stale,
     /// Its exchange time is more than 5 s ahead of the PC clock (rule P7): it counts as stale.
     AheadOfClock,
@@ -38,7 +41,7 @@ pub enum SpotFreshness {
 impl SpotFreshness {
     /// Whether a strike or a hedge may be chosen from this price.
     pub fn is_usable(self) -> bool {
-        matches!(self, SpotFreshness::Fresh)
+        matches!(self, SpotFreshness::Fresh | SpotFreshness::Ended)
     }
 
     /// The stable name for logs and the screens.
@@ -47,6 +50,7 @@ impl SpotFreshness {
             SpotFreshness::MarketClosed => "market_closed",
             SpotFreshness::Opening => "opening",
             SpotFreshness::Fresh => "fresh",
+            SpotFreshness::Ended => "ended",
             SpotFreshness::Stale => "stale",
             SpotFreshness::AheadOfClock => "ahead_of_clock",
         }
@@ -54,7 +58,8 @@ impl SpotFreshness {
 }
 
 /// Rule P3: how fresh a spot price last updated by the exchange at `updated_at` is at `moment`. An update from before
-/// today's open counts as no update: the first minute after the open is the price's grace, as in rule C6.
+/// today's open counts as no update: the first minute after the open is the price's grace, as in rule C6. From 15:30
+/// spot stands still, so its age is measured at 15:30 (brief ALG-24 N5).
 pub fn spot_freshness(moment: &MarketMoment, updated_at: Option<Timestamp>) -> SpotFreshness {
     if !moment.is_market_open() {
         return SpotFreshness::MarketClosed;
@@ -64,6 +69,11 @@ pub fn spot_freshness(moment: &MarketMoment, updated_at: Option<Timestamp>) -> S
         return SpotFreshness::AheadOfClock;
     }
     let open = ist_timestamp(moment.date, MARKET_OPEN);
+    if !moment.is_spot_open() {
+        let ends = ist_timestamp(moment.date, SPOT_CLOSE);
+        let is_last = updated_at.is_some_and(|at| ends.duration_since(at) <= SPOT_MAX_AGE);
+        return if is_last { SpotFreshness::Ended } else { SpotFreshness::Stale };
+    }
     match updated_at.filter(|at| *at >= open) {
         Some(at) if now.duration_since(at) > SPOT_MAX_AGE => SpotFreshness::Stale,
         Some(_) => SpotFreshness::Fresh,
@@ -121,6 +131,29 @@ mod tests {
     }
 
     #[test]
+    fn n5_n9_from_15_30_the_last_price_of_the_day_stays_usable_until_the_close() {
+        let last = Some(ist(14, 15, 29, 59));
+        assert_eq!(spot_freshness(&at(14, 15, 29, 59), last), SpotFreshness::Fresh);
+        assert_eq!(spot_freshness(&at(14, 15, 30, 0), last), SpotFreshness::Ended);
+        assert_eq!(spot_freshness(&at(14, 15, 30, 36), last), SpotFreshness::Ended, "the last candle's message");
+        assert_eq!(spot_freshness(&at(14, 15, 44, 59), last), SpotFreshness::Ended, "it stands still, not stale");
+        let closing_price = Some(ist(14, 15, 39, 12));
+        assert_eq!(spot_freshness(&at(14, 15, 41, 0), closing_price), SpotFreshness::Ended);
+        assert_eq!(spot_freshness(&at(14, 15, 45, 0), last), SpotFreshness::MarketClosed);
+        assert!(SpotFreshness::Ended.is_usable());
+    }
+
+    #[test]
+    fn n9_a_spot_that_stopped_before_15_30_is_not_its_last_price() {
+        let now = at(14, 15, 30, 36);
+        assert_eq!(spot_freshness(&now, Some(ist(14, 15, 29, 0))), SpotFreshness::Ended, "60 s before 15:30");
+        assert_eq!(spot_freshness(&now, Some(ist(14, 15, 28, 59))), SpotFreshness::Stale, "prices were lost");
+        assert_eq!(spot_freshness(&now, Some(ist(11, 15, 29, 59))), SpotFreshness::Stale, "the last trading day's");
+        assert_eq!(spot_freshness(&now, None), SpotFreshness::Stale, "no price at all");
+        assert_eq!(spot_freshness(&now, Some(ist(14, 15, 30, 50))), SpotFreshness::AheadOfClock);
+    }
+
+    #[test]
     fn p7_a_price_time_more_than_5_seconds_ahead_of_the_pc_clock_counts_as_stale() {
         let now = at(14, 11, 24, 31);
         assert_eq!(spot_freshness(&now, Some(ist(14, 11, 24, 36))), SpotFreshness::Fresh, "5 s ahead is allowed");
@@ -137,10 +170,11 @@ mod tests {
             SpotFreshness::MarketClosed,
             SpotFreshness::Opening,
             SpotFreshness::Fresh,
+            SpotFreshness::Ended,
             SpotFreshness::Stale,
             SpotFreshness::AheadOfClock,
         ]
         .map(SpotFreshness::as_str);
-        assert_eq!(names, ["market_closed", "opening", "fresh", "stale", "ahead_of_clock"]);
+        assert_eq!(names, ["market_closed", "opening", "fresh", "ended", "stale", "ahead_of_clock"]);
     }
 }

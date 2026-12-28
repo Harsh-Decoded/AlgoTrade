@@ -209,7 +209,7 @@ jobs:
             exit 1
           fi
           {
-            echo "Draft made by the Installers workflow from $GITHUB_SHA. Install outside market hours (09:15 to 15:30 IST)."
+            echo "Draft made by the Installers workflow from $GITHUB_SHA. Install outside market hours (09:15 to 15:45 IST)."
             echo "Windows: run the setup (not signed: SmartScreen asks; More info, then Run anyway)."
             echo "Ubuntu 24.04 or Debian 13 and newer: sudo apt install ./$(basename dist/*.deb)"
             echo "Check a download with SHA256SUMS.txt. How to install, update, roll back and uninstall: README.md."

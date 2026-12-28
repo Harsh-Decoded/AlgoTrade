@@ -176,6 +176,8 @@ describe('an opening that sent nothing (rule C4)', () => {
     expect(notSentWords(notSent())).toEqual({ tone: 'destructive', word: 'Margin short', why: '₹71,40,600.00 needed, ₹62,95,166.75 available', missing: '₹8,45,433.25 missing', after: 'the run paused' })
     expect(notSentWords(notSent({ outcome: 'margin_not_checked', detail: null })).why).toBe('the broker gave no margin figure')
     expect(notSentWords(notSent({ outcome: 'not_placed', detail: null }))).toEqual({ tone: 'warning', word: 'Nothing sent', why: 'no strike had fresh prices within 10 s', missing: null, after: 'the next message tries again' })
+    // brief ALG-24 N9: no message comes after the day's last one
+    expect(notSentWords(notSent({ outcome: 'not_placed', at: '2026-12-15T10:01:11Z' })).after).toBe('it tries again at 09:15')
   })
 
   it('a live run’s margin is the broker’s (9b C5)', () => {
@@ -231,6 +233,7 @@ describe('Positions (rules B1-B6)', () => {
 
   it('the prices tile: live with the last tick, closed, and down since when (rules B2, B6)', () => {
     expect(pricesWords(connected(), '2026-12-15T05:54:30Z')).toMatchObject({ tone: 'ok', word: 'Live', sub: 'last tick 11:24:30' })
+    expect(pricesWords(connected({ prices: { state: 'spot_ended' } }), '2026-12-15T09:59:59Z')).toMatchObject({ tone: 'ok', word: 'Live', sub: 'option prices, until 15:45' })
     expect(pricesWords(marketData(), null)).toMatchObject({ tone: 'off', word: 'Not set up' })
     expect(pricesWords(null, null)).toMatchObject({ word: 'Starting' })
   })

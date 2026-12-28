@@ -25,9 +25,11 @@ import {
   type LampContext,
 } from './strategyWords'
 
-const LIVE: LampContext = { stale: false, asOf: '2026-12-15T05:54:31Z', nextOpen: '2026-12-16T03:45:00Z' }
-const MONDAY_EVENING: LampContext = { stale: false, asOf: '2026-12-14T11:03:20Z', nextOpen: '2026-12-15T03:45:00Z' }
-const DOWN: LampContext = { stale: true, asOf: '2026-12-15T05:50:14Z', nextOpen: '2026-12-16T03:45:00Z' }
+const LIVE: LampContext = { stale: false, asOf: '2026-12-15T05:54:31Z', marketOpen: true, nextOpen: '2026-12-16T03:45:00Z' }
+const MONDAY_EVENING: LampContext = { stale: false, asOf: '2026-12-14T11:03:20Z', marketOpen: false, nextOpen: '2026-12-15T03:45:00Z' }
+/** Options still trade, the day's messages have ended (brief ALG-24 N4). */
+const MONDAY_1535: LampContext = { ...MONDAY_EVENING, asOf: '2026-12-14T10:05:00Z', marketOpen: true }
+const DOWN: LampContext = { stale: true, asOf: '2026-12-15T05:50:14Z', marketOpen: true, nextOpen: '2026-12-16T03:45:00Z' }
 
 /** EMA Band with BANKNIFTY quiet since its 10:55 candle's message at 11:05:02 (the preview's "A row late"). */
 function emaLate() {
@@ -117,6 +119,7 @@ describe('an alert row’s on-time light (rule D4)', () => {
   it('d4 is grey when the market is closed, for a retired strategy, and while the view is not current', () => {
     const fresh = strategyView({ rows: [alertRowView({ last: null, light: { state: 'market_closed' } })] })
     expect(rowLamp(fresh, fresh.rows[0]!, MONDAY_EVENING)).toEqual({ tone: 'off', word: 'Market closed', title: 'Messages start with the 09:15 candle on Tue 15 Dec, at 09:16 IST' })
+    expect(rowLamp(fresh, fresh.rows[0]!, MONDAY_1535)).toMatchObject({ tone: 'off', word: 'Messages ended' })
     const trend = trendView()
     expect(rowLamp(trend, trend.rows[0]!, LIVE)).toEqual({ tone: 'off', word: 'Retired', title: 'A retired strategy’s messages are rejected' })
     expect(rowLamp(strategyView(), alertRowView(), DOWN)).toEqual({ tone: 'off', word: 'Not updating', title: 'As of 11:20:14 IST: the database is not reachable' })
@@ -140,6 +143,7 @@ describe('a strategy’s light and line in the list', () => {
     expect(listLamp(strategyView({ rows: [] }), LIVE)).toMatchObject({ tone: 'off', word: 'No alert' })
     const fresh = strategyView({ rows: [alertRowView({ last: null, light: { state: 'market_closed' } })] })
     expect(listLamp(fresh, MONDAY_EVENING)).toMatchObject({ tone: 'off', word: 'Market closed' })
+    expect(listLamp(fresh, MONDAY_1535)).toMatchObject({ tone: 'off', word: 'Messages ended' })
     expect(listLamp(strategyView(), DOWN)).toEqual({ tone: 'off', word: 'Not updating', title: 'As of 11:20:14 IST' })
     expect(listLamp(trendView(), LIVE)).toBeNull()
   })

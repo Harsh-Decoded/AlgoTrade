@@ -17,7 +17,9 @@ and the app keeps each strategy run's position matched to it (from build step 5)
   Candles count from 09:15 IST, as TradingView draws NSE and BSE charts (A7): a 10-minute
   strategy's candles start at 09:15, 09:25 ... 15:25, and the day's last candle ends at 15:30
   even when it is shorter. A candle is named by its start: a 1-minute strategy's 10:00 candle
-  ends at 10:01, and its message comes just after 10:01.
+  ends at 10:01, and its message comes just after 10:01. The last candle's message comes just after
+  15:30 and is traded when it comes by 15:32, as options trade until 15:45; a later one waits for
+  09:15 (decision 0050), or is late when the strategy's candles are 1 minute (rule C7).
 
 
 2. HOW THE SCRIPT SENDS IT (B3; TradingView's documents, read 2026-12-15)
@@ -113,6 +115,7 @@ and the app keeps each strategy run's position matched to it (from build step 5)
     C6  Arrived more than 20 seconds before its candle ends              ignored "candle not
         finished" (the 20 seconds allow for this PC's clock being a little behind TradingView's)
     C7  Arrived more than one candle length after its candle ended       ignored "late"
+        (the day's last candle: not before 15:32)
         (ADC TF: 1 minute, EMA Band: 10 minutes)
     C8  The same strategy, instrument and candle again                    ignored "duplicate"
         A candle older than the newest one accepted                      ignored "older candle"

@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
+use domain::expiry::has_stopped_trading;
 use domain::live::limit_price;
 use domain::orders::{OptionType, OrderSide};
 use domain::run::Attention;
@@ -28,6 +29,7 @@ use tokio::time::Instant;
 use uuid::Uuid;
 
 use super::executor::{PlannedOrder, StepJob, StepReport, leftover, wait_for_price, write_trying_again};
+use super::words;
 use crate::accounts::{Accounts, BrokerAccess};
 use crate::brokers::paper::Fill;
 use crate::brokers::xts::Segment;
@@ -332,6 +334,9 @@ async fn one_try(
     desk.order_call_turn().await;
     let order_id = Uuid::new_v4();
     let written_at = live.clock.now();
+    if has_stopped_trading(planned.contract.expiry, written_at) {
+        return Err(ChildEnd::Failed(words::stopped_trading(&planned.contract)));
+    }
     // C11: written before it is sent; a database that does not take it within the tries (Q-20) means it is not sent.
     let written = write_trying_again(job, LIVE_WRITE_RETRIED, "live order", || {
         let pool = live.pool.clone();

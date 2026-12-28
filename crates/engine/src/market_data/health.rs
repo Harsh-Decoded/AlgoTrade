@@ -14,7 +14,7 @@ use domain::calendar::{CalendarWarning, market_seems_closed};
 use domain::instruments::{SpotSource, stream_strikes, window_needs_move};
 use domain::market_data::{MORNING_LOGIN, next_morning_login};
 use domain::market_time::{MARKET_OPEN, MarketMoment, ist_timestamp};
-use domain::prices::{MAX_CLOCK_LEAD, SpotFreshness, spot_freshness};
+use domain::prices::{MAX_CLOCK_LEAD, SPOT_MAX_AGE, SpotFreshness, spot_freshness};
 use domain::strike::{PLAN_STRIKE_WINDOW_PERCENT, atm_strike};
 
 use super::plan::spot_ref;
@@ -88,7 +88,8 @@ impl Service {
     }
 
     /// How fresh the streaming prices are (rules P3, P7 and C6). The picked instruments' spots decide; with nothing
-    /// picked, the header's spots are stale only when both are.
+    /// picked, the header's spots are stale only when both are. From 15:30 the spots stand still and the picked options
+    /// decide (brief ALG-24 N5).
     pub fn prices_health(&self, moment: &MarketMoment) -> PricesHealth {
         if !self.stream_joined {
             return PricesHealth::NotStreaming;
@@ -98,6 +99,9 @@ impl Service {
         }
         if self.prices.feed(moment.at).clock_lead.is_some_and(|lead| lead > MAX_CLOCK_LEAD) {
             return PricesHealth::ClockBehind;
+        }
+        if !moment.is_spot_open() {
+            return self.options_health(moment);
         }
         let picked = self.picked_spots();
         if picked.is_empty() {
@@ -112,6 +116,23 @@ impl Service {
             return PricesHealth::NotMoving;
         }
         judge_spots(moment, &updates, Judge::StaleWhenAny)
+    }
+
+    /// The prices from 15:30, while only options trade: stale once no option of a picked instrument has been updated
+    /// for more than 60 s, any one instrument as with the spots (rule P3). A run's held contracts belong to a picked
+    /// instrument.
+    fn options_health(&self, moment: &MarketMoment) -> PricesHealth {
+        for pick in &self.plan.picks {
+            let updates = pick.refs.iter().skip(1).filter_map(|option| self.prices.get(option)?.updated_at);
+            if let Some(newest) = updates.max()
+                && moment.at.duration_since(newest) > SPOT_MAX_AGE
+            {
+                let open = ist_timestamp(moment.date, MARKET_OPEN);
+                let name = format!("{} option prices", pick.key.name);
+                return PricesHealth::Stale { name, since: Some(newest).filter(|at| *at >= open) };
+            }
+        }
+        PricesHealth::SpotEnded
     }
 
     /// Rule P4: a picked instrument's window follows spot once the strike choice's window around today's ATM reaches a
@@ -189,8 +210,12 @@ impl Service {
             (PricesHealth::MarketClosed | PricesHealth::Opening, PricesHealth::Fresh) => {
                 Some(("market_data.market_open", "prices fresh".to_owned()))
             }
-            (PricesHealth::Stale { .. } | PricesHealth::NotMoving | PricesHealth::ClockBehind, PricesHealth::Fresh) => {
-                Some(("market_data.prices_fresh", "prices fresh again".to_owned()))
+            (
+                PricesHealth::Stale { .. } | PricesHealth::NotMoving | PricesHealth::ClockBehind,
+                PricesHealth::Fresh | PricesHealth::SpotEnded,
+            ) => Some(("market_data.prices_fresh", "prices fresh again".to_owned())),
+            (PricesHealth::Fresh | PricesHealth::Opening, PricesHealth::SpotEnded) => {
+                Some(("market_data.spot_ended", "spot ended at 15:30 IST; options trade until 15:45 IST".to_owned()))
             }
             (PricesHealth::Stale { .. }, PricesHealth::Stale { .. }) => None,
             (_, PricesHealth::Stale { name, since }) => {
@@ -210,6 +235,7 @@ impl Service {
             (
                 PricesHealth::Fresh
                 | PricesHealth::Opening
+                | PricesHealth::SpotEnded
                 | PricesHealth::Stale { .. }
                 | PricesHealth::NotMoving
                 | PricesHealth::ClockBehind,

@@ -91,7 +91,7 @@ describe('the alert address in one word (Setup tab, rule F7)', () => {
   it('working: the last message and how fast it was answered; Ready before the first', () => {
     expect(addressBig(addressStatus(), OPEN)).toEqual({ tone: 'ok', word: 'Working', note: 'Last message 11:24:01 IST (ADC TF, NIFTY), answered in 3 ms.' })
     expect(addressBig(addressStatus({ last_message: null }), CLOSED)).toEqual({ tone: 'ok', word: 'Ready', note: 'No message yet; messages start at 09:16 IST tomorrow.' })
-    expect(addressBig(addressStatus({ last_message: null }), OPEN).note).toBe('No message yet; messages come at each finished candle while the market is open.')
+    expect(addressBig(addressStatus({ last_message: null }), OPEN).note).toBe('No message yet; messages come at each finished candle until 15:30 IST.')
   })
   it('f8 working while renewals fail: amber with when the certificate runs out', () => {
     expect(addressBig(renewFailing(true), { ...OPEN, today: '2027-03-05' })).toEqual({

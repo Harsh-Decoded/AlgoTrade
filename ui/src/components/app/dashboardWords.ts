@@ -41,11 +41,12 @@ export const todayTotal = (runs: RunCard[]) => sumAmounts(runs.map((r) => (r.mon
 /** One line of today's schedule. */
 export type ScheduleRow = { key: string; time: string; words: string; waits: boolean }
 
-const MARKET_CLOSE_UTC = 'T10:00:00Z'
+/** 15:45 IST, when options stop trading (brief ALG-24 N1). */
+const MARKET_CLOSE_UTC = 'T10:15:00Z'
 
 /**
  * Today's schedule, every run's timed actions still to come, soonest first, each "{run}: {what}"; while the market is
- * open and a run is not stopped, the 15:30 close is among them, when today's P&L is kept (rule E4).
+ * open and a run is not stopped, the 15:45 close is among them, when today's P&L is kept (rule E4).
  */
 export function scheduleRows(published: Pick<RunsPublished, 'schedule' | 'market_open' | 'runs'>, today: string): ScheduleRow[] {
   const actions: (ScheduledAction | { at: string; close: true })[] = [...published.schedule]

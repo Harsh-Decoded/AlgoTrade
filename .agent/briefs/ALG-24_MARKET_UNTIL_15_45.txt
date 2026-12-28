@@ -1,0 +1,129 @@
+FEATURE BRIEF (Standard 2.7) WITH ITS VERDICT RECORD (Standard 2.4)
+FEATURE: ALG-24  The app guards positions until 15:45, when NSE and BSE options now stop trading
+STATUS: v1, APPROVED 2026-12-28 19:21 IST by Smit: option B ("Guard, and trade the last message too"): rules N1 to N9;
+  decision 0050. N9 goes before N3 for the last candle's message.
+SOURCE: known issue K-77; "Complete all Open issues" (2026-12-28); SEBI's circular of 15 October 2026; NSE's
+questions and answers of November 2026 and its timings page of 7 December 2026; your app log of 2026-12-23.
+
+------------------------------------------------------------------------------------------------
+WHAT CHANGED AT THE EXCHANGES
+------------------------------------------------------------------------------------------------
+1. Since Monday 7 December 2026 options trade until 15:45 IST instead of 15:30 (NSE [1][2], SEBI [3]).
+2. Index contracts that expire that day still stop at 15:30 on their expiry day [1][3].
+3. BSE follows the same hours: SEBI's circular binds every exchange, and two pages that summarise BSE's own
+   notice say the same. I could not open BSE's notice itself.
+4. NIFTY and SENSEX themselves stand still from 15:30. The exchange then works out the closing prices in an
+   auction, and the index moves once more at about 15:38 to 15:41 [1]. Only the options go on trading.
+5. TradingView sends nothing after 15:30. In your log of 2026-12-23 the message of the day's last candle
+   (15:29) came at 15:30:36, and none came after it until the log ends at 15:43.
+
+------------------------------------------------------------------------------------------------
+WHAT THAT MEANS TODAY
+------------------------------------------------------------------------------------------------
+The app closes its day at 15:30. For the last 15 minutes of trading, a run that holds a position has no max
+loss, no P&L that alerts when prices are lost, and no minute check against the broker. Stop & square off works.
+The overnight hedge you bought at 15:15 is there, but nothing acts if the options move sharply.
+
+------------------------------------------------------------------------------------------------
+VERDICT RECORD
+------------------------------------------------------------------------------------------------
+VERDICT: ASK
+RISK LEVEL: R3 (market hours, max loss, expiry; addendum B.1 and B.2). It changes the plan's 15:30 (page 17 and
+  decision 17), so it is your decision.
+OPTIONS:
+  A (recommended)  Guard until 15:45, open nothing new after 15:30. Max loss, P&L and the minute check go on.
+                   The last candle's message still waits for 09:15, as the plan says.
+  B                The same as A, and the last candle's message is also traded at once, just after 15:30. If the
+                   side changed on the day's last candle, the run reverses the same evening instead of at 09:15
+                   the next day. The strike would be chosen from a NIFTY price that no longer moves.
+  C                Leave the app at 15:30. For the last 15 minutes only Stop & square off protects a position.
+QUESTION: A, B or C?
+
+------------------------------------------------------------------------------------------------
+WHAT CHANGES (OPTION A)
+------------------------------------------------------------------------------------------------
+WHO USES IT: you. Nothing to press and no new setting.
+
+BUSINESS RULES
+N1  The app's market day ends at 15:45 IST, for NSE F&O and BSE F&O alike.
+N2  Until then a run that holds a position is guarded as in the rest of the day: its P&L follows the options'
+    prices, max loss squares it off, the record is checked every minute (live runs against your broker), and
+    lost prices or an ended broker login alert you.
+N3  From 15:30 the app opens nothing new: no entry, no reverse, no hedge, no roll. The last candle still ends at
+    15:30. Its message is kept and matched at 09:15 on the next trading day, as today.
+N4  The watch for missing messages ends at 15:30. Without this the app would take the silence after the last
+    candle for a fault and square your runs off at about 15:35 every day.
+N5  NIFTY and SENSEX standing still after 15:30 is normal: no red Data light and no alert for it. If the option
+    prices stop, the app still says that the P&L is unknown.
+N6  A contract that expires that day still ends at 15:30, as today: the roll at 13:30 does not change, and a leg
+    still open at 15:30 is settled (paper) or left to the exchange (live). After 15:30 the app sends no order for
+    it. Contracts on single shares trade until 15:45 on their expiry day too; the app ends them at 15:30 as well,
+    which is the careful side.
+N7  Today's P&L is kept at 15:45 instead of 15:30.
+N8  The broker login is checked until 16:00 (now 15:45), so it still goes on for 15 minutes after the close.
+
+IF YOU PICK B, ALSO
+N9  The message of the last candle is traded when it comes, up to 15:32, with NIFTY's last price of 15:30. A
+    reverse then also sells the hedge and buys the one for the new side. A message after 15:32 waits for 09:15.
+
+EDGE CASES
+  - A step that was already going on at 15:30 (a reverse whose orders are out) finishes, except in a contract that
+    has just expired: there the app sends nothing more, sets the run to "needs attention" and alerts.
+  - A run started between 15:30 and 15:45 takes the day's last message and matches it at 09:15, as after the
+    close today.
+  - Muhurat and other special sessions stay closed for the app, as decided.
+  - The exchanges change the hours again: the two times stand in one place of the code; it is a small change.
+
+------------------------------------------------------------------------------------------------
+SCREENS (preview in the chat; only words and times change)
+------------------------------------------------------------------------------------------------
+  Header                      from 15:30 to 15:45: NIFTY and SENSEX say "ended 15:30"
+  Running strategies          the signal light says "Messages ended"; the run "Following · the last message is matched
+                              at 09:15"
+  Dashboard                   "15:45  Market closes: today's P&L kept"
+  Instruments                 the trading calendar says "09:15 to 15:45 IST; contracts expiring that day until 15:30"
+
+------------------------------------------------------------------------------------------------
+IN SCOPE / OUT OF SCOPE
+------------------------------------------------------------------------------------------------
+IN: the rules above, the words, the rules list, the runbooks (install or update the app outside 09:15 to 15:45).
+OUT: other hedge or roll times (both stay between 09:16 and 15:29); the closing P&L when the price stream is down
+  at the close (known issue K-75).
+
+------------------------------------------------------------------------------------------------
+TECHNICAL IMPACT
+------------------------------------------------------------------------------------------------
+  - Domain: market_time.rs gets two times where it had one (15:30 for the last candle and for contracts expiring
+    that day, 15:45 for the day); run.rs, watch.rs, strategy.rs, prices.rs, market_data.rs, accounts.rs follow the
+    right one of the two.
+  - Engine: runs/timers.rs, runs/opening.rs, runs/service.rs, runs/cards.rs, market_data/health.rs.
+  - UI: the words listed above and their tests.
+  - No database change, no new dependency, no settings change.
+
+ACCEPTANCE CRITERIA
+  - Given a run holding Long at 15:40, when its loss reaches max loss, then it is squared off.
+  - Given the last message at 15:30:36 with the other side, then nothing is sent that day and the run reverses at
+    09:15 on the next trading day.
+  - Given no message after 15:30, then no run is called late or squared off for it.
+  - Given NIFTY stands still from 15:30 while the options trade, then the Data light stays green and the P&L is known.
+  - Given expiry day and a leg in the expiring contract still open at 15:30, then it is settled at 15:30 and the app
+    sends no order for it afterwards.
+  - Given 15:45, then today's P&L is kept and the day is closed.
+
+TEST PLAN
+  - A test for each line above that fails on today's code first; the whole paper days and the sample expiry week again.
+  - All checks before the commit, then GitHub's.
+  - On your PC: one day with the app open until 15:46.
+
+SIZE: medium. No position changes hands because of the update itself.
+ROLLBACK: install the version before it; no data changes.
+
+SOURCES
+  [1] NSE, questions and answers on the closing auction (November 2026), questions 7, 10, 13, 15, 72, 108, 109:
+      https://nsearchives.nseindia.com/web/mediaattachment/2026-11/FAQs_for_CM_and_FO_FOR_CAS_2.0_20261109152618.pdf
+  [2] NSE, market timings, updated 7 December 2026:
+      https://www.nseindia.in/static/market-data/market-timings
+  [3] SEBI, circular of 15 October 2026, paragraphs 4.2.4, 4.2.5, 4.9.1 and 6.1:
+      https://www.sebi.gov.in/sebi_data/attachdocs/oct-2026/1792079571420.pdf
+  NOT PROVEN: BSE's own notice (not readable from here); how your broker's NIFTY price behaves after 15:30 (N5
+  works either way).

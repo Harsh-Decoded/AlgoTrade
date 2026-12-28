@@ -232,8 +232,11 @@ export function notSentWords(row: NotSent): { tone: Tone; word: string; why: str
     }
     case 'margin_not_checked':
       return { tone: 'destructive', word: 'Margin not checked', why: row.detail ?? 'the broker gave no margin figure', missing: null, after: 'the run paused' }
-    default:
-      return { tone: 'warning', word: 'Nothing sent', why: row.detail ?? 'no strike had fresh prices within 10 s', missing: null, after: 'the next message tries again' }
+    default: {
+      // From 15:30 no message comes that day: the last one is matched at the next open (brief ALG-24 N9).
+      const after = fmtHm(row.at) < '15:30' ? 'the next message tries again' : 'it tries again at 09:15'
+      return { tone: 'warning', word: 'Nothing sent', why: row.detail ?? 'no strike had fresh prices within 10 s', missing: null, after }
+    }
   }
 }
 
@@ -539,6 +542,8 @@ export function pricesWords(md: MarketDataStatus | null, newest: string | null):
       return tile('off', 'Closed', 'LTP is the last close')
     case 'fresh':
       return tile('ok', 'Live', newest ? `last tick ${fmtTime(newest)}` : 'prices fresh')
+    case 'spot_ended':
+      return tile('ok', 'Live', 'option prices, until 15:45')
     case 'opening':
       return tile('ok', 'Opening', 'the first prices of the day')
     case 'stale':

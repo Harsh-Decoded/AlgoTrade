@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use domain::decision::{RunDecision, RunNoAction, Wait};
+use domain::expiry::has_stopped_trading;
 use domain::instruments::InstrumentKey;
 use domain::market_time::MarketMoment;
 use domain::orders::{Leg, OptionType, OrderSide, bought_leg, legs_to_close, legs_to_open, plan_orders, split_lots};
@@ -75,6 +76,10 @@ pub(super) struct Entry {
     pub pnl_unknown: bool,
     /// Why the step that just failed failed, in the broker's words, for its alert (brief ALG-9 C7).
     pub failure_words: Option<String>,
+    /// The trading day whose expiring contracts are done with (rule D8, brief ALG-24 N6).
+    pub expiry_done_on: Option<jiff::civil::Date>,
+    /// Since when lines that expired today wait for the spot price they are settled at (rule D8).
+    pub settlement_waits_since: Option<Timestamp>,
 }
 
 impl Entry {
@@ -237,8 +242,6 @@ pub(super) struct Service {
     pub matched_minute: Option<Timestamp>,
     /// The last match of the runs' records with the ledger, at start-up or a minute (Positions' "Last match").
     pub last_match: Option<LastMatch>,
-    /// The trading day whose close (15:30 snapshot and settlement) is done.
-    pub closed_day: Option<jiff::civil::Date>,
     held_sent: Option<(BTreeSet<InstrumentRef>, u32)>,
     /// Something changed that the screens show: an event goes to the window.
     pub changed: bool,
@@ -300,7 +303,6 @@ impl Service {
             next_preparation: 0,
             matched_minute: None,
             last_match: None,
-            closed_day: None,
             held_sent: None,
             changed: true,
         };
@@ -371,6 +373,8 @@ impl Service {
                 late: false,
                 pnl_unknown: false,
                 failure_words: None,
+                expiry_done_on: None,
+                settlement_waits_since: None,
             };
             // PICK 16: after a restart the watch counts from the start-up.
             entry.record.extras.watching_since = Some(now);
@@ -501,6 +505,7 @@ impl Service {
         let moment = self.moment();
         let entry = &mut self.runs[index];
         let extras = &mut entry.record.extras;
+        let kept_before = extras.kept_message.clone();
         extras.last_message = Some(LastMessage {
             side: message.side.as_str().to_owned(),
             side_since: message.side_since,
@@ -516,17 +521,34 @@ impl Service {
         let decision = self
             .decide_side(index, &pending, &moment, message.decision_id, message.trace_id, Some(message.received))
             .await;
-        let entry = &mut self.runs[index];
-        if let RunDecision::NoAction(RunNoAction::MarketClosed) = decision {
-            entry.record.extras.kept_message = Some(KeptMessage {
-                side: message.side.as_str().to_owned(),
-                decision_id: message.decision_id,
-                alert_id: message.alert_id,
-                received_at: message.received_at,
-            });
-        } else if decision != RunDecision::NoAction(RunNoAction::OrdersPending) {
-            entry.record.extras.kept_message = None;
+        let kept = KeptMessage {
+            side: message.side.as_str().to_owned(),
+            decision_id: message.decision_id,
+            alert_id: message.alert_id,
+            received_at: message.received_at,
+        };
+        let decision = match decision {
+            RunDecision::NoAction(RunNoAction::MarketClosed) => {
+                self.runs[index].record.extras.kept_message = Some(kept);
+                decision
+            }
+            // Brief ALG-24 N9: no other message comes after the last candle's, so one that cannot act now is kept too,
+            // and recorded like one that came later. Why it could not act stands in the run's event log.
+            RunDecision::NoAction(RunNoAction::Waiting(_) | RunNoAction::OrdersPending) if !moment.is_spot_open() => {
+                self.keep_last_message(index, kept, message.trace_id).await;
+                RunDecision::NoAction(RunNoAction::MarketClosed)
+            }
+            RunDecision::NoAction(RunNoAction::OrdersPending) => decision,
+            _ => {
+                self.runs[index].record.extras.kept_message = None;
+                decision
+            }
+        };
+        if self.runs[index].extras().kept_message != kept_before {
+            // The record was saved with the message's event, before this changed: a restart before 09:15 needs it too.
+            self.save(index, None, false, None).await;
         }
+        let entry = &self.runs[index];
         let latency_us = i64::try_from(message.received.elapsed().as_micros()).unwrap_or(i64::MAX);
         let row = DecisionRow {
             decision_id: message.decision_id,
@@ -554,6 +576,14 @@ impl Service {
         );
         self.write_decision(&row).await;
         decision
+    }
+
+    /// The last candle's message could not be traded when it came (brief ALG-24 N9): it is kept for 09:15 like one that
+    /// came with the market closed, and the event log says so.
+    async fn keep_last_message(&mut self, index: usize, kept: KeptMessage, trace_id: Uuid) {
+        let why = Why::new(Some(kept.decision_id), trace_id);
+        self.runs[index].record.extras.kept_message = Some(kept);
+        self.note(index, "run.message_kept", Some("last_message"), why).await;
     }
 
     /// A side from a message (or a kept one): the domain's answer, after the start setting (rule A6), the waits (rule
@@ -613,7 +643,7 @@ impl Service {
         match opening_of(&t) {
             Some(kind) => {
                 self.runs[index].op_started = Some(received.unwrap_or_else(Instant::now));
-                self.start_preparation(index, trigger.clone(), kind, decision_id, trace_id).await;
+                self.start_preparation(index, trigger.clone(), kind, moment.at, decision_id, trace_id).await;
             }
             None => {
                 self.runs[index].op_started = Some(received.unwrap_or_else(Instant::now));
@@ -623,12 +653,13 @@ impl Service {
         decision
     }
 
-    /// Starts preparing an opening (rule C5): nothing changes in the run until it ends.
+    /// Starts preparing an opening asked for at `since` (rule C5): nothing changes in the run until it ends.
     pub async fn start_preparation(
         &mut self,
         index: usize,
         trigger: Trigger,
         kind: OpeningKind,
+        since: Timestamp,
         decision_id: i64,
         trace_id: Uuid,
     ) {
@@ -656,9 +687,8 @@ impl Service {
             decision_id,
             "Choosing the strike from live prices and asking the broker's margin calculator"
         );
-        let now = self.now();
         self.runs[index].preparing =
-            Some(Preparing { id, trigger, kind, decision_id, trace_id, since: now, abort: task.abort_handle() });
+            Some(Preparing { id, trigger, kind, decision_id, trace_id, since, abort: task.abort_handle() });
         self.changed = true;
     }
 
@@ -700,10 +730,19 @@ impl Service {
         }
     }
 
+    /// The moment an opening under preparation is decided at again: when its message came, so one that came by 15:32
+    /// is still traded a few seconds later (brief ALG-24 N9); a timer's opening must still be due now.
+    pub fn moment_of(&self, preparing: &Preparing) -> MarketMoment {
+        match preparing.trigger {
+            Trigger::Message { .. } => self.deps.calendar.trading.moment(preparing.since),
+            _ => self.moment(),
+        }
+    }
+
     /// An opening that was prepared before its operation (rule C5): decided again with the switch as it is now, then
     /// started if its margin fits (rule C6) or is not known (rule Y2), or not placed (Q-17), or refused for margin.
     async fn finish_opening(&mut self, index: usize, preparing: &Preparing, opening: Opening) {
-        let moment = self.moment();
+        let moment = self.moment_of(preparing);
         let gate = self.switch.gate;
         let entry = &self.runs[index];
         let run = &entry.record.run;
@@ -811,7 +850,7 @@ impl Service {
     }
 
     /// Q-17 (rules C4, D3): nothing could be placed; the run keeps what it holds, alerts, and its next message tries
-    /// again.
+    /// again; from 15:30 none comes that day, so the last one is kept for 09:15 (brief ALG-24 N9).
     async fn not_placed(&mut self, index: usize, preparing: &Preparing, reason: NotPlacedReason, detail: String) {
         tracing::warn!(event = "prices.missing", decision_id = preparing.decision_id, reason = reason.as_str(), detail = %detail, "Nothing placed");
         self.after_timer_refusal(index, preparing);
@@ -823,10 +862,33 @@ impl Service {
             Trigger::HedgeBuyTime => "The hedge was not bought",
             _ => "The change was not made",
         };
-        let text = format!("{what}: {detail}. The run keeps what it holds; its next message tries again.");
+        let last_message = self.last_message_of(index, preparing);
+        let then = match last_message {
+            Some(_) => "it tries again at 09:15",
+            None => "its next message tries again",
+        };
+        let text = format!("{what}: {detail}. The run keeps what it holds; {then}.");
         self.notify(index, reason.as_str(), "Nothing placed", text);
         let why = Why::new(Some(preparing.decision_id), preparing.trace_id).with(json!({ "detail": detail }));
         self.apply(index, t, why).await;
+        if let Some(kept) = last_message {
+            self.keep_last_message(index, kept, preparing.trace_id).await;
+        }
+    }
+
+    /// The message whose opening was prepared, if it is the day's last: spot has closed and no newer one was kept.
+    fn last_message_of(&self, index: usize, preparing: &Preparing) -> Option<KeptMessage> {
+        let Trigger::Message { side, alert_id: Some(alert_id) } = preparing.trigger else {
+            return None;
+        };
+        let extras = self.runs[index].extras();
+        let message = extras.last_message.as_ref().filter(|message| message.decision_id == preparing.decision_id)?;
+        (!self.moment().is_spot_open()).then(|| KeptMessage {
+            side: side.as_str().to_owned(),
+            decision_id: preparing.decision_id,
+            alert_id,
+            received_at: message.received_at,
+        })
     }
 
     /// The hedge buy after filled legs (rule E4), prepared once the legs were filled.
@@ -1369,8 +1431,8 @@ impl Service {
         if let Step::BuyHedge(direction) = step
             && self.runs[index].extras().prepared_hedge().is_none()
         {
-            self.start_preparation(index, Trigger::MidOperation, OpeningKind::Hedge(direction), decision_id, trace_id)
-                .await;
+            let kind = OpeningKind::Hedge(direction);
+            self.start_preparation(index, Trigger::MidOperation, kind, moment.at, decision_id, trace_id).await;
             return;
         }
         let entry = &self.runs[index];
@@ -1392,6 +1454,14 @@ impl Service {
                 return;
             }
         };
+        if let Some(ended) = orders.iter().find(|order| has_stopped_trading(order.contract.expiry, moment.at)) {
+            // Brief ALG-24 N6: a step under way at 15:30 sends nothing more in a contract that expired today.
+            let detail = words::stopped_trading(&ended.contract);
+            tracing::warn!(event = "order.not_sent", run_id = %run_id, step = step.as_str(), detail = %detail, "The step's contract no longer trades");
+            let failure = StepFailure::NotFilled(domain::run::Leftover::Nothing);
+            self.followups.push_back(FollowUp::Fail { run_id, step, failure, detail });
+            return;
+        }
         for order in &mut orders {
             order.tick = self.tick_of(&entry.settings.instrument, &order.contract);
         }

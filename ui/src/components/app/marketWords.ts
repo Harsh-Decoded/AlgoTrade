@@ -139,6 +139,7 @@ const LOG_TITLE: Record<string, string> = {
   'instrument_list.missing': 'No list by 09:15',
   'market_data.window_moved': 'Window moved',
   'market_data.market_open': 'Market open',
+  'market_data.spot_ended': 'Spot ended',
   'market_data.market_closed': 'Market closed',
   'market_data.prices_stale': 'Prices stale',
   'market_data.prices_fresh': 'Prices fresh',
@@ -204,6 +205,8 @@ export function marketDataSignal(md: MarketDataStatus | null, newestUpdate: stri
     if (md.stream.state === 'reconnecting') return { tone, word: 'Reconnecting', detail }
     if (md.light.level === 'error' && md.list.state !== 'in_use') return { tone, word: 'No list today', detail }
     switch (md.prices.state) {
+      case 'spot_ended':
+        return { tone, word: 'Connected', detail }
       case 'fresh':
         return { tone, word: newestUpdate ? `Fresh · ${fmtTime(newestUpdate)}` : 'Fresh', detail }
       case 'stale':
@@ -220,7 +223,7 @@ export function marketDataSignal(md: MarketDataStatus | null, newestUpdate: stri
   return { tone, word: connectionBadge(c).word, detail }
 }
 
-/** A spot's freshness badge (approved Spot prices card): Fresh, "41 s old", Stale, Close. */
+/** A spot's freshness badge (approved Spot prices card): Fresh, "41 s old", Stale, "Ended 15:30", Close. */
 export function spotBadge(s: SpotState): Badge {
   switch (s.state) {
     case 'fresh':
@@ -229,6 +232,8 @@ export function spotBadge(s: SpotState): Badge {
       return { tone: 'warning', word: `${s.seconds} s old` }
     case 'stale':
       return { tone: 'destructive', word: 'Stale' }
+    case 'ended':
+      return { tone: 'neutral', word: 'Ended 15:30' }
     case 'closed':
       return { tone: 'neutral', word: 'Close' }
     case 'opening':
@@ -245,6 +250,7 @@ export function tickerNote(t: TickersView | undefined): { note?: string; title: 
   const rows = t?.tickers ?? []
   if (rows.every((r) => r.price === null)) return { title: 'Prices start once Market Data has connected' }
   if (!t?.market_open) return { note: 'Close', title: 'Market closed: closing prices' }
+  if (rows.some((r) => r.state.state === 'ended')) return { note: 'ended 15:30', title: 'Spot ended at 15:30 IST; options trade until 15:45 IST' }
   const newest = newestUpdate(rows)
   if (rows.some((r) => r.state.state === 'stale'))
     return { note: newest ? `stale since ${fmtTime(newest)}` : 'stale', title: newest ? `Prices stopped updating at ${fmtTime(newest)} IST` : 'Prices are stale' }

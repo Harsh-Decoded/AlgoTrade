@@ -267,7 +267,7 @@ describe('TradingView alerts: Received', () => {
     const never = draw({ tab: 'received', received: receivedProps({ pages: [receivedPage([])] }) }).text
     expect(never).toContain('No alerts received yet Make a TradingView alert with the alert address as its Webhook URL. Every message then shows here with its result, the reason and its decision.')
     const none = draw({ tab: 'received', received: receivedProps({ pages: [receivedPage([], { ever: true })] }) }).text
-    expect(none).toContain('No messages today Messages come at each finished candle while the market is open; older days stay in the records.')
+    expect(none).toContain('No messages today Messages come at each finished candle, from 09:15 to 15:30 IST; older days stay in the records.')
     const nomatch = draw({ tab: 'received', received: receivedProps({ pages: [receivedPage([], { ever: true })], search: 'SENSEX' }) }).text
     expect(nomatch).toContain('No messages match Try another result or search; the counts above are for the whole day.')
   })

@@ -177,6 +177,8 @@ export type PricesHealth =
   | { state: 'market_closed' }
   | { state: 'opening' }
   | { state: 'fresh' }
+  /** from 15:30 to 15:45: spot stands still, options trade (brief ALG-24 N5) */
+  | { state: 'spot_ended' }
   | { state: 'stale'; name: string; since: string | null }
   | { state: 'not_moving' }
   | { state: 'clock_behind' }
@@ -207,10 +209,11 @@ export type MarketDataStatus = {
 
 // ---- Live prices (brief ALG-5 part 5c): read every second while shown, built from the price book.
 
-/** How fresh a spot is: Fresh up to 10 s, then its age up to 60 s, then Stale (rules P3, P7). */
+/** How fresh a spot is: Fresh up to 10 s, then its age up to 60 s, then Stale (rules P3, P7); ended from 15:30 to 15:45 (brief ALG-24 N5). */
 export type SpotState =
   | { state: 'no_price' }
   | { state: 'closed' }
+  | { state: 'ended' }
   | { state: 'opening' }
   | { state: 'fresh' }
   | { state: 'aging'; seconds: number }
@@ -1104,7 +1107,7 @@ export type SignalView = {
   candle_time: string | null
   received_at: string | null
   decision_id: number | null
-  /** the last message came while the market was closed and is matched at 09:15 (rule B5) */
+  /** the last message was not traded when it came and is matched at 09:15 (rule B5, brief ALG-24 N9) */
   kept: boolean
   watch: 'on_time' | 'late' | 'market_closed' | 'off'
   late_since: string | null

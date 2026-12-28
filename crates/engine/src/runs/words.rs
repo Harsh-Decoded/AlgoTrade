@@ -8,6 +8,8 @@ use domain::run::{
 };
 use domain::side::Direction;
 
+use super::record::Contract;
+
 /// Brief ALG-9 B1 to B3 (PICK 95): why a run cannot start live, or be switched to Live, as the form and the New
 /// strategy run panel say it.
 pub const LIVE_SWITCH_OFF: &str = "Turn on live trading in the header first.";
@@ -188,13 +190,18 @@ pub const fn not_placed_words(reason: NotPlacedReason) -> &'static str {
     }
 }
 
+/// Why no order goes out in a contract from 15:30 on its expiry day (brief ALG-24 N6).
+pub fn stopped_trading(contract: &Contract) -> String {
+    format!("{} stopped trading at 15:30 on its expiry day", contract.symbol)
+}
+
 /// Words for a stored event name and reason, for the event log (rule I5).
 pub fn event_words(event: &str, reason: Option<&str>) -> String {
     let reason = reason.unwrap_or_default().replace('_', " ");
     match event {
         "run.no_action" => "Same side, nothing to do".to_owned(),
         "run.message_ignored" => format!("Message not followed: {reason}"),
-        "run.message_kept" => "Market closed: message kept for 09:15".to_owned(),
+        "run.message_kept" => "Message kept for 09:15".to_owned(),
         "run.entering_long" => "Entering Long".to_owned(),
         "run.entering_short" => "Entering Short".to_owned(),
         "run.reversing_to_long" => "Reversing to Long".to_owned(),

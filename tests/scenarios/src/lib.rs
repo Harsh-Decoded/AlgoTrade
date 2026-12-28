@@ -192,7 +192,7 @@ impl Replay {
     fn tick(&mut self) {
         let now = self.now;
         let moment = self.moment(now);
-        if moment.is_market_open()
+        if moment.is_spot_open()
             && let Some(side) = self.kept.take()
         {
             let transition = self.run.on_signal(side, &moment, self.gate);

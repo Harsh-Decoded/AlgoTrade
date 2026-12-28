@@ -220,6 +220,23 @@ impl FakeXts {
         lock(&self.shared).muted = muted;
     }
 
+    /// The indices stand still from now on, as they do from 15:30 while options trade until 15:45 (brief ALG-24): the
+    /// stream sends no touchline of a spot, only the options'. Or they move again.
+    pub fn set_spots_stand_still(&self, still: bool) {
+        lock(&self.shared).spots_stand_still = still;
+    }
+
+    /// The stream leaves out every touchline of this exchange's options, as when one exchange's prices are lost, or
+    /// (with `None`) sends them all again.
+    pub fn set_silent_options(&self, exchange: Option<Exchange>) {
+        lock(&self.shared).silent_segment = exchange.map(|exchange| exchange.fo().1);
+    }
+
+    /// Whether the indices stand still ([`FakeXts::set_spots_stand_still`]).
+    pub fn spots_stand_still(&self) -> bool {
+        lock(&self.shared).spots_stand_still
+    }
+
     /// Options' touchlines without an ask from now on (nobody sells, so a paper buy waits), or with one again.
     pub fn set_asks(&self, asks: bool) {
         lock(&self.shared).asks = asks;

@@ -1,11 +1,11 @@
 //! What the runs do every second (brief ALG-8 D1 to D8, E4, E6, G1, G2; PICK 16, 17, 20, 30, 31, 39, 40): max loss,
 //! the missing-signal watch, the 09:15 match of a kept message, the hedge sale, the roll, the hedge buy, the orders a
-//! waiting run could not send yet, the minute match with the paper ledger, and at 15:30 the expiry settlement and the
-//! day's P&L snapshot. At start-up, before any message, each run's record is matched with the paper ledger.
+//! waiting run could not send yet, the minute match with the paper ledger, at 15:30 the expiry settlement and at 15:45
+//! the day's P&L snapshot (brief ALG-24). At start-up, before any message, each run's record is matched with the paper ledger.
 
 use std::collections::BTreeMap;
 
-use domain::market_time::{MARKET_CLOSE, MarketMoment, ist_timestamp};
+use domain::market_time::{MARKET_CLOSE, MarketMoment, SPOT_CLOSE, ist_timestamp};
 use domain::orders::OrderSide;
 use domain::paper::intrinsic_value;
 use domain::risk::{MaxLossCheck, OpenProfitLoss, check_max_loss};
@@ -29,6 +29,10 @@ use crate::brokers::paper::{self, Fill, Line};
 use crate::events::EngineEvent;
 use crate::platform::config::TradingMode;
 
+/// How long lines that expired today wait for a spot price to be settled at: the app may just have been opened, and
+/// Market Data needs its login, the instrument list and the first prices.
+const SETTLEMENT_WAITS: jiff::SignedDuration = jiff::SignedDuration::from_mins(5);
+
 impl Service {
     /// Every second (PICK 16), at `moment`.
     pub(super) async fn on_tick(&mut self, moment: &MarketMoment) {
@@ -39,13 +43,13 @@ impl Service {
             if self.runs[index].dirty {
                 self.save(index, None, false, None).await;
             }
+            self.settle_expired(index, moment).await;
             self.retry_restart(index);
             self.send_waiting_step(index);
             self.tick_run(index, moment).await;
         }
         self.minute_match(moment).await;
         self.match_with_broker(moment);
-        self.close_day(moment).await;
         self.take_missed_snapshots(moment).await;
     }
 
@@ -93,7 +97,7 @@ impl Service {
         if self.runs[index].preparing.is_some() || self.runs[index].stepping {
             return;
         }
-        // D7: the timed actions wait while the run cannot send (rule A11), and run as soon as it can, until the close.
+        // D7: the timed actions wait while the run cannot send (rule A11), and run as soon as it can, until 15:30.
         if self.waits_for(&self.runs[index].settings, moment).is_some() {
             return;
         }
@@ -149,7 +153,7 @@ impl Service {
         true
     }
 
-    /// D5: the missing-signal watch, every second in market hours while the run follows its messages. Returns whether
+    /// D5: the missing-signal watch, every second until 15:30 while the run follows its messages. Returns whether
     /// the run is now squaring off.
     async fn check_watch(&mut self, index: usize, moment: &MarketMoment) -> bool {
         let entry = &self.runs[index];
@@ -205,7 +209,7 @@ impl Service {
         let Some(kept) = self.runs[index].extras().kept_message.clone() else {
             return;
         };
-        if !moment.is_market_open() || self.runs[index].is_busy() {
+        if !moment.is_spot_open() || self.runs[index].is_busy() {
             return;
         }
         let Some(side) = record_side(&kept.side) else {
@@ -217,6 +221,8 @@ impl Service {
         };
         let decision_id = why.decision_id.unwrap_or_default();
         let trigger = Trigger::Message { side, alert_id: Some(kept.alert_id) };
+        // I3: the last message may have been kept because its change was not made; this is its next try.
+        self.runs[index].record.extras.not_placed_at = None;
         let decision = self.decide_side(index, &trigger, moment, decision_id, why.trace_id, None).await;
         self.runs[index].record.extras.kept_message = None;
         let entry = &self.runs[index];
@@ -285,7 +291,7 @@ impl Service {
             Some(kind) => {
                 let decision_id = why.decision_id.unwrap_or_default();
                 self.runs[index].op_started = Some(std::time::Instant::now());
-                self.start_preparation(index, Trigger::RollTime, kind, decision_id, why.trace_id).await;
+                self.start_preparation(index, Trigger::RollTime, kind, moment.at, decision_id, why.trace_id).await;
             }
             None => self.apply(index, t, why).await,
         }
@@ -311,7 +317,7 @@ impl Service {
         };
         let decision_id = why.decision_id.unwrap_or_default();
         self.runs[index].op_started = Some(std::time::Instant::now());
-        self.start_preparation(index, Trigger::HedgeBuyTime, kind, decision_id, why.trace_id).await;
+        self.start_preparation(index, Trigger::HedgeBuyTime, kind, moment.at, decision_id, why.trace_id).await;
     }
 
     /// A4: a changed lot size keeps the run's lots, changes its units and alerts.
@@ -504,26 +510,29 @@ impl Service {
         }
     }
 
-    /// 15:30 on a trading day: lines still open in a contract that expires today are settled (D8).
-    async fn close_day(&mut self, moment: &MarketMoment) {
-        if !moment.is_trading_day || moment.time < MARKET_CLOSE || self.closed_day == Some(moment.date) {
+    /// 15:30 on a trading day, where a contract that expires that day stops trading (brief ALG-24 N6): the run's lines
+    /// still open in one are settled (D8), once the orders under way at 15:30 are in.
+    async fn settle_expired(&mut self, index: usize, moment: &MarketMoment) {
+        let entry = &self.runs[index];
+        let done = entry.expiry_done_on == Some(moment.date);
+        if !moment.is_trading_day || moment.time < SPOT_CLOSE || entry.stepping || done {
             return;
         }
-        self.closed_day = Some(moment.date);
-        for index in 0..self.runs.len() {
-            self.settle_expired(index, moment).await;
+        let run_id = entry.run_id();
+        let lines: Vec<Line> =
+            self.ledger.open_lines_of(run_id).into_iter().filter(|line| line.expiry == moment.date).cloned().collect();
+        if lines.is_empty() || self.settle(index, &lines).await {
+            self.runs[index].expiry_done_on = Some(moment.date);
+            self.runs[index].settlement_waits_since = None;
         }
     }
 
-    /// D8 (PICK 17): a paper line still open at 15:30 in a contract that expires that day (only after a failed roll) is
-    /// settled at its intrinsic value from the last spot price and booked; the run then needs attention.
-    async fn settle_expired(&mut self, index: usize, moment: &MarketMoment) {
+    /// D8 (PICK 17): paper lines still open at 15:30 in a contract that expires that day (only after a failed roll) are
+    /// settled at their intrinsic value from the last spot price and booked; the run then needs attention. Returns
+    /// whether that is done with: it is tried again at the next tick while it could not be written, and for some minutes
+    /// while there is no spot price yet, as right after the app is opened.
+    async fn settle(&mut self, index: usize, lines: &[Line]) -> bool {
         let run_id = self.runs[index].run_id();
-        let lines: Vec<Line> =
-            self.ledger.open_lines_of(run_id).into_iter().filter(|line| line.expiry == moment.date).cloned().collect();
-        if lines.is_empty() {
-            return;
-        }
         if self.runs[index].settings.mode.is_live() {
             // Brief ALG-9 C14 (PICK 108): the exchange settles a live leg; the app books nothing and never guesses.
             let names: Vec<String> = lines
@@ -539,22 +548,27 @@ impl Service {
             let detail =
                 json!({ "expired_lines": names, "settled": false, "why": "left to the exchange's settlement" });
             self.cannot_tell(index, Attention::LeftToSettlement, "timer", detail).await;
-            return;
+            return true;
         }
         let account_id = self.runs[index].settings.account_id;
         let (Some(spot), Some(period)) = (self.spot_of(index), self.periods.get(&account_id).cloned()) else {
+            let now = self.now();
+            let since = *self.runs[index].settlement_waits_since.get_or_insert(now);
+            if now.duration_since(since) < SETTLEMENT_WAITS {
+                return false;
+            }
             // The specific alert goes first: the one for needing attention then falls in the same 10 minutes (I6).
             let text = "A line expired today and could not be settled: there is no spot price. Open Check positions on the run.";
             self.notify(index, "settled_at_expiry", "expiry not settled", text.to_owned());
             let detail =
                 json!({ "expired_lines": lines.len(), "settled": false, "why": "no spot price or paper money" });
             self.cannot_tell(index, Attention::SettledAtExpiry, "timer", detail).await;
-            return;
+            return true;
         };
         let Some(why) =
             self.record_decision(index, "timer", "expiry_settlement", ("no_action", "settled_at_expiry")).await
         else {
-            return;
+            return false;
         };
         let now = self.now();
         let fills: Vec<Fill> = lines
@@ -592,7 +606,10 @@ impl Service {
         .await;
         if let Err(e) = written {
             tracing::error!(event = "paper.settlement_not_written", run_id = %run_id, error = %e, "Could not write the expiry settlement");
-            return;
+            return false;
+        }
+        if self.runs[index].preparing.is_some() {
+            self.cancel_preparation(index, "settled_at_expiry").await;
         }
         self.deps.bus.publish(EngineEvent::Records);
         let mut settled = Vec::new();
@@ -614,9 +631,10 @@ impl Service {
         let t = self.runs[index].record.run.on_cannot_tell(Attention::SettledAtExpiry);
         let details = json!({ "spot": spot, "settled": settled });
         self.apply(index, t, why.with(details)).await;
+        true
     }
 
-    /// E4 (PICK 20): each run's P&L since start at the last close (taken at 15:30, or as soon as it is known after a
+    /// E4 (PICK 20): each run's P&L since start at the last close (taken at 15:45, or as soon as it is known after a
     /// start-up that missed it).
     async fn take_missed_snapshots(&mut self, moment: &MarketMoment) {
         let calendar = &self.deps.calendar.trading;

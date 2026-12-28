@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use domain::instruments::{InstrumentKey, SubscriptionBudget};
-use domain::market_time::{MARKET_CLOSE, MARKET_OPEN, ist_timestamp};
+use domain::market_time::{MARKET_OPEN, SPOT_CLOSE, ist_timestamp};
 use domain::run::{Hedge, Legs, OrderGate, PauseReason, Run, RunEvent, RunStatus, TimedAction};
 use domain::start::StartGate;
 use domain::strategy::CandleLength;
@@ -198,6 +198,8 @@ impl Service {
             late: false,
             pnl_unknown: false,
             failure_words: None,
+            expiry_done_on: None,
+            settlement_waits_since: None,
         });
         self.changed = true;
         Ok(run_id)
@@ -261,15 +263,15 @@ impl Service {
         .check_new_run()
     }
 
-    /// A12: a run started while the market is closed takes its strategy and instrument's newest message of the last
-    /// trading day as its first, and matches it at 09:15.
+    /// A12: a run started outside 09:15 to 15:30 takes its strategy and instrument's newest message of the last trading
+    /// day as its first, and matches it at 09:15.
     async fn keep_newest_message(&self, extras: &mut Extras, settings: &RunSettings, now: Timestamp) {
         let moment = self.moment();
-        if moment.is_market_open() {
+        if moment.is_spot_open() {
             return;
         }
         let calendar = &self.deps.calendar.trading;
-        let last_day = if moment.is_trading_day && moment.time >= MARKET_CLOSE {
+        let last_day = if moment.is_trading_day && moment.time >= SPOT_CLOSE {
             moment.date
         } else {
             calendar.previous_trading_day(moment.date)
@@ -725,12 +727,14 @@ impl Service {
 
     /// One run, just after new orders were stopped.
     async fn after_new_orders_stopped(&mut self, index: usize, gate: OrderGate, trace_id: Uuid) {
-        let trigger = self.runs[index].preparing.as_ref().map(|preparing| preparing.trigger.clone());
+        let preparing = self.runs[index].preparing.as_ref();
+        let asked = preparing.map(|preparing| (preparing.trigger.clone(), self.moment_of(preparing)));
+        let (trigger, moment) = asked.unzip();
         match trigger {
             Some(Trigger::Message { side, .. }) => {
                 // Decided again under the switch: a reverse only closes, an entry does nothing (Q-10).
                 self.cancel_preparation(index, "new_orders_stopped").await;
-                let moment = self.moment();
+                let moment = moment.unwrap_or_else(|| self.moment());
                 let t = self.runs[index].record.run.on_signal(side, &moment, gate);
                 let decision = domain::decision::RunDecision::of_signal(t.event);
                 let (action, reason) =

@@ -165,7 +165,7 @@ pub fn points_since_entry(direction: Direction, entry_spot: Decimal, spot_now: D
 }
 
 /// E4 (PICK 20): today's profit/loss of a run: its profit/loss since start now, minus what it was at the last close
-/// (the 15:30 snapshot, or the next start-up's). A run started today has no snapshot: all of it is today's.
+/// (the 15:45 snapshot, or the next start-up's). A run started today has no snapshot: all of it is today's.
 pub fn todays_profit_loss(since_start_now: Decimal, at_last_close: Option<Decimal>) -> Decimal {
     since_start_now - at_last_close.unwrap_or(Decimal::ZERO)
 }

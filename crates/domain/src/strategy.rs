@@ -11,7 +11,7 @@ use jiff::{SignedDuration, Timestamp};
 use thiserror::Error;
 
 use crate::code::Code;
-use crate::market_time::{MARKET_CLOSE, MARKET_OPEN, MarketMoment, ist_timestamp, market_time_zone};
+use crate::market_time::{MARKET_OPEN, MarketMoment, SPOT_CLOSE, ist_timestamp, market_time_zone};
 use crate::side::Side;
 use crate::watch::{SignalWatch, WatchSettings, check_signals};
 
@@ -176,13 +176,13 @@ impl CandleLength {
     /// A7: the day's last candle, by its start: ADC TF 15:29, EMA Band 15:25.
     pub fn last_candle(self) -> Time {
         let after_open = SignedDuration::from_mins((self.messages_per_day() - 1) * self.minutes());
-        MARKET_OPEN.checked_add(after_open).expect("the last candle starts before the 15:30 close")
+        MARKET_OPEN.checked_add(after_open).expect("the last candle starts before 15:30")
     }
 }
 
-/// Whether an IST time of day falls in the session, from 09:15 up to (not including) 15:30.
+/// Whether an IST time of day falls in the candles' session, from 09:15 up to (not including) 15:30.
 fn in_session(time: Time) -> bool {
-    time >= MARKET_OPEN && time < MARKET_CLOSE
+    time >= MARKET_OPEN && time < SPOT_CLOSE
 }
 
 /// C5, PICK 12: whether a candle time falls on the strategy's candles. Between 09:15 and 15:30 IST a candle starts at
@@ -205,7 +205,7 @@ pub fn is_on_candles(candle_time: Timestamp, length: CandleLength) -> bool {
 pub fn candle_end(candle_time: Timestamp, length: CandleLength) -> Timestamp {
     let full = plus(candle_time, length.duration());
     let zoned = candle_time.to_zoned_datetime(market_time_zone());
-    if in_session(zoned.time()) { full.min(ist_timestamp(zoned.date(), MARKET_CLOSE)) } else { full }
+    if in_session(zoned.time()) { full.min(ist_timestamp(zoned.date(), SPOT_CLOSE)) } else { full }
 }
 
 /// `at` moved by `by`, held at the ends of the supported range: a message may carry any time, and arithmetic on it
@@ -536,7 +536,7 @@ pub fn check_script_copy(
 /// alerts and square-off, comes with step 5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RowLight {
-    /// Grey: outside market hours.
+    /// Grey: outside 09:15 to 15:30, the hours in which candles end and messages come.
     MarketClosed,
     /// Green: the last accepted message is younger than the strategy's alert time.
     OnTime,
@@ -545,10 +545,10 @@ pub enum RowLight {
     Quiet { last_today: Option<Timestamp> },
 }
 
-/// D4, PICK 17, C10: the light of an alert row whose last accepted message arrived at `last_accepted`. During market
-/// hours on a trading day it is green while that message is younger than the strategy's missing-signal alert time,
+/// D4, PICK 17, C10: the light of an alert row whose last accepted message arrived at `last_accepted`. From 09:15 to
+/// 15:30 on a trading day it is green while that message is younger than the strategy's missing-signal alert time,
 /// amber after that or when none has come since the open (counted from 09:15, as the runs' watch counts, ALG-4 F1),
-/// grey outside market hours. Only accepted messages count: ignored and rejected ones never make a row green.
+/// grey outside those hours. Only accepted messages count: ignored and rejected ones never make a row green.
 pub fn row_light(last_accepted: Option<Timestamp>, moment: &MarketMoment, watch: &WatchSettings) -> RowLight {
     let open_today = ist_timestamp(moment.date, MARKET_OPEN);
     match check_signals(last_accepted, open_today, moment, watch) {
@@ -611,8 +611,8 @@ mod tests {
 
     #[test]
     fn a7_messages_per_day_and_the_last_candle_from_the_09_15_open() {
-        let session = MARKET_CLOSE.since(MARKET_OPEN).unwrap().total(jiff::Unit::Minute).unwrap();
-        assert_eq!(session, 375.0, "SESSION_MINUTES matches the market hours");
+        let session = SPOT_CLOSE.since(MARKET_OPEN).unwrap().total(jiff::Unit::Minute).unwrap();
+        assert_eq!(session, 375.0, "SESSION_MINUTES matches the candles' hours");
         assert_eq!((CandleLength::One.messages_per_day(), CandleLength::One.last_candle()), (375, time(15, 29, 0, 0)));
         assert_eq!((CandleLength::Ten.messages_per_day(), CandleLength::Ten.last_candle()), (38, time(15, 25, 0, 0)));
         assert_eq!(

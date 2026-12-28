@@ -56,7 +56,7 @@ Updated 2026-12-28.
 ------------------------------------------------------------------------------------------------
 3. UPDATE, ROLL BACK, UNINSTALL (standard 16.3 and 16.4)
 ------------------------------------------------------------------------------------------------
-  - Always outside market hours (09:15 to 15:30 IST).
+  - Always outside market hours (09:15 to 15:45 IST).
   - Update: Quit from the tray (Quit asks about runs that hold positions), run the newer
     installer, start the app: it brings the database's tables up to date. The Windows setup
     refuses while the app runs, and stops a database a crash left running (its own only).

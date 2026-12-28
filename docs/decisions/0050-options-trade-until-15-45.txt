@@ -1,0 +1,40 @@
+DECISION 0050: The app's market day ends at 15:45, and the last candle's message is traded the same evening (ALG-24)
+DATE: 2026-12-28
+STATUS: accepted. Supersedes in part the plan's page 17 and its decision 17 ("a message at the close is matched at
+09:15"; market hours until 15:30), and the times of decisions 0026, 0028 and 0031 that rest on 15:30 as the close.
+DECIDED BY: Smit (owner), on the card "Options now trade until 15:45. What should the app do after 15:30?" (13:51 UTC):
+"Guard, and trade the last message too", option B of the brief (.agent/briefs/ALG-24_MARKET_UNTIL_15_45.txt; Q-36).
+
+DECISION (rules list section AA, N1-N9):
+  - The market day ends at 15:45 IST for NSE F&O and BSE F&O. Until then a run that holds a position is guarded as in
+    the rest of the day: P&L, max loss, the minute match with the paper ledger or the broker, lost prices, an ended
+    broker login (its check goes on until 16:00).
+  - Candles, the missing-message watch, the hedge times and the 13:30 roll end at 15:30, as before. Contracts that
+    expire that day end at 15:30 too: no order after it; a paper leg is settled, a live one left to the exchange.
+  - NIFTY and SENSEX standing still from 15:30 is normal. When the option prices stop, Data turns red and the P&L is
+    unknown.
+  - The last candle's message is traded when it comes, by 15:32, on spot's last price of 15:30; a reverse then also
+    sells the old side's hedge and buys the new side's. One that comes later, or cannot be traded when it comes, waits
+    for 09:15 on the next trading day. How late a message may come stays as decided (rule C7, Q-14: one candle length),
+    but never less than until 15:32 for the last candle; a 1-minute strategy's later one is ignored as late.
+  - Today's P&L is kept at 15:45.
+
+WHY / SOURCE:
+Since 2026-12-07 options trade until 15:45 (SEBI's circular of 2026-10-15; NSE's questions and answers of November 2026
+and its timings page; links in the brief). The app closed its day at 15:30, so for the last quarter of an hour nothing
+guarded a position (K-77). The owner's app log of 2026-12-23 has the last message at 15:30:36 and none after it.
+
+OPTIONS NOT PICKED:
+Guard only, with the last message still waiting for 09:15 (recommended in the brief). Leave the app at 15:30.
+
+WHAT IT COSTS:
+After 15:30 the strike is chosen from a spot price that no longer moves, on options that still trade; the exchange's
+closing price can be some points away. A run can now trade in the evening: the app has to stay open until 15:45, and a
+max loss reached in that quarter of an hour squares off then.
+
+NOT DECIDED HERE:
+Hedge and roll times (unchanged). Contracts on single shares trade until 15:45 on their expiry day; the app ends them at
+15:30 as well, the careful side.
+
+REVISIT WHEN:
+An exchange changes its hours again: both times stand in crates/domain/src/market_time.rs.

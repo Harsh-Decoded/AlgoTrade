@@ -94,7 +94,14 @@ export function firstMessageWords(candleMinutes: number, nextOpen: string, today
 export type Lamp = { tone: LightTone; word: string; title: string }
 
 /** What the lights know besides the strategy: whether the view is current, and the session times. */
-export type LampContext = { stale: boolean; asOf: string; nextOpen: string }
+export type LampContext = { stale: boolean; asOf: string; marketOpen: boolean; nextOpen: string }
+
+/** The light once the day's last candle has ended: from 15:30, while options still trade until 15:45, and after it. */
+const messagesEnded = (s: StrategyView, ctx: LampContext): Lamp => ({
+  tone: 'off',
+  word: ctx.marketOpen ? 'Messages ended' : 'Market closed',
+  title: firstMessageWords(s.candle_minutes, ctx.nextOpen),
+})
 
 /** Rule D4: an alert row's on-time light. */
 export function rowLamp(s: StrategyView, row: AlertRowView, ctx: LampContext): Lamp {
@@ -104,7 +111,7 @@ export function rowLamp(s: StrategyView, row: AlertRowView, ctx: LampContext): L
     case 'retired':
       return { tone: 'off', word: 'Retired', title: 'A retired strategy’s messages are rejected' }
     case 'market_closed':
-      return { tone: 'off', word: 'Market closed', title: firstMessageWords(s.candle_minutes, ctx.nextOpen) }
+      return messagesEnded(s, ctx)
     case 'on_time':
       return { tone: 'ok', word: 'On time', title: `Last accepted message at ${fmtTime(row.last?.received_at)} IST, inside ${alertTime}` }
     case 'quiet': {
@@ -148,7 +155,7 @@ export function listLamp(s: StrategyView, ctx: LampContext): Lamp | null {
     return { tone: 'warn', word: `${quiet.length} late`, title }
   }
   if (s.rows.length === 0) return { tone: 'off', word: 'No alert', title: 'Add an alert for each instrument whose chart runs the script' }
-  if (s.rows.every((r) => r.light.state === 'market_closed')) return { tone: 'off', word: 'Market closed', title: firstMessageWords(s.candle_minutes, ctx.nextOpen) }
+  if (s.rows.every((r) => r.light.state === 'market_closed')) return messagesEnded(s, ctx)
   return { tone: 'ok', word: 'On time', title: s.development ? 'From just send-alert on this PC' : 'Every alert on time' }
 }
 

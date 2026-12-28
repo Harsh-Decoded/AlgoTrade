@@ -145,6 +145,10 @@ pub(crate) struct World {
     pub(crate) streams: BTreeMap<u64, mpsc::UnboundedSender<StreamCommand>>,
     streams_opened: u64,
     pub(crate) muted: bool,
+    /// The stream sends no touchline of a spot, only the options' (brief ALG-24).
+    pub(crate) spots_stand_still: bool,
+    /// The exchange segment whose touchlines the stream leaves out: one exchange's prices are lost.
+    pub(crate) silent_segment: Option<u16>,
     /// Whether options' touchlines carry an ask; without one nobody sells (a paper buy cannot fill, brief ALG-8 C8).
     pub(crate) asks: bool,
     /// Whether options' touchlines carry a bid; without one nobody buys (a paper sell cannot fill).
@@ -188,6 +192,8 @@ impl World {
             streams: BTreeMap::new(),
             streams_opened: 0,
             muted: false,
+            spots_stand_still: false,
+            silent_segment: None,
             asks: true,
             bids: true,
             heartbeat: (25_000, 60_000),
@@ -304,13 +310,17 @@ impl World {
         Some(event_text(TOUCHLINE_EVENT, &Value::String(touchline.to_string())))
     }
 
-    /// Sends one touchline of every subscribed instrument to every stream, unless muted.
+    /// Sends one touchline of every subscribed instrument to every stream, unless muted; none of a spot while the spots
+    /// stand still, and none of a silent segment.
     pub(crate) fn push_ticks(&mut self) {
         if self.muted {
             return;
         }
         let keys: Vec<_> = self.subscribed.iter().copied().collect();
         for key in keys {
+            if (self.spots_stand_still && self.spots.contains_key(&key)) || self.silent_segment == Some(key.0) {
+                continue;
+            }
             if let Some(text) = self.touchline_event(key) {
                 self.broadcast(&text);
             }

@@ -9,6 +9,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use domain::expiry::has_stopped_trading;
 use domain::live::LiveOrders;
 use domain::orders::OrderSide;
 use domain::paper::{BestPrices, paper_fill_price};
@@ -19,6 +20,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::record::Contract;
+use super::words;
 use crate::brokers::paper::{self, Fill, PaperOrder, Purpose};
 use crate::clock::Clock;
 use crate::events::{EngineEvent, EventBus};
@@ -164,6 +166,9 @@ async fn send_with_retry(
 ) -> Result<Fill, String> {
     let instrument = planned.contract.instrument().ok_or("the contract’s segment is unknown")?;
     for attempt in 1..=ATTEMPTS {
+        if has_stopped_trading(planned.contract.expiry, paper.clock.now()) {
+            return Err(words::stopped_trading(&planned.contract));
+        }
         let mut order = PaperOrder {
             order_id: Uuid::new_v4(),
             run_id: job.run_id,
@@ -256,10 +261,10 @@ async fn send_with_retry(
                         tracing::error!(event = "order.cancel_not_written", order_id = %order.order_id, error = %e, "Could not write the cancel");
                     }
                 }
-                if attempt < ATTEMPTS {
+                if attempt < ATTEMPTS && !has_stopped_trading(planned.contract.expiry, paper.clock.now()) {
                     tracing::warn!(event = "order.retried", order_id = %order.order_id, decision_id = job.decision_id, "Not filled at the fill check: cancelled and sent once more");
                 } else {
-                    tracing::warn!(event = "order.not_filled", order_id = %order.order_id, decision_id = job.decision_id, "Not filled after the second fill check");
+                    tracing::warn!(event = "order.not_filled", order_id = %order.order_id, decision_id = job.decision_id, "Not filled at its last fill check");
                 }
             }
         }

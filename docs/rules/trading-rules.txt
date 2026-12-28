@@ -39,6 +39,9 @@ Section Z: feature ALG-23 (live orders without market orders); rules T B9, T C2,
 with it. Brief: .agent/briefs/ALG-23_NO_MARKET_ORDERS_LIVE.txt. Decision 0048.
 Rules K4 and K5 completed for ALG-22 (a stream the broker closes without a word: is the login still valid?;
 rules V1-V4 of its brief). Brief: .agent/briefs/ALG-22_MARKET_DATA_LOGS_IN_AGAIN.txt. Decision 0049.
+Section AA: feature ALG-24 (options trade until 15:45: the app guards positions until then and also trades the
+last candle's message); rules A9, C2, F5, H1, H3, J C2, K P3, M B6, N C6, O D4, Q D5, D7, D8, E4 and G2, T C14
+and E2 changed with it. Brief: .agent/briefs/ALG-24_MARKET_UNTIL_15_45.txt. Decision 0050.
 Updated: 2026-12-28
 
 How to read this file
@@ -46,6 +49,7 @@ How to read this file
     run::tests::...     crates/domain/src/run/tests.rs
     <module>::tests::   the tests at the end of crates/domain/src/<module>.rs
     scenario: ...       tests/scenarios/tests/trading_days.rs (whole days replayed, addendum G.4)
+    quarter hour: ...   crates/engine/tests/last_quarter_hour.rs (15:30 to 15:45 in the running app)
   [plan] comes straight from the plan; [reading] is a reading of the plan written out in the
   brief or decision 0026; [answer] is one of the owner's answers (Q-8, Q-9, Q-10); [PICK n] is a
   tie-break approved with the brief; [build] is a reading made while building, listed in the
@@ -87,9 +91,11 @@ A. RUN STATES AND "MATCH THE SIDE" (plan p.8-10, p.18-20; module run)
   A8  One position per run, no adding [plan, safety rule 11].
       run::tests::a8_one_position_per_run_a_repeated_side_never_adds
   A9  A message received while the market is closed is kept and matched at the next 09:15 [plan
-      p.17]. market_time::tests::the_next_open_is_09_15_on_the_next_trading_day
+      p.17]. The last candle's message, which comes just after 15:30, is traded at once when it comes
+      by 15:32 (AA N9; the owner's change, decision 0050).
+      market_time::tests::the_next_open_is_09_15_on_the_next_trading_day
       run::tests::a9_a_message_while_the_market_is_closed_is_kept_and_matched_at_the_next_open
-      scenario: a_15_29_candle_is_traded_at_09_15_and_last_nights_hedge_is_sold_at_09_16
+      scenario: n9_a_message_from_15_32_is_traded_at_09_15_and_last_nights_hedge_is_sold_at_09_16
   A10 Paused: messages not followed, watch off; roll, hedge and max loss keep working; resume
       matches the next message [reading].
       run::tests::a10_a_paused_run_ignores_messages_but_keeps_its_roll_hedge_and_max_loss
@@ -138,7 +144,7 @@ C. EXPIRY AND ROLL (plan p.16-18, decisions 2 and 3; modules expiry and run)
       expiry::tests::no_expiry_when_the_list_has_none_ahead_or_no_next_one
       expiry::tests::expiries_are_read_in_date_order_whatever_the_list_order
   C2  13:30 roll on expiry day, same direction, next expiry [plan].
-      expiry::tests::the_roll_is_due_on_expiry_day_from_13_30_until_the_close
+      expiry::tests::the_roll_is_due_on_expiry_day_from_13_30_until_15_30
       run::tests::c2_on_expiry_day_at_13_30_a_position_still_in_the_expiring_contract_rolls_to_...
       run::tests::c2_the_roll_waits_for_its_day_its_time_and_orders_in_progress
       scenario: sample_expiry_week_hedges_every_night_and_rolls_at_13_30_on_expiry_day
@@ -210,8 +216,9 @@ F. MISSING-SIGNAL WATCH (plan p.10, decision 19, safety rule 14; modules watch a
       run::tests::f3_the_missing_signal_square_off_waits_for_orders_in_progress
       scenario: missing_signals_after_15_15_square_off_the_legs_and_the_hedge_and_pause_the_run
   F4  A message before the second limit turns the light green [plan]. Same tests as F2.
-  F5  Only in market hours; the day counts from 09:15; a resume restarts the count [reading].
-      watch::tests::the_watch_runs_only_in_market_hours
+  F5  Only from 09:15 to 15:30, while candles form (AA N4); the day counts from 09:15; a resume
+      restarts the count [reading].
+      watch::tests::n4_the_watch_runs_only_while_candles_form
       watch::tests::the_day_counts_from_09_15_so_adc_tf_is_late_at_09_16_30_without_a_message
       watch::tests::the_watch_counts_from_a_resume_not_from_before_it
 
@@ -233,15 +240,15 @@ G. MAXIMUM LOSS (safety rule 8; modules risk and run)
       (build step 5), when the price feed exists.
 
 H. MARKET TIME (addendum C.8; module market_time)
-  H1  IST, stored in UTC; 09:15:00 to 15:30:00.
+  H1  IST, stored in UTC; 09:15:00 to 15:45:00, spot and candles to 15:30:00 (AA N1).
       market_time::tests::ist_is_utc_plus_five_thirty
-      market_time::tests::the_market_is_open_from_09_15_up_to_15_30_on_trading_days
+      market_time::tests::n1_the_market_is_open_from_09_15_up_to_15_45_on_trading_days
       market_time::tests::a_moment_knows_its_ist_date_across_utc_midnight
   H2  Trading days from the trading calendar (the yearly holiday files: section J).
       market_time::tests::weekends_and_listed_holidays_are_not_trading_days
       market_time::tests::the_next_and_previous_trading_days_skip_weekends_and_holidays
-  H3  Timed actions only on trading days, in market hours.
-      market_time::tests::a_timed_action_is_due_from_its_time_until_the_close
+  H3  Timed actions only on trading days, until 15:30 (AA N3).
+      market_time::tests::n3_a_timed_action_is_due_from_its_time_until_15_30
 
 I. MONEY
   I1  Prices and profit/loss are exact decimals (rust_decimal), never floating point [0019].
@@ -257,7 +264,8 @@ J. TRADING CALENDAR (ALG-5 part 5a; addendum C.8; modules calendar and market_ti
       calendar::tests::c1_a_file_that_is_wrong_is_refused_with_the_reason
       instruments::calendar::tests::the_built_in_year_files_are_valid
       instruments::calendar::tests::a_broken_file_is_refused_with_its_name_and_reason
-  C2  One calendar for NSE F&O and BSE F&O, 09:15 to 15:30 IST [plan decision 17].
+  C2  One calendar for NSE F&O and BSE F&O, 09:15 to 15:45 IST; contracts expiring that day until
+      15:30 [plan decision 17 with 15:30; the owner's change, decision 0050].
       By construction: one file per year, both exchanges' circulars named in it.
   C3  The 2026 file: 16 weekday holidays (15 from the 12 Dec 2025 lists, Thu 15 Jan 2026 added
       on 12 Jan 2026, kept after Q-13); 245 trading days.
@@ -528,7 +536,8 @@ L. LIVE PRICES, THE DATA LIGHT AND ALERTS (ALG-5 part 5c; rules P, H and C6 of t
       strike::tests::a_price_counts_only_if_it_traded_in_the_last_60_seconds
       engine brokers::xts::socket::tests::p2_a_touchline_event_carries_its_json_as_text
   P3  A spot the exchange has not updated for 60 s in market hours is stale; any stale picked
-      spot makes prices stale: Data red, nothing new opens [PICK 1, addendum C.13].
+      spot makes prices stale: Data red, nothing new opens [PICK 1, addendum C.13]. From 15:30 the
+      spots stand still and the option prices decide (AA N5).
       prices::tests::p3_a_spot_updated_in_the_last_60_seconds_is_fresh_and_one_not_updated_...
       prices::tests::p3_freshness_does_not_apply_outside_market_hours
       prices::tests::p3_the_first_minute_after_the_open_waits_for_the_first_update
@@ -632,9 +641,9 @@ M. CLIENT ACCOUNTS AND THE DAILY BROKER LOGIN (ALG-6 part 6a; addendum B.1: cred
       start-up, 08:45, 09:05 and the open [PICK 6].
       domain accounts::tests::b5_on_a_trading_day_only_a_session_made_that_day_counts (and 4 more b5_)
       service: b5_a_session_from_yesterday_needs_todays_login_with_reminders_and_red_at_the_open
-  B6  Session checked every minute 08:30-15:45 IST on trading days; an ended session turns the
+  B6  Session checked every minute 08:30-16:00 IST on trading days (AA N8); an ended session turns the
       light red with one alert; no automatic retry [PICK 7].
-      domain accounts::tests::b6_sessions_are_checked_every_minute_from_08_30_to_15_45_on_trading_days
+      domain accounts::tests::b6_n8_sessions_are_checked_every_minute_from_08_30_to_16_00_on_...
       service: b6_a_session_the_broker_ends_turns_the_light_red_with_one_alert
   B7  The login window: one login at a time, https pages, and plain http only on the login
       page's own server when that page is itself http:// (an account whose server was typed as
@@ -753,7 +762,7 @@ N. THE ACCOUNT AT THE BROKER: THE INTERACTIVE API SCREEN (ALG-6 part 6b; addendu
       UI: c5 c6 the position match waits for strategy runs; the session log lists the account's
       lines
   C6  The session log on the screen: the account's lines with IST times (today: the time; this
-      week: the weekday and time; older: the date and time). The day's last session check (15:45)
+      week: the weekday and time; older: the date and time). The day's last session check (16:00)
       writes the margin read then [PICK 11].
       service: c6_the_days_last_session_check_writes_the_margin_to_the_session_log
       UI: brokerWords the session log (rule C6), 2 tests
@@ -858,7 +867,9 @@ O. STRATEGIES AND THE ALERT MAPPING (ALG-7 part 7a; addendum B.1: alert intake; 
   C6  More than 20 s before its candle ends: ignored "candle not finished" [plan p.20 rule 9,
       PICK 13].
       domain alert::tests::c6_ignores_adc_tfs_10_00_candle_at_10_00_30_and_accepts_it_from_10_00_40
-  C7  More than one candle length after its candle ended: ignored "late" [plan p.7, Q-14].
+  C7  More than one candle length after its candle ended: ignored "late" [plan p.7, Q-14]. The day's
+      last candle's message is on time until 15:32 at least, while it is still traded (AA N9).
+      domain alert::tests::n9_adc_tfs_last_candle_is_on_time_while_its_message_is_still_traded
       domain alert::tests::c7_adc_tfs_10_00_candle_is_accepted_at_10_02_00_and_late_at_10_02_01
       domain alert::tests::c7_ema_bands_10_05_candle_is_accepted_at_10_25_00_and_late_at_10_25_01
       service: c5_c6_c7_ignores_a_message_off_its_candles_before_its_candle_ends_or_late
@@ -884,7 +895,7 @@ O. STRATEGIES AND THE ALERT MAPPING (ALG-7 part 7a; addendum B.1: alert intake; 
       instrument without a row counts under "not mapped" [build].
       service: c10_d3_d4_the_view_counts_todays_messages_per_row_and_lights_the_row_from_...
   D4  The on-time light: green while the last accepted message is younger than the alert time,
-      amber after that or with none since the open, grey outside market hours [PICK 17].
+      amber after that or with none since the open, grey outside 09:15 to 15:30 [PICK 17].
       domain strategy::tests::d4_a_row_is_green_while_its_last_accepted_message_is_younger_...
       domain strategy::tests::d4_a_row_without_a_message_since_the_open_turns_amber_after_...
       UI: d4 is green while the last accepted message is inside the alert time (and the amber
@@ -1113,9 +1124,10 @@ Q. STRATEGY RUNS ON PAPER (ALG-8 part 8a; addendum B.1: the side-matching rule, 
       UI: runWords, RunningView ("never shows a position as held while its orders are out")
   B4  A paused run's messages are logged "not followed: paused" [rules A10].
       service: f1_a_paused_run_logs_its_messages_without_following_them_and_resume_matches_the_...
-  B5  A message while the market is closed is kept and matched at the next 09:15 [plan p.17].
-      paper day: sample_expiry_week_... (each 15:30 message kept, matched at 09:15 by the timer)
-      paper day: a12_d1_...
+  B5  A message while the market is closed is kept and matched at the next 09:15 [plan p.17]; the
+      last candle's is traded when it comes by 15:32 (AA N9).
+      paper day: sample_expiry_week_... (each 15:30 message read when it comes, none kept)
+      paper day: a12_d1_..., f1_last_nights_hedge_sold_at_09_16_... (kept, matched at 09:15 by the timer)
   B6  While new orders are stopped: Flat still squares off; an opposite side only closes [Q-10].
       service: b6_f5_f6_with_new_orders_stopped_an_opposite_message_only_closes_and_square_off_...
   B7  A message left undecided because the app stopped is decided at the next start-up if still
@@ -1206,7 +1218,7 @@ Q. STRATEGY RUNS ON PAPER (ALG-8 part 8a; addendum B.1: the side-matching rule, 
       about 3% above for a Short, same quantity; a reverse swaps it, Flat sells it [plan p.17].
       service: d4_at_15_15_a_run_holding_long_buys_its_hedge_and_stop_sells_it_with_the_legs
       paper day: sample_expiry_week_... (each night's hedge, on the next expiry from Monday)
-  D5  The missing-signal watch every second in market hours: late, red and an alert, position
+  D5  The missing-signal watch every second from 09:15 to 15:30: late, red and an alert, position
       kept; still missing, legs and hedge squared off and the run pauses; after a restart or a
       resume it counts from then [plan p.10, p.21 rule 14, decision 19; PICK 16].
       service: d5_signals_late_turn_the_light_red_then_the_legs_are_squared_off_and_the_run_pauses
@@ -1221,12 +1233,14 @@ Q. STRATEGY RUNS ON PAPER (ALG-8 part 8a; addendum B.1: the side-matching rule, 
       included, and the run stops [plan p.20 rule 8; PICK 16].
       service: d6_max_loss_reached_squares_everything_off_and_stops_the_run
   D7  A timed action due while the run waits (login, prices, orders out) runs as soon as it can,
-      until the close [rules H3].
+      until 15:30 [rules H3].
       paper day: d7_the_09_16_hedge_sale_due_before_the_days_login_runs_as_soon_as_the_owner_...
       UI: dashboardWords ("an action that waits says so instead of a time")
   D8  A paper line still open at 15:30 in a contract expiring that day is settled at its intrinsic
-      value and booked; the run then needs attention [reading; PICK 17].
+      value and booked; the run then needs attention [reading; PICK 17]. The other contracts trade
+      on until 15:45 (AA N6).
       domain paper::tests::d8_pick_17_intrinsic_value_at_expiry_never_goes_below_zero
+      quarter hour: n6_a_roll_still_out_at_15_30_sends_nothing_more_in_the_expired_contract_...
       run::tests::g1_g2_d8_a_run_that_cannot_tell_what_it_holds_needs_attention_and_drops_work_...
   D9  Every timed action shows its exact time on the Scheduled card, the Dashboard and the status
       bar [addendum F.6]. UI: runWords ("writes the missing-signal settings and the next timed
@@ -1245,7 +1259,7 @@ Q. STRATEGY RUNS ON PAPER (ALG-8 part 8a; addendum B.1: the side-matching rule, 
       through rolls [plan p.24; PICK 19].
       domain paper::tests::e3_points_since_entry_count_the_way_the_position_gains
       paper day: sample_expiry_week_... (the entry spot kept through the roll)
-  E4  Today's P&L: P&L since start now, minus at the last close [plan p.21; PICK 20].
+  E4  Today's P&L: P&L since start now, minus at the last close, 15:45 (AA N7) [plan p.21; PICK 20].
       domain paper::tests::e4_todays_profit_loss_is_the_change_since_the_last_close
       UI: dashboardWords ("counts the runs not stopped and the runs stopped today ...")
   E5  Max loss used: the loss since start against the limit, in rupees and as a bar [plan p.24].
@@ -1724,7 +1738,8 @@ T. LIVE TRADING (ALG-9 part 9a; rules A-H of the brief .agent/briefs/ALG-9_LIVE_
   C14 A live leg still open at 15:30 on its expiry day (only after a failed roll) is left to the
       exchange's settlement: the run needs attention, nothing is booked [reading p.17-18; PICK
       108]. [build] runs/timers.rs settle_expired; the paper side of the same 15:30 check is
-      section Q (D8); no live test of its own (it needs a roll that failed first).
+      section Q (D8).
+      quarter hour: n6_live_a_roll_still_open_at_15_30_is_cancelled_and_its_legs_are_left_to_...
   D1  Client accounts' Live trading section: Algo ID and category, or "not needed"; set, they go
       with every live order; a change is audited [Q-1; PICK 109].
       accounts::words::tests::the_history_says_what_each_entry_was_without_any_secret; engine
@@ -2168,6 +2183,69 @@ Z. LIVE ORDERS WITHOUT MARKET ORDERS (ALG-23; addendum B.1: order building and p
   L8  An order the broker refuses is never sent again (T C7, unchanged).
   Orders stored before as "market" keep that word on the screens (view.rs, recordWords.ts,
   logWords.ts, historyWords.ts).
+
+AA. OPTIONS TRADE UNTIL 15:45 (ALG-24; the owner's choice of 2026-12-28, "Guard, and trade the last
+    message too", Q-36, K-77, decision 0050)
+  Since 2026-12-07 NSE and BSE options trade until 15:45 IST, contracts expiring that day until 15:30.
+  NIFTY and SENSEX stand still from 15:30 and move once more at about 15:38 to 15:41 (closing auction);
+  TradingView's last message is the 15:29 candle's, just after 15:30. The times stand in one place:
+  crates/domain/src/market_time.rs (MARKET_CLOSE 15:45, SPOT_CLOSE 15:30, MESSAGES_TRADED_UNTIL 15:32).
+  N1  The market day ends at 15:45, for both exchanges [NSE's and SEBI's documents, see the brief].
+      market_time::tests::n1_the_market_is_open_from_09_15_up_to_15_45_on_trading_days
+      UI: CalendarCard ("09:15 to 15:45 IST; contracts expiring that day until 15:30")
+  N2  Until 15:45 a run that holds a position is guarded: P&L on the option prices, max loss, the
+      minute match (paper ledger or broker), alerts when prices are lost or a login ends.
+      quarter hour: n2_max_loss_reached_at_15_40_squares_the_run_off
+      quarter hour: n4_n5_n7_... (the minute match goes on until 15:44)
+      quarter hour: n2_n9_live_... (the match with the broker too); n9_the_last_message_that_cannot_be_...
+      (a login that ends at 15:31 is a red alert)
+  N3  The hedge buy, the hedge sale and the roll are due until 15:30 only.
+      market_time::tests::n3_a_timed_action_is_due_from_its_time_until_15_30
+      expiry::tests::the_roll_is_due_on_expiry_day_from_13_30_until_15_30
+  N4  The missing-message watch and the strategies' alert lights end at 15:30; the signal light then
+      says "Messages ended".
+      watch::tests::n4_the_watch_runs_only_while_candles_form
+      quarter hour: n4_n5_n7_the_last_quarter_hour_is_guarded_without_a_false_alarm_and_the_pnl_is_...
+      UI: runWords ("n4 says that the day's messages ended ..."), strategyWords (d4 and the list's light)
+  N5  Spot standing still from 15:30 is normal: the Data light stays green and no alert is raised. When
+      no option of a picked instrument has been updated for more than 60 s, prices are stale: Data turns
+      red, naming the instrument, and P&L is unknown. One instrument's live options do not stand in for
+      another's.
+      prices::tests::n5_n9_from_15_30_the_last_price_of_the_day_stays_usable_until_the_close
+      quarter hour: n4_n5_n7_...; n5_options_that_stop_after_15_30_turn_the_data_light_red_and_the_...
+      UI: marketWords (the tickers' "ended 15:30", "Ended 15:30"), recordWords (the prices tile)
+  N6  A contract that expires today ends at 15:30: a step under way sends nothing more in it, a paper leg
+      still open is settled at its intrinsic value, a live one is left to the exchange, and the run
+      needs attention. Contracts on single shares trade until 15:45 on their expiry day too; the app
+      ends them at 15:30 as well, the careful side. A settlement waits up to
+      5 minutes for a spot price, as when the app is opened after 15:30. Not covered: K-80.
+      expiry::tests::n6_a_contract_stops_trading_at_15_30_on_its_expiry_day
+      quarter hour: n6_... (paper), n6_live_... (live, against the pretend XTS)
+      quarter hour: n6_legs_that_expired_while_the_app_was_closed_are_settled_once_spot_has_a_price
+  N7  Today's P&L is kept at 15:45.
+      quarter hour: n4_n5_n7_...; UI: dashboardWords ("... with the 15:45 close ...")
+  N8  The broker login is checked every minute until 16:00.
+      accounts::tests::b6_n8_sessions_are_checked_every_minute_from_08_30_to_16_00_on_trading_days
+      service: c6_the_days_last_session_check_writes_the_margin_to_the_session_log
+  N9  A message that comes by 15:32 is traded at once, on spot's last price of 15:30; a reverse then also
+      sells the old side's hedge and buys the new side's. One that comes later, or cannot be traded when
+      it comes (the run waits for a login or prices, its orders are out, no strike has fresh prices), is
+      kept and matched at 09:15 on the next trading day, also when the app is opened again in between. What
+      counts is when it came, not when its prices or its margin are known. A 1-minute strategy's message
+      after 15:32 is late (O C7) and ignored. A spot that stopped before 15:30 is not used.
+      market_time::tests::n5_n9_spot_ends_at_15_30_and_a_message_is_still_traded_until_15_32
+      prices::tests::n9_a_spot_that_stopped_before_15_30_is_not_its_last_price
+      run::tests::n9_the_last_candles_message_is_traded_when_it_comes_and_a_reverse_changes_the_...
+      scenario: n9_the_last_candles_message_reverses_the_run_the_same_evening_with_its_hedge
+      quarter hour: n9_the_last_message_with_the_other_side_reverses_the_run_at_once_with_its_hedge
+      quarter hour: n9_the_last_message_that_cannot_be_traded_is_kept_and_matched_at_09_15
+      quarter hour: n9_the_last_message_without_prices_for_a_strike_places_nothing_and_is_matched_...
+      quarter hour: n9_the_last_message_that_came_by_15_32_is_traded_when_its_margin_is_known_after_it
+      quarter hour: n9_the_last_message_that_comes_while_orders_are_out_is_kept_and_matched_at_09_15
+      quarter hour: n9_a_message_after_15_32_is_kept_also_when_the_app_is_opened_again_before_09_15
+      quarter hour: n9_a_run_started_after_15_30_takes_the_days_last_message_and_enters_at_09_15
+      quarter hour: n2_n9_live_the_last_message_reverses_the_run_at_the_broker_and_the_match_goes_on_...
+      UI: runWords, recordWords ("... tries again at 09:15")
 
 FAILURE HANDLING ACROSS RULES (safety rules 1, 3-5; addendum C.9, C.13)
   Safety rule 1, margin short before an entry, a reverse, a roll or a hedge: nothing is sent,

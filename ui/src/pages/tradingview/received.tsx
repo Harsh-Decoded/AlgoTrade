@@ -208,7 +208,7 @@ export function ReceivedCard({ pages, error, onRetry, moreError, filter, onFilte
         {first && rows.length === 0 && (
           <EmptyState
             title={narrowed ? 'No messages match' : 'No messages today'}
-            hint={narrowed ? 'Try another result or search; the counts above are for the whole day.' : 'Messages come at each finished candle while the market is open; older days stay in the records.'}
+            hint={narrowed ? 'Try another result or search; the counts above are for the whole day.' : 'Messages come at each finished candle, from 09:15 to 15:30 IST; older days stay in the records.'}
           />
         )}
         {rows.length > 0 && (

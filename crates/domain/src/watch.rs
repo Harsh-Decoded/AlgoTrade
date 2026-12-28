@@ -21,7 +21,8 @@ pub struct WatchSettings {
 /// What the watch says about a run's messages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SignalWatch {
-    /// The watch runs only during market hours (plan p.10).
+    /// The watch runs only while candles form, 09:15 to 15:30 (plan p.10; brief ALG-24 N4): TradingView sends nothing
+    /// after the last candle's message.
     MarketClosed,
     /// Green light.
     OnTime,
@@ -51,14 +52,15 @@ impl SignalWatch {
 /// Checks a run's messages at `moment` (rules F1-F5). `last_message_at` is when the last message of the run's strategy
 /// and instrument was received, followed or not; `watching_since` is when the run started or was last resumed.
 /// The time without a message counts from the latest of those two and today's 09:15 open, so the market-closed hours
-/// never count: ADC TF is late at 09:16:30 if no message has come since the open (decision 0026).
+/// never count: ADC TF is late at 09:16:30 if no message has come since the open (decision 0026). It ends at 15:30 with
+/// the last candle, although options trade until 15:45 (brief ALG-24 N4).
 pub fn check_signals(
     last_message_at: Option<Timestamp>,
     watching_since: Timestamp,
     moment: &MarketMoment,
     settings: &WatchSettings,
 ) -> SignalWatch {
-    if !moment.is_market_open() {
+    if !moment.is_spot_open() {
         return SignalWatch::MarketClosed;
     }
     let open_today = ist_timestamp(moment.date, MARKET_OPEN);
@@ -123,8 +125,14 @@ mod tests {
     }
 
     #[test]
-    fn the_watch_runs_only_in_market_hours() {
+    fn n4_the_watch_runs_only_while_candles_form() {
         assert_eq!(watch(Some(at(15, 30, 0)), at(16, 0, 0), &ADC_TF), SignalWatch::MarketClosed);
+        // The options trade until 15:45, but no message follows the last candle's: silence is no fault.
+        let last = Some(at(15, 30, 36));
+        for (minute, second) in [(30, 0), (32, 10), (35, 40), (44, 59)] {
+            assert_eq!(watch(last, at(15, minute, second), &ADC_TF), SignalWatch::MarketClosed, "15:{minute}");
+        }
+        assert_eq!(watch(Some(at(15, 27, 0)), at(15, 29, 59), &ADC_TF), SignalWatch::Late { since: at(15, 28, 30) });
         assert_eq!(watch(None, at(9, 14, 59), &ADC_TF), SignalWatch::MarketClosed);
     }
 

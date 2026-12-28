@@ -978,12 +978,12 @@ async fn b6_the_minute_check_counts_a_margin_read_under_way_so_the_broker_gets_o
 
 #[tokio::test]
 async fn c6_the_days_last_session_check_writes_the_margin_to_the_session_log() {
-    let h = Harness::start(ist(tuesday(), 15, 43)).await;
+    let h = Harness::start(ist(tuesday(), 15, 58)).await;
     h.add("CLIENT-04", INVESTOR).await;
-    h.clock.set(ist(tuesday(), 15, 44));
-    h.wait_stats("the 15:44 check", |s| s.balance_reads == 2).await;
+    h.clock.set(ist(tuesday(), 15, 59));
+    h.wait_stats("the 15:59 check", |s| s.balance_reads == 2).await;
     assert!(!h.logged().await.iter().any(|e| e == "broker_session.margin_read"), "not before the last check");
-    h.clock.set(ist(tuesday(), 15, 45));
+    h.clock.set(ist(tuesday(), 16, 0));
     h.wait_logged("broker_session.margin_read").await;
     let log = h.log_text().await;
     assert!(log.contains("last read of the day: ₹5,74,999.50 available"), "{log}");

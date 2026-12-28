@@ -169,7 +169,7 @@ impl Paper {
             at = due.map_or(next, |due| due.min(next)).min(until);
             self.app.set_clock(at);
             self.fake.move_and_push_ticks();
-            self.wait_spot_at(at).await;
+            self.wait_prices_at(run_id, at).await;
             self.wait_runs_at(run_id, at).await;
             if busy {
                 // A fill or a fill check comes from the prices or the time just sent.
@@ -178,24 +178,32 @@ impl Paper {
         }
     }
 
-    /// Waits until Market Data has taken NIFTY 50's price of `at`.
-    async fn wait_spot_at(&self, at: Timestamp) {
+    /// Waits until Market Data has taken the prices of `at`: NIFTY 50's, or while the spots stand still those of the
+    /// contracts the run holds.
+    async fn wait_prices_at(&self, run_id: Uuid, at: Timestamp) {
         let prices = self.app.engine.market_data().shared_prices();
-        let spot = InstrumentRef { segment: Segment::NseCash, instrument_id: NIFTY_50_ID };
+        let watched: Vec<InstrumentRef> = if self.fake.spots_stand_still() {
+            let held = self.card(run_id).positions;
+            held.iter()
+                .map(|line| InstrumentRef { segment: Segment::NseFo, instrument_id: line.instrument_id })
+                .collect()
+        } else {
+            vec![InstrumentRef { segment: Segment::NseCash, instrument_id: NIFTY_50_ID }]
+        };
         let deadline = Instant::now() + RUN_WAIT;
         loop {
-            let updated = prices.get(&spot).and_then(|touchline| touchline.updated_at);
-            if updated.is_some_and(|updated| updated >= at) {
+            let updated = |watched| prices.get(watched).and_then(|touchline| touchline.updated_at);
+            if watched.iter().all(|watched| updated(watched).is_some_and(|updated| updated >= at)) {
                 return;
             }
-            assert!(Instant::now() < deadline, "NIFTY 50's price of {at} did not arrive: {updated:?}");
+            assert!(Instant::now() < deadline, "the prices of {at} did not arrive: {watched:?}");
             tokio::time::sleep(Duration::from_millis(1)).await;
         }
     }
 
     /// Waits until the runs have had their tick at `at`: their cards are worked out at `at` or later, and an action of
     /// the run due at `at` has started (or waits, rule D7).
-    async fn wait_runs_at(&self, run_id: Uuid, at: Timestamp) {
+    pub async fn wait_runs_at(&self, run_id: Uuid, at: Timestamp) {
         let deadline = Instant::now() + RUN_WAIT;
         loop {
             let published = self.app.engine.runs().published();
@@ -347,6 +355,11 @@ impl Paper {
                 && matches!(status.stream, StreamView::Connected { .. })
         })
         .await;
+        subscriptions_sent(&self.app).await;
+    }
+
+    /// Moves the clock on until every subscription request has gone out.
+    pub async fn subscriptions_sent(&self) {
         subscriptions_sent(&self.app).await;
     }
 

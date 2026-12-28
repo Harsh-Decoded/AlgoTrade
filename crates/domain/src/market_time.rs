@@ -1,6 +1,7 @@
-//! Market time (addendum C.8; plan p.17 "A normal trading day"): the exchange time zone, the NSE and BSE F&O session
-//! from 09:15 to 15:30 IST, and the trading days of the trading calendar. Times are stored in UTC and turned into IST
-//! only to apply these rules.
+//! Market time (addendum C.8; plan p.17 "A normal trading day"; decision 0050): the exchange time zone, the NSE and BSE
+//! F&O session from 09:15 to 15:45 IST, the 15:30 at which spot, the last candle and the contracts expiring that day
+//! end, and the trading days of the trading calendar. Times are stored in UTC and turned into IST only to apply these
+//! rules.
 
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
@@ -12,8 +13,18 @@ use jiff::tz::TimeZone;
 /// The session opens at 09:15:00 IST. NSE and BSE share market hours (plan decision 17).
 pub const MARKET_OPEN: Time = Time::constant(9, 15, 0, 0);
 
-/// The session closes at 15:30:00 IST: from this moment the market is closed and no order can be placed.
-pub const MARKET_CLOSE: Time = Time::constant(15, 30, 0, 0);
+/// The session closes at 15:45:00 IST, since 7 December 2026: from this moment the market is closed and no order can
+/// be placed (brief ALG-24 N1; decision 0050).
+pub const MARKET_CLOSE: Time = Time::constant(15, 45, 0, 0);
+
+/// Spot ends at 15:30:00 IST: the indices stand still (their closing price follows once, at about 15:40), the day's
+/// last candle ends, and a contract that expires that day stops trading. The timed actions and the missing-signal
+/// watch end with it (brief ALG-24 N3 to N6).
+pub const SPOT_CLOSE: Time = Time::constant(15, 30, 0, 0);
+
+/// The last candle's message is still traded until 15:32:00 IST; a later one is kept for the next open (brief ALG-24
+/// N9). TradingView sends it some seconds after the candle ends.
+pub const MESSAGES_TRADED_UNTIL: Time = Time::constant(15, 32, 0, 0);
 
 /// The exchange time zone, Asia/Kolkata (addendum C.8). The time zone data is bundled with the app, so this never
 /// depends on the computer's own copy.
@@ -41,22 +52,38 @@ pub struct MarketMoment {
 }
 
 impl MarketMoment {
-    /// Whether the market is open: a trading day, from 09:15:00 up to (not including) 15:30:00 IST.
+    /// Whether the market is open: a trading day, from 09:15:00 up to (not including) 15:45:00 IST. What a run holds is
+    /// guarded for this long (brief ALG-24 N2).
     pub fn is_market_open(&self) -> bool {
-        self.is_trading_day && self.time >= MARKET_OPEN && self.time < MARKET_CLOSE
+        self.is_open_until(MARKET_CLOSE)
     }
 
-    /// Whether this is a trading day at or after `time` and before the close: the window in which a timed action
-    /// set for `time` (such as the 15:15 hedge) is due.
-    pub fn is_at_or_after(&self, time: Time) -> bool {
-        self.is_market_open() && self.time >= time
+    /// Whether spot moves and candles form: a trading day, from 09:15:00 up to (not including) 15:30:00 IST.
+    pub fn is_spot_open(&self) -> bool {
+        self.is_open_until(SPOT_CLOSE)
+    }
+
+    /// Whether a message is traded when it comes: a trading day, from 09:15:00 up to (not including) 15:32:00 IST. At
+    /// other times it is kept for the next open (brief ALG-24 N9).
+    pub fn takes_messages(&self) -> bool {
+        self.is_open_until(MESSAGES_TRADED_UNTIL)
+    }
+
+    /// Whether a timed action set for `time` (such as the 15:15 hedge) is due: a trading day, from `time` up to (not
+    /// including) 15:30:00 IST (brief ALG-24 N3).
+    pub fn is_timed_action_due(&self, time: Time) -> bool {
+        self.is_spot_open() && self.time >= time
+    }
+
+    fn is_open_until(&self, end: Time) -> bool {
+        self.is_trading_day && self.time >= MARKET_OPEN && self.time < end
     }
 }
 
 /// What the trading calendar says about one date (brief ALG-5, rules C1-C5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CalendarDay {
-    /// The market is open, 09:15 to 15:30 IST.
+    /// The market is open, 09:15 to 15:45 IST.
     Trading,
     /// Saturday or Sunday: always closed. A special session on a weekend, such as Muhurat trading, counts as closed
     /// (Q-11, decision 0027).
@@ -201,14 +228,30 @@ mod tests {
     }
 
     #[test]
-    fn the_market_is_open_from_09_15_up_to_15_30_on_trading_days() {
+    fn n1_the_market_is_open_from_09_15_up_to_15_45_on_trading_days() {
         let calendar = calendar();
         assert!(!calendar.moment(ist("2026-11-26T09:14:59")).is_market_open());
         assert!(calendar.moment(ist("2026-11-26T09:15:00")).is_market_open());
-        assert!(calendar.moment(ist("2026-11-26T15:29:59")).is_market_open());
-        assert!(!calendar.moment(ist("2026-11-26T15:30:00")).is_market_open(), "closed from 15:30:00");
+        assert!(calendar.moment(ist("2026-11-26T15:44:59")).is_market_open());
+        assert!(!calendar.moment(ist("2026-11-26T15:45:00")).is_market_open(), "closed from 15:45:00");
         assert!(!calendar.moment(ist("2026-11-25T11:00:00")).is_market_open(), "holiday");
         assert!(!calendar.moment(ist("2026-11-28T11:00:00")).is_market_open(), "Saturday");
+    }
+
+    #[test]
+    fn n5_n9_spot_ends_at_15_30_and_a_message_is_still_traded_until_15_32() {
+        let calendar = calendar();
+        let at = |text| calendar.moment(ist(text));
+        assert!(!at("2026-11-26T09:14:59").is_spot_open());
+        assert!(at("2026-11-26T09:15:00").is_spot_open());
+        assert!(at("2026-11-26T15:29:59").is_spot_open());
+        assert!(!at("2026-11-26T15:30:00").is_spot_open(), "the last candle has ended");
+        assert!(!at("2026-11-26T09:14:59").takes_messages());
+        assert!(at("2026-11-26T15:30:36").takes_messages(), "the last candle's message");
+        assert!(at("2026-11-26T15:31:59").takes_messages());
+        assert!(!at("2026-11-26T15:32:00").takes_messages(), "kept for the next open");
+        assert!(!at("2026-11-25T11:00:00").is_spot_open(), "holiday");
+        assert!(!at("2026-11-25T11:00:00").takes_messages(), "holiday");
     }
 
     #[test]
@@ -220,12 +263,14 @@ mod tests {
     }
 
     #[test]
-    fn a_timed_action_is_due_from_its_time_until_the_close() {
+    fn n3_a_timed_action_is_due_from_its_time_until_15_30() {
         let calendar = calendar();
         let hedge_time = Time::constant(15, 15, 0, 0);
-        assert!(!calendar.moment(ist("2026-11-26T15:14:59")).is_at_or_after(hedge_time));
-        assert!(calendar.moment(ist("2026-11-26T15:15:00")).is_at_or_after(hedge_time));
-        assert!(!calendar.moment(ist("2026-11-26T15:30:00")).is_at_or_after(hedge_time), "market closed");
+        assert!(!calendar.moment(ist("2026-11-26T15:14:59")).is_timed_action_due(hedge_time));
+        assert!(calendar.moment(ist("2026-11-26T15:15:00")).is_timed_action_due(hedge_time));
+        assert!(calendar.moment(ist("2026-11-26T15:29:59")).is_timed_action_due(hedge_time));
+        assert!(!calendar.moment(ist("2026-11-26T15:30:00")).is_timed_action_due(hedge_time), "nothing new by timer");
+        assert!(!calendar.moment(ist("2026-11-25T15:15:00")).is_timed_action_due(hedge_time), "holiday");
     }
 
     #[test]

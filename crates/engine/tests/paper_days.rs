@@ -174,7 +174,7 @@ async fn wait_for_a_wait_on(paper: &Paper, table: &str) {
 
 #[tokio::test]
 async fn a12_d1_a_run_started_before_the_open_takes_the_last_days_newest_message_and_matches_it_at_09_15_00() {
-    // Rule B5: Friday's last candle closes with the market at 15:30, so its message (Long) is kept for the next open.
+    // Friday's last candle closes at 15:30, and its message (Long) is stored for the runs that start later.
     // Rule A12: a run started on Monday before the open takes it as its first message; rule D1: at 09:15:00 it acts.
     let paper = Paper::start_on(FRI, one_minute_form("ADC TF")).await;
     paper.app.set_clock(ist(FRI, 15, 30, 1));
@@ -261,9 +261,10 @@ async fn d7_the_09_16_hedge_sale_due_before_the_days_login_runs_as_soon_as_the_o
 #[tokio::test]
 async fn f1_last_nights_hedge_sold_at_09_16_after_a_reverse_at_the_open_stays_out_of_the_new_trade() {
     // Brief ALG-8b F1 and PICK 54 (known issue K-38): Friday's Long trade buys its overnight hedge at 15:15. Friday's
-    // last candle says Short; the message is kept and matched at Monday's 09:15, so the run reverses at the open while
-    // last night's hedge is still held until its 09:16 sale. The hedge belongs to the Long trade it was bought for:
-    // the new Short trade's P&L is its own legs' P&L only, before and after the sale.
+    // last candle says Short, but its message comes from 15:32 on: it is kept and matched at Monday's 09:15 (brief
+    // ALG-24 N9), so the run reverses at the open while last night's hedge is still held until its 09:16 sale. The
+    // hedge belongs to the Long trade it was bought for: the new Short trade's P&L is its own legs' P&L only, before
+    // and after the sale.
     let paper = Paper::start_on(FRI, ema_band()).await;
     paper.prices_at(ist(FRI, 15, 5, 0)).await;
     let mut form = paper.form("NIFTY EMA Band #1");
@@ -275,7 +276,7 @@ async fn f1_last_nights_hedge_sold_at_09_16_after_a_reverse_at_the_open_stays_ou
     paper.market_until(run_id, ist(FRI, 15, 15, 20)).await;
     let hedged = |card: &engine::runs::RunCard| card.positions.iter().any(|line| line.kind == "hedge");
     paper.wait_card(run_id, "the hedge held", hedged).await;
-    paper.app.set_clock(ist(FRI, 15, 30, 1));
+    paper.app.set_clock(ist(FRI, 15, 32, 1));
     paper.post_on(FRI, "Short", "Long", (FRI, "15:25"), "15:25").await;
 
     paper.morning(MON).await;
@@ -377,12 +378,6 @@ async fn sample_expiry_week_hedges_every_night_and_rolls_at_13_30_on_expiry_day(
             // happen on the way, on fresh prices.
             paper.market_until(run_id, at).await;
             let candle = ten_minute_candle(close);
-            if close == (15, 30) {
-                // The last candle closes after the market: its message is kept until the next open (rule B5).
-                paper.post_on(day, "Long", "Flat", (FRI, "09:15"), &candle).await;
-                paper.wait_card(run_id, "the message kept", |card| card.signal.kept).await;
-                continue;
-            }
             paper.prices_at(at).await;
             let decision_id = paper.post_on(day, "Long", "Flat", (FRI, "09:15"), &candle).await;
             let (action, reason) = paper.settle(run_id, decision_id).await;
@@ -444,8 +439,8 @@ async fn sample_expiry_week_hedges_every_night_and_rolls_at_13_30_on_expiry_day(
         ]
     );
 
-    // Nothing else happened to the run: no late signals, no pause, no attention; each 15:30 message waited for the
-    // next open, where it matched the side held.
+    // Nothing else happened to the run: no late signals, no pause, no attention; each 15:30 message was read when it
+    // came and matched the side held (brief ALG-24 N9).
     let events: Vec<String> = sqlx::query_scalar(
         "SELECT event FROM run_event WHERE run_id = $1 AND event <> 'run.no_action' ORDER BY at, created_at",
     )
@@ -453,14 +448,14 @@ async fn sample_expiry_week_hedges_every_night_and_rolls_at_13_30_on_expiry_day(
     .fetch_all(&mut paper.app.db().await)
     .await
     .unwrap();
-    let night = ["run.message_kept", "run.selling_hedge", "run.hedge_sold"];
+    let night = ["run.selling_hedge", "run.hedge_sold"];
     let hedge = ["run.buying_hedge", "run.hedge_held"];
     let roll = ["run.rolling", "run.step_filled", "run.held_long"];
     let expected: Vec<&str> = [&["run.started", "run.entering_long", "run.held_long"][..], &hedge]
         .into_iter()
         .chain([&night[..], &hedge])
         .chain([&night[..], &roll, &hedge])
-        .chain([&night[..], &hedge, &["run.message_kept"]])
+        .chain([&night[..], &hedge])
         .flatten()
         .copied()
         .collect();
@@ -473,7 +468,7 @@ async fn sample_expiry_week_hedges_every_night_and_rolls_at_13_30_on_expiry_day(
     .fetch_one(&mut paper.app.db().await)
     .await
     .unwrap();
-    assert_eq!(kept_matched, 3, "Monday's, Tuesday's and Wednesday's 09:15");
+    assert_eq!(kept_matched, 0, "no message waited for a 09:15");
 
     let card = paper.card(run_id);
     assert_eq!((card.state, card.status), ("long", "following"));
@@ -533,9 +528,8 @@ async fn sample_expiry_week_hedges_every_night_and_rolls_at_13_30_on_expiry_day(
     assert_eq!((closes.len(), closes.iter().filter(|closes| **closes).count()), (4, 2), "{roll:#?}");
     assert_eq!(detail.steps.iter().map(|step| step.booked).sum::<rust_decimal::Decimal>(), tie.inside_open);
 
-    // The Event log (brief ALG-8c rules C1 and C2): Tuesday lists the decision at the open on the message kept
-    // overnight, the hedge sale, the 13:30 roll, the hedge buy and the message kept for Wednesday's open; the
-    // messages that matched the side held are hidden until asked for.
+    // The Event log (brief ALG-8c rules C1 and C2): Tuesday lists the hedge sale, the 13:30 roll and the hedge buy; the
+    // messages that matched the side held, the last one at 15:30 among them, are hidden until asked for.
     let tuesday = DecisionsQuery { day: Some(TUE), ..DecisionsQuery::default() };
     let listed = reporting.decisions(&tuesday).await.unwrap();
     let lines: Vec<(Trigger, &str, &str, Timestamp)> =
@@ -543,23 +537,19 @@ async fn sample_expiry_week_hedges_every_night_and_rolls_at_13_30_on_expiry_day(
     assert_eq!(
         lines,
         [
-            (Trigger::Message, "long", "market_closed", ist(TUE, 15, 30, 0)),
             (Trigger::Timer, "hedge_buy_time", "hedge_buy_due", ist(TUE, 15, 15, 0)),
             (Trigger::Timer, "roll_time", "roll_due", ist(TUE, 13, 30, 0)),
             (Trigger::Timer, "hedge_sell_time", "hedge_sale_due", ist(TUE, 9, 16, 0)),
-            (Trigger::KeptMessage, "long", "same_side", ist(TUE, 9, 15, 0)),
         ]
     );
-    let kept = listed.rows[4].message.as_ref().expect("rule C3: the message it acted on");
-    assert_eq!(kept.received_at, ist(MON, 15, 30, 0));
-    assert_eq!((listed.total, listed.nothing_to_do), (5, 37));
+    assert_eq!((listed.total, listed.nothing_to_do), (3, 38));
     let all = reporting.decisions(&DecisionsQuery { show_all: true, ..tuesday }).await.unwrap();
-    assert_eq!((all.total, all.rows.len()), (42, 42), "the switch shows them too");
+    assert_eq!((all.total, all.rows.len()), (41, 41), "the switch shows them too");
 
     // The roll's chain (addendum D.2: the timer starts it). On the test's stopped clock the close and the open happen
     // at the same instant; the order the database stored them in still puts the "step filled" change between them,
     // and the close, planned as its orders are sent, comes after the change to Rolling, as on a running clock.
-    let chain = reporting.chain(listed.rows[2].decision_id).await.unwrap();
+    let chain = reporting.chain(listed.rows[1].decision_id).await.unwrap();
     assert_eq!(
         chain_steps(&chain),
         [

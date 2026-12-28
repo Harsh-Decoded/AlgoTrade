@@ -86,7 +86,7 @@ pub async fn replay(paper: &Paper, run_id: Uuid, day: Date, minutes: &[Minute]) 
 }
 
 /// EMA Band's message times on a day: each 10-minute candle's close from 09:25 to 15:25, then the last candle's at
-/// 15:30, after the market has closed.
+/// 15:30, which is still followed (brief ALG-24 N9).
 pub fn ema_band_closes() -> Vec<(i8, i8)> {
     let mut closes: Vec<(i8, i8)> = (0..=36i16)
         .map(|candle| {
@@ -98,8 +98,8 @@ pub fn ema_band_closes() -> Vec<(i8, i8)> {
     closes
 }
 
-/// "HH:MM" of the 10-minute candle that closed at `close`; the day's last candle starts at 15:25 and closes with the
-/// market at 15:30.
+/// "HH:MM" of the 10-minute candle that closed at `close`; the day's last candle starts at 15:25 and closes at
+/// 15:30, where spot ends.
 pub fn ten_minute_candle(close: (i8, i8)) -> String {
     if close == (15, 30) {
         return "15:25".to_owned();

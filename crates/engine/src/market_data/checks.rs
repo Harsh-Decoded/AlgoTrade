@@ -216,6 +216,9 @@ impl Service {
             PricesHealth::Opening => {
                 result(CheckState::Warning, format!("{ago} Waiting for the first prices after the open."))
             }
+            PricesHealth::SpotEnded => {
+                result(CheckState::Pass, format!("{ago} Spot ended at 15:30 IST; options trade until 15:45 IST."))
+            }
             PricesHealth::Stale { name, since } => result(
                 CheckState::Fail,
                 format!(
@@ -410,7 +413,7 @@ fn check_stream(status: &MarketDataStatus, moment: &MarketMoment) -> CheckResult
 
 fn check_list(status: &MarketDataStatus, moment: &MarketMoment) -> CheckResult {
     let result = |state, detail: String| CheckResult { code: "list", title: "Today\u{2019}s list", state, detail };
-    let late = moment.is_at_or_after(domain::market_time::MARKET_OPEN);
+    let late = moment.is_market_open();
     let missing = if late { CheckState::Fail } else { CheckState::Warning };
     match &status.list {
         ListView::InUse { contracts, downloaded_at, .. } => result(

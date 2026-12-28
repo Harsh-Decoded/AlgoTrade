@@ -103,14 +103,19 @@ describe('the signal card', () => {
     expect(holdsWords(runCard({ state: 'needs_attention' }), TODAY)).toBe('Unclear: see Check positions')
   })
 
+  it('n4 says that the day’s messages ended while options still trade until 15:45', () => {
+    const ended = runCard({ signal: { ...runCard().signal, watch: 'market_closed' } })
+    expect(signalLamp(ended, NOW, true)).toEqual({ tone: 'off', word: 'Messages ended', title: 'The day’s last candle ends at 15:30 IST; the watch starts again at 09:15 IST' })
+  })
+
   it('lights the watch: on time, late, market closed, paused by you in amber and after a failure in red', () => {
-    expect(signalLamp(runCard(), NOW)).toEqual({ tone: 'ok', word: 'On time', title: 'Last message 30 s ago; late after 1 min 30 s' })
+    expect(signalLamp(runCard(), NOW, true)).toEqual({ tone: 'ok', word: 'On time', title: 'Last message 30 s ago; late after 1 min 30 s' })
     const late = runCard({ signal: { ...runCard().signal, watch: 'late', received_at: '2026-12-15T05:53:01Z' } })
-    expect(signalLamp(late, NOW)).toMatchObject({ tone: 'bad', word: 'Late 1 min 30 s', title: 'No message since 11:23:01 IST' })
-    expect(signalLamp(runCard({ signal: { ...runCard().signal, watch: 'market_closed' } }), NOW).word).toBe('Market closed')
-    expect(signalLamp(runCard({ status: 'paused', status_reason: 'by_owner' }), NOW).tone).toBe('warn')
-    expect(signalLamp(runCard({ status: 'paused', status_reason: 'margin_short' }), NOW).tone).toBe('bad')
-    expect(signalLamp(runCard({ status: 'stopped' }), NOW)).toMatchObject({ tone: 'off', word: 'Stopped' })
+    expect(signalLamp(late, NOW, true)).toMatchObject({ tone: 'bad', word: 'Late 1 min 30 s', title: 'No message since 11:23:01 IST' })
+    expect(signalLamp(runCard({ signal: { ...runCard().signal, watch: 'market_closed' } }), NOW, false).word).toBe('Market closed')
+    expect(signalLamp(runCard({ status: 'paused', status_reason: 'by_owner' }), NOW, true).tone).toBe('warn')
+    expect(signalLamp(runCard({ status: 'paused', status_reason: 'margin_short' }), NOW, true).tone).toBe('bad')
+    expect(signalLamp(runCard({ status: 'stopped' }), NOW, true)).toMatchObject({ tone: 'off', word: 'Stopped' })
   })
 
   it('shows the hedge row when no hedge is held', () => {
@@ -195,6 +200,13 @@ describe('the banner over a run', () => {
 
   it('a change not made for want of prices stays red until the next message', () => {
     expect(runBanner(runCard({ not_placed_at: '2026-12-15T03:45:10Z' }), [], NOW)?.title).toBe('Not done at 09:15:10: no fresh prices within 10 seconds')
+  })
+
+  it('n9 says when a change not made is tried again: at the next message, or at 09:15 after the day’s last one', () => {
+    const notPlaced = runCard({ not_placed_at: '2026-12-15T10:01:11Z' })
+    expect(runBanner(notPlaced, [], NOW)?.body).toContain('An alert was sent; the next message tries again.')
+    const kept = { ...notPlaced, signal: { ...notPlaced.signal, kept: true } }
+    expect(runBanner(kept, [], NOW)?.body).toContain('An alert was sent; the last message is matched at 09:15.')
   })
 
   it('waiting for the broker login offers the login', () => {

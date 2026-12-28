@@ -9,7 +9,7 @@
 use domain::expiry::{ExpiryChoice, ExpiryReason, expiry_for_new_trade};
 use domain::hedge::hedge_option;
 use domain::instruments::{Instrument, InstrumentKey, SUBSCRIPTIONS_PER_RUN, SubscriptionBudget};
-use domain::market_time::{MARKET_CLOSE, MARKET_OPEN, MarketMoment, ist_timestamp};
+use domain::market_time::{MARKET_OPEN, MarketMoment, SPOT_CLOSE, ist_timestamp};
 use domain::orders::{ContractSize, OptionType, split_lots};
 use domain::side::Direction;
 use domain::start::StartSetting;
@@ -164,7 +164,7 @@ async fn read_facts<'a>(
 ) -> Result<Facts<'a>, sqlx::Error> {
     let moment = markets.calendar.trading.moment(markets.clock.now());
     let calendar = &markets.calendar.trading;
-    let day = if moment.is_trading_day && moment.time < MARKET_CLOSE {
+    let day = if moment.is_trading_day && moment.time < SPOT_CLOSE {
         moment.date
     } else {
         calendar.next_trading_day(moment.date)
@@ -407,7 +407,7 @@ fn at_start_line(facts: &Facts<'_>, markets: &Markets) -> PlanLine {
         );
     }
     let enters = format!("the run enters {}", words::direction_words(direction));
-    if !facts.moment.is_market_open() {
+    if !facts.moment.is_spot_open() {
         let day = markets.calendar.trading.next_trading_day(facts.moment.date);
         let open_day = if facts.moment.is_trading_day && facts.moment.time < MARKET_OPEN {
             "today".to_owned()

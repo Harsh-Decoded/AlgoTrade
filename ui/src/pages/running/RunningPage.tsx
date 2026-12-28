@@ -52,7 +52,7 @@ export function pickedRun(published: RunsPublished | undefined, selected: string
 }
 
 /** The picked run's cards. */
-function Detail({ card, events, eventsError, onRetryEvents, today, now, dim, actions }: { card: RunCard; events: EventView[] | undefined; eventsError: unknown; onRetryEvents: () => void; today: string; now: number; dim: boolean; actions: RunActions }) {
+function Detail({ card, events, eventsError, onRetryEvents, today, now, marketOpen, dim, actions }: { card: RunCard; events: EventView[] | undefined; eventsError: unknown; onRetryEvents: () => void; today: string; now: number; marketOpen: boolean; dim: boolean; actions: RunActions }) {
   const banner = runBanner(card, events ?? [], now)
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -61,7 +61,7 @@ function Detail({ card, events, eventsError, onRetryEvents, today, now, dim, act
         {banner && <RunBanner banner={banner} card={card} actions={actions} />}
         <BrokerMatchBar card={card} today={today} />
         <div className="grid items-start gap-4 lg:grid-cols-3">
-          <SignalCard card={card} today={today} now={now} />
+          <SignalCard card={card} today={today} now={now} marketOpen={marketOpen} />
           <MoneyCard card={card} today={today} />
           <ScheduleCard card={card} today={today} />
         </div>
@@ -176,7 +176,7 @@ export function RunningScreen({ published, events, eventsError, error, dbDown, t
       {published && card && (
         <div className="grid items-start gap-4 lg:grid-cols-[268px_minmax(0,1fr)]">
           <RunList runs={published.runs} selected={card.run_id} onSelect={onSelect} />
-          <Detail key={card.run_id} card={card} events={events} eventsError={eventsError} onRetryEvents={onRetryEvents} today={today} now={now} dim={dbDown} actions={actions} />
+          <Detail key={card.run_id} card={card} events={events} eventsError={eventsError} onRetryEvents={onRetryEvents} today={today} now={now} marketOpen={published.market_open} dim={dbDown} actions={actions} />
         </div>
       )}
     </div>

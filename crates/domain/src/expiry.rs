@@ -2,9 +2,10 @@
 //! brief ALG-4 C1-C5). Expiry dates always come from the day's instrument list, so an expiry moved by a holiday is
 //! followed as it is.
 
+use jiff::Timestamp;
 use jiff::civil::{Date, Time};
 
-use crate::market_time::{CalendarDay, MarketMoment, TradingCalendar};
+use crate::market_time::{CalendarDay, MarketMoment, SPOT_CLOSE, TradingCalendar, ist_timestamp};
 
 /// The plan's roll time on expiry day: 13:30 IST (decision 3). A run setting with this default (addendum C.12).
 pub const PLAN_ROLL_TIME: Time = Time::constant(13, 30, 0, 0);
@@ -77,10 +78,17 @@ fn could_be_day_before(today: Date, expiry: Date, calendar: &TradingCalendar) ->
     any_unknown
 }
 
-/// Rule C2: on expiry day, from the roll time until the close, a position still held in the expiring contract is
-/// rolled to the next expiry.
+/// Rule C2: on expiry day, from the roll time until 15:30, when the contract stops trading, a position still held in the
+/// expiring contract is rolled to the next expiry.
 pub fn is_roll_due(held_expiry: Date, moment: &MarketMoment, roll_at: Time) -> bool {
-    moment.date == held_expiry && moment.is_at_or_after(roll_at)
+    moment.date == held_expiry && moment.is_timed_action_due(roll_at)
+}
+
+/// Brief ALG-24 N6: whether a contract of `expiry` no longer trades at `at`: from 15:30 IST on its expiry day. The other
+/// expiries go on until 15:45. Contracts on single shares trade until 15:45 on their expiry day too; the app ends them
+/// at 15:30 as well, the careful side.
+pub fn has_stopped_trading(expiry: Date, at: Timestamp) -> bool {
+    at >= ist_timestamp(expiry, SPOT_CLOSE)
 }
 
 #[cfg(test)]
@@ -88,7 +96,6 @@ mod tests {
     use jiff::civil::date;
 
     use super::*;
-    use crate::market_time::ist_timestamp;
 
     /// The plan's sample expiry week (p.18): NIFTY expires on Tuesdays; current expiry 1 Dec 2026, next 8 Dec 2026.
     fn expiries() -> Vec<Date> {
@@ -170,14 +177,24 @@ mod tests {
     }
 
     #[test]
-    fn the_roll_is_due_on_expiry_day_from_13_30_until_the_close() {
+    fn the_roll_is_due_on_expiry_day_from_13_30_until_15_30() {
         let calendar = TradingCalendar::default();
         let at = |d: Date, h: i8, m: i8| calendar.moment(ist_timestamp(d, Time::constant(h, m, 0, 0)));
         let expiry = date(2026, 12, 1);
         assert!(!is_roll_due(expiry, &at(expiry, 13, 29), PLAN_ROLL_TIME));
         assert!(is_roll_due(expiry, &at(expiry, 13, 30), PLAN_ROLL_TIME));
         assert!(is_roll_due(expiry, &at(expiry, 15, 29), PLAN_ROLL_TIME), "still due if the app was off at 13:30");
-        assert!(!is_roll_due(expiry, &at(expiry, 15, 30), PLAN_ROLL_TIME), "market closed");
+        assert!(!is_roll_due(expiry, &at(expiry, 15, 30), PLAN_ROLL_TIME), "the contract has stopped trading");
         assert!(!is_roll_due(expiry, &at(date(2026, 11, 30), 13, 30), PLAN_ROLL_TIME), "not expiry day");
+    }
+
+    #[test]
+    fn n6_a_contract_stops_trading_at_15_30_on_its_expiry_day() {
+        let at = |d: Date, h: i8, m: i8, s: i8| ist_timestamp(d, Time::constant(h, m, s, 0));
+        let expiry = date(2026, 12, 1);
+        assert!(!has_stopped_trading(expiry, at(date(2026, 11, 30), 15, 40, 0)), "the day before, until 15:45");
+        assert!(!has_stopped_trading(expiry, at(expiry, 15, 29, 59)));
+        assert!(has_stopped_trading(expiry, at(expiry, 15, 30, 0)));
+        assert!(has_stopped_trading(expiry, at(date(2026, 12, 2), 9, 15, 0)), "a day later");
     }
 }

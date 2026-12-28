@@ -11,7 +11,7 @@ use serde::Serialize;
 use domain::instruments::{
     ExpirySeries, Instrument, InstrumentKey, SpotSource, UnderlyingKind, stream_strikes, strike_window,
 };
-use domain::market_time::{MarketMoment, TradingCalendar};
+use domain::market_time::{MarketMoment, SPOT_CLOSE, TradingCalendar, ist_timestamp};
 use domain::prices::{MAX_CLOCK_LEAD, SpotFreshness, spot_freshness};
 use domain::strike::{LastTrade, PLAN_STRIKE_WINDOW_PERCENT, StrikeQuote, StrikeSettings, atm_strike, choose_strike};
 
@@ -149,6 +149,8 @@ pub enum SpotState {
     Aging {
         seconds: i64,
     },
+    /// From 15:30 to 15:45: spot stands still while the options trade; this is its last price (brief ALG-24 N5).
+    Ended,
     Stale,
     AheadOfClock,
 }
@@ -254,6 +256,7 @@ pub fn spot_state(moment: &MarketMoment, touchline: Option<&Touchline>) -> SpotS
     match spot_freshness(moment, touchline.updated_at) {
         SpotFreshness::MarketClosed => SpotState::Closed,
         SpotFreshness::Opening => SpotState::Opening,
+        SpotFreshness::Ended => SpotState::Ended,
         SpotFreshness::Stale => SpotState::Stale,
         SpotFreshness::AheadOfClock => SpotState::AheadOfClock,
         SpotFreshness::Fresh => {
@@ -396,7 +399,9 @@ fn expiry_window(
 fn feed_view(input: &ViewInput<'_>, feed: &FeedStats, spot_only: bool) -> FeedView {
     let last_candle = input.header_spots.iter().find(|spot| spot.name == CANDLE_SPOT).and_then(|spot| {
         let updated_at = input.prices.get(&spot_ref(spot))?.updated_at?;
-        let second = updated_at.as_second();
+        // The day's last candle ends at 15:30, also when the closing price comes some minutes later.
+        let day = input.calendar.moment(updated_at).date;
+        let second = updated_at.min(ist_timestamp(day, SPOT_CLOSE)).as_second();
         let minute = Timestamp::from_second(second - second.rem_euclid(60) - 60).ok()?;
         Some(CandleView { name: spot.name.clone(), minute })
     });
@@ -416,7 +421,6 @@ mod tests {
     use rust_decimal_macros::dec;
 
     use super::*;
-    use domain::market_time::ist_timestamp;
 
     fn moment(time: &str) -> MarketMoment {
         TradingCalendar::default().moment(ist_timestamp(date(2026, 12, 14), time.parse::<Time>().unwrap()))
@@ -441,6 +445,7 @@ mod tests {
         assert_eq!(spot_state(&moment("11:25:12"), Some(&price)), SpotState::Aging { seconds: 41 });
         assert_eq!(spot_state(&moment("11:25:32"), Some(&price)), SpotState::Stale);
         assert_eq!(spot_state(&moment("15:45:00"), Some(&price)), SpotState::Closed);
+        assert_eq!(spot_state(&moment("15:44:59"), Some(&touchline("15:29:59"))), SpotState::Ended, "brief ALG-24 N5");
         assert_eq!(spot_state(&moment("11:24:35"), None), SpotState::NoPrice);
     }
 

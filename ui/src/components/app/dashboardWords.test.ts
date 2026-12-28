@@ -41,12 +41,12 @@ describe('today’s P&L and the stopped runs', () => {
 })
 
 describe('today’s schedule', () => {
-  it('every run’s timed actions, soonest first, with the 15:30 close while the market is open and a run is not stopped', () => {
+  it('every run’s timed actions, soonest first, with the 15:45 close while the market is open and a run is not stopped', () => {
     const rows = scheduleRows(published(), TODAY)
     expect(rows.map((r) => `${r.time} ${r.words}`)).toEqual([
       '13:30 NIFTY ADC TF #1: Roll to 22 Dec: square off 15 Dec 24250, open Long in 22 Dec on a strike chosen again, 77 lots',
       '15:15 NIFTY ADC TF #1: Buy hedge: PE about 3% below spot, 22 Dec, 77 lots',
-      '15:30 Market closes: today’s P&L kept',
+      '15:45 Market closes: today’s P&L kept',
     ])
     expect(scheduleRows(published({ market_open: false }), TODAY)).toHaveLength(2)
     expect(scheduleRows(published({ runs: [], schedule: [] }), TODAY)).toEqual([])

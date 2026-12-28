@@ -105,7 +105,7 @@ export function addressBig(status: AlertAddressStatus, when: MarketWhen): Big {
         return { tone: 'warn', word: 'Working · renewal failing', note: lead + end }
       }
       if (!last) {
-        const next = when.marketOpen ? 'messages come at each finished candle while the market is open' : `messages start ${nextMessagesWords(when.nextOpen, when.today)}`
+        const next = when.marketOpen ? 'messages come at each finished candle until 15:30 IST' : `messages start ${nextMessagesWords(when.nextOpen, when.today)}`
         return { tone: 'ok', word: 'Ready', note: `No message yet; ${next}.` }
       }
       return { tone: 'ok', word: 'Working', note: `Last message ${clockOrDay(last.at, when.today)}${about(last)}, answered in ${fmtMicros(last.handled_us)}.` }
@@ -267,7 +267,7 @@ export function tradingViewStep(view: AlertAddressView, when: MarketWhen): StepW
   const first = view.first_message
   if (!first) {
     const next = when.marketOpen
-      ? 'Messages come at each finished candle while the market is open.'
+      ? 'Messages come at each finished candle until 15:30 IST.'
       : `Messages start with the ${fmtHm(when.nextOpen)} candle, ${nextMessagesWords(when.nextOpen, when.today)}.`
     return { tone: 'off', sub: `No message yet. ${next} ${twoFactor}` }
   }

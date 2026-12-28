@@ -264,7 +264,7 @@ fn ema_band() -> StrategyForm {
 
 #[tokio::test]
 async fn c1_c2_c3_the_chains_of_a_paper_day_from_the_entry_to_the_reverse_at_the_open() {
-    // Friday: Long at the 14:55 candle, the hedge at 15:15, Short at 15:30 kept for the open; Monday: the reverse at
+    // Friday: Long at the 14:55 candle, the hedge at 15:15, Short at 15:32 kept for the open; Monday: the reverse at
     // 09:15 and the hedge sold at 09:16 (the day of tests/paper_days.rs f1).
     let paper = Paper::start_on(FRI, ema_band()).await;
     paper.prices_at(ist(FRI, 15, 5, 0)).await;
@@ -277,7 +277,7 @@ async fn c1_c2_c3_the_chains_of_a_paper_day_from_the_entry_to_the_reverse_at_the
     paper.market_until(run_id, ist(FRI, 15, 15, 20)).await;
     let hedged = |card: &engine::runs::RunCard| card.positions.iter().any(|line| line.kind == "hedge");
     paper.wait_card(run_id, "the hedge held", hedged).await;
-    paper.app.set_clock(ist(FRI, 15, 30, 1));
+    paper.app.set_clock(ist(FRI, 15, 32, 1));
     let kept_message = paper.post_on(FRI, "Short", "Long", (FRI, "15:25"), "15:25").await;
     paper.wait_card(run_id, "the message kept", |card| card.signal.kept).await;
     paper.morning(MON).await;
@@ -392,7 +392,7 @@ async fn c1_c2_c3_the_chains_of_a_paper_day_from_the_entry_to_the_reverse_at_the
         ]
     );
     let ChainStep::Message(message) = &chain.steps[0] else { unreachable!() };
-    assert_eq!((message.message.decision_id, message.at, message.kept), (kept_message, ist(FRI, 15, 30, 1), true));
+    assert_eq!((message.message.decision_id, message.at, message.kept), (kept_message, ist(FRI, 15, 32, 1), true));
     let ChainStep::Plan(plan) = &chain.steps[2] else { unreachable!() };
     assert!(plan.margin_freed.is_some_and(|freed| freed > rust_decimal::Decimal::ZERO), "the Long frees its margin");
     assert_eq!(plan.expiry, Some(date(2026, 12, 22)), "the day before expiry: the next one");

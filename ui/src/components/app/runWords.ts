@@ -154,14 +154,18 @@ export function sideSinceWords(card: RunCard, today: string): string | null {
   return `since ${day}${fmtHm(s.side_since)} candle${price}`
 }
 
-/** The signal card's light: on time, late, market closed, or why messages are not followed (rule I3). */
-export function signalLamp(card: RunCard, now: number): { tone: LightTone; word: string; title: string } {
+/**
+ * The signal card's light: on time, late, messages ended (from 15:30, while options still trade), market closed, or why
+ * messages are not followed (rule I3, brief ALG-24 N4).
+ */
+export function signalLamp(card: RunCard, now: number, marketOpen: boolean): { tone: LightTone; word: string; title: string } {
   const s = card.signal
   if (card.status === 'stopped') return { tone: 'off', word: 'Stopped', title: 'Messages are not followed' }
   if (card.state === 'needs_attention') return { tone: 'bad', word: 'Needs attention', title: 'Messages are logged, not followed' }
   if (card.status === 'paused')
     return { tone: card.status_reason === 'by_owner' ? 'warn' : 'bad', word: 'Paused', title: 'Messages are logged, not followed' }
-  if (s.watch === 'market_closed') return { tone: 'off', word: 'Market closed', title: 'The watch runs in market hours' }
+  if (s.watch === 'market_closed')
+    return { tone: 'off', word: marketOpen ? 'Messages ended' : 'Market closed', title: 'The day’s last candle ends at 15:30 IST; the watch starts again at 09:15 IST' }
   if (s.watch === 'late') {
     const since = s.received_at ? Math.max(0, Math.floor((now - toMs(s.received_at)) / 1000)) : null
     return { tone: 'bad', word: since === null ? 'Late' : `Late ${durationWords(since)}`, title: s.received_at ? `No message since ${fmtClock(s.received_at)}` : 'No message yet' }
@@ -259,7 +263,7 @@ export function runBanner(card: RunCard, events: EventView[], now: number): Bann
       tone: 'warning',
       icon: 'hourglass',
       title: `${card.preparing.words}: waiting for fresh prices, ${left} s left`,
-      body: `No strike within 4% of ATM has had a call and a put traded yet, so no strike can be chosen. The run checks again on every price update and acts the moment one qualifies. If none does by ${fmtTime(card.preparing.until)}, it opens nothing, keeps what it holds and sends an alert; the next message tries again.`,
+      body: `No strike within 4% of ATM has had a call and a put traded yet, so no strike can be chosen. The run checks again on every price update and acts the moment one qualifies. If none does by ${fmtTime(card.preparing.until)}, it opens nothing, keeps what it holds and sends an alert; the next message tries again, after the day’s last one the 09:15 open does.`,
     }
   }
   if (card.not_placed_at)
@@ -267,7 +271,7 @@ export function runBanner(card: RunCard, events: EventView[], now: number): Bann
       tone: 'destructive',
       icon: 'prices',
       title: `Not done at ${fmtTime(card.not_placed_at)}: no fresh prices within 10 seconds`,
-      body: 'Nothing was opened or squared off: the run keeps what it holds. An alert was sent; the next message tries again.',
+      body: `Nothing was opened or squared off: the run keeps what it holds. An alert was sent; ${card.signal.kept ? 'the last message is matched at 09:15' : 'the next message tries again'}.`,
     }
   if (card.waiting) {
     const code = card.waiting.code
@@ -278,7 +282,7 @@ export function runBanner(card: RunCard, events: EventView[], now: number): Bann
       body:
         code === 'waiting_for_broker_match'
           ? `This live run sends no order until ${card.account_name}’s positions at the broker are read and matched with what it holds, a few seconds after the login; an action that falls due runs once they match.`
-          : 'Until then this run sends no order, not even the 09:16 hedge sale; an action that falls due runs as soon as it can, until the close.',
+          : 'Until then this run sends no order, not even the 09:16 hedge sale; an action that falls due runs as soon as it can, until 15:30.',
       action:
         code === 'waiting_for_broker_login'
           ? 'log_in'

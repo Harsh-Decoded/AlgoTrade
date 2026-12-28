@@ -171,7 +171,7 @@ export type StrategiesScreenProps = {
 export function StrategiesScreen({ view, address = null, error, staleReason, today, runs, selected, onSelect, onAdd, onRetry, actions }: StrategiesScreenProps) {
   const strategy = pickedStrategy(view, selected)
   const stale = !!view && staleReason !== null
-  const ctx: LampContext = { stale, asOf: view?.as_of ?? '', nextOpen: view?.next_open ?? '' }
+  const ctx: LampContext = { stale, asOf: view?.as_of ?? '', marketOpen: view?.market_open ?? false, nextOpen: view?.next_open ?? '' }
   const any = !!view && view.strategies.length > 0
   return (
     <div className="mx-auto flex w-full max-w-[1280px] flex-col gap-4 p-4">

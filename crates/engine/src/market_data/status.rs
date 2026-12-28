@@ -278,8 +278,12 @@ pub enum PricesHealth {
     /// The first minute after the open, before the first updates arrive.
     Opening,
     Fresh,
+    /// From 15:30, while the options trade until 15:45: spot stands still, and the picked options are updated (brief
+    /// ALG-24 N5).
+    SpotEnded,
     /// A picked instrument's spot has not been updated for more than 60 s of market hours (rule P3), or, with nothing
-    /// picked, neither header spot has: `name` is the spot, `since` its last exchange update.
+    /// picked, neither header spot has: `name` is the spot, `since` its last exchange update. From 15:30: no
+    /// option of a picked instrument has, and `name` is "NIFTY option prices" (brief ALG-24 N5).
     Stale {
         name: String,
         since: Option<Timestamp>,

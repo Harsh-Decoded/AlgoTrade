@@ -132,7 +132,7 @@ describe('the chain (rules C2, C3)', () => {
     const m = step('message') as Extract<ReturnType<typeof step>, { kind: 'message' }>
     expect(messageWords(m)).toEqual({
       title: 'Message received, kept for the open',
-      facts: 'EMA Band · NIFTY · Short · 15:25 candle · accepted in 2 ms (secret code, strategy, candle finished, not a repeat) · the market was closed: kept for the 09:15 open',
+      facts: 'EMA Band · NIFTY · Short · 15:25 candle · accepted in 2 ms (secret code, strategy, candle finished, not a repeat) · not traded when it came: kept for the 09:15 open',
     })
   })
 

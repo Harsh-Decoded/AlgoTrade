@@ -277,8 +277,14 @@ mod tests {
         assert_eq!(down_turns_red_at(&at("2026-12-14T08:00:00"), since_dawn), Some(ist("2026-12-14T09:16:00")));
         assert!(!is_down_too_long(&at("2026-12-14T09:15:59"), since_dawn));
         assert!(is_down_too_long(&at("2026-12-14T09:16:00"), since_dawn));
-        let near_close = ist("2026-12-14T15:29:30");
-        assert_eq!(down_turns_red_at(&at("2026-12-14T15:29:40"), near_close), None, "the close comes first");
+        let at_the_end_of_spot = ist("2026-12-14T15:29:30");
+        assert_eq!(
+            down_turns_red_at(&at("2026-12-14T15:29:40"), at_the_end_of_spot),
+            Some(ist("2026-12-14T15:30:30")),
+            "the options trade until 15:45 (brief ALG-24 N2)"
+        );
+        let near_close = ist("2026-12-14T15:44:30");
+        assert_eq!(down_turns_red_at(&at("2026-12-14T15:44:40"), near_close), None, "the close comes first");
         assert!(!is_down_too_long(&at("2026-12-14T16:00:00"), since_dawn), "after the close");
         assert!(!is_down_too_long(&at("2026-12-16T11:00:00"), since_dawn), "a holiday");
         assert_eq!(down_turns_red_at(&at("2026-12-16T11:00:00"), since_dawn), None);

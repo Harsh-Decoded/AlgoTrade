@@ -7,7 +7,7 @@ use jiff::{SignedDuration, Timestamp};
 
 use domain::instruments::{Exchange, ListChange};
 use domain::market_data::{SUBSCRIPTION_SPACING, is_down_too_long};
-use domain::market_time::{MARKET_OPEN, MarketMoment, market_time_zone};
+use domain::market_time::{MarketMoment, market_time_zone};
 
 use super::plan::{Group, join_names};
 use super::status::{
@@ -310,7 +310,7 @@ pub fn light(input: &LightInput<'_>) -> Light {
 fn connected_light(input: &LightInput<'_>) -> Light {
     let list_missing =
         matches!(input.list, ListView::Waiting { .. } | ListView::Downloading { .. } | ListView::Failing { .. });
-    if list_missing && input.moment.is_at_or_after(MARKET_OPEN) {
+    if list_missing && input.moment.is_market_open() {
         return lit(LightLevel::Error, "no_list", "Market Data: no instrument list for today");
     }
     if let Some(red) = stale_light(input.prices) {
@@ -369,6 +369,11 @@ fn connected_light(input: &LightInput<'_>) -> Light {
         PricesHealth::Fresh => {
             lit(LightLevel::Ok, "ok", "Market Data: connected, prices fresh, today\u{2019}s list in use")
         }
+        PricesHealth::SpotEnded => lit(
+            LightLevel::Ok,
+            "ok",
+            "Market Data: connected, spot ended at 15:30 IST, options trade until 15:45, today\u{2019}s list in use",
+        ),
         _ => lit(LightLevel::Ok, "market_closed", "Market Data: connected, market closed, today\u{2019}s list in use"),
     }
 }
@@ -389,9 +394,11 @@ fn stale_light(prices: &PricesHealth) -> Option<Light> {
             "clock_behind",
             "Market Data: price times are ahead of the PC clock; check the PC clock",
         ),
-        PricesHealth::NotStreaming | PricesHealth::MarketClosed | PricesHealth::Opening | PricesHealth::Fresh => {
-            return None;
-        }
+        PricesHealth::NotStreaming
+        | PricesHealth::MarketClosed
+        | PricesHealth::Opening
+        | PricesHealth::Fresh
+        | PricesHealth::SpotEnded => return None,
     };
     Some(light)
 }

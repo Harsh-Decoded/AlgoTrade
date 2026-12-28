@@ -715,12 +715,13 @@ impl Run {
         }
     }
 
-    /// A message from the run's strategy (rules A2-A5, A9-A11). The side is used as received (rule A13).
+    /// A message from the run's strategy (rules A2-A5, A9-A11). The side is used as received (rule A13). The last
+    /// candle's message is still traded until 15:32; later ones are kept for the next open (brief ALG-24 N9).
     pub fn on_signal(&self, side: Side, moment: &MarketMoment, gate: OrderGate) -> Transition {
         if let Some(reason) = self.reason_to_ignore_messages() {
             return self.unchanged(RunEvent::MessageIgnored(reason));
         }
-        if !moment.is_market_open() {
+        if !moment.takes_messages() {
             return self.unchanged(RunEvent::MessageKept);
         }
         let operation = match (self.legs.direction(), Direction::of(side)) {
@@ -818,7 +819,8 @@ impl Run {
 
     /// The roll timer (rule C2): on expiry day from the roll time, a position still in the expiring contract is
     /// squared off and the same side is opened in the next expiry. It keeps working while the run is paused (A10).
-    /// The engine calls this at the roll time, at start-up and after orders finish, until the close. While the owner
+    /// The engine calls this at the roll time, at start-up and after orders finish, until the contract stops trading at
+    /// 15:30. While the owner
     /// has stopped the rolls with new orders (brief ALG-8 F5, PICK 39), the position is only squared off, so nothing is
     /// left to expire; the next message after Allow new orders opens the side again.
     pub fn on_roll_time(&self, moment: &MarketMoment, roll_at: Time, gate: OrderGate) -> Transition {
@@ -843,7 +845,7 @@ impl Run {
         self.start(Operation::Roll(direction), steps, RunEvent::NothingToDo(NothingReason::NothingHeld))
     }
 
-    /// The hedge buy timer (rule E1): from the buy time until the close, a run holding legs without a hedge buys one.
+    /// The hedge buy timer (rule E1): from the buy time until 15:30, a run holding legs without a hedge buys one.
     /// It keeps working while the run is paused (A10).
     pub fn on_hedge_buy_time(&self, moment: &MarketMoment, settings: &HedgeSettings, gate: OrderGate) -> Transition {
         if settings.mode == HedgeMode::Off {
@@ -852,7 +854,7 @@ impl Run {
         if let Some(reason) = self.reason_to_skip_timed_action() {
             return self.unchanged(RunEvent::NothingToDo(reason));
         }
-        if !moment.is_at_or_after(settings.buy_at) {
+        if !moment.is_timed_action_due(settings.buy_at) {
             return self.unchanged(RunEvent::NothingToDo(NothingReason::NotDue));
         }
         if self.work.is_some() {
@@ -881,7 +883,7 @@ impl Run {
         if !is_overnight {
             return self.unchanged(RunEvent::NothingToDo(NothingReason::NoOvernightHedge));
         }
-        if !moment.is_at_or_after(settings.sell_at) {
+        if !moment.is_timed_action_due(settings.sell_at) {
             return self.unchanged(RunEvent::NothingToDo(NothingReason::NotDue));
         }
         match &self.work {
@@ -1200,12 +1202,14 @@ impl Run {
     }
 
     /// The direction whose hedge is due now, if any: legs held without a hedge, the hedge on, its buy time passed
-    /// today, the run not stopped and hedge buys not stopped by the owner.
+    /// today, the run not stopped and hedge buys not stopped by the owner. It belongs to the operation under way, so
+    /// it goes on until the close: a reverse on the last candle's message buys its hedge too (brief ALG-24 N9).
     fn hedge_buy_due(&self, moment: &MarketMoment, settings: &HedgeSettings, gate: OrderGate) -> Option<Direction> {
         let due = settings.mode == HedgeMode::On
             && !matches!(self.status, RunStatus::Stopped(_))
             && !self.hedge.is_held()
-            && moment.is_at_or_after(settings.buy_at)
+            && moment.is_market_open()
+            && moment.time >= settings.buy_at
             && gate.allows_hedge_buy();
         if due { self.legs.direction() } else { None }
     }

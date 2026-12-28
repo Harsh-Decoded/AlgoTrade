@@ -191,7 +191,7 @@ export function stepTime(at: string, chainDay: string | null): string {
 export function messageWords(step: { message: ChainMessage; handled_us: number | null; kept: boolean }): { title: string; facts: string } {
   const m = step.message
   const accepted = step.handled_us !== null ? ` · accepted in ${latencyWords(step.handled_us)} (secret code, strategy, candle finished, not a repeat)` : ''
-  const kept = step.kept ? ' · the market was closed: kept for the 09:15 open' : ''
+  const kept = step.kept ? ' · not traded when it came: kept for the 09:15 open' : ''
   return {
     title: step.kept ? 'Message received, kept for the open' : 'Message received',
     facts: `${m.strategy} · ${m.instrument} · ${sideWord(m.side)} · ${candleWords(m)}${accepted}${kept}`,
@@ -206,7 +206,7 @@ const REASON: Record<string, string> = {
   roll_due: 'expiry day, 13:30',
   hedge_buy_due: 'the hedge is bought at 15:15',
   hedge_sale_due: 'the hedge is sold at 09:16',
-  market_closed: 'the market was closed',
+  market_closed: 'kept for the 09:15 open',
 }
 
 const SIDES = ['long', 'short', 'flat']
