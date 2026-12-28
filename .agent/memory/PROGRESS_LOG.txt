@@ -1471,3 +1471,33 @@ NEXT STEP: with GitHub's checks green the owner makes the tag v0.3.7 on GitHub; 
 BLOCKERS / WAITING ON: the owner (the tag, Q-34); his broker (the calculator, the fixed IP, BSE F&O, the unit of
   Place Order).
 DECISIONS MADE: none.
+
+DATE: 2026-12-28   AGENT/PERSON: Claude   TASKS: release 0.3.7, K-79
+DONE: Pushed to main as e82e407 (07:49 UTC). GitHub's checks: Windows green on main, Ubuntu green on the working
+  branch, but Ubuntu red on main: the test race K-79, not a fault in the app. The failed job was run
+  again; the test's wait is fixed here and proved with a pause put in on purpose.
+IN PROGRESS: the K-79 fix (crates/engine/tests/support/paper.rs, paper_days.rs) and these records waited for the
+  owner's word; they went into the work of the entry below.
+NEXT STEP: as in the entry above.
+DECISIONS MADE: none.
+
+DATE: 2026-12-28   AGENT/PERSON: Claude   TASKS: ALG-21, ALG-22, ALG-24, K-78, K-79
+DONE: On the owner's word "Complete all Open issues" (12:58 UTC), in the project thread "Fix the remaining open
+  issues". ALG-22 and ALG-21 built as briefed on 2026-12-23 (decision 0049), each with tests that fail on the old
+  code; the second start was also tried with the real app on Linux, window closed to the tray. The test race K-79 is
+  fixed. The ignored zbus notice is dropped from deny.toml, as its list now names our version (K-78).
+  An independent review of the diff found no serious fault; its five small findings are fixed, each with a test
+  where one could prove it.
+  NSE's and BSE's new closing time checked for K-77; brief ALG-24 with a preview and a card sent (Q-36).
+  The email to his broker brought up to date (his project files, notes/BROKER_EMAIL_DRAFT_2026-12-28.txt); he sends it.
+  On his word (card "Commit, push and make 0.3.8", 13:52 UTC) committed, pushed to main and made version 0.3.8. He
+  chose option B for ALG-24 (13:51 UTC).
+IN PROGRESS: ALG-24 (guard until 15:45, and trade the last candle's message until 15:32); not in 0.3.8.
+NEXT STEP: with GitHub's checks green the owner makes the tag v0.3.8 when he wants the release ("We will draft
+  release later"); v0.3.7 gets no tag, as 0.3.8 holds its changes. After installing it: open the app twice, and
+  read market_data.login_checked in his app log the next time prices drop.
+BLOCKERS / WAITING ON: the owner (Q-34, the tag); his broker (the renewal of Market Data that ends on 2026-12-30,
+  the calculator, the fixed IP, BSE F&O, the unit of Place Order).
+DECISIONS MADE: 0049.
+NOTES: "just e2e" was not run. Trying the desktop app in a container: dbus-run-session with xvfb-run, and a program
+  that owns org.kde.StatusNotifierWatcher on the bus, else closing the window asks instead of going to the tray.

@@ -164,18 +164,24 @@ NIFTY, Short, both legs filled at live prices, without a margin figure) and boug
 15:15 IST; Interactive API lists his broker's positions. ALG-7 and ALG-14 to ALG-18 are done. Still to be
 seen there: a reverse, the 09:16 hedge sale and the 13:30 roll (ALG-19, K-10). His log showed that prices
 stay away once another login ends the Market Data login, until he presses Reconnect (K-74), and that a
-second start of the app stops the running copy's database for some seconds (K-73). Both are written down
-only, on his choice (Q-33, Q-32); the fixes are briefed as ALG-22 and ALG-21, not approved to build. Until
-then he presses Reconnect when prices stay away, and reopens the window from the tray icon, not the
-shortcut.
+second start of the app stops the running copy's database for some seconds (K-73). Both fixes were built on
+2026-12-28 on his word ("Complete all Open issues"; decision 0049): ALG-22, the app asks the broker for one
+price when it closes the price stream, and logs in again when the login is over (rules list K4, K5); ALG-21,
+opening the app again shows the running window (tauri-plugin-single-instance), and a failed start-up stops
+only a database it started. Committed and made version 0.3.8 for a release on his word the same day (no
+database change since 0.3.7). Until 0.3.8 is on his PC he presses Reconnect when prices stay away, and
+reopens the window from the tray icon, not the shortcut.
 ALG-23 (brief and preview approved 2026-12-28, decision 0048) takes market orders out of live trading, as
 NSE does not permit them from apps: the last try of every live order is a limit 2% past the best price
 (rules list section Z). Built 2026-12-28, committed and made version 0.3.7 for a release on the owner's word
-the same day (no database change since 0.3.6); its tag v0.3.7 is made by the owner on GitHub.
-LIVE TRADING STAYS OFF until version 0.3.7 is on his PC and his broker has said whether a fixed IP
+the same day (no database change since 0.3.6). It was never tagged: he releases later, and the one tag v0.3.8
+holds both versions' changes.
+LIVE TRADING STAYS OFF until version 0.3.8 is on his PC and his broker has said whether a fixed IP
 address must be registered (Q-1). His word (2026-12-28), not yet proven: Place Order takes lots (Q-24) and no
-algo ID is needed. The first live order, 1 lot, shows the first (K-52). ALG-22 is recommended before it: a
-limit needs a live price, also to close.
+algo ID is needed. The first live order, 1 lot, shows the first (K-52).
+OPTIONS TRADE UNTIL 15:45 since 2026-12-07 (contracts expiring that day until 15:30), while the app closes its
+day at 15:30 (K-77). ALG-24, approved 2026-12-28 (Q-36, option B): the app guards positions until 15:45 and
+also trades the last candle's message when it comes by 15:32. Being built; not in 0.3.8.
 
 STACK (decisions 0005-0008, 0019)
 Rust engine (stable 1.100.x, edition 2024) in a Tauri 2 desktop shell; UI Vite + React 19
