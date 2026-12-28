@@ -1,5 +1,19 @@
 CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Security)
 
+## 0.3.8 - 2026-12-28
+Holds the changes of 0.3.7 too, which was not released on its own.
+
+### Fixed
+- Market Data logs in again by itself when another login with the same key ends it (ALG-22, decision 0049,
+  known issue K-74). The broker only closes the price stream then and gives no reason, so until now prices
+  stayed away until Reconnect was pressed. The app now asks the broker for one price: when the answer is
+  that the login is no longer valid, it logs in again at once and every subscription comes back. Three
+  ended logins within 10 minutes still stop the logins and alert. The broker login (Interactive API) stays
+  your press.
+- Opening the app while it runs shows its window, also when it was closed to the tray (ALG-21, decision
+  0049, known issue K-73). Until now a second copy started, gave up, and on its way out stopped the running
+  copy's database for some seconds. A start-up that fails now stops the database only if it started it.
+
 ## 0.3.7 - 2026-12-28
 ### Changed
 - No live order goes out as a market order any more (ALG-23, decision 0048, known issue K-71): NSE does
