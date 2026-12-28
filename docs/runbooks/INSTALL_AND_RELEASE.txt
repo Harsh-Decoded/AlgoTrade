@@ -1,5 +1,6 @@
 RUNBOOK: INSTALLING, UPDATING AND RELEASING THE APP
-Decision 0034; brief .agent/briefs/ALG-10_INSTALLERS_CI_CD.txt. Updated 2026-12-16.
+Decision 0034; brief .agent/briefs/ALG-10_INSTALLERS_CI_CD.txt. One running copy: decision 0049.
+Updated 2026-12-28.
 
 ------------------------------------------------------------------------------------------------
 1. WHAT AN INSTALLED COPY IS
@@ -24,6 +25,10 @@ Decision 0034; brief .agent/briefs/ALG-10_INSTALLERS_CI_CD.txt. Updated 2026-12-
   - The app starts its database when it opens and stops it on Quit (tray menu), and on SIGTERM on
     Linux. If the database stops while the app runs, the app starts it again at its next database
     check. A crash or power cut leaves no harm: PostgreSQL recovers at the next start.
+  - One copy runs per user of the computer. Opening the app again (the shortcut, the app menu) brings
+    the running window to the front, also when it was closed to the tray; the app log says
+    app.opened_again. While the app is still quitting nothing opens: open it once more. A start-up
+    that fails stops the database only if it started it (ALG-21).
 
 ------------------------------------------------------------------------------------------------
 2. WHEN THE DATABASE LINE OF THE START-UP CHECKS FAILS
@@ -92,7 +97,8 @@ Decision 0034; brief .agent/briefs/ALG-10_INSTALLERS_CI_CD.txt. Updated 2026-12-
   every push to any branch, on the PostgreSQL the installers carry (just db-up with PG_BIN). A red
   cross on a commit means a step failed: open the run, read the failed step, fix it, push again.
   A newer push cancels the run still going on the same branch. "just e2e" is not run there (it
-  needs a desktop and market hours): run it on your PC before a release.
+  needs a desktop and market hours): run it on your PC before a release, with the app quit from its
+  tray icon (only one copy runs at a time).
 
 ------------------------------------------------------------------------------------------------
 6. BUILD AN INSTALLER ON YOUR PC (optional, for trying a change)

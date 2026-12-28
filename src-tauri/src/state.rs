@@ -66,6 +66,7 @@ impl Shared {
                 clock: None,
                 lookup: None,
                 postgres,
+                database_keys: None,
             }),
             home,
             version,

@@ -70,6 +70,9 @@ pub struct EngineOptions {
     /// C1). With it, a missing settings file is written from the defaults with the app's own database (rule C2).
     /// `None` when run from the source code: the settings file must exist and the database is "just db-up"'s.
     pub postgres: Option<PathBuf>,
+    /// Where the app's own database keeps its passwords. `None` (the desktop app) is the key store the settings name;
+    /// tests give a memory store that two start-ups share, as they share the computer's.
+    pub database_keys: Option<KeyStore>,
 }
 
 /// The build environment in which the DEMO strategy may be made (brief ALG-7 rule A13).
@@ -235,11 +238,11 @@ async fn run_checks(options: &EngineOptions, paths: &AppPaths, report: &mut Star
     let loaded = Loaded { settings, calendar, password, own_database: own_database.clone() };
     let started = open(options, paths, loaded, log_file, report).await;
     // Rule C6: nothing of the app runs while it is closed, so a start-up that failed later on stops the database
-    // it started; Retry starts it again.
+    // it started; Retry starts it again. Rule S3: a database that already ran is not its to stop.
     if started.is_err()
         && let Some(own_database) = own_database
     {
-        own_database.stop().await;
+        own_database.stop_if_started_here().await;
     }
     started
 }
@@ -257,8 +260,9 @@ async fn database_login(
             let Some(postgres) = &options.postgres else {
                 return Err(OwnDatabaseError::NotInstalled(paths.settings_file.clone()));
             };
-            let keys = KeyStore::for_database(*key_store, &options.product);
-            let own_database = OwnDatabase::new(postgres, paths, settings.database.port, keys);
+            let keys = options.database_keys.clone();
+            let keys = keys.unwrap_or_else(|| KeyStore::for_database(*key_store, &options.product));
+            let mut own_database = OwnDatabase::new(postgres, paths, settings.database.port, keys);
             let password = own_database.open(&settings.database).await?;
             Ok((password, Some(own_database)))
         }

@@ -6,10 +6,11 @@
 #  1. The setup installs silently for this Windows user.
 #  2. At the first start the app writes its settings, creates its own database, starts it and says it runs on it
 #     (PostgreSQL of the pinned version on 127.0.0.1).
-#  3. The setup refuses to go on while the app runs, and leaves the app running (rule D1).
-#  4. The app is ended as a crash would end it, so its database is left running, as after a crash.
-#  5. Uninstalling stops that database (rule D1) and keeps the data folder (rule C10).
-#  6. Installed again, the app starts the same database without creating another one.
+#  3. Opened again while it runs, no second copy starts and the running one goes on (brief ALG-21).
+#  4. The setup refuses to go on while the app runs, and leaves the app running (rule D1).
+#  5. The app is ended as a crash would end it, so its database is left running, as after a crash.
+#  6. Uninstalling stops that database (rule D1) and keeps the data folder (rule C10).
+#  7. Installed again, the app starts the same database without creating another one.
 # A graceful Quit that stops the database is proven by the engine's tests, which the checks run on Windows too.
 # Any failure prints the app's log and the database's logs.
 param([Parameter(Mandatory = $true)] [string] $Setup)
@@ -90,6 +91,19 @@ if (-not (Select-String -LiteralPath (Join-Path $data 'settings.toml') -Pattern 
 }
 if ((Count-Event 'db.own_created') -ne 1) { Fail 'the app log does not say the database was created once' }
 if ((Count-Event 'db.own_started') -ne 1) { Fail 'the app log does not say the database was started once' }
+
+Write-Output 'Opened again while it runs: the second copy ends by itself, the running one goes on'
+$again = Start-Process -FilePath $program -PassThru
+$null = $again.Handle # kept open, so the code it ends with can be read
+if (-not $again.WaitForExit(30000)) {
+    Stop-Process -Id $again.Id -Force
+    Fail 'a second copy of the app keeps running'
+}
+if ($again.ExitCode -ne 0) { Fail "the second copy ended with code $($again.ExitCode)" }
+Wait-ForEvent 'app.opened_again' 1 30
+if ((Count-Event 'app.starting') -ne 1) { Fail 'the second copy went on to its start-up' }
+if ((Count-Event 'db.own_stopped') -ne 0) { Fail 'the second copy stopped the database of the running one' }
+if ($script:app.HasExited) { Fail 'the running copy ended when the app was opened again' }
 
 Write-Output 'The setup refuses while the app runs'
 $code = Invoke-Setup

@@ -387,7 +387,7 @@ pub enum OwnDatabaseError {
     PortInUse { port: u16, settings: PathBuf },
     #[error("The app's own database did not start: {problem}. See {}.", log.display())]
     Start { problem: String, log: PathBuf },
-    #[error("The app's own database runs, but its user and database could not be set up: {0}.")]
+    #[error("The app's user and database could not be set up in its own database: {0}.")]
     Setup(String),
 }
 
@@ -413,6 +413,8 @@ pub struct OwnDatabase {
     postgres_dir: PathBuf,
     keys: KeyStore,
     settings_file: PathBuf,
+    /// Whether [`OwnDatabase::open`] started the database, rather than finding it running.
+    started_here: bool,
 }
 
 impl OwnDatabase {
@@ -427,6 +429,7 @@ impl OwnDatabase {
             postgres_dir: postgres_dir.to_path_buf(),
             keys,
             settings_file: paths.settings_file.clone(),
+            started_here: false,
         }
     }
 
@@ -437,7 +440,7 @@ impl OwnDatabase {
 
     /// Rules C3 to C5: creates the database when its folder is missing, starts it when it is not running and makes
     /// sure the app's user and database exist. Returns the app user's password.
-    pub async fn open(&self, database: &DatabaseSettings) -> Result<Secret, OwnDatabaseError> {
+    pub async fn open(&mut self, database: &DatabaseSettings) -> Result<Secret, OwnDatabaseError> {
         if !self.postgres_dir.join("bin").join(format!("pg_ctl{}", std::env::consts::EXE_SUFFIX)).is_file() {
             return Err(OwnDatabaseError::NoPostgres(self.postgres_dir.clone()));
         }
@@ -448,6 +451,7 @@ impl OwnDatabase {
             tracing::info!(event = "db.own_running", folder = %self.folder().display(), port = self.cluster.port(), "The app's own database was already running");
         } else {
             self.start().await?;
+            self.started_here = true;
         }
         let app = AppDatabase {
             name: &database.name,
@@ -455,9 +459,13 @@ impl OwnDatabase {
             password: &Secret::new(passwords.app.clone()),
             rights: UserRights::OwnDatabase,
         };
-        let made = ensure_app_database(self.cluster.port(), &Secret::new(passwords.admin), &app)
-            .await
-            .map_err(OwnDatabaseError::Setup)?;
+        let made = match ensure_app_database(self.cluster.port(), &Secret::new(passwords.admin), &app).await {
+            Ok(made) => made,
+            Err(problem) => {
+                self.stop_if_started_here().await;
+                return Err(OwnDatabaseError::Setup(problem));
+            }
+        };
         if made.user || made.database {
             tracing::info!(event = "db.own_prepared", user = %database.user, database = %database.name, made_user = made.user, made_database = made.database, "Made the app's user and database in its own database");
         }
@@ -551,7 +559,17 @@ impl OwnDatabase {
         }
     }
 
-    /// Rule C6: stops the database after the engine has stopped (Quit), or after a start-up that failed later on.
+    /// Rules C6 and S3 (K-73): after a start-up that failed later on, stops the database if that start-up started it. A
+    /// database that was already running is left alone: another copy of the app may be working on it.
+    pub async fn stop_if_started_here(&self) {
+        if self.started_here {
+            self.stop().await;
+        } else {
+            tracing::info!(event = "db.own_left_running", folder = %self.folder().display(), port = self.cluster.port(), "Left the app's own database running: it already ran before this start-up");
+        }
+    }
+
+    /// Rule C6: stops the database after the engine has stopped (Quit).
     pub async fn stop(&self) {
         let started = Instant::now();
         let cluster = self.cluster.clone();

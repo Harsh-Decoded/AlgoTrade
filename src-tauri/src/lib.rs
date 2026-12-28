@@ -1,6 +1,7 @@
 //! The desktop window (Tauri 2): starts the engine, shows the UI, forwards engine events (alerts also as desktop
 //! notifications, decision 0011), keeps running in the tray when the window is closed (brief ALG-8 K1) and stops in
-//! order on quit. The window title and the user data folder come from the brand file (decision 0022).
+//! order on quit. Opened a second time, it shows the window of the copy that runs (brief ALG-21). The window title and
+//! the user data folder come from the brand file (decision 0022).
 
 mod brand;
 mod commands;
@@ -52,9 +53,19 @@ fn quit_on_terminate(app: tauri::AppHandle) {
     });
 }
 
+/// Rules S2 and S4 (brief ALG-21): a second start of the app has ended by itself; this running copy shows its window,
+/// also when it was closed to the tray.
+fn on_opened_again(app: &tauri::AppHandle) {
+    tracing::info!(event = "app.opened_again", "The app was opened again while it runs: showing its window");
+    tray::show_window(app);
+}
+
 pub fn run() {
     let brand = Brand::load();
     let app = tauri::Builder::default()
+        // Rule S1 (brief ALG-21, K-73): one copy runs per user of the computer. First of all plugins, so a second start
+        // ends before it touches the settings, the log, the database or the alert port.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _folder| on_opened_again(app)))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_clipboard_manager::init())

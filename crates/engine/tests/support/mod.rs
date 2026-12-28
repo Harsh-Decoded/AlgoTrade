@@ -262,6 +262,7 @@ pub fn options(data_dir: &std::path::Path, build: Build, clock: Option<Arc<dyn C
         clock,
         lookup: Some(test_lookup()),
         postgres: None,
+        database_keys: None,
     }
 }
 

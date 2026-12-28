@@ -42,7 +42,7 @@ IST).
 The first start takes 10 to 20 seconds longer: the app writes its settings, creates its own
 database and starts it, then opens on the Dashboard, whose checklist leads the setup. Every later
 start starts the database again; Quit (in the tray menu) stops it. Closing the window keeps the app
-in the tray.
+in the tray; opening the app again brings its window back.
 
 - Where your data is: Windows `%APPDATA%\AlgoTrade`, Ubuntu `~/.local/share/AlgoTrade`. It holds
   `settings.toml`, `logs/` (the app log per IST day and the database's own logs in
@@ -147,7 +147,8 @@ described in `config/settings.example.toml`.
 ## Test and check
 
     just test       # Rust unit, property and integration tests (needs just db-up), UI tests
-    just e2e        # builds the app, starts it through tauri-driver: sends an alert and sees its
+    just e2e        # quit the app from its tray icon first: only one copy runs at a time.
+                    # Builds the app, starts it through tauri-driver: sends an alert and sees its
                     # row, sets up Market Data against the pretend XTS, opens Instruments,
                     # sees live prices on the Market Data screen and the header, runs Check now,
                     # adds a client account that logs in with its key and secret, then on

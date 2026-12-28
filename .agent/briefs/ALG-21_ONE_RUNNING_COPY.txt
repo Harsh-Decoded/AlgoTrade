@@ -1,0 +1,86 @@
+FEATURE BRIEF (Standard 2.7) WITH ITS VERDICT RECORD (Standard 2.4)
+FEATURE: ALG-21  Opening the app again shows the window that is already running
+STATUS: APPROVED 2026-12-28 18:28 IST by Smit: "Complete all Open issues" (option A); decision 0049. Before that, on
+  2026-12-23, 14:45 IST: "Only write it down" (known issue K-73).
+SOURCE: your app log of 2026-12-23, 09:16:22 to 09:16:32 IST (version 0.3.5; 0.3.6 has the same code).
+
+------------------------------------------------------------------------------------------------
+WHAT HAPPENED
+------------------------------------------------------------------------------------------------
+1. 09:16:22  The app was opened while it was already running.
+2. 09:16:23  The second copy found that the first one holds the alert port and gave up, as it should.
+             On its way out it stopped the database. That was the running copy's database.
+3. 09:16:32  The running copy noticed and started its database again.
+For those 9 seconds the running app could store no message and send no order. No message came in that
+gap, so nothing was lost.
+CAUSE: the rule (brief ALG-10, C6) says that a start-up which fails stops the database it started. The
+  code also stops one that it found already running.
+WHY IT IS EASY TO HIT: closing the window keeps the app running in the tray, so the shortcut is the
+  natural way back to it.
+
+------------------------------------------------------------------------------------------------
+VERDICT RECORD
+------------------------------------------------------------------------------------------------
+VERDICT: ASK
+RISK LEVEL: R2 (start-up and the app's own database; one small library). No order, price, margin or
+  strategy code changes.
+OPTIONS:
+  A (recommended)  Fix both: the shortcut shows the running window, and a failed start never stops a
+                   database it did not start.
+  B                Only write it down as a known issue. Until it is fixed: reopen the window from the
+                   tray icon, never from the shortcut.
+QUESTION: A or B?
+
+------------------------------------------------------------------------------------------------
+WHAT CHANGES
+------------------------------------------------------------------------------------------------
+WHO USES IT: you.
+USER FLOW
+1. The app runs; its window is closed or behind other windows.
+2. You open it again from the shortcut.
+3. The running window comes to the front. No second copy starts.
+
+BUSINESS RULES
+S1  One copy of the app runs per user of the computer. A second start ends by itself before it touches
+    the settings, the log, the database or the alert port.
+S2  The second start brings the running window to the front, also when it was closed to the tray.
+S3  A start-up that fails stops the database only if that same start-up started it.
+S4  The app log notes it (app.opened_again).
+
+EDGE CASES
+  - You open the app while it is still quitting (a few seconds): nothing opens. Open it once more.
+  - Linux without a desktop session: a second start cannot be noticed. It fails as today, and S3 keeps the
+    running copy's database safe.
+  - The development copy and the installed app on one PC: only one of them runs at a time, as today (both
+    need port 8442).
+  - The app crashed and left its database running: the next start takes it over, as today.
+
+SCREENS: none new, none changed.
+
+IN SCOPE: S1 to S4.   OUT OF SCOPE: everything else.
+
+------------------------------------------------------------------------------------------------
+TECHNICAL IMPACT
+------------------------------------------------------------------------------------------------
+  - Desktop shell: the library is set up before anything else starts (src-tauri/src/lib.rs).
+  - Engine: start-up remembers whether it started the database (platform/startup.rs, own_database.rs).
+  - New dependency: tauri-plugin-single-instance 2.5.5, made by the Tauri team, licence MIT or Apache-2.0
+    (allowed by decision 0025).
+  - No database change, no settings change.
+
+ACCEPTANCE CRITERIA
+  - Given the app runs with its window closed, when it is opened again, then its window shows, one copy
+    runs, and its database was not stopped.
+  - Given a database that was already running, when a start-up fails later on, then the database keeps
+    running.
+  - Given a start-up that started the database and then fails, then the database is stopped, as today.
+
+TEST PLAN
+  - A test with the real PostgreSQL for S3 (it fails on today's code first).
+  - The installers' tests on fresh Windows and Ubuntu machines open the app twice (S1, S2, S4).
+  - All checks before the commit, then GitHub's.
+  - By hand on your PC: close the window, open the shortcut.
+
+ROLLBACK: install 0.3.7 or 0.3.6 again; no data changes.
+SIZE: small.
+RELEASE: after 0.3.7 (it was built later). When to make it is your choice, asked together with the commit.

@@ -77,7 +77,7 @@ async fn c3_c5_c6_creates_starts_and_stops_its_own_database_and_keeps_its_record
     let paths = AppPaths::new(&dir);
     let port = free_port();
     let keys = KeyStore::for_database(KeyStoreKind::Memory, "Engine test");
-    let own = OwnDatabase::new(&postgres_dir(), &paths, port, keys.clone());
+    let mut own = OwnDatabase::new(&postgres_dir(), &paths, port, keys.clone());
     let settings = database_settings(port);
 
     // Rules C3 and C4: the first open creates the cluster with random passwords kept in the key store, and starts it.
@@ -120,19 +120,19 @@ async fn c3_c5_c6_creates_starts_and_stops_its_own_database_and_keeps_its_record
     own.stop().await;
 
     // Rule C8: a key store without the passwords, a port another program holds, no PostgreSQL in the copy.
-    let forgotten =
+    let mut forgotten =
         OwnDatabase::new(&postgres_dir(), &paths, port, KeyStore::for_database(KeyStoreKind::Memory, "Engine test"));
     let error = forgotten.open(&settings).await.unwrap_err();
     assert_eq!(error, OwnDatabaseError::NoPassword(dir.join("database")));
     assert!(error.to_string().contains("has no password for the app's own database"), "{error}");
     let other_program = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let taken = other_program.local_addr().unwrap().port();
-    let blocked = OwnDatabase::new(&postgres_dir(), &paths, taken, keys.clone());
+    let mut blocked = OwnDatabase::new(&postgres_dir(), &paths, taken, keys.clone());
     let error = blocked.open(&database_settings(taken)).await.unwrap_err();
     assert_eq!(error, OwnDatabaseError::PortInUse { port: taken, settings: paths.settings_file.clone() });
     assert!(error.to_string().starts_with(&format!("Port {taken} is in use by another program.")), "{error}");
     drop(other_program);
-    let damaged = OwnDatabase::new(&dir.join("no postgresql"), &paths, port, keys);
+    let mut damaged = OwnDatabase::new(&dir.join("no postgresql"), &paths, port, keys);
     let error = damaged.open(&settings).await.unwrap_err();
     assert_eq!(
         error.to_string(),
@@ -174,6 +174,67 @@ async fn c5_c6_c7_an_installed_copy_runs_on_its_own_database_starts_it_again_and
     // Rule C6: Quit stops the engine, then the database.
     engine.shutdown().await;
     assert!(!own.is_running().unwrap(), "Quit stops the app's own database");
+    // The app log of this test process may still be open in one of these folders (Windows keeps open files).
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The settings of a first start on this database port and alert port, with the memory key store everywhere.
+fn write_settings(dir: &Path, db_port: u16, receiver_port: u16) {
+    let first = config::first_settings(db_port)
+        .replace("key_store = \"system\"", "key_store = \"memory\"")
+        .replace("port = 8442", &format!("port = {receiver_port}"));
+    std::fs::write(dir.join("settings.toml"), first).unwrap();
+}
+
+/// A start-up that gets as far as the alert port, which another program (or the running copy) holds.
+async fn fail_on_the_alert_port(options: &engine::EngineOptions) {
+    let report = engine::start(options).await.unwrap_err();
+    let state = |name| report.checks.iter().find(|check| check.name == name).unwrap().state;
+    assert_eq!(state(engine::CheckName::Database), engine::CheckState::Passed, "{report:#?}");
+    assert_eq!(state(engine::CheckName::AlertReceiver), engine::CheckState::Failed, "{report:#?}");
+}
+
+/// Brief ALG-21 rule S3 (K-73): on 2026-12-23 a second start of the app found the database of the running copy, failed
+/// on the taken alert port and stopped that database.
+#[tokio::test]
+async fn s3_a_failed_start_up_leaves_a_database_running_that_it_did_not_start() {
+    let dir = data_folder();
+    let port = free_port();
+    let keys = KeyStore::for_database(KeyStoreKind::Memory, "Engine test");
+    let settings = database_settings(port);
+    let running_receiver = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let mut running_copy = OwnDatabase::new(&postgres_dir(), &AppPaths::new(&dir), port, keys.clone());
+    let password = running_copy.open(&settings).await.unwrap_or_else(|e| panic!("{e}"));
+    let mut conn = log_in(port, &password).await;
+
+    write_settings(&dir, port, running_receiver.local_addr().unwrap().port());
+    let mut options = support::options(&dir, Build::Installed, None);
+    options.postgres = Some(postgres_dir());
+    options.database_keys = Some(keys);
+    fail_on_the_alert_port(&options).await;
+    let answer: i32 = sqlx::query_scalar("SELECT 1").fetch_one(&mut conn).await.expect("the running copy goes on");
+    assert_eq!(answer, 1);
+    conn.close().await.unwrap();
+
+    running_copy.stop().await;
+    assert!(!cluster(&dir, port).is_running().unwrap());
+    // The app log of this test process may still be open in one of these folders (Windows keeps open files).
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Rules C6 and S3: a start-up that starts the database and then fails on a taken alert port stops it again.
+#[tokio::test]
+async fn s3_c6_a_failed_start_up_stops_the_database_it_started() {
+    let dir = data_folder();
+    let db_port = free_port();
+    let taken = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    write_settings(&dir, db_port, taken.local_addr().unwrap().port());
+    let mut options = support::options(&dir, Build::Installed, None);
+    options.postgres = Some(postgres_dir());
+
+    fail_on_the_alert_port(&options).await;
+    let own = cluster(&dir, db_port);
+    assert!(own.exists() && !own.is_running().unwrap(), "the database it started is stopped");
     // The app log of this test process may still be open in one of these folders (Windows keeps open files).
     let _ = std::fs::remove_dir_all(&dir);
 }

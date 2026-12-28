@@ -5,9 +5,10 @@
 #   dbus-run-session -- xvfb-run -a scripts/smoke/linux.sh
 #
 # It starts the installed app twice. At the first start the app must write its settings, create its own database,
-# start it and say it runs on it (PostgreSQL of the pinned version on 127.0.0.1). SIGTERM, which the system sends at
-# shut-down, must stop the app in order, and its database with it. The second start must start the same database
-# again, without creating another one. Any failure prints the app's log and output and the database's logs.
+# start it and say it runs on it (PostgreSQL of the pinned version on 127.0.0.1). Opened again while it runs, no second
+# copy may start and the running one must go on (brief ALG-21). SIGTERM, which the system sends at shut-down, must stop
+# the app in order, and its database with it. The second start must start the same database again, without creating
+# another one. Any failure prints the app's log and output and the database's logs.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -83,6 +84,23 @@ grep -q '^own_server = true' "$data/settings.toml" || fail "settings.toml does n
 [ "$(count db.own_created)" -eq 1 ] || fail "the app log does not say the database was created once"
 [ "$(count db.own_started)" -eq 1 ] || fail "the app log does not say the database was started once"
 database_runs || fail "pg_ctl says the app's database does not run"
+
+echo "Opened again while it runs: the second copy ends by itself, the running one goes on"
+"$program" >> "$output" 2>&1 &
+again=$!
+for _ in $(seq 30); do
+  kill -0 "$again" 2> /dev/null || break
+  sleep 1
+done
+if kill -0 "$again" 2> /dev/null; then
+  kill -KILL "$again"
+  fail "a second copy of the app keeps running"
+fi
+wait "$again" || fail "the second copy ended with code $?"
+wait_for app.opened_again 1 30
+[ "$(count app.starting)" -eq 1 ] || fail "the second copy went on to its start-up"
+[ "$(count db.own_stopped)" -eq 0 ] || fail "the second copy stopped the database of the running one"
+database_runs || fail "pg_ctl says the app's database does not run after the app was opened again"
 
 echo "SIGTERM: the app stops in order and stops its database"
 stop_app

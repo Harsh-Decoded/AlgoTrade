@@ -1,0 +1,44 @@
+DECISION 0049: Market Data logs in again by itself when another login ends it (ALG-22); one running copy of the
+app (ALG-21)
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+The owner's word of 2026-12-28 (12:58 UTC), "Complete all Open issues", answers the list of open issues that named
+both, and is taken as his approval of option A of both briefs as they were shown to him on 2026-12-23
+(.agent/briefs/ALG-22_MARKET_DATA_LOGS_IN_AGAIN.txt and .agent/briefs/ALG-21_ONE_RUNNING_COPY.txt). It replaces his
+choice of 2026-12-23, "Only write it down" (Q-32, Q-33).
+Market Data (V1-V4, rules list K4 and K5):
+  - When the broker closes the price stream, or closes a reconnect before it has started, the app asks it for one
+    spot price with the same login.
+  - "Not logged in" counts as an ended login (rule K4): the app logs in again at once and restores every
+    subscription. Three within 10 minutes still stop the logins, with an alert.
+  - A price, or no answer: the stream reconnects as after any loss (rule K5), without a new login.
+  - The broker login (Interactive API) stays the owner's press (decision 0028).
+One running copy (S1-S4, runbook INSTALL_AND_RELEASE section 1):
+  - One copy of the app runs per user of the computer. A second start ends by itself before it touches the settings,
+    the log, the database or the alert port, and the running copy shows its window, also from the tray.
+  - A start-up that fails stops the app's own database only if that start-up started it.
+  - New library: tauri-plugin-single-instance 2.5.5 (made by the Tauri team, MIT or Apache-2.0; decision 0025).
+
+WHY / SOURCE:
+The owner's app logs of 2026-12-23. K-74: another login ended his Market Data login three times that day; his broker's
+server says nothing on the price stream, it only closes it, so prices stayed away for 2, 11 and 18 minutes. Since
+decision 0048 every live order is a limit and needs a live price, also to close a position. K-73: opening the app a
+second time from the shortcut stopped the running copy's database for about 9 seconds.
+
+OPTIONS NOT PICKED:
+Leaving both as known issues, with Reconnect and the tray icon as the way around them.
+
+WHAT IT COSTS:
+One price request to the broker each time it closes the stream (at most one per reconnect: after 1, 2, 4, 8 and 16 s,
+then every 30 s; tried up to three times, for at most 5 seconds, when its server does not answer). A copy run from the
+source code and an installed copy cannot run at the same time on one PC: until now because both need port 8442, now
+also "just e2e", which uses a port of its own. Quit the app from its tray icon first.
+
+NOT DECIDED HERE:
+What ends the logins (Q-34), and the market hours until 15:45 (Q-36, ALG-24).
+
+REVISIT WHEN:
+The owner's app log shows another answer to the question than "Invalid Token" or a price (market_data.login_checked).
