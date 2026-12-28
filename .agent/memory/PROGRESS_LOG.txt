@@ -1400,3 +1400,57 @@ BLOCKERS / WAITING ON: the owner (the two looks above); his broker (the calculat
 DECISIONS MADE: none.
 NOTES: The log carries his broker's server address and account numbers: it is in no file here. The app
   reads the broker's positions only while Interactive API is open, so no paper log can show ALG-18.
+
+DATE: 2026-12-23   AGENT/PERSON: Claude   TASKS: ALG-18, ALG-19, ALG-22
+DONE: The owner's answer (10:18 UTC): Interactive API lists his broker's positions. ALG-18 is done, K-28
+  resolved. His final app log of the day (00:00 to 15:43 IST, every line in paper mode) shows:
+  - At 15:15:00 IST run #6 bought its overnight hedge by timer: 5,005 units (1,755, 1,755 and 1,495) of the
+    NIFTY 26200 CE of 29 Dec 2026 at 4.20, all filled within about 0.1 s, "margin not known" (ALG-19).
+  - It held Short and the hedge to the close, no mismatch at any minute match. P&L since start on paper:
+    -2,87,537.25 at the last prices received (15:25 IST, K-75).
+  - Both logins, Market Data and Interactive, ended at 15:25 IST, as at about 09:21 and 09:41 IST. They came
+    back only when the owner logged in again (15:42 and 15:43 IST), though rule K4 wants the Market Data
+    login to come back by itself (K-74).
+  - 370 of the day's 375 one-minute messages came (not 11:04, 11:30, 14:54, 15:14 and 15:26). The app turned
+    none of them away; run #6 turned red for the last three and went on with the next message.
+  A brief for K-74 (ALG-22) went to the owner with a card; he chose "Only write it down" (10:35 UTC, Q-33):
+  K-74 stays open, nothing built. He was also asked what else uses the same keys (Q-34).
+  GitHub's checks on bcff58f are green on main too, after the one failed Windows job was run again (K-76).
+  The owner wrapped up (10:42 UTC: "Wrap up resolve this thread"); this thread is closed.
+IN PROGRESS: nothing.
+NEXT STEP: a new thread reads his next app log. Look for, on 2026-12-24: the hedge sale at 09:16 IST (it
+  needs his broker login before 09:15 IST) and a new hedge at 15:15 IST; on the first change of side: a
+  reverse; on 2026-12-29: the roll at 13:30 IST. 2026-12-25 is a holiday. A reverse without a margin
+  figure makes ALG-19 done; K-10 lists the rest.
+BLOCKERS / WAITING ON: the owner (Q-34); his broker (the calculator, Q-24, Q-30, Q-1): the email to the broker
+  is drafted, not sent (BROKER_EMAIL_DRAFT_2026-12-23.txt in his project files). The Live switch stays off
+  until his broker has answered and a brief of its own is built. ALG-21 and ALG-22 only on his word.
+DECISIONS MADE: none.
+NOTES: His Market Data access ends on 2026-12-30 (the login answer says so and the app alerts it): he was told
+  to have it renewed, and the drafted email asks for it. No code changed. At the wrap-up these records
+  were not committed: he had not asked for a commit. The log's addresses and account numbers are in no
+  file here.
+
+DATE: 2026-12-28   AGENT/PERSON: Claude   TASKS: ALG-23
+DONE: The owner answered the three open live questions (06:21 UTC): market and limit orders are both allowed
+  "and we have have +- 2% Limit too"; Place Order takes lots; algo ID and fixed IP "Not needed both I think".
+  They are his word, not his broker's confirmation (Q-30, Q-24, Q-1). Checked against his XTS document, the
+  plan, NSE's circulars and public XTS code and logs: NSE refuses algo market orders, a fixed IP is mandatory
+  for API orders, and Place Order's quantity is likely in units (evidence in the brief). Brief ALG-23 and a
+  preview written and sent with a card (Q-35).
+  APPROVED 06:45 UTC (card, option A; decision 0048) and BUILT the same day: every live order is a limit order;
+  the last try, and both tries of a Market run, go 2% past the best price (a Limit run's own room when that is
+  larger); the code can no longer write a market order; the words on the screens as in the preview; the
+  pretend broker rejects every market order. Live tests now also cover a Market run through a whole day
+  with limits only, a closing order without a fresh price, and a broker that counts units. Rules list section
+  Z, runbook, XTS notes, changelog and preview updated.
+IN PROGRESS: ALG-23 is not committed; the owner is asked on a card.
+NEXT STEP: on his word, commit and push (with the records of 2026-12-23) and, if he wants it, make the next
+  version. After that: his broker's word on the fixed IP, and ALG-22 if he approves it, before the first
+  live run with 1 lot.
+BLOCKERS / WAITING ON: the owner (the commit, Q-34); his broker (the calculator, the fixed IP, BSE F&O, the unit of
+  Place Order): no sign that the drafted email was sent.
+DECISIONS MADE: 0048.
+NOTES: Found on the way: NSE F&O trades until 15:45 since 2026-12-07 (K-77). His Market Data access ends on
+  2026-12-30. Until the commit, a patch in his project files (build/uncommitted) holds the change and the
+  records of 2026-12-23 and today.

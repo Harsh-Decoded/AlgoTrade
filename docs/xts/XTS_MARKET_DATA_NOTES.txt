@@ -77,7 +77,8 @@ REST CALLS (JSON; answers come as {"type": "success"|"error", "code", "descripti
   as a web page. The Market Data client reads both: the code and the description without the user
   id, or "the server answered with a web page (HTTP 404 Not Found)" (K-65, ALG-15).
 - Session ended: HTTP 401 or 403, codes starting "e-session", or a description naming the token or
-  session. UNVERIFIED: the documents list no code for it.
+  session. The documents list no code for it; the owner's broker answered the logout of an ended
+  session with "Invalid Token", e-session-0007 (his app log, 2026-12-23).
 
 INSTRUMENT LIST ROWS (pipe-separated; fields counted from 0)
 - Option row (23 fields; instrument type 2): 0 segment | 1 exchange instrument id | 2 type |
@@ -115,6 +116,9 @@ PRICE STREAM (Socket.IO over a WebSocket; own small client, risk R-1)
   /apimarketdata/socket.io/, "joined" and "1501-json-full".
 - Reconnects (rule K5): after 1, 2, 4, 8 and 16 s, then every 30 s; every subscription is restored,
   in requests of at most 100, 10 s apart (rule P5): 500 take 5 requests, about 40 s.
+- A session ended by another login: the owner's broker sends no "error" event, it only closes the
+  stream. A reconnect with the ended token is taken, gets one message this client does not know,
+  and is closed again (his app log, 2026-12-23; K-74).
 - Every end of the stream is logged with what it received: market_data.stream_ended with
   touchlines, unreadable and ignored counts (rule K5, decision 0043).
 
