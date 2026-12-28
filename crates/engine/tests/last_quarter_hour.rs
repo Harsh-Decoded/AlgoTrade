@@ -293,14 +293,15 @@ async fn n9_the_last_message_that_came_by_15_32_is_traded_when_its_margin_is_kno
 #[tokio::test]
 async fn n9_the_last_message_that_comes_while_orders_are_out_is_kept_and_matched_at_09_15() {
     // ADC TF: the 15:28 candle turns to Short and the last one back to Long, while nobody sells the put that the
-    // reverse buys back first.
+    // reverse buys back first. The prices keep coming in between: after more than 60 s without one the Data light is
+    // red for a moment, and a message that comes then opens nothing (rule E6).
     let paper = Paper::start_on(FRI, one_minute_form("ADC TF")).await;
     paper.prices_at(ist(FRI, 15, 28, 5)).await;
     let run_id = paper.start_run_with(RunForm { hedge_on: false, ..paper.form("NIFTY ADC TF #1") }).await;
     let decision_id = paper.post_on(FRI, "Long", "Flat", (FRI, "15:27"), "15:27").await;
     assert_eq!(paper.settle(run_id, decision_id).await.0, "enter_long");
     paper.fake.set_asks(false);
-    paper.prices_at(ist(FRI, 15, 29, 55)).await;
+    paper.market_until(run_id, ist(FRI, 15, 29, 55)).await;
     let decision_id = paper.post_on(FRI, "Short", "Long", (FRI, "15:28"), "15:28").await;
     assert_eq!(paper.run_decision(decision_id).await.0, "reverse_to_short");
     paper.wait_card(run_id, "the reverse's orders out", |card| card.state == "reversing").await;
