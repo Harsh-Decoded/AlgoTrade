@@ -1,6 +1,11 @@
 CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Security)
 
 ## Unreleased
+### Security
+- zbus, which the app uses on Linux for the key store, notifications and opening links, moves to 5.19.1 and
+  6.9.0 (RUSTSEC-2026-0724: another program on the same PC could cut an app off from the desktop's message
+  bus). The Windows app does not contain it. field-offset moves to 0.3.8, as 0.3.6 was withdrawn by its
+  authors.
 
 ## 0.3.6 - 2026-12-23
 ### Added
