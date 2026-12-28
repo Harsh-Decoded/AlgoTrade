@@ -3,7 +3,7 @@ Decision 0037; brief .agent/briefs/ALG-9_LIVE_TRADING.txt (part 9a); rules list 
 Written 2026-12-17; the note below and sections 2, 4 and 7 changed 2026-12-28 (ALG-23, decision 0048).
 
 BEFORE YOU TURN LIVE ON (2026-12-28): keep the Live switch off until
-  - the version with ALG-23 is installed (0.3.6 still sends the last try as a market order, which
+  - version 0.3.7 or later is installed (0.3.6 still sends the last try as a market order, which
     NSE does not permit from apps; known issue K-71);
   - your broker has said whether your fixed IP address must be registered with them (NSE requires it
     for API orders; you think it is not needed, Q-1);

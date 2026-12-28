@@ -1,6 +1,6 @@
 CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Security)
 
-## Unreleased
+## 0.3.7 - 2026-12-28
 ### Changed
 - No live order goes out as a market order any more (ALG-23, decision 0048, known issue K-71): NSE does
   not permit them from apps. The last try of a Limit run, and both tries of a Market run, are now limit

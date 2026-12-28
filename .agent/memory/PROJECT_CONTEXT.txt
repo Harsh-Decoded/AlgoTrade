@@ -170,9 +170,9 @@ then he presses Reconnect when prices stay away, and reopens the window from the
 shortcut.
 ALG-23 (brief and preview approved 2026-12-28, decision 0048) takes market orders out of live trading, as
 NSE does not permit them from apps: the last try of every live order is a limit 2% past the best price
-(rules list section Z). Built 2026-12-28; committed only on the owner's word (TASK_TRACKER). No database
-change.
-LIVE TRADING STAYS OFF until a version with ALG-23 is on his PC and his broker has said whether a fixed IP
+(rules list section Z). Built 2026-12-28, committed and made version 0.3.7 for a release on the owner's word
+the same day (no database change since 0.3.6); its tag v0.3.7 is made by the owner on GitHub.
+LIVE TRADING STAYS OFF until version 0.3.7 is on his PC and his broker has said whether a fixed IP
 address must be registered (Q-1). His word (2026-12-28), not yet proven: Place Order takes lots (Q-24) and no
 algo ID is needed. The first live order, 1 lot, shows the first (K-52). ALG-22 is recommended before it: a
 limit needs a live price, also to close.

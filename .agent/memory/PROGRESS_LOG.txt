@@ -1454,3 +1454,20 @@ DECISIONS MADE: 0048.
 NOTES: Found on the way: NSE F&O trades until 15:45 since 2026-12-07 (K-77). His Market Data access ends on
   2026-12-30. Until the commit, a patch in his project files (build/uncommitted) holds the change and the
   records of 2026-12-23 and today.
+
+DATE: 2026-12-28   AGENT/PERSON: Claude   TASKS: ALG-23, release 0.3.7
+DONE: On the owner's word (card "Commit, push and make 0.3.7", 07:38 UTC): the dependency fix with the one
+  ignored notice in deny.toml (213eb15, K-78), ALG-23 (d9149cc) and the records (29a2526). Then version
+  0.3.7 (runbook INSTALL_AND_RELEASE section 4, step 1): the CHANGELOG's notes under "## 0.3.7 -
+  2026-12-28" (no database change since 0.3.6), Cargo.toml's workspace version and Cargo.lock's workspace
+  entries. Checked before the push: fmt, clippy -D warnings, all 870 Rust tests
+  (desktop and own database included), cargo deny and gitleaks pass; nothing in ui/ changed since its
+  lint, types, 609 tests, build and licences passed today. "just e2e" was not run.
+IN PROGRESS: nothing.
+NEXT STEP: with GitHub's checks green the owner makes the tag v0.3.7 on GitHub; the Installers run makes the
+  draft release. On his PC it is installed after 15:30 IST. The Live switch stays off until his broker has
+  answered on the fixed IP address (Q-1). Then ALG-22, if he approves it, before the first live run with
+  1 lot (docs/runbooks/LIVE_TRADING.txt).
+BLOCKERS / WAITING ON: the owner (the tag, Q-34); his broker (the calculator, the fixed IP, BSE F&O, the unit of
+  Place Order).
+DECISIONS MADE: none.
