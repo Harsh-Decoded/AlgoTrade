@@ -21,6 +21,7 @@ use crate::brokers::xts::quotes::Touchline;
 use crate::brokers::xts::rest::XtsError;
 use crate::events::EngineEvent;
 use crate::instruments::picks;
+use crate::platform::config::Secret;
 use crate::problem::Problem;
 use crate::runs::store::Using;
 
@@ -270,11 +271,11 @@ impl Service {
         let notices = self.notices_tx.clone();
         tokio::spawn(async move {
             let result = session.client.quotes(&session.token, &refs).await;
-            let _ = notices.send(super::service::Notice::SpotsRefreshed { result });
+            let _ = notices.send(super::service::Notice::SpotsRefreshed { token: session.token, result });
         });
     }
 
-    pub async fn on_spots_refreshed(&mut self, result: Result<Vec<Touchline>, XtsError>) {
+    pub async fn on_spots_refreshed(&mut self, token: &Secret, result: Result<Vec<Touchline>, XtsError>) {
         self.spot_refresh_running = false;
         match result {
             Ok(quotes) => {
@@ -287,7 +288,12 @@ impl Service {
                     self.sync(Uuid::new_v4()).await;
                 }
             }
-            Err(XtsError::SessionEnded { description, .. }) => self.session_ended(&description, Uuid::new_v4()).await,
+            // A refusal of an earlier login says nothing about this one, and must not count as its end (rule K4).
+            Err(XtsError::SessionEnded { description, .. })
+                if self.session.as_ref().is_some_and(|session| session.token.expose() == token.expose()) =>
+            {
+                self.session_ended(&description, Uuid::new_v4()).await
+            }
             Err(e) => {
                 tracing::warn!(event = "market_data.spot_refresh_failed", error = %e, "Could not refresh the spot prices");
             }

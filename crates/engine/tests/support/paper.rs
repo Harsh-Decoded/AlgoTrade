@@ -350,6 +350,18 @@ impl Paper {
         subscriptions_sent(&self.app).await;
     }
 
+    /// Waits until Market Data is logged in again and every subscription has gone out on the new stream.
+    pub async fn market_data_streams_again(&self) {
+        let market_data = self.app.engine.market_data();
+        wait_until("Market Data streams again", || {
+            let status = market_data.status();
+            matches!(status.connection, Connection::Connected { .. })
+                && matches!(status.stream, StreamView::Connected { .. })
+        })
+        .await;
+        subscriptions_sent(&self.app).await;
+    }
+
     /// The day's broker login again, on the pretend broker page.
     pub async fn log_in_again(&self) {
         let accounts = self.app.engine.accounts();

@@ -118,7 +118,10 @@ PRICE STREAM (Socket.IO over a WebSocket; own small client, risk R-1)
   in requests of at most 100, 10 s apart (rule P5): 500 take 5 requests, about 40 s.
 - A session ended by another login: the owner's broker sends no "error" event, it only closes the
   stream. A reconnect with the ended token is taken, gets one message this client does not know,
-  and is closed again (his app log, 2026-12-23; K-74).
+  and is closed again (his app log, 2026-12-23; K-74). So the app asks for one quote after a closed
+  stream and logs in again when the answer refuses the token (rule K4, ALG-22). UNVERIFIED: that his
+  broker refuses a quote with the ended token as it refused the logout ("Invalid Token",
+  e-session-0007); the app log's market_data.login_checked shows it.
 - Every end of the stream is logged with what it received: market_data.stream_ended with
   touchlines, unreadable and ignored counts (rule K5, decision 0043).
 

@@ -1,6 +1,8 @@
 //! The price stream's life (rules K5 and K6): started after each login, reconnected after a loss with growing waits
 //! (1, 2, 4, 8 and 16 s, then every 30 s, all day), every subscription sent again once XTS confirms the connection.
 //! Prices go straight from the stream's task into the price book; only the stream's state comes to the service.
+//! A stream that XTS closes without a word may mean that another login ended the session: the app then asks the server
+//! for one price, and logs in again if the session is over (rule K4, brief ALG-22).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -10,6 +12,7 @@ use uuid::Uuid;
 
 use domain::market_data::reconnect_wait;
 
+use super::checks::Answer;
 use super::service::{Notice, Service, StreamTask};
 use super::status::StreamView;
 use super::words;
@@ -133,8 +136,27 @@ impl Service {
         match end {
             StreamEnd::Stopped => {}
             StreamEnd::Refused(reason) => self.session_ended(&reason, trace_id).await,
+            StreamEnd::Closed => {
+                self.stream_lost(&end, trace_id).await;
+                self.ask_whether_logged_in(trace_id).await;
+            }
             other => self.stream_lost(&other, trace_id).await,
         }
+    }
+
+    /// The owner's broker only closes the stream when another login ends the session, and closes every reconnect with
+    /// the ended login too (K-74), so its server is asked for one price. "Not logged in" leads to a new login (rule
+    /// K4); a price, or no answer, changes nothing: the stream reconnects as after any loss (rule K5).
+    async fn ask_whether_logged_in(&mut self, trace_id: Uuid) {
+        // The runs and the screens see the lost stream now, not after the server's answer.
+        self.publish();
+        let (outcome, detail) = match self.ask_server(trace_id).await {
+            Answer::Answered { .. } => ("logged_in", String::new()),
+            Answer::SessionEnded(reason) => ("session_ended", reason),
+            Answer::Failed(problem) => ("no_answer", problem),
+            Answer::NotAsked => ("not_asked", "no spot price to ask for".to_owned()),
+        };
+        tracing::info!(event = "market_data.login_checked", trace_id = %trace_id.simple(), outcome, detail, "Asked XTS whether the Market Data login is still valid, as it closed the price stream");
     }
 
     /// The stream was lost (rule K5): the next try after 1, 2, 4, 8 and 16 s, then every 30 s.
@@ -157,6 +179,8 @@ impl Service {
             tracing::warn!(event = "market_data.reconnect_failed", trace_id = %trace_id.simple(), tries, reason = end.code(), error = %reason, "Reconnecting the price stream failed");
         }
         self.stream_view = StreamView::Reconnecting { since, reason, tries, next_try_at };
+        // The 60 seconds to a red light (rule H1) count from the loss, not from the answer to a question asked first.
+        self.down_since.get_or_insert(now);
         self.next_reconnect_at = Some(next_try_at);
     }
 }

@@ -1,6 +1,7 @@
 //! The pretend price stream: Socket.IO 2 over Engine.IO 3 on a WebSocket, as XTS's own Python client expects it. The
 //! server opens with `0{sid, pingInterval, pingTimeout}` and `40`, says `joined`, answers each `2` with `3` and sends
-//! touchlines as `42["1501-json-full","{…}"]`. A wrong token gets XTS's `error` event and the connection closes.
+//! touchlines as `42["1501-json-full","{…}"]`. A wrong token gets XTS's `error` event and the connection closes; told to
+//! end sessions as the owner's broker does, it sends one message the app does not know instead (known issue K-74).
 
 use axum::body::Body;
 use axum::extract::{RawQuery, Request, State};
@@ -55,7 +56,7 @@ where
 {
     let (mut sink, mut source) = ws.split();
     let (sender, mut commands) = mpsc::unbounded_channel();
-    let (id, valid, (ping_interval, ping_timeout)) = {
+    let (id, valid, says_session_ended, (ping_interval, ping_timeout)) = {
         let mut world = lock(&shared);
         let id = world.next_stream_id();
         let valid = world.is_current_token(token.as_deref());
@@ -63,8 +64,13 @@ where
             world.streams.insert(id, sender);
             world.stats.streams_connected = world.streams.len();
         }
-        (id, valid, world.heartbeat)
+        (id, valid, world.says_session_ended, world.heartbeat)
     };
+    if !valid && !says_session_ended {
+        let _ = sink.send(Message::text(event_text("pretend-notice", &Value::Null))).await;
+        let _ = sink.close().await;
+        return;
+    }
     let open = json!({ "sid": format!("pretend-{id}"), "upgrades": [], "pingInterval": ping_interval, "pingTimeout": ping_timeout });
     let opened =
         sink.send(Message::text(format!("0{open}"))).await.is_ok() && sink.send(Message::text("40")).await.is_ok();
@@ -96,6 +102,10 @@ where
                     Some(StreamCommand::End(reason)) => {
                         let _ = sink.send(Message::text(event_text("error", &Value::String(reason)))).await;
                         let _ = sink.send(Message::text("41")).await;
+                        let _ = sink.close().await;
+                        break;
+                    }
+                    Some(StreamCommand::Close) => {
                         let _ = sink.close().await;
                         break;
                     }

@@ -100,13 +100,13 @@ pub(super) struct ListAttempt {
     pub detail: String,
 }
 
-/// What the stream and the background tasks tell the service.
+/// What the stream and the background tasks tell the service. A spot refresh names the login it used (`token`).
 #[derive(Debug)]
 pub(super) enum Notice {
     Stream { stream_id: u64, event: StreamEvent },
     StreamEnded { stream_id: u64, end: StreamEnd, counts: StreamCounts },
     ListDone { task_id: u64, trading_day: Date, trace_id: Uuid, result: Box<Result<Downloaded, ListFailure>> },
-    SpotsRefreshed { result: Result<Vec<Touchline>, XtsError> },
+    SpotsRefreshed { token: Secret, result: Result<Vec<Touchline>, XtsError> },
 }
 
 pub(super) struct Service {
@@ -402,7 +402,7 @@ impl Service {
             Notice::ListDone { task_id, trading_day, trace_id, result } => {
                 self.on_list_done(task_id, trading_day, trace_id, *result).await;
             }
-            Notice::SpotsRefreshed { result } => self.on_spots_refreshed(result).await,
+            Notice::SpotsRefreshed { token, result } => self.on_spots_refreshed(&token, result).await,
         }
     }
 

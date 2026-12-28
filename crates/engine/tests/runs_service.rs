@@ -918,6 +918,30 @@ async fn e6_market_data_down_makes_the_pnl_unknown_opens_nothing_and_the_next_me
     paper.stop().await;
 }
 
+/// Brief ALG-22 (K-74): on 2026-12-23 the owner's broker closed the price stream because another login ended the Market
+/// Data login, and the prices stayed away until he pressed Reconnect. Now they come back by themselves, so the next
+/// message for the other side reverses the run.
+#[tokio::test]
+async fn k4_a_market_data_login_ended_without_a_word_comes_back_by_itself_and_the_next_message_reverses_the_run() {
+    let paper = Paper::start().await;
+    paper.prices_at(monday_at(11, 24, 5)).await;
+    let run_id = paper.start_run().await;
+    paper.post_side("Long", "11:23").await;
+    paper.wait_card(run_id, "Long on paper", |card| card.state == "long").await;
+
+    paper.fake.set_says_session_ended(false);
+    paper.fake.end_session();
+    wait_until("Market Data logged in again", || paper.fake.stats().logins == 2).await;
+    paper.market_data_streams_again().await;
+
+    paper.prices_at(monday_at(11, 25, 5)).await;
+    paper.post_side_after("Short", "Long", "11:24").await;
+    paper.wait_card(run_id, "Short on paper", |card| card.state == "short").await;
+    assert_eq!(paper.orders(run_id).await.len(), 6, "2 opened Long, 2 squared it off, 2 opened Short");
+    assert_eq!(paper.fake.stats().logins, 2);
+    paper.stop().await;
+}
+
 #[tokio::test]
 async fn a11_a_broker_session_ended_in_market_hours_opens_nothing_and_the_run_waits_for_the_login() {
     let paper = Paper::start().await;

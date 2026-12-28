@@ -1,6 +1,6 @@
 //! Check now (rule H3; the dialog approved on 2026-12-15): every Market Data check run on demand, each Pass, Warning,
 //! Fail or Not checked with what it found in plain words. The session check asks the server for one spot price
-//! (NIFTY 50), which also times the server's answer.
+//! (NIFTY 50), which also times the server's answer. The price stream asks the same when XTS closes it (brief ALG-22).
 
 use std::time::{Duration, Instant};
 
@@ -56,8 +56,8 @@ pub enum CheckState {
     NotChecked,
 }
 
-/// The session check's answer from the server.
-enum Answer {
+/// The server's answer to one price request.
+pub(super) enum Answer {
     /// Not asked: no session, or no spot to ask for.
     NotAsked,
     Answered {
@@ -91,8 +91,9 @@ impl Service {
         CheckReport { checked_at: now, took_ms, trace_id, checks }
     }
 
-    /// Asks the server for NIFTY 50's price (or another spot), to see the session works and how fast it answers.
-    async fn ask_server(&mut self, trace_id: Uuid) -> Answer {
+    /// Asks the server for NIFTY 50's price (or another spot), to see the session works and how fast it answers. When
+    /// the answer is that the session has ended, rule K4 has already been followed: the app logged in again.
+    pub(super) async fn ask_server(&mut self, trace_id: Uuid) -> Answer {
         let Some(session) = self.session.clone() else { return Answer::NotAsked };
         let spot = self.header_spots.first().cloned().or_else(|| self.picked_spots().into_iter().next());
         let Some(spot) = spot else { return Answer::NotAsked };

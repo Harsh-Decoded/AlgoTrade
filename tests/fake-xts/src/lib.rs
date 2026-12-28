@@ -163,6 +163,17 @@ impl FakeXts {
         lock(&self.shared).offers_logout = offers;
     }
 
+    /// How many failures set with [`FakeXts::fail_next`] no call has met yet: 0 once the call they wait for has come.
+    pub fn failures_waiting(&self, call: Call) -> usize {
+        lock(&self.shared).failures.get(&call).map_or(0, std::collections::VecDeque::len)
+    }
+
+    /// Whether the price stream says that the session has ended (XTS's error event), as the documents have it. The
+    /// owner's broker does not: it only closes the stream, and a stream opened with the ended login too (K-74).
+    pub fn set_says_session_ended(&self, says: bool) {
+        lock(&self.shared).says_session_ended = says;
+    }
+
     /// The date the login answer gives for the end of API access, written day-month-year as XTS does.
     pub fn set_access_ends(&self, day_month_year: &str) {
         lock(&self.shared).access_ends = day_month_year.to_owned();
@@ -181,9 +192,18 @@ impl FakeXts {
     }
 
     /// Ends the session as another login with the same key would: calls with the old token are refused and the
-    /// streams get XTS's error event and close (rule K3).
+    /// streams get XTS's error event and close (rule K3), or only close ([`FakeXts::set_says_session_ended`]).
     pub fn end_session(&self) {
         lock(&self.shared).end_session("Session ended: logged in elsewhere");
+    }
+
+    /// Closes every stream without a word while the session stays valid, as when the server restarts.
+    pub fn close_streams(&self) {
+        let mut world = lock(&self.shared);
+        for (_, stream) in std::mem::take(&mut world.streams) {
+            let _ = stream.send(StreamCommand::Close);
+        }
+        world.stats.streams_connected = 0;
     }
 
     /// Drops every stream without a closing handshake, as when the network goes.

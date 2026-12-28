@@ -3,6 +3,7 @@
 //! keep the limits the owner's tests found on the broker's server (2026-12-22, known issues K-63 to K-66): at most 100
 //! instruments in a subscription request, requests at least 10 seconds apart, refusals nested as its gateway sends
 //! them or as a web page, no count of what is left after an unsubscribe, no logout, and BSE price times from 1970.
+//! When told to, it ends a session as that server does too: the price stream only closes, with no reason (K-74).
 //! The Interactive login calls are in `interactive`.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
@@ -118,6 +119,8 @@ pub(crate) enum StreamCommand {
     Send(String),
     /// Send XTS's error event with the reason, then close.
     End(String),
+    /// Close without a word, as the owner's broker does when another login ends the session (known issue K-74).
+    Close,
     /// Drop the connection without a closing handshake.
     Drop,
 }
@@ -134,6 +137,9 @@ pub(crate) struct World {
     pub(crate) limit: u32,
     /// Whether the server offers the logout of the documents; the owner's broker does not.
     pub(crate) offers_logout: bool,
+    /// Whether the price stream says that a session has ended, as the documents have it; the owner's broker only closes
+    /// the stream (known issue K-74).
+    pub(crate) says_session_ended: bool,
     subscribed: BTreeSet<(u16, u64)>,
     pub(crate) failures: HashMap<Call, VecDeque<Failure>>,
     pub(crate) streams: BTreeMap<u64, mpsc::UnboundedSender<StreamCommand>>,
@@ -176,6 +182,7 @@ impl World {
             tokens_issued: 0,
             limit: 500,
             offers_logout: false,
+            says_session_ended: true,
             subscribed: BTreeSet::new(),
             failures: HashMap::new(),
             streams: BTreeMap::new(),
@@ -234,12 +241,14 @@ impl World {
         &self.subscribed
     }
 
-    /// Ends the session, as another login with the same key does: its streams get XTS's error and close.
+    /// Ends the session, as another login with the same key does: its streams get XTS's error and close, or only close.
     pub(crate) fn end_session(&mut self, reason: &str) {
         self.token = None;
         self.subscribed.clear();
         for (_, stream) in std::mem::take(&mut self.streams) {
-            let _ = stream.send(StreamCommand::End(reason.to_owned()));
+            let end =
+                if self.says_session_ended { StreamCommand::End(reason.to_owned()) } else { StreamCommand::Close };
+            let _ = stream.send(end);
         }
     }
 

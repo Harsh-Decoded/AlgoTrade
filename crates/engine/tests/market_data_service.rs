@@ -475,6 +475,141 @@ async fn k4_an_ended_session_logs_in_again_and_three_in_ten_minutes_stop_the_log
     h.stop().await;
 }
 
+/// Brief ALG-22, V1 and V2 (K-74): the owner's broker only closes the price stream when another login ends the session,
+/// and says no more on a stream opened with the ended login. The app asks it for one price, hears that the login is no
+/// longer valid, and logs in again at once with every subscription restored.
+#[tokio::test]
+async fn k4_v2_a_stream_closed_without_a_word_by_another_login_logs_in_again_and_restores_everything() {
+    let h = Harness::nifty_picked(ist(monday(), 10, 0)).await;
+    let subscribed = h.fake.stats().subscribed.len();
+    h.fake.set_says_session_ended(false);
+
+    h.fake.end_session();
+    h.wait_for_fake("a second login", |s| s.logins == 2).await;
+    h.connected_with_list().await;
+    let status = h.requests_sent().await;
+    assert!(readiness(&status, "NIFTY").is_ready(), "{:?}", readiness(&status, "NIFTY"));
+    assert_eq!(h.fake.stats().subscribed.len(), subscribed, "every subscription is back");
+    assert_eq!(h.fake.stats().streams_opened, 2, "no stream is opened with the ended login");
+    assert_eq!(
+        h.clock.now().duration_since(ist(monday(), 10, 0)),
+        SignedDuration::from_secs(10),
+        "at once: only the pace of rule P5 took time"
+    );
+    assert_eq!(h.log_details("market_data.session_ended").await, ["Invalid Token"]);
+    let logins = h.audited().await.iter().filter(|event| *event == "market_data.logged_in").count();
+    assert_eq!(logins, 2, "the new login is audited");
+    h.stop().await;
+}
+
+/// Brief ALG-22, V1: the login ends while the stream is already down, so the broker takes the reconnect and closes it
+/// before it has started.
+#[tokio::test]
+async fn k4_v1_a_reconnect_closed_before_it_has_started_asks_too_and_logs_in_again() {
+    let h = Harness::nifty_picked(ist(monday(), 10, 0)).await;
+    h.fake.set_says_session_ended(false);
+    h.fake.drop_streams();
+    let status = h.wait_for("reconnecting", |s| matches!(s.stream, StreamView::Reconnecting { .. })).await;
+    let StreamView::Reconnecting { next_try_at, .. } = status.stream else { unreachable!() };
+    h.fake.end_session();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(h.fake.stats().logins, 1, "a connection that broke asks nothing: it is a lost stream (rule K5)");
+
+    h.clock.set(next_try_at);
+    h.wait_for_fake("a second login", |s| s.logins == 2).await;
+    h.connected_with_list().await;
+    let status = h.requests_sent().await;
+    assert!(readiness(&status, "NIFTY").is_ready(), "{:?}", readiness(&status, "NIFTY"));
+    h.stop().await;
+}
+
+/// Brief ALG-22, V3: the broker closes the stream while the login is still valid (its server restarts), or does not
+/// answer the question: the stream reconnects as rule K5 says, without a new login.
+#[tokio::test]
+async fn k5_v3_a_stream_closed_while_the_login_is_valid_reconnects_without_a_new_login() {
+    let h = Harness::nifty_picked(ist(monday(), 10, 0)).await;
+    let subscribed = h.fake.stats().subscribed.len();
+    h.fake.set_says_session_ended(false);
+
+    // The answer takes its time: the loss shows meanwhile, with the time the Data light turns red.
+    h.fake.fail_next(Call::Quotes, Failure::Delay(Duration::from_millis(300)), 1);
+    h.fake.close_streams();
+    let status = h.wait_for("reconnecting", |s| matches!(s.stream, StreamView::Reconnecting { .. })).await;
+    let StreamView::Reconnecting { since, next_try_at, .. } = status.stream else { unreachable!() };
+    assert_eq!(next_try_at.duration_since(h.clock.now()), SignedDuration::from_secs(1), "the first wait of rule K5");
+    assert_eq!(status.down_turns_red_at, Some(since + SignedDuration::from_secs(60)), "rule H1 counts from the loss");
+    h.clock.set(next_try_at);
+    h.wait_for("streaming again", |s| matches!(s.stream, StreamView::Connected { .. })).await;
+    let status = h.requests_sent().await;
+    assert!(readiness(&status, "NIFTY").is_ready(), "{:?}", readiness(&status, "NIFTY"));
+
+    // The question itself is refused, for a reason that says nothing about the login: nothing changes.
+    h.fake.fail_next(Call::Quotes, Failure::Refused("Pretend failure"), 1);
+    h.fake.close_streams();
+    let status = h.wait_for("reconnecting again", |s| matches!(s.stream, StreamView::Reconnecting { .. })).await;
+    let StreamView::Reconnecting { next_try_at, .. } = status.stream else { unreachable!() };
+    h.clock.set(next_try_at);
+    h.wait_for("streaming once more", |s| matches!(s.stream, StreamView::Connected { .. })).await;
+    h.requests_sent().await;
+    assert_eq!(h.fake.failures_waiting(Call::Quotes), 0, "the question was asked");
+    let stats = h.fake.stats();
+    assert_eq!((stats.logins, stats.streams_opened), (1, 3), "one login, three streams");
+    assert_eq!(stats.subscribed.len(), subscribed);
+    assert!(!h.logged().await.iter().any(|event| event == "market_data.session_ended"));
+    h.stop().await;
+}
+
+/// Brief ALG-22, V4: a spot refresh of the Instruments screen is still out when another login ends the session. Its
+/// refusal comes back after the new login: it must not end that one too, nor count as a second ending.
+#[tokio::test]
+async fn k4_v4_a_late_refusal_of_the_ended_login_does_not_end_the_new_one() {
+    let h = Harness::nifty_picked(ist(monday(), 10, 0)).await;
+    h.fake.set_says_session_ended(false);
+    h.fake.fail_next(Call::Quotes, Failure::Delay(Duration::from_secs(1)), 1);
+    h.md.refresh_spots();
+    let deadline = Instant::now() + WAIT;
+    while h.fake.failures_waiting(Call::Quotes) > 0 {
+        assert!(Instant::now() < deadline, "the refresh did not reach the pretend XTS");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+
+    h.fake.end_session();
+    h.wait_for_fake("logged in again", |s| s.logins == 2).await;
+    h.connected_with_list().await;
+    // The refresh's answer comes 1 second after it was asked.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    h.connected_with_list().await;
+    let stats = h.fake.stats();
+    assert_eq!((stats.logins, stats.streams_opened), (2, 2), "one new login, one new stream");
+    assert_eq!(h.log_details("market_data.session_ended").await, ["Invalid Token"]);
+    h.stop().await;
+}
+
+/// Brief ALG-22, V4: another program that keeps logging in ends our login three times within 10 minutes: the app stops
+/// logging in and says so, as when the server names the reason.
+#[tokio::test]
+async fn k4_v4_three_logins_ended_without_a_word_in_ten_minutes_stop_the_logins() {
+    let h = Harness::start(ist(monday(), 8, 31)).await;
+    let mut events = h.bus.subscribe();
+    h.set_up().await;
+    h.connected_with_list().await;
+    h.fake.set_says_session_ended(false);
+    for logins in [2, 3] {
+        h.fake.end_session();
+        h.wait_for_fake("another login", |s| s.logins == logins).await;
+        h.connected_with_list().await;
+    }
+    h.fake.end_session();
+    let status =
+        h.wait_for("the key is used elsewhere", |s| matches!(s.connection, Connection::KeyInUseElsewhere { .. })).await;
+    assert_eq!(status.light.level, LightLevel::Error);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(h.fake.stats().logins, 3, "no login after the third ended session");
+    let told = notices(&mut events);
+    assert!(told.iter().any(|title| title == "Another program is using this Market Data key"), "{told:?}");
+    h.stop().await;
+}
+
 #[tokio::test]
 async fn k5_a_lost_stream_reconnects_and_its_subscriptions_come_back() {
     let h = Harness::start(ist(monday(), 8, 31)).await;

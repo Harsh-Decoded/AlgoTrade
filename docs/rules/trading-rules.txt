@@ -37,6 +37,8 @@ ALG-20 (the broker's order and trade books read in units); rules Q C6, Q E8, T C
 with it. Brief: .agent/briefs/ALG-19-20_NO_MARGIN_FIGURE_LIVE_UNITS.txt. Decision 0047.
 Section Z: feature ALG-23 (live orders without market orders); rules T B9, T C2, T C4 and T C6 changed
 with it. Brief: .agent/briefs/ALG-23_NO_MARKET_ORDERS_LIVE.txt. Decision 0048.
+Rules K4 and K5 completed for ALG-22 (a stream the broker closes without a word: is the login still valid?;
+rules V1-V4 of its brief). Brief: .agent/briefs/ALG-22_MARKET_DATA_LOGS_IN_AGAIN.txt. Decision 0049.
 Updated: 2026-12-28
 
 How to read this file
@@ -319,7 +321,11 @@ K. MARKET DATA CONNECTION AND THE DAILY INSTRUMENT LIST (ALG-5 part 5b; addendum
       client: k_66_a_logout_the_server_does_not_offer_is_told_apart_from_one_that_failed
       service: k_66_disconnect_takes_a_server_without_a_logout_as_logged_out
   K4  Logins at start-up and at 08:25 IST on trading days, again when the session ends; three
-      ended sessions in 10 minutes stop the logins, Data red, alert [PICK 4].
+      ended sessions in 10 minutes stop the logins, Data red, alert [PICK 4]. The owner's broker does
+      not say that a session has ended, it only closes the stream (K-74): then, and when it closes a
+      reconnect before that has started, the app asks it for one spot price. "Not logged in" counts as
+      an ended session; the app log keeps the answer (market_data.login_checked) [V1, V2, V4 of
+      ALG-22; decision 0049].
       market_data::tests::k4_the_morning_login_is_at_08_25_on_trading_days_only
       market_data::tests::k4_three_session_endings_within_10_minutes_mean_another_program_...
       market_data::tests::k4_endings_further_apart_than_10_minutes_do_not_count_together
@@ -328,6 +334,11 @@ K. MARKET DATA CONNECTION AND THE DAILY INSTRUMENT LIST (ALG-5 part 5b; addendum
       client: k4_another_login_ends_the_stream_with_xts_reason
       client: k4_a_stream_with_an_old_token_is_refused
       service: k4_an_ended_session_logs_in_again_and_three_in_ten_minutes_stop_the_logins
+      service: k4_v2_a_stream_closed_without_a_word_by_another_login_logs_in_again_and_restores_...
+      service: k4_v1_a_reconnect_closed_before_it_has_started_asks_too_and_logs_in_again
+      service: k4_v4_three_logins_ended_without_a_word_in_ten_minutes_stop_the_logins
+      service: k4_v4_a_late_refusal_of_the_ended_login_does_not_end_the_new_one
+      service (runs_service.rs): k4_a_market_data_login_ended_without_a_word_comes_back_by_itself_...
       service: p5_k4_a_session_that_ends_while_requests_wait_starts_them_again
       engine market_data::queue::tests::k4_a_new_session_starts_with_nothing_subscribed_and_...
       service: k4_on_a_holiday_it_waits_for_the_0825_login_of_the_next_trading_day
@@ -338,11 +349,13 @@ K. MARKET DATA CONNECTION AND THE DAILY INSTRUMENT LIST (ALG-5 part 5b; addendum
       restore in 4 requests, 10 s apart") [decision 0044, ALG-15]. Every end of the stream, also
       one AlgoTrade causes (Disconnect, a new login, Quit), writes market_data.stream_ended to the
       app log with what the stream received: touchlines, unreadable and ignored messages
-      [decision 0043, ALG-14].
+      [decision 0043, ALG-14]. A stream closed while the login is still valid (the app asks, rule K4),
+      or whose question gets no answer, reconnects in this way, without a new login [V3 of ALG-22].
       market_data::tests::k5_reconnect_waits_are_1_2_4_8_and_16_seconds_then_every_30_seconds
       client: k5_a_dropped_connection_ends_the_stream_as_lost_or_closed
       client: k5_a_silent_stream_ends_after_the_heartbeat_allows
       service: k5_a_lost_stream_reconnects_and_its_subscriptions_come_back
+      service: k5_v3_a_stream_closed_while_the_login_is_valid_reconnects_without_a_new_login
       service: k5_p5_a_reconnect_restores_two_picks_in_paced_requests_of_at_most_100
       engine market_data::queue::tests::k5_after_a_reconnect_nothing_counts_as_streaming_until_...
       engine market_data::words::tests::k5_p5_the_connection_log_says_in_how_many_requests_...

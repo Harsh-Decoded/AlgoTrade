@@ -1,0 +1,92 @@
+BUG FIX BRIEF (Standard 2.7) WITH ITS VERDICT RECORD (Standard 2.4)
+FIX: ALG-22  Market Data logs in again by itself when another login ends it
+STATUS: APPROVED 2026-12-28 18:28 IST by Smit: "Complete all Open issues" (option A); decision 0049. Before that, on
+  2026-12-23, 16:05 IST: "Only write it down" (known issue K-74).
+SOURCE: your app log of 2026-12-23 (versions 0.3.5 and 0.3.6), 09:21, 09:41 and 15:25 IST.
+
+------------------------------------------------------------------------------------------------
+WHAT HAPPENED
+------------------------------------------------------------------------------------------------
+1. 15:25:40  Your broker closed the price stream. The Market Data login behind it was no longer valid.
+2. 15:25:47  The app tried to reconnect with the same dead login, and then 32 more times. Each time the
+             broker took the connection, sent one message the app does not know, and closed it again.
+3. 15:26:41  Run #6 showed "P&L unknown", as planned while prices are away.
+4. 15:43:28  You pressed Reconnect. The broker refused the old login ("Invalid Token"), the app logged in
+             anew, and prices were back within 2 seconds.
+The same happened from 09:21:02 to 09:23:27 and from 09:41:38 to 09:52:20. At 09:23:04 run #4 was told to go
+Short and opened nothing, because no prices were there.
+
+CAUSE: the approved rule K4 (brief ALG-5) says the app logs in again whenever the server says that the
+  login is no longer valid. The app waits for the server to say so on the price stream. Your broker's
+  server does not say it there: it only closes the stream. So the app took it for a lost connection.
+
+------------------------------------------------------------------------------------------------
+VERDICT RECORD
+------------------------------------------------------------------------------------------------
+VERDICT: ASK
+RISK LEVEL: R3 (login handling is a safety-critical area, addendum B.1). No order, strategy, margin or
+  paper ledger code changes.
+OPTIONS:
+  A (recommended)  Fix it: when the broker closes the price stream, the app asks the broker for one price.
+                   If the answer is that the login is no longer valid, it logs in again at once.
+  B                Only write it down as a known issue. Until it is fixed: when prices stay away, press
+                   Reconnect on the Market Data page.
+QUESTION: A or B?
+
+------------------------------------------------------------------------------------------------
+WHAT CHANGES
+------------------------------------------------------------------------------------------------
+WHO USES IT: you. Nothing to press.
+
+BUSINESS RULES
+V1  When the broker closes the price stream, or closes a reconnect before it has started, the app asks the
+    broker for one spot price with the same login. This is what "Check now" does today.
+V2  If the broker answers that the login is not valid, rule K4 applies as approved: the app logs in again
+    at once, and every subscription is restored.
+V3  If the broker answers with a price, or not at all, the app keeps reconnecting as today (rule K5).
+V4  Unchanged: three ended logins within 10 minutes mean that another program uses the key. The app then
+    stops logging in, the Data light turns red and an alert tells you.
+
+WHAT IT DOES NOT DO
+  - The broker login (Interactive) stays your press, as you decided (decision 0028). When both logins end,
+    prices come back by themselves, but a run sends no order until you have logged in to the broker.
+  - It does not stop another program from ending your logins. Only closing that program, or new keys, does.
+
+EDGE CASES
+  - The broker's server restarts and the login is still valid: V3.
+  - The internet connection is lost: nothing to ask; the app reconnects as today.
+  - It happens on a day without trading: the app waits for the next 08:25 login, as today.
+
+SCREENS: none new, none changed. The Market Data page's connection log shows the ended login and the new one,
+  in the words it already has.
+
+IN SCOPE: V1 to V4.
+OUT OF SCOPE: a broker login by itself; the closing P&L, which was taken at the last prices received (15:25)
+  because the stream was down at 15:30 (written down as a known issue, it only touches "Today's P&L").
+
+------------------------------------------------------------------------------------------------
+TECHNICAL IMPACT
+------------------------------------------------------------------------------------------------
+  - Engine: market_data/stream.rs (what happens when the stream ends) uses the question that
+    market_data/checks.rs already asks.
+  - Pretend XTS: learns to end a login the way your broker does, without a word.
+  - No new dependency, no database change, no settings change.
+
+ACCEPTANCE CRITERIA
+  - Given a running price stream, when another login ends it and the broker only closes the stream, then the
+    app logs in again by itself and every subscription streams again.
+  - Given the broker closes the stream while the login is still valid, then the app reconnects without a new
+    login.
+  - Given it happens three times within 10 minutes, then the app stops logging in and alerts, as today.
+  - Given a paper run and a valid broker login, when the next message after such a break asks for the other
+    side, then the run reverses.
+
+TEST PLAN
+  - A test that fails on today's code first, for each line above, against the pretend XTS.
+  - All checks before the commit, then GitHub's.
+  - UNVERIFIED until it runs on your PC: that your broker answers a price request with "Invalid Token", as it
+    answered the logout at 15:43.
+
+ROLLBACK: install 0.3.7 or 0.3.6 again; no data changes.
+SIZE: small.
+RELEASE: after 0.3.7 (it was built later). When to make it is your choice, asked together with the commit.
