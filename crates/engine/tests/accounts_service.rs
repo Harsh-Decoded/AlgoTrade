@@ -6,7 +6,8 @@
 //! while it shows the account, a failed read that keeps the last values and is tried again, a read that finds the
 //! session refused, "Check margin" and "Try now", a session check covered by a margin read under way, the day's last
 //! margin in the session log, and no order call. The clock is a test clock, so every timer runs when the test moves it.
-//! ALG-12: the API version of each account. ALG-13: the login with the key and secret alone, with no page.
+//! ALG-12: the API version of each account. ALG-13: the login with the key and secret alone, with no page. ALG-25: the
+//! logins the app makes by itself (`app_login`).
 //! Needs `just db-up`; `just test` loads APP_DB_PASSWORD from .env.
 
 use std::sync::Arc;
@@ -38,6 +39,9 @@ use sqlx::{ConnectOptions, Connection as _, PgConnection, PgPool};
 use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
+
+#[path = "accounts_service/app_login.rs"]
+mod app_login;
 
 const DEV_PORT: u16 = 54329;
 const WAIT: Duration = Duration::from_secs(10);
@@ -141,16 +145,19 @@ impl Harness {
             server: self.fake.server_address(),
             api_version: API_VERSION.to_owned(),
             login_method: "broker_page".to_owned(),
+            log_in_by_itself: true,
             key: Secret::new(key.key),
             secret: Secret::new(secret),
             return_url: RETURN_URL.to_owned(),
         }
     }
 
-    /// "Add account" with "Log in with: Key and secret" (brief ALG-13 W1, W2): no return URL typed (W5).
+    /// "Add account" with "Log in with: Key and secret" (brief ALG-13 W1, W2): no return URL typed (W5), and the switch
+    /// "Log in by itself" off, so every login is one the test makes (brief ALG-25 J11).
     fn key_request(&self, name: &str, key: PretendKey, secret: &str) -> AddAccount {
         AddAccount {
             login_method: "key_and_secret".to_owned(),
+            log_in_by_itself: false,
             return_url: String::new(),
             ..self.request(name, key, secret)
         }
@@ -281,6 +288,7 @@ fn start_service(
         tls: tls::client_config().map_err(|e| e.to_string()),
         bus: bus.clone(),
         mode: TradingMode::Paper,
+        product: "AlgoTrade".to_owned(),
     })
 }
 
@@ -649,6 +657,7 @@ async fn b4_a9_log_out_and_unlink_remove_what_the_key_store_holds_and_keep_the_r
                 // brief ALG-12 V6: Link again's login sends the version typed, here none
                 api_version: String::new(),
                 login_method: "broker_page".to_owned(),
+                log_in_by_itself: true,
                 key: Secret::new(INVESTOR.key),
                 secret: Secret::new(INVESTOR.secret),
                 return_url: RETURN_URL.to_owned(),
@@ -689,6 +698,7 @@ async fn a8_a_new_name_is_saved_at_once_and_a_new_secret_needs_a_login_that_keep
         server: h.fake.server_address(),
         api_version: None,
         login_method: None,
+        log_in_by_itself: None,
         key: None,
         secret: secret.map(Secret::new),
         return_url: RETURN_URL.to_owned(),
@@ -1114,6 +1124,7 @@ mod api_version {
             server: h.fake.server_address(),
             api_version: Some(version.to_owned()),
             login_method: None,
+            log_in_by_itself: None,
             key: None,
             secret: None,
             return_url: RETURN_URL.to_owned(),
@@ -1215,6 +1226,7 @@ mod key_and_secret {
             server: h.fake.server_address(),
             api_version: None,
             login_method: Some(login_method.to_owned()),
+            log_in_by_itself: None,
             key: None,
             secret: None,
             // the form hides the Return URL for the key and secret (W5): what it sends is not read
@@ -1386,6 +1398,7 @@ mod key_and_secret {
                 server: h.fake.server_address(),
                 api_version: API_VERSION.to_owned(),
                 login_method: "key_and_secret".to_owned(),
+                log_in_by_itself: false,
                 key: Secret::new(INVESTOR.key),
                 secret: Secret::new(INVESTOR.secret),
                 return_url: String::new(),
@@ -1396,8 +1409,12 @@ mod key_and_secret {
         let status = ended(&h, &started).await;
         let account = &status.accounts[0];
         assert_eq!((account.state.clone(), account.login_method), (AccountState::LoggedIn, LoginMethod::KeyAndSecret));
+        assert!(!account.log_in_by_itself, "the switch as you set it (brief ALG-25 J11)");
         let changed = history(&h).await.into_iter().find(|(event, _)| event == "client_account.changed").unwrap();
-        assert_eq!(changed.1, "log in with the broker’s page → key and secret; linked again");
+        assert_eq!(
+            changed.1,
+            "log in with the broker’s page → key and secret; log in by itself: on to off; linked again"
+        );
         h.stop().await;
     }
 
@@ -1426,8 +1443,9 @@ mod key_and_secret {
         let refused = sqlx::query("UPDATE client_account SET login_method = 'oauth'").execute(&pool).await;
         assert!(refused.is_err(), "the database keeps only the two ways");
         let unnamed = sqlx::query(
-            "INSERT INTO client_account (account_id, name, provider, server_url, return_url, client_code, key_kind) \
-             VALUES ($1, 'CLIENT-02', 'xts', 'https://xts.examplebroker.in', $2, 'DEMO102', 'investor')",
+            "INSERT INTO client_account (account_id, name, provider, server_url, return_url, client_code, key_kind, \
+             log_in_by_itself) VALUES ($1, 'CLIENT-02', 'xts', 'https://xts.examplebroker.in', $2, 'DEMO102', \
+             'investor', true)",
         )
         .bind(Uuid::new_v4())
         .bind(RETURN_URL)

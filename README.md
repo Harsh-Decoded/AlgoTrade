@@ -5,8 +5,9 @@ NSE/BSE F&O through the XTS broker API, with paper trading first.
 
 Status: features are built bottom to top (decision 0026): the walking skeleton (ALG-3), the
 trading rules (ALG-4), Market Data with the daily instrument list and trading calendar (ALG-5),
-client accounts with the daily broker login (ALG-6), strategies with their alert rows and the
-alert address on your domain (ALG-7), and strategy runs on paper (ALG-8 part 8a): each run
+client accounts with the daily broker login (ALG-6), which the app makes by itself for accounts that
+log in with their key and secret, unless "Log in by itself" is off (ALG-25), strategies with their alert rows and the alert
+address on your domain (ALG-7), and strategy runs on paper (ALG-8 part 8a): each run
 follows one strategy's TradingView alerts on one instrument for one client account, and its
 orders fill in that account's paper ledger at live prices. Their records (part 8b) are on
 Positions, Orders, Trades and Trade history with the roll log; Logs and alerts (part 8c) keeps

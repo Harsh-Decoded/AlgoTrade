@@ -232,13 +232,15 @@ pub async fn account_add(
     server: String,
     api_version: String,
     login_method: String,
+    log_in_by_itself: bool,
     key: String,
     secret: String,
     return_url: String,
 ) -> Result<AccountsStatus, Problem> {
     let engine = shared.engine().ok_or_else(not_running)?;
     let (key, secret) = (Secret::new(key), Secret::new(secret));
-    let request = AddAccount { provider, name, server, api_version, login_method, key, secret, return_url };
+    let request =
+        AddAccount { provider, name, server, api_version, login_method, log_in_by_itself, key, secret, return_url };
     let started = engine.accounts().add(request).await?;
     opened(&app, &shared, started)
 }
@@ -265,13 +267,15 @@ pub async fn account_link_again(
     server: String,
     api_version: String,
     login_method: String,
+    log_in_by_itself: bool,
     key: String,
     secret: String,
     return_url: String,
 ) -> Result<AccountsStatus, Problem> {
     let engine = shared.engine().ok_or_else(not_running)?;
     let (key, secret) = (Secret::new(key), Secret::new(secret));
-    let request = LinkAgain { account_id, server, api_version, login_method, key, secret, return_url };
+    let request =
+        LinkAgain { account_id, server, api_version, login_method, log_in_by_itself, key, secret, return_url };
     let started = engine.accounts().link_again(request).await?;
     opened(&app, &shared, started)
 }
@@ -286,8 +290,8 @@ pub struct AlgoForm {
 }
 
 /// "Save" in the Edit dialog (rule A8): a new name, return URL, API version (brief ALG-12 V6) or way to log in (brief
-/// ALG-13 W7) is saved at once; a new server, key or secret starts a login in the account's way. An empty key or secret
-/// keeps the saved one; an empty API version sends none.
+/// ALG-13 W7) is saved at once, and so is "Log in by itself" (brief ALG-25 J11); a new server, key or secret starts a
+/// login in the account's way. An empty key or secret keeps the saved one; an empty API version sends none.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)] // one argument per field of the dialog, as the window sends them
 pub async fn account_edit(
@@ -298,6 +302,7 @@ pub async fn account_edit(
     server: String,
     api_version: String,
     login_method: String,
+    log_in_by_itself: bool,
     key: String,
     secret: String,
     return_url: String,
@@ -307,7 +312,18 @@ pub async fn account_edit(
     let typed = |text: String| (!text.trim().is_empty()).then(|| Secret::new(text));
     let algo = algo.map(|form| AlgoInput { id: form.id, category: form.category, not_needed: form.not_needed });
     let (key, secret, api_version, login_method) = (typed(key), typed(secret), Some(api_version), Some(login_method));
-    let request = EditAccount { account_id, name, server, api_version, login_method, key, secret, return_url, algo };
+    let request = EditAccount {
+        account_id,
+        name,
+        server,
+        api_version,
+        login_method,
+        log_in_by_itself: Some(log_in_by_itself),
+        key,
+        secret,
+        return_url,
+        algo,
+    };
     match engine.accounts().edit(request).await? {
         Some(started) => opened(&app, &shared, started),
         None => Ok(engine.accounts().status()),

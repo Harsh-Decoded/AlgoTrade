@@ -4,6 +4,7 @@
 // (lib/engine/accounts.ts): logging in with the key and secret (brief ALG-13), waiting for the broker's page, a dealer
 // key's client choice, logged in, or refused and cancelled with the form as typed.
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { brand } from '@/lib/brand'
 import { accountDialog, failed, logIn, useAccountDialog, type FormError, type FormField } from '@/lib/accountDialog'
 import { EngineError, engine, type AccountForm } from '@/lib/engine/api'
 import { acceptAccounts, useAccounts, usePickedAccount } from '@/lib/engine/accounts'
@@ -33,11 +34,13 @@ function formError(error: unknown): FormError {
   return { field: null, detail: error instanceof Error ? error.message : String(error), code: 'desktop.failed', traceId: null }
 }
 
-/** "Log out" confirmed (rule B4): the API session ends at the broker and leaves the key store. */
-async function logOut(qc: QueryClient, account: Pick<AccountView, 'account_id' | 'name'>) {
+/** "Log out" confirmed (rule B4): the API session ends at the broker and leaves the key store; without a session, the app
+ *  stops trying to log in (brief ALG-25 J7). */
+async function logOut(qc: QueryClient, account: Pick<AccountView, 'account_id' | 'name'>, trying: boolean) {
+  const done = trying ? `${brand.product} stopped logging in.` : 'The API session ended at the broker and was removed from the key store.'
   try {
     acceptAccounts(qc, await engine.logOutAccount(account.account_id))
-    toast.push({ tone: 'info', title: `${account.name} logged out`, body: 'The API session ended at the broker and was removed from the key store. Log in again to trade on it.' })
+    toast.push({ tone: 'info', title: `${account.name} logged out`, body: `${done} Log in again to trade on it.` })
   } catch (error) {
     failed(`Could not log out of ${account.name}`, error)
   }
@@ -84,18 +87,23 @@ export function AccountDialogs() {
       }
     : undefined
 
-  if (state.kind === 'log_out')
+  if (state.kind === 'log_out') {
+    const account = status.accounts.find((a) => a.account_id === state.accountId)
+    const trying = account !== undefined && account.state.state !== 'logged_in'
     return (
       <LogOutDialog
         name={state.accountName}
-        loginMethod={status.accounts.find((a) => a.account_id === state.accountId)?.login_method ?? 'broker_page'}
+        loginMethod={account?.login_method ?? 'broker_page'}
+        byItself={!!account?.app_login}
+        trying={trying}
         onCancel={accountDialog.close}
         onLogOut={async () => {
-          await logOut(qc, { account_id: state.accountId, name: state.accountName })
+          await logOut(qc, { account_id: state.accountId, name: state.accountName }, trying)
           accountDialog.close()
         }}
       />
     )
+  }
 
   if (state.kind === 'unlink')
     return (
@@ -119,6 +127,7 @@ export function AccountDialogs() {
     return (
       <DoneDialog
         outcome={outcome}
+        account={status.accounts.find((a) => a.account_id === outcome.account_id)}
         today={today}
         keyStore={status.key_store.kind}
         onOpen={openInteractive && (() => openInteractive(outcome.account_id))}

@@ -2,8 +2,8 @@
 // session and margin cards, the banners, the order book and positions rows, the session log badges, the Dashboard's
 // Interactive API signal and the status bar's line for a read at the broker. Pure, unit-tested.
 import type { Tone } from './badges'
-import { loginHow, sentence, type Badge } from './accountWords'
-import { fmtInt, fmtLongDate, fmtPrice, fmtShortDate, fmtStrike, fmtTime, istDay } from '@/lib/format'
+import { appLoginBadge, appLoginBanner, appLoginOf, byApp, isAppLoginAhead, loginHow, sentence, type Badge } from './accountWords'
+import { fmtHm, fmtInt, fmtLongDate, fmtPrice, fmtShortDate, fmtStrike, fmtTime, istDay } from '@/lib/format'
 import type {
   AccountView,
   AccountsStatus,
@@ -107,11 +107,13 @@ function atWords(at: string, today: Day): string {
 }
 
 /** The session card's Status: a badge and a note next to it (rules B4-B6). */
-export function sessionStatus(account: AccountView, today: Day): Badge & { note?: string } {
+export function sessionStatus(account: AccountView, today: Day, marketOpen: boolean): Badge & { note?: string } {
+  const app = appLoginBadge(account, today, marketOpen, atWords)
+  if (app) return app
   const s = account.state
   switch (s.state) {
     case 'logged_in':
-      return { tone: 'success', word: 'Logged in', note: account.logged_in_at ? atWords(account.logged_in_at, today) : undefined }
+      return { tone: 'success', word: 'Logged in', note: account.logged_in_at ? `${atWords(account.logged_in_at, today)}${byApp(account)}` : undefined }
     case 'log_in_needed':
       return { tone: 'warning', word: 'Log in needed', note: `for ${fmtShortDate(today)}` }
     case 'ended':
@@ -128,6 +130,7 @@ export function sessionStatus(account: AccountView, today: Day): Badge & { note?
 /** The session card's Session line. */
 export function sessionText(account: AccountView): string {
   const s = account.state
+  if (appLoginOf(account)?.state === 'logged_out') return 'none'
   switch (s.state) {
     case 'logged_in':
       return 'for today only; the broker ends it before the next trading day'
@@ -192,10 +195,13 @@ function shownFrom(view: BrokerView): string {
 /**
  * The banner over the Interactive API page (approved preview, states Log in needed, Session ended, Refresh failed):
  * an account without today's session, a session the broker ended, or a refresh that failed while the session holds.
+ * An account the app logs in by itself has the banner of Client accounts (brief ALG-25).
  */
-export function interactiveBanner(account: AccountView, view: BrokerView | undefined, light: Light): Banner | null {
+export function interactiveBanner(account: AccountView, view: BrokerView | undefined, light: Light, today: Day): Banner | null {
   const name = account.name
   const open = light.level === 'error'
+  const app = appLoginBanner(account, today, open, ' on Client accounts')
+  if (app !== undefined) return app && { ...app, action: 'log_in' }
   const s = account.state
   const how = loginHow(account.login_method, false)
   if (s.state === 'log_in_needed')
@@ -253,6 +259,8 @@ export function logBadge(event: string, detail: string): Badge {
       return { tone: 'success', word: 'Logged in' }
     case 'broker_login.failed':
       return { tone: 'destructive', word: /^the (broker refused|broker returned|return address had no access token)/.test(detail) ? 'Login refused' : 'Login failed' }
+    case 'broker_login.stopped':
+      return { tone: 'destructive', word: 'Stopped logging in' }
     case 'broker_login.cancelled':
       return { tone: 'warning', word: 'Login cancelled' }
     case 'broker_login.reminder':
@@ -299,11 +307,13 @@ const linked = (accounts: AccountView[]) => accounts.filter((a) => a.state.state
 const names = (accounts: AccountView[]) => (accounts.length <= 2 ? accounts.map((a) => a.name).join(', ') : `${accounts.length} accounts`)
 
 /** One account's line in the signal's detail. */
-function accountLine(account: AccountView, marketOpen: boolean): string {
+function accountLine(account: AccountView, marketOpen: boolean, today: Day): string {
+  const app = appAccountLine(account, today)
+  if (app) return app
   const s = account.state
   switch (s.state) {
     case 'logged_in':
-      return `${account.name}: logged in at ${fmtTime(account.logged_in_at)} IST`
+      return `${account.name}: logged in at ${fmtTime(account.logged_in_at)} IST${byApp(account)}`
     case 'log_in_needed':
       return marketOpen ? `${account.name}: nothing can trade until you log in` : `${account.name}: log in before 09:15 IST`
     case 'ended':
@@ -317,18 +327,49 @@ function accountLine(account: AccountView, marketOpen: boolean): string {
   }
 }
 
+/** The line of an account the app logs in by itself, while it has no session (brief ALG-25); null when the state's own
+ *  line fits. */
+function appAccountLine(account: AccountView, today: Day): string | null {
+  const app = appLoginOf(account)
+  switch (app?.state) {
+    case 'scheduled':
+      return isAppLoginAhead(account) ? `${account.name}: ${loginDue(app.next_at, today)} IST` : null
+    case 'trying':
+      return `${account.name}: trying to log in${app.next_try_at ? `, next try ${fmtTime(app.next_try_at)} IST` : ''}`
+    case 'refused':
+      return `${account.name}: login refused at ${fmtTime(app.at)} IST; nothing can trade until a login works`
+    case 'logged_out':
+      return `${account.name}: you logged out at ${fmtTime(app.at)} IST; nothing can trade until the next login`
+    default:
+      return null
+  }
+}
+
+/** "logs in at 08:25", after the close "logs in on Mon 4 Jan at 08:25": the app's next login, which is ahead. */
+const loginDue = (at: string, today: Day) => `logs in ${istDay(at) === today ? '' : `on ${fmtShortDate(istDay(at))} `}at ${fmtHm(at)}`
+
+/** The amber signal while accounts lack a session: the app logs them in at 08:25, is trying to, or needs you. */
+function lackingWord(lacking: AccountView[], today: Day): string {
+  const yours = lacking.filter((a) => !isAppLoginAhead(a) && appLoginOf(a)?.state !== 'trying')
+  if (yours.length) return `Log in needed · ${names(yours)}`
+  const trying = lacking.filter((a) => appLoginOf(a)?.state === 'trying')
+  if (trying.length) return `Trying to log in · ${names(trying)}`
+  const app = lacking[0] && appLoginOf(lacking[0])
+  return app ? sentence(loginDue(app.next_at, today)) : 'Log in needed'
+}
+
 /** The Dashboard's Interactive API signal (approved preview, state Dashboard signal): words, tone and a line per account. */
-export function interactiveSignal(status: AccountsStatus | null | undefined): Badge & { detail: string } {
+export function interactiveSignal(status: AccountsStatus | null | undefined, today: Day): Badge & { detail: string } {
   if (!status) return { tone: 'neutral', word: 'Starting', detail: 'Client accounts: starting' }
   const accounts = linked(status.accounts)
   if (!accounts.length) return { tone: 'neutral', word: 'Not set up', detail: 'Add a client account in Connections' }
   const level = status.light.level
-  const detail = accounts.map((a) => accountLine(a, level === 'error')).join('; ')
+  const detail = accounts.map((a) => accountLine(a, level === 'error', today)).join('; ')
   const lacking = accounts.filter((a) => ['log_in_needed', 'ended', 'keys_unavailable'].includes(a.state.state))
   const tone: Tone = { off: 'neutral', ok: 'success', warn: 'warning', error: 'destructive' }[level] as Tone
   if (level === 'error') return { tone, word: `No session · ${names(lacking)}`, detail }
   if (level === 'warn') {
-    if (lacking.length) return { tone, word: `Log in needed · ${names(lacking)}`, detail }
+    if (lacking.length) return { tone, word: lackingWord(lacking, today), detail }
     if (status.login) return { tone, word: `Logging in · ${status.login.account_name}`, detail }
     return { tone, word: 'Check accounts', detail }
   }

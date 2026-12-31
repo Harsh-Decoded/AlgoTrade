@@ -60,6 +60,7 @@ impl Paper {
             server: self.fake.server_address(),
             api_version: None,
             login_method: None,
+            log_in_by_itself: None,
             key: None,
             secret: None,
             return_url: RETURN_URL.to_owned(),

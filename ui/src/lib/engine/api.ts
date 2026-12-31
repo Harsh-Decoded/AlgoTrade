@@ -111,6 +111,7 @@ export const engine = {
       server: v.server,
       apiVersion: v.apiVersion,
       loginMethod: v.loginMethod,
+      logInByItself: v.logInByItself,
       key: v.key,
       secret: v.secret,
       returnUrl: v.returnUrl,
@@ -122,6 +123,7 @@ export const engine = {
       server: v.server,
       apiVersion: v.apiVersion,
       loginMethod: v.loginMethod,
+      logInByItself: v.logInByItself,
       key: v.key,
       secret: v.secret,
       returnUrl: v.returnUrl,
@@ -134,6 +136,7 @@ export const engine = {
       server: v.server,
       apiVersion: v.apiVersion,
       loginMethod: v.loginMethod,
+      logInByItself: v.logInByItself,
       key: v.key,
       secret: v.secret,
       returnUrl: v.returnUrl,
@@ -257,6 +260,8 @@ export type AccountForm = {
   server: string
   apiVersion: string
   loginMethod: LoginMethod
+  /** "Log in by itself" (brief ALG-25 J11); without effect while the broker's page is picked */
+  logInByItself: boolean
   key: string
   secret: string
   returnUrl: string

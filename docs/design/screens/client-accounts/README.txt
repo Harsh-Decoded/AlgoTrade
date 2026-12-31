@@ -107,3 +107,28 @@ with the pick's new words (W10). Not drawn in the preview, built to fit it:
   log in on the broker's page" (the preview's empty page); "How the daily login works" names both
   ways; the banners, the Log out question and the 09:15 reminder say "with its key and secret" in
   place of the password and TOTP; with an http:// server the amber line names no login page.
+
+VERSION 4: THE APP LOGS IN BY ITSELF, WITH A SWITCH (ALG-25)
+Version 4 | Approved 2026-12-31 by Smit (owner) | Task ALG-25 | Standard 17.0 | Decision 0051
+
+FILES
+2026-12-31_v4_preview.html: the changed words at eight moments of Fri 1 Jan 2027 (08:25 logged in; before
+08:25; 08:26 no answer; 11:21 no answer; the broker refuses; the session ended and is back; ended three
+times; you logged out), each on the header's Broker light, the Dashboard, Client accounts, Interactive API
+and in the alert. Approved on the card with the brief .agent/briefs/ALG-25_INTERACTIVE_LOGS_IN_BY_ITSELF.txt
+(2026-12-31, 05:29 UTC, option B: "Build it, with a switch per account").
+2026-12-31_v4_switch_preview.html: the switch "Log in by itself" under "Log in with" on the account's form
+(rule J11, PICK 156), shown after that choice with a card of its own; approved 2026-12-31, 06:08 UTC, "Yes, on
+from the start" (Q-38).
+Both are saved unchanged as full pages; throwaway mockup code. All data in them is fake (account CLIENT-01).
+
+AS BUILT (2026-12-31, ALG-25)
+Every moment has the preview's words (ui/src/components/app/appLoginWords.test.ts checks them one by one).
+Not drawn in the preview, built to fit it:
+- While a try is under way the banner says "AlgoTrade is trying again now, then every 30 seconds at most.";
+  during the very first try there is no banner.
+- After the close the login column says "Logs in at 08:25" with the next trading day and no banner.
+- The Log out question starts "AlgoTrade stops logging in now." while the app is trying.
+- "How the daily login works" adds that "Log in by itself" in Edit turns this off, and the refused banner on
+  Interactive API says where Edit is ("with Edit on Client accounts").
+- An account whose login is yours says "today, by you" as its next login.

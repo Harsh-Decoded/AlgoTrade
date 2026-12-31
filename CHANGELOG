@@ -1,5 +1,37 @@
 CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Security)
 
+## Unreleased
+
+### Added
+- The app logs in to the broker (Interactive API) by itself (ALG-25, decision 0051): at 08:25 IST on trading
+  days, when it is opened later in the day, and again when the broker ends the session, until 15:45. Until now
+  every login was your press, and an account's runs sent no order before it. It holds for accounts with "Log in
+  with: Key and secret"; the broker's login page still needs you.
+- "Log in by itself" on each client account (Add, Edit, Link again), on from the start, also for the accounts you
+  have. Off: every login is your press, as before.
+- When the broker does not answer, the app tries again after 1, 2, 4, 8 and 16 seconds, then every 30 seconds. When
+  the broker refuses the login, or ends the session three times within 10 minutes, it stops and an alert says why.
+  After Log out it stays logged out. It logs in again when you press Log in, when you open the app again, or at 08:25
+  on the next trading day.
+- Client accounts, Interactive API, the Dashboard and the header say who made the login, what the app is doing about
+  a missing one and when the next one is.
+
+### Changed
+- One alert tells you that the broker ended a session and whether the app is logged in again. The reminder when the
+  app opens is gone for accounts it logs in by itself; those at 08:45, 09:05 and 09:15 stay for every account without
+  a session.
+- With the Live switch on, a live run now trades on a day when you have not touched the app, as long as the PC is on
+  and the app is open. How to prevent that: docs/runbooks/LIVE_TRADING.txt, section 1.
+
+### Fixed
+- Live runs: after the broker ended a session while an order was out, the next live order on the new session was
+  taken as "session ended" too and was left at the broker with nobody following it (known issue K-82). No live
+  order has been sent yet, so it never happened.
+
+### Security
+- Linux: zbus and zvariant, which the app uses for the desktop's key store and notifications, updated to the versions
+  that fix RUSTSEC-2026-0740 and RUSTSEC-2026-0741 (known issue K-83). The Windows app does not contain them.
+
 ## 0.3.9 - 2026-12-28
 Holds the changes of 0.3.7 and 0.3.8 too, which were not released on their own.
 

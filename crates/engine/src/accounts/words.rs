@@ -12,7 +12,7 @@ use domain::accounts::{BrokerLevel, LightAccount, Reminder, Standing, broker_lev
 use domain::market_time::{MARKET_OPEN, MarketMoment, market_time_zone};
 
 use super::records::LoginMethod;
-use super::status::{AccountState, AccountView, CancelReason, LoginView};
+use super::status::{AccountState, AccountView, AppLoginState, AppReason, CancelReason, LoginView, Refusal};
 use crate::brokers::xts::rest::XtsError;
 use crate::market_data::words::{AlertLevel, indian, ist_time};
 use crate::market_data::{Light, LightLevel};
@@ -150,12 +150,18 @@ pub struct ReminderFor<'a> {
     pub last_login_day: Option<Date>,
     /// No key and secret in the key store: it cannot log in until they are typed again.
     pub keys_missing: bool,
+    /// The app keeps trying to log it in (brief ALG-25 J9): why its tries fail, and the app's name.
+    pub app_tries: Option<(&'a str, &'a str)>,
 }
 
 /// The reminder's alert: its level, title and text (rule D2).
 pub fn reminder_alert(account: &ReminderFor<'_>, reminder: Reminder, today: Date) -> (AlertLevel, String, String) {
-    let ReminderFor { name, login_method, last_login_day, keys_missing } = *account;
+    let ReminderFor { name, login_method, last_login_day, keys_missing, app_tries } = *account;
     let title = reminder_title(name, reminder);
+    if let Some((cause, product)) = app_tries {
+        let level = if reminder == Reminder::MarketOpen { AlertLevel::Error } else { AlertLevel::Warning };
+        return (level, title, format!("{cause}. {product} keeps trying."));
+    }
     if keys_missing {
         let text = format!(
             "{name}’s key and secret are not in this computer’s key store. Type them again with Edit on Client \
@@ -201,6 +207,87 @@ pub fn login_started(name: &str, login_method: LoginMethod, page_host: Option<&s
         (LoginMethod::BrokerPage, Some(page_host)) => format!("for {name}; the broker’s page at {page_host}"),
         _ => format!("for {name}; with the key and secret"),
     }
+}
+
+/// Brief ALG-25 J5: why a try of the app failed when no answer came, as a sentence without its full stop.
+pub const NO_ANSWER: &str = "The broker does not answer";
+
+/// "by AlgoTrade, the 08:25 login": who made a login and why, in the session log and the history (brief ALG-25 J10).
+pub fn by_app(product: &str, reason: AppReason) -> String {
+    let why = match reason {
+        AppReason::Morning => "the 08:25 login",
+        AppReason::AppOpened => "the app was opened",
+        AppReason::SessionEnded => "the broker ended the session",
+        AppReason::SwitchedOn => "“Log in by itself” was turned on",
+        AppReason::AfterYours => "after the login you started",
+    };
+    format!("by {product}, {why}")
+}
+
+/// "Mon 4 Jan at 08:25 IST": when the app logs in next (brief ALG-25 J2).
+fn app_login_day(next_at: Timestamp) -> String {
+    format!("{} at 08:25 IST", short_day(ist_date(next_at)))
+}
+
+/// The one alert when the app is logged in again after the broker ended the session (brief ALG-25 J9).
+pub fn back_in_alert(name: &str, ended_at: Timestamp, at: Timestamp, product: &str) -> (AlertLevel, String, String) {
+    (
+        AlertLevel::Warning,
+        format!("The broker ended {name}’s session at {} IST", ist_time(ended_at)),
+        format!("{product} logged in again at {}.", ist_time(at)),
+    )
+}
+
+/// The alert when the broker ended the session and the app's first try failed for a reason that may pass (J9).
+pub fn not_back_alert(
+    name: &str,
+    ended_at: Timestamp,
+    cause: &str,
+    market_open: bool,
+    product: &str,
+) -> (AlertLevel, String, String) {
+    let level = if market_open { AlertLevel::Error } else { AlertLevel::Warning };
+    let what = if cause == NO_ANSWER { " a new login" } else { "" };
+    (
+        level,
+        format!("The broker ended {name}’s session at {} IST", ist_time(ended_at)),
+        format!("{cause}{what}. Nothing can trade on {name}. {product} keeps trying."),
+    )
+}
+
+/// The alert when the app's login was refused (brief ALG-25 J6 and J9), with the broker's words.
+pub fn login_refused_alert(
+    name: &str,
+    refusal: &Refusal,
+    next_at: Timestamp,
+    product: &str,
+) -> (AlertLevel, String, String) {
+    let Refusal { by_broker, reason, advice, .. } = refusal;
+    let (title, why) = if *by_broker {
+        (format!("The broker refused {name}’s login"), format!("“{reason}”"))
+    } else {
+        (format!("{name}’s login cannot be used"), reason_sentence(reason))
+    };
+    let next = app_login_day(next_at);
+    (
+        AlertLevel::Error,
+        title,
+        format!("{why}. {advice}. {product} tries again only when you open it again, or on {next}."),
+    )
+}
+
+/// The app's own reason at the start of a sentence: "The key logs in as client DEMO7, not DEMO412".
+fn reason_sentence(reason: &str) -> String {
+    crate::market_data::words::sentence(reason)
+}
+
+/// The alert when the broker ended the session 3 times in 10 minutes and the app stops (brief ALG-25 J4 and J9).
+pub fn login_stopped_alert(name: &str, product: &str) -> (AlertLevel, String, String) {
+    (
+        AlertLevel::Error,
+        format!("The broker ended {name}’s session 3 times in 10 minutes"),
+        format!("Probably another program or PC uses its key. {product} has stopped logging in."),
+    )
 }
 
 /// The alert when the broker ends a session (rules B6 and D2).
@@ -293,9 +380,54 @@ fn standing(account: &AccountView, moment: &MarketMoment) -> Standing {
     }
 }
 
-fn phrase(account: &AccountView, waiting: bool, single: bool, moment: &MarketMoment) -> String {
+/// What the light says about the app's own logins to an account without a session (brief ALG-25); `None` when it says
+/// the same as for a login that is yours.
+fn app_phrase(account: &AccountView, single: bool, moment: &MarketMoment) -> Option<String> {
     let name = &account.name;
-    let state = match &account.state {
+    let app_login = account.app_login.as_ref()?;
+    let no_session = |note: String| {
+        let missing = if moment.is_market_open() {
+            format!("{name} is not logged in and the market is open")
+        } else {
+            format!("{name} needs today’s login")
+        };
+        if single { format!("{missing}; {note}") } else { format!("{missing} ({note})") }
+    };
+    match (&account.state, &app_login.state) {
+        (AccountState::NoLoginNeeded { .. }, _) => {
+            Some(format!("{name}: no trading today; the next login is on {}", app_login_day(app_login.next_at)))
+        }
+        (AccountState::LogInNeeded | AccountState::Ended { .. }, AppLoginState::Trying { next_try_at, .. }) => {
+            Some(no_session(next_try_at.map_or("logging in".to_owned(), |at| format!("next try {}", ist_time(at)))))
+        }
+        (AccountState::LogInNeeded | AccountState::Ended { .. }, AppLoginState::Refused { at, .. }) => {
+            Some(format!("{name}’s login was refused at {} IST", ist_time(*at)))
+        }
+        (AccountState::LogInNeeded, AppLoginState::LoggedOut { .. }) => Some(no_session("you logged out".to_owned())),
+        (AccountState::LogInNeeded, AppLoginState::Scheduled) if ist_date(app_login.next_at) == moment.date => {
+            Some(format!("{name} logs in at 08:25 IST"))
+        }
+        (AccountState::LogInNeeded, AppLoginState::Scheduled) => {
+            Some(format!("{name} logs in on {}", app_login_day(app_login.next_at)))
+        }
+        _ => None,
+    }
+}
+
+fn phrase(account: &AccountView, waiting: bool, single: bool, moment: &MarketMoment) -> String {
+    let state = app_phrase(account, single, moment).unwrap_or_else(|| state_phrase(account, single, moment));
+    if !waiting {
+        return state;
+    }
+    match account.state {
+        AccountState::LoggedIn => format!("{state}; a new login is waiting"),
+        _ => format!("{state}; its login is waiting"),
+    }
+}
+
+fn state_phrase(account: &AccountView, single: bool, moment: &MarketMoment) -> String {
+    let name = &account.name;
+    match &account.state {
         AccountState::LoggedIn => match account.logged_in_at {
             Some(at) if ist_date(at) == moment.date && single => {
                 format!("{name} logged in today at {} IST", ist_time(at))
@@ -320,19 +452,12 @@ fn phrase(account: &AccountView, waiting: bool, single: bool, moment: &MarketMom
                 format!("{name} needs today’s login")
             }
         }
-    };
-    if !waiting {
-        return state;
-    }
-    match account.state {
-        AccountState::LoggedIn => format!("{state}; a new login is waiting"),
-        _ => format!("{state}; its login is waiting"),
     }
 }
 
 /// The account history's detail for one audit entry: what it was, in a few words. Never a key, secret or session
-/// value (the entries hold none).
-pub fn history_detail(event: &str, details: &Value) -> String {
+/// value (the entries hold none). `product` is the app's name, for a login the app made by itself.
+pub fn history_detail(event: &str, details: &Value, product: &str) -> String {
     let text = |name: &str| details.get(name).and_then(Value::as_str).unwrap_or_default().to_owned();
     match event {
         "client_account.added" => {
@@ -352,7 +477,8 @@ pub fn history_detail(event: &str, details: &Value) -> String {
             format!("{} (before: {})", algo_words(details.get("after")), algo_words(details.get("before")))
         }
         "broker.logged_in" if text("purpose") == "log_in" => {
-            format!("client {}; session for today", text("client_code"))
+            let by = AppReason::parse(&text("by_app")).map(|reason| format!("; {}", by_app(product, reason)));
+            format!("client {}; session for today{}", text("client_code"), by.unwrap_or_default())
         }
         "broker.logged_in" => client_and_key(&text("client_code"), &text("key_kind")),
         "broker.logged_out" => match text("reason").as_str() {
@@ -418,6 +544,13 @@ fn changes(details: &Value) -> String {
     {
         parts.push(format!("log in with {} → {}", login_method_words(old), login_method_words(new)));
     }
+    // brief ALG-25 J11: an entry written before it holds no switch
+    if let (Some(old), Some(new)) = (before.get("log_in_by_itself"), after.get("log_in_by_itself"))
+        && old != new
+    {
+        let on_off = |value: &Value| if value == &Value::Bool(true) { "on" } else { "off" };
+        parts.push(format!("log in by itself: {} to {}", on_off(old), on_off(new)));
+    }
     if field(before, "return_url") != field(after, "return_url") {
         parts.push("return URL changed".to_owned());
     }
@@ -434,6 +567,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+    use crate::accounts::AppLoginView;
     use crate::brokers::Provider;
     use crate::brokers::xts::interactive::KeyKind;
     use crate::market_data::KeyStoreView;
@@ -451,11 +585,14 @@ mod tests {
             server: "https://xts.example.com".to_owned(),
             api_version: Some("interactive_1.0.1".to_owned()),
             login_method: LoginMethod::KeyAndSecret,
+            log_in_by_itself: false,
             return_url: "https://broker-login.invalid/return".to_owned(),
             client_code: "DEMO412".to_owned(),
             key_kind: KeyKind::Investor,
             state,
             logged_in_at,
+            logged_in_by_app: false,
+            app_login: None,
             last_login_day: None,
             segments: Vec::new(),
             cannot_trade: Vec::new(),
@@ -511,6 +648,143 @@ mod tests {
                 "Broker: CLIENT-04 logged in at 08:52:14 IST; CLIENT-07 needs today’s login (the market opens at 09:15 IST)"
             )
         );
+    }
+
+    /// An account the app logs in by itself, on Fri 1 Jan 2027, with its next 08:25 on Monday.
+    fn by_itself(name: &str, state: AccountState, app: AppLoginState) -> AccountView {
+        let next_at = at(date(2027, 1, 4), 8, 25, 0);
+        AccountView {
+            log_in_by_itself: true,
+            app_login: Some(AppLoginView { next_at, state: app }),
+            ..account(name, state, None)
+        }
+    }
+
+    #[test]
+    fn j2_to_j7_the_light_says_what_the_app_is_doing_about_the_login() {
+        let fri = date(2027, 1, 1);
+        let ended = || AccountState::Ended { at: at(fri, 11, 20, 58), reason: "x".to_owned() };
+        let trying = |next_try_at: Option<Timestamp>| AppLoginState::Trying {
+            under_way: next_try_at.is_none(),
+            cause: Some(NO_ANSWER.to_owned()),
+            next_try_at,
+        };
+        let refusal = Refusal { by_broker: true, reason: "x".to_owned(), advice: "y", in_edit: true };
+        let refused = AppLoginState::Refused { at: at(fri, 8, 25, 2), refusal };
+        let (before, open) = (moment(fri, 8, 26, true), moment(fri, 11, 21, true));
+        let one = [
+            (
+                AccountState::LogInNeeded,
+                trying(Some(at(fri, 8, 26, 15))),
+                before,
+                "CLIENT-01 needs today’s login; next try 08:26:15",
+            ),
+            (AccountState::LogInNeeded, trying(None), before, "CLIENT-01 needs today’s login; logging in"),
+            (
+                ended(),
+                trying(Some(at(fri, 11, 21, 15))),
+                open,
+                "CLIENT-01 is not logged in and the market is open; next try 11:21:15",
+            ),
+            (AccountState::LogInNeeded, refused.clone(), before, "CLIENT-01’s login was refused at 08:25:02 IST"),
+            (
+                ended(),
+                AppLoginState::Stopped { at: at(fri, 11, 20, 58) },
+                open,
+                "the broker ended CLIENT-01’s session at 11:20:58 IST",
+            ),
+            (
+                AccountState::LogInNeeded,
+                AppLoginState::LoggedOut { at: at(fri, 11, 5, 10) },
+                open,
+                "CLIENT-01 is not logged in and the market is open; you logged out",
+            ),
+            (
+                AccountState::LogInNeeded,
+                AppLoginState::Scheduled,
+                moment(fri, 16, 0, true),
+                "CLIENT-01 logs in on Mon 4 Jan at 08:25 IST",
+            ),
+        ];
+        for (state, app, moment, text) in one {
+            let light = light_of(&[by_itself("CLIENT-01", state, app)], moment);
+            assert_eq!(light.text, format!("Broker: {text}"));
+            let level = if moment.is_market_open() { LightLevel::Error } else { LightLevel::Warn };
+            assert_eq!(light.level, level, "{text}");
+        }
+        // with two accounts, a note is in brackets, so the "; " between accounts stays clear
+        let logged = account("CLIENT-02", AccountState::LoggedIn, Some(at(fri, 8, 25, 3)));
+        let waits = by_itself("CLIENT-01", AccountState::LogInNeeded, trying(Some(at(fri, 8, 26, 15))));
+        assert_eq!(
+            light_of(&[waits, logged], before).text,
+            "Broker: CLIENT-01 needs today’s login (next try 08:26:15); CLIENT-02 logged in at 08:25:03 IST"
+        );
+        let sat = date(2027, 1, 2);
+        let no_trading = AccountState::NoLoginNeeded { next_trading_day: date(2027, 1, 4) };
+        assert_eq!(
+            light_of(&[by_itself("CLIENT-01", no_trading, AppLoginState::Scheduled)], moment(sat, 10, 0, false)).text,
+            "Broker: CLIENT-01: no trading today; the next login is on Mon 4 Jan at 08:25 IST"
+        );
+    }
+
+    #[test]
+    fn j9_the_alerts_say_the_previews_words() {
+        let fri = date(2027, 1, 1);
+        let (ended_at, next_at) = (at(fri, 11, 20, 58), at(date(2027, 1, 4), 8, 25, 0));
+        let ended = "The broker ended CLIENT-01’s session at 11:20:58 IST".to_owned();
+        assert_eq!(
+            back_in_alert("CLIENT-01", ended_at, at(fri, 11, 20, 59), "AlgoTrade"),
+            (AlertLevel::Warning, ended.clone(), "AlgoTrade logged in again at 11:20:59.".to_owned())
+        );
+        let not_back = |cause: &str, open| not_back_alert("CLIENT-01", ended_at, cause, open, "AlgoTrade");
+        let text = "The broker does not answer a new login. Nothing can trade on CLIENT-01. AlgoTrade keeps trying.";
+        assert_eq!(not_back(NO_ANSWER, true), (AlertLevel::Error, ended.clone(), text.to_owned()));
+        let text = "The broker’s server has an error. Nothing can trade on CLIENT-01. AlgoTrade keeps trying.";
+        assert_eq!(not_back("The broker’s server has an error", false), (AlertLevel::Warning, ended, text.to_owned()));
+
+        let next = "AlgoTrade tries again only when you open it again, or on Mon 4 Jan at 08:25 IST.";
+        let refused = |by_broker, reason: &str| {
+            let refusal =
+                Refusal { by_broker, reason: reason.to_owned(), advice: "Check the key and secret", in_edit: true };
+            let (level, title, text) = login_refused_alert("CLIENT-01", &refusal, next_at, "AlgoTrade");
+            assert_eq!(level, AlertLevel::Error);
+            format!("{title} | {text}")
+        };
+        assert_eq!(
+            refused(true, "Invalid App Key or Secret Key"),
+            format!(
+                "The broker refused CLIENT-01’s login | “Invalid App Key or Secret Key”. Check the key and secret. {next}"
+            )
+        );
+        assert_eq!(
+            refused(false, "the key logs in as client DEMO7, not DEMO101"),
+            format!(
+                "CLIENT-01’s login cannot be used | The key logs in as client DEMO7, not DEMO101. Check the key and \
+                 secret. {next}"
+            )
+        );
+        let (level, title, text) = login_stopped_alert("CLIENT-01", "AlgoTrade");
+        assert_eq!(
+            (level, title.as_str()),
+            (AlertLevel::Error, "The broker ended CLIENT-01’s session 3 times in 10 minutes")
+        );
+        assert_eq!(text, "Probably another program or PC uses its key. AlgoTrade has stopped logging in.");
+    }
+
+    #[test]
+    fn j11_the_history_says_that_log_in_by_itself_was_turned_on_or_off() {
+        let changed = |before: Value, after: Value| {
+            history_detail("client_account.changed", &json!({ "before": before, "after": after }), "AlgoTrade")
+        };
+        assert_eq!(
+            changed(json!({ "log_in_by_itself": false }), json!({ "log_in_by_itself": true })),
+            "log in by itself: off to on"
+        );
+        assert_eq!(
+            changed(json!({ "log_in_by_itself": true }), json!({ "log_in_by_itself": false })),
+            "log in by itself: on to off"
+        );
+        assert_eq!(changed(json!({}), json!({ "log_in_by_itself": true })), "", "saved before ALG-25");
     }
 
     #[test]
@@ -582,7 +856,7 @@ mod tests {
     }
 
     fn reminder_for(last_login_day: Option<Date>, login_method: LoginMethod) -> ReminderFor<'static> {
-        ReminderFor { name: "CLIENT-04", login_method, last_login_day, keys_missing: false }
+        ReminderFor { name: "CLIENT-04", login_method, last_login_day, keys_missing: false, app_tries: None }
     }
 
     #[test]
@@ -612,34 +886,40 @@ mod tests {
     #[test]
     fn the_history_says_what_each_entry_was_without_any_secret() {
         let added = json!({"name": "CLIENT-04", "provider": "xts", "server": "https://xts.examplebroker.in"});
-        assert_eq!(history_detail("client_account.added", &added), "XTS, https://xts.examplebroker.in");
+        assert_eq!(history_detail("client_account.added", &added, "AlgoTrade"), "XTS, https://xts.examplebroker.in");
         let first = json!({"name": "CLIENT-04", "purpose": "add", "client_code": "DEMO412", "key_kind": "investor"});
-        assert_eq!(history_detail("broker.logged_in", &first), "client DEMO412, investor key");
+        assert_eq!(history_detail("broker.logged_in", &first, "AlgoTrade"), "client DEMO412, investor key");
         let daily = json!({"name": "CLIENT-04", "purpose": "log_in", "client_code": "DEMO412", "key_kind": "investor"});
-        assert_eq!(history_detail("broker.logged_in", &daily), "client DEMO412; session for today");
-        assert_eq!(history_detail("client_account.keys_saved", &json!({})), "in this computer’s key store");
+        assert_eq!(history_detail("broker.logged_in", &daily, "AlgoTrade"), "client DEMO412; session for today");
+        assert_eq!(
+            history_detail("client_account.keys_saved", &json!({}), "AlgoTrade"),
+            "in this computer’s key store"
+        );
         let changed = json!({
             "name": "CLIENT-05",
             "before": {"name": "CLIENT-04", "return_url": "https://a.invalid/r", "linked": true},
             "after": {"name": "CLIENT-05", "return_url": "https://b.invalid/r", "linked": true},
         });
         assert_eq!(
-            history_detail("client_account.changed", &changed),
+            history_detail("client_account.changed", &changed, "AlgoTrade"),
             "name CLIENT-04 → CLIENT-05; return URL changed"
         );
-        assert_eq!(history_detail("broker.logged_out", &json!({"reason": "operator"})), "you logged out");
+        assert_eq!(history_detail("broker.logged_out", &json!({"reason": "operator"}), "AlgoTrade"), "you logged out");
         let algo = json!({
             "name": "CLIENT-04",
             "before": {"choice": "not_set"},
             "after": {"choice": "set", "id": "21001", "category": "211"},
         });
         assert_eq!(
-            history_detail("client_account.algo_changed", &algo),
+            history_detail("client_account.algo_changed", &algo, "AlgoTrade"),
             "algo ID 21001, category 211 (before: not set)"
         );
         let none =
             json!({"before": {"choice": "set", "id": "21001", "category": null}, "after": {"choice": "not_needed"}});
-        assert_eq!(history_detail("client_account.algo_changed", &none), "no algo ID needed (before: algo ID 21001)");
+        assert_eq!(
+            history_detail("client_account.algo_changed", &none, "AlgoTrade"),
+            "no algo ID needed (before: algo ID 21001)"
+        );
     }
 
     #[test]
@@ -671,7 +951,7 @@ mod tests {
             "login_method": "key_and_secret",
         });
         assert_eq!(
-            history_detail("client_account.added", &added),
+            history_detail("client_account.added", &added, "AlgoTrade"),
             "XTS, https://xts.examplebroker.in, API version interactive_1.0.1; log in with key and secret"
         );
         let switched = json!({
@@ -680,7 +960,7 @@ mod tests {
             "after": {"name": "CLIENT-01", "login_method": "key_and_secret", "linked": true},
         });
         assert_eq!(
-            history_detail("client_account.changed", &switched),
+            history_detail("client_account.changed", &switched, "AlgoTrade"),
             "log in with the broker’s page → key and secret",
             "the preview's words (W7)"
         );
@@ -688,7 +968,11 @@ mod tests {
             "before": {"name": "CLIENT-01", "linked": true},
             "after": {"name": "CLIENT-01", "login_method": "broker_page", "linked": true},
         });
-        assert_eq!(history_detail("client_account.changed", &older), "", "an entry from before ALG-13 names no way");
+        assert_eq!(
+            history_detail("client_account.changed", &older, "AlgoTrade"),
+            "",
+            "an entry from before ALG-13 names no way"
+        );
     }
 
     #[test]
@@ -700,12 +984,12 @@ mod tests {
             "api_version": "interactive_1.0.1",
         });
         assert_eq!(
-            history_detail("client_account.added", &added),
+            history_detail("client_account.added", &added, "AlgoTrade"),
             "XTS, https://xts.examplebroker.in, API version interactive_1.0.1"
         );
         let none = json!({"provider": "xts", "server": "https://xts.examplebroker.in", "api_version": null});
         assert_eq!(
-            history_detail("client_account.added", &none),
+            history_detail("client_account.added", &none, "AlgoTrade"),
             "XTS, https://xts.examplebroker.in, API version none"
         );
         let upgrade = json!({
@@ -714,14 +998,17 @@ mod tests {
             "after": {"name": "CLIENT-01", "api_version": "interactive_1.0.3", "linked": true},
         });
         assert_eq!(
-            history_detail("client_account.changed", &upgrade),
+            history_detail("client_account.changed", &upgrade, "AlgoTrade"),
             "API version interactive_1.0.1 → interactive_1.0.3"
         );
         let emptied = json!({
             "before": {"api_version": "interactive_1.0.3"},
             "after": {"api_version": null},
         });
-        assert_eq!(history_detail("client_account.changed", &emptied), "API version interactive_1.0.3 → none");
+        assert_eq!(
+            history_detail("client_account.changed", &emptied, "AlgoTrade"),
+            "API version interactive_1.0.3 → none"
+        );
         assert_eq!(api_version_words(None), "no API version");
         let version = crate::brokers::ApiVersion::parse("interactive_1.0.2").unwrap();
         assert_eq!(api_version_words(version.as_ref()), "API version interactive_1.0.2");

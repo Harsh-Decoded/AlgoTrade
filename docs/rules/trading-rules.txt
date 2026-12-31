@@ -42,7 +42,9 @@ rules V1-V4 of its brief). Brief: .agent/briefs/ALG-22_MARKET_DATA_LOGS_IN_AGAIN
 Section AA: feature ALG-24 (options trade until 15:45: the app guards positions until then and also trades the
 last candle's message); rules A9, C2, F5, H1, H3, J C2, K P3, M B6, N C6, O D4, Q D5, D7, D8, E4 and G2, T C14
 and E2 changed with it. Brief: .agent/briefs/ALG-24_MARKET_UNTIL_15_45.txt. Decision 0050.
-Updated: 2026-12-28
+Section AB: feature ALG-25 (the app logs client accounts in to the broker by itself); rules M B5, M B6, N D1a, W4,
+W6 and W8 changed with it. Brief: .agent/briefs/ALG-25_INTERACTIVE_LOGS_IN_BY_ITSELF.txt. Decision 0051.
+Updated: 2026-12-31
 
 How to read this file
   Each rule has its brief id, its source and where it is proven. Tests are named after the rule:
@@ -638,11 +640,13 @@ M. CLIENT ACCOUNTS AND THE DAILY BROKER LOGIN (ALG-6 part 6a; addendum B.1: cred
       it is checked with the broker first [PICK 5].
       service: b4_a_restart_during_the_day_reuses_the_saved_session
   B5  A session counts only for the trading day it was made on; Log in needed with reminders at
-      start-up, 08:45, 09:05 and the open [PICK 6].
+      start-up, 08:45, 09:05 and the open [PICK 6]. An account the app logs in by itself gets no
+      reminder at start-up (AB J9).
       domain accounts::tests::b5_on_a_trading_day_only_a_session_made_that_day_counts (and 4 more b5_)
       service: b5_a_session_from_yesterday_needs_todays_login_with_reminders_and_red_at_the_open
   B6  Session checked every minute 08:30-16:00 IST on trading days (AA N8); an ended session turns the
-      light red with one alert; no automatic retry [PICK 7].
+      light red with one alert. The app logs in again by itself when the account's switch is on (AB J3);
+      else it is the owner's press [PICK 7].
       domain accounts::tests::b6_n8_sessions_are_checked_every_minute_from_08_30_to_16_00_on_...
       service: b6_a_session_the_broker_ends_turns_the_light_red_with_one_alert
   B7  The login window: one login at a time, https pages, and plain http only on the login
@@ -768,7 +772,8 @@ N. THE ACCOUNT AT THE BROKER: THE INTERACTIVE API SCREEN (ALG-6 part 6b; addendu
       UI: brokerWords the session log (rule C6), 2 tests
   D1a The Dashboard's Interactive API signal says what the Broker light says, in words: Not set
       up, Log in needed, Logging in, No session, Logged in (with the number of accounts), No
-      trading today; each account's state in its detail [PICK 13].
+      trading today, and for the accounts the app logs in by itself (section AB) Logs in at 08:25 and
+      Trying to log in; each account's state in its detail [PICK 13].
       UI: Interactive API: the client accounts' sessions in words, each account in the detail
   E1  No order call: the pretend XTS answers POST, PUT and DELETE on its order routes with 404 or
       405, and the app has none [addendum B.2].
@@ -1735,6 +1740,8 @@ T. LIVE TRADING (ALG-9 part 9a; rules A-H of the brief .agent/briefs/ALG-9_LIVE_
       brokers::xts::interactive::tests::c12_only_the_pretend_xts_on_this_computer_takes_a_...
   C13 The session ends while a live run's orders go out: the run needs attention, never a guess
       [flow B2.5; PICK 107]. engine live_runs: c13_a_session_the_broker_ends_as_an_order_goes_...
+      Once the account is logged in again, a new order is followed on the new session (K-82).
+      engine live_runs: c13_after_the_next_login_an_order_is_followed_again_...
   C14 A live leg still open at 15:30 on its expiry day (only after a failed roll) is left to the
       exchange's settlement: the run needs attention, nothing is booked [reading p.17-18; PICK
       108]. [build] runs/timers.rs settle_expired; the paper side of the same 15:30 check is
@@ -1996,7 +2003,7 @@ W. HOW A CLIENT ACCOUNT LOGS IN: KEY AND SECRET, OR THE BROKER'S PAGE (ALG-13; a
       POST <connectionString>/user/session with appKey, secretKey, source "WEBAPI" and uniqueKey,
       no access token; the answer is read and kept as for the page (B1, B4, A4, A6, C7). Its calls
       run after the press's answer, so the dialog follows the login by its id from "Logging in
-      with the key and secret" to its end. Each trading day's login is still a press of yours.
+      with the key and secret" to its end. Since ALG-25 the app makes this login itself (AB).
       engine brokers::xts::interactive::tests::w4_the_key_and_secret_login_sends_source_webapi_...
       service: w1_w4_add_logs_in_with_the_key_and_secret_and_source_webapi_with_no_window_and_...
       UI: w4 w5 logging in with the key and secret: the broker's server, no login window to
@@ -2008,9 +2015,10 @@ W. HOW A CLIENT ACCOUNT LOGS IN: KEY AND SECRET, OR THE BROKER'S PAGE (ALG-13; a
       service: w1_w4_... (no window, the suggested return URL kept), w7_edit_switches_...
       UI: w5 w9 the Return URL, and the note that the page's answer cannot be read yet, show only
       for the broker's page; end-to-end: no Return URL with the key and secret
-  W6  15 s for the host lookup and 15 s for the session login, one try each, as for the page; a
-      refused or failed login keeps nothing and says why in today's words (B1a; V7 for a refused
-      host lookup), and a refused session login marks the key and secret.
+  W6  15 s for the host lookup and 15 s for the session login, one try each, as for the page (a login
+      the app makes by itself is tried again when it may pass, AB J5); a refused or failed login keeps
+      nothing and says why in today's words (B1a; V7 for a refused host lookup), and a refused session
+      login marks the key and secret.
       service: w6_a_refused_key_or_version_says_why_after_the_answer_and_keeps_nothing
       UI: v7 a refused host lookup marks the server and the API version, not the key and secret
       (the outcome's codes)
@@ -2021,8 +2029,9 @@ W. HOW A CLIENT ACCOUNT LOGS IN: KEY AND SECRET, OR THE BROKER'S PAGE (ALG-13; a
       service: w7_link_again_keeps_the_way_once_its_login_works
       end-to-end: Edit switches CLIENT-04 to the broker's page, then Log in again opens the login
       window
-  W8  Unchanged: one login at a time (B7); a login is always your press (decision 0028); the
-      reminders, the minute session check and the Broker light (B5, B6).
+  W8  Unchanged: one login at a time (B7); the reminders, the minute session check and the Broker
+      light (B5, B6). A login with the broker's page is always your press; one with the key and
+      secret is made by the app too when the account's switch is on (AB, decision 0051).
       By construction: the same login service and checks; service: b7_one_login_at_a_time
   W9  "Broker's login page" stays as built, with the note under its Return URL: "For a key your
       broker registered as its third-party (OAuth) app. Not finished: AlgoTrade cannot read this
@@ -2246,6 +2255,89 @@ AA. OPTIONS TRADE UNTIL 15:45 (ALG-24; the owner's choice of 2026-12-28, "Guard,
       quarter hour: n9_a_run_started_after_15_30_takes_the_days_last_message_and_enters_at_09_15
       quarter hour: n2_n9_live_the_last_message_reverses_the_run_at_the_broker_and_the_match_goes_on_...
       UI: runWords, recordWords ("... tries again at 09:15")
+
+AB. THE APP LOGS IN TO THE BROKER BY ITSELF (ALG-25; addendum B.1: credentials, client account linking and
+    XTS sessions; rules J1-J11 of the brief .agent/briefs/ALG-25_INTERACTIVE_LOGS_IN_BY_ITSELF.txt;
+    decision 0051, which changes 0028, 0042 and 0049)
+  Where the tests are: domain accounts::tests; engine accounts::login::tests and accounts::words::tests;
+  app login: crates/engine/tests/accounts_service/app_login.rs (the engine with the pretend XTS and the
+  test's market clock); paper day: crates/engine/tests/paper_days.rs; UI: appLoginWords.test.ts (every
+  moment of the approved preview, word for word), AccountsView.test.tsx, InteractiveView.test.tsx;
+  end-to-end: Client accounts: CLIENT-04 added against the pretend XTS (the switch).
+  Not provable here: that the owner's broker allows a login that no person confirms, and how its server
+  answers when a session has ended (K-24).
+  J1  Every linked account with "Key and secret" and "Log in by itself" on. With the broker's login page
+      every login stays the owner's press, with the reminders as before.
+      app login: j1_j11_with_the_switch_off_or_on_the_brokers_page_every_login_is_yours
+      app login: j1_j8_every_account_gets_its_login_one_after_another_the_longest_waiting_first
+  J2  On trading days from 08:25 to 15:45 IST the app logs in an account without today's session: at
+      08:25, when it is opened later, after a sleep. A session saved earlier that day is checked and used
+      first, also one made before 08:25 [PICK 151].
+      accounts::tests::j2_the_app_logs_in_from_08_25_to_15_45_on_trading_days
+      app login: j2_j10_at_08_25_the_app_logs_in_without_a_press_and_the_records_say_so
+      app login: j2_opened_later_the_app_uses_the_days_session_or_logs_in
+      app login: j2_a_session_made_before_08_25_counts_for_the_day_and_08_25_makes_none
+      app login: j1_j2_no_login_on_a_day_without_trading_or_after_15_45
+      paper day: j2_j3_a_monday_with_no_press_trades_on_the_apps_logins_and_goes_on_after_an_ended_session
+  J3  The broker ends the session (seen by the minute check or by a read of the page): the app logs in
+      again at once, until 15:45. An end seen later makes no new login.
+      app login: j3_j9_an_ended_session_is_back_at_the_next_check_with_one_alert
+      app login: j3_a_page_read_that_finds_the_session_ended_brings_the_apps_login_at_once
+      paper day: j2_j3_...
+      A live order sent on the new session is followed again (T C13):
+      live: c13_after_the_next_login_an_order_is_followed_again_though_the_last_read_found_the_session_ended
+  J4  Three ended sessions within 10 minutes: no more tries, one alert [PICK 152]. The owner's Log in starts
+      the count again, and each stop has its alert.
+      accounts::tests::j4_the_third_ended_session_in_10_minutes_stops_the_app_until_the_next_08_25
+      app login: j4_the_third_ended_session_in_10_minutes_stops_the_app_until_you_press_log_in
+  J5  No answer, "too many requests" in any of the broker's forms, a server error, an answer that cannot
+      be read: again after 1, 2, 4, 8 and 16 s, then every 30 s, until 15:45 [PICK 153].
+      accounts::tests::j5_a_failed_try_is_repeated_after_1_2_4_8_and_16_seconds_then_every_30_until_15_45
+      accounts::login::tests::j5_j6_what_may_pass_is_tried_again_and_a_refusal_is_not
+      app login: j5_a_login_without_an_answer_is_tried_again_with_growing_waits_and_logged_once
+      app login: j5_j6_after_your_own_failed_login_the_app_goes_on_only_if_it_may_pass
+      app login: j5_j6_your_failed_login_counts_too_while_yesterdays_session_is_still_there
+  J6  Refused (by the broker, or by the app: the key logs in as another client): one try, one alert with
+      the broker's words and what to check [PICK 153].
+      accounts::login::tests::j5_j6_...; app login: j6_a_refused_login_is_tried_once_until_the_next_08_25_...
+      app login: j6_a_refused_login_is_made_again_at_the_next_08_25
+      app login: j6_a_key_that_logs_in_as_another_client_is_refused_by_the_app
+  J7  Log out by the owner holds; while the app is trying, Log out ends the tries [PICK 154]. After J4, J6
+      and J7 the app logs in again only when he presses Log in, when it is opened again, or at 08:25 on
+      the next trading day. A Log out before 08:25 holds for that whole day too, as its dialog says.
+      accounts::tests::j6_a_refusal_holds_until_the_next_08_25
+      accounts::tests::j7_your_log_out_holds_until_08_25_on_the_next_trading_day
+      app login: j7_log_out_holds_until_the_app_opens_again_and_stops_the_tries
+      app login: j7_log_out_before_08_25_holds_until_the_next_trading_day
+      app login: j7_log_out_drops_the_try_that_is_under_way
+      UI: j7 Log out works with a session, and while the app is trying to get one
+  J8  One login at a time (M B7), the account that has waited longest first. The app waits for a login the
+      owner has started; when he presses Log in, Add, Edit, Link again or Unlink, the app drops its own try,
+      and the buttons stay on.
+      app login: j8_your_press_of_log_in_drops_the_apps_try_and_yours_is_made
+      app login: j8_the_app_waits_for_a_login_you_started_on_the_brokers_page
+      app login: j1_j8_...
+  J9  Alerts [PICK 155]: none for a login that worked at 08:25 or when the app opens, and no reminder when
+      it opens. A session ended: one alert after the first try. Opened after 09:15 and the first try gets
+      no answer: one alert at once. Refused or stopped: one alert at once. The reminders at 08:45, 09:05 and
+      09:15 stay for every account without a session.
+      accounts::words::tests::j9_the_alerts_say_the_previews_words
+      app login: j3_j9_...; j9_the_reminders_say_that_the_app_keeps_trying
+      app login: j9_a_first_try_that_fails_with_the_market_open_alerts_at_once
+  J10 The session log, the account history and the audit log (actor "system") name each login the app made
+      and its reason; never the key, the secret or the token.
+      app login: j2_j10_...; UI: j10 logged in at 08:25: by whom, and when the app logs in next
+  J11 "Log in by itself" sits under "Log in with" on Add, Edit and Link again, only with "Key and secret".
+      On from the start, also for accounts saved before (migration 0013) [PICK 156]. Changing it needs no new
+      login and is audited; on during J2's hours logs in at once, off while the app is trying ends the
+      tries.
+      accounts::words::tests::j11_the_history_says_that_log_in_by_itself_was_turned_on_or_off
+      app login: j11_turned_on_the_app_logs_in_at_once_and_turned_off_it_stops_trying
+      app login: j11_an_account_saved_before_alg_25_logs_in_by_itself
+      UI: j11 on and off each say who logs in and when; the broker’s page has no switch
+      end-to-end: on for a new account; turned off in Edit, today's session stays
+  The Broker light, the banners and the Dashboard say what the app is doing about each login:
+      accounts::words::tests::j2_to_j7_the_light_says_what_the_app_is_doing_about_the_login
 
 FAILURE HANDLING ACROSS RULES (safety rules 1, 3-5; addendum C.9, C.13)
   Safety rule 1, margin short before an entry, a reverse, a roll or a hedge: nothing is sent,

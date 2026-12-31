@@ -58,14 +58,14 @@ describe('TickerStrip', () => {
 
 describe('the header’s account picker (rule A2)', () => {
   it('stays disabled until an account exists', () => {
-    const html = renderToStaticMarkup(<AccountPickerView accounts={[]} picked={null} today="2026-12-15" onPick={() => undefined} />)
+    const html = renderToStaticMarkup(<AccountPickerView accounts={[]} picked={null} today="2026-12-15" marketOpen={false} onPick={() => undefined} />)
     expect(html).toContain('aria-label="Client account: none yet"')
     expect(html).toMatch(/<button[^>]*disabled=""/)
   })
 
   it('names the picked account', () => {
     const a = accountView()
-    const html = renderToStaticMarkup(<AccountPickerView accounts={[a]} picked={a} today="2026-12-15" onPick={() => undefined} />)
+    const html = renderToStaticMarkup(<AccountPickerView accounts={[a]} picked={a} today="2026-12-15" marketOpen={false} onPick={() => undefined} />)
     expect(html).toContain('aria-label="Client account: CLIENT-04"')
     expect(html).not.toMatch(/<button[^>]*disabled=""/)
   })

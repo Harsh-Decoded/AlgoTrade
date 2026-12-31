@@ -10,9 +10,9 @@ import { SUGGESTED_API_VERSION, accountDialog, type FormError } from '@/lib/acco
 import { brand } from '@/lib/brand'
 import type { HistoryRow, LoginMethod, LoginOutcome, LoginView } from '@/lib/engine/types'
 import { accountView, accountsStatus } from '@/test/rows'
-import { LoginMethodField, OutcomeMessage, PageNote, ServerRow, formParts, refusalMarks } from './AccountFormDialog'
+import { LogInByItselfField, LoginMethodField, OutcomeMessage, PageNote, ServerRow, formParts, refusalMarks } from './AccountFormDialog'
 import { AccountsView, type AccountsViewProps } from './AccountsPage'
-import { DoneBody, WaitBody } from './LoginDialogs'
+import { DoneBody, LogOutText, WaitBody } from './LoginDialogs'
 
 const ENTITY: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', '#x27': "'" }
 const textOf = (html: string) =>
@@ -81,7 +81,10 @@ describe('Client accounts page', () => {
     expect(text).toContain('the key and secret only in this computer’s key store')
     expect(text).toContain(`With “Key and secret”, ${brand.product} sends the saved key and secret: no login page, nothing to type.`)
     expect(text).toContain('You type your user ID, password and TOTP there.')
-    expect(text).toContain('A restart during the day needs no new login.')
+    // who logs in, and when (brief ALG-25 J1, J2)
+    expect(text).toContain(
+      `The broker ends every API session before the next trading day. With “Key and secret”, ${brand.product} logs in by itself: at 08:25 IST on trading days, when you open it later in the day, and again when the broker ends the session; “Log in by itself” in Edit turns that off. With “Broker’s login page”, you log in each trading morning before 09:15 IST. A restart during the day needs no new login.`,
+    )
     expect(text).toContain('Mon 14 Dec 16:20:03 CLIENT-04 Logged in client DEMO412, investor key')
     expect(text).toContain('Key and secret saved in this computer’s key store')
     expect(text).toContain('Account added XTS, https://xts.examplebroker.in')
@@ -318,7 +321,48 @@ describe('“Log in with” (brief ALG-13)', () => {
   })
 })
 
+describe('“Log in by itself” (brief ALG-25 J11, approved preview)', () => {
+  const field = (value: boolean, method: LoginMethod = 'key_and_secret') =>
+    renderToStaticMarkup(<LogInByItselfField value={value} loginMethod={method} onChange={nothing} disabled={false} />)
+
+  it('j11 on and off each say who logs in and when; the broker’s page has no switch', () => {
+    expect(field(true)).toContain('aria-checked="true"')
+    expect(textOf(field(true))).toContain(
+      `Log in by itself On trading days at 08:25 IST, when you open ${brand.product} later in the day, and again when the broker ends the session.`,
+    )
+    expect(field(false)).toContain('aria-checked="false"')
+    expect(textOf(field(false))).toContain(
+      'Log in by itself You press Log in each trading morning before 09:15 IST, and again when the broker ends the session. Reminders as today.',
+    )
+    expect(textOf(field(true, 'broker_page'))).toBe(' No switch: this login needs you, with your password and TOTP. ')
+  })
+
+  it('pick 156 a new form starts with it on; Edit and Link again show the account’s own choice', () => {
+    const byItself = () => {
+      const state = accountDialog.get()
+      return state.kind === 'form' ? state.values.logInByItself : null
+    }
+    accountDialog.add()
+    expect(byItself()).toBe(true)
+    accountDialog.edit(accountView({ log_in_by_itself: false }))
+    expect(byItself()).toBe(false)
+    accountDialog.linkAgain(accountView({ log_in_by_itself: false, state: { state: 'unlinked' } }))
+    expect(byItself()).toBe(false)
+    accountDialog.close()
+  })
+})
+
 describe('the login dialogs’ contents', () => {
+  it('j7 Log out: until when nothing can trade; while the app is trying, it ends the tries', () => {
+    const say = (byItself: boolean, trying: boolean) =>
+      textOf(renderToStaticMarkup(<LogOutText name="CLIENT-01" loginMethod="key_and_secret" byItself={byItself} trying={trying} />))
+    expect(say(true, false)).toBe(
+      `${brand.product} ends its API session with the broker now and removes it from this computer’s key store. Nothing can trade on CLIENT-01 until the next login: yours, or ${brand.product}’s own when you open it again or at 08:25 IST on the next trading day. To stop trading for longer, stop its runs. Your login in the broker’s own trading terminal stays as it is.`,
+    )
+    expect(say(true, true)).toContain(`${brand.product} stops logging in now. Nothing can trade on CLIENT-01 until the next login`)
+    expect(say(false, false)).toContain('Nothing can trade on CLIENT-01 until you log in again with its key and secret. Your login')
+  })
+
   it('b2 b7 waiting: what to do in the login window and which server its title should show', () => {
     const text = textOf(renderToStaticMarkup(<WaitBody login={waiting} />))
     expect(text).toContain('Waiting for your login on the broker’s page')
@@ -354,7 +398,12 @@ describe('the login dialogs’ contents', () => {
     expect(text).toContain('Session for today, Mon 14 Dec; the broker ends it before the next trading day')
     expect(text).toContain('Segments NSE F&O, BSE F&O, NSE cash, BSE cash')
     expect(text).toContain('Key and secret saved in this computer’s key store')
-    expect(text).toContain('Next login Tue 15 Dec before 09:15 IST; reminders at 08:45 and 09:05')
+    expect(text).toContain('Next login Tue 15 Dec before 09:15 IST, by you; reminders at 08:45 and 09:05')
+    // j2: the next one is the app's own
+    const byItself = accountView({ login_method: 'key_and_secret', app_login: { next_at: '2026-12-15T02:55:00Z', state: 'scheduled' } })
+    expect(textOf(renderToStaticMarkup(<DoneBody outcome={outcome} account={byItself} today="2026-12-14" keyStore="system" />))).toContain(
+      `Next login Tue 15 Dec at 08:25 IST, by ${brand.product}`,
+    )
     const missing = { ...outcome, result: { ...outcome.result, segments: ['NSE F&O'], cannot_trade: ['BSE F&O'] } } as LoginOutcome
     expect(textOf(renderToStaticMarkup(<DoneBody outcome={missing} today="2026-12-14" keyStore="system" />))).toContain('Cannot trade BSE F&O: not among the account’s segments')
   })

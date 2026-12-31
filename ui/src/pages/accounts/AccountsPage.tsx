@@ -61,7 +61,7 @@ export function AccountsView({ status, history, error, historyError, today, onRe
       {!status && <ErrorState error={error} what="Could not read the client accounts" onRetry={onRetry} className="w-auto" />}
       {status && (
         <>
-          <AccountBanners status={status} onLogIn={actions.logIn} loginUnderWay={loginUnderWay} />
+          <AccountBanners status={status} today={today} onLogIn={actions.logIn} loginUnderWay={loginUnderWay} />
           {any ? <AccountsCard status={status} today={today} actions={{ ...actions, loginUnderWay }} /> : <NoAccountCard onAdd={onAdd} disabled={loginUnderWay || noKeyStore} />}
           <div className="grid items-start gap-4 lg:grid-cols-2">
             <HowCard />

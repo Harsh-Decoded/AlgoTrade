@@ -24,7 +24,7 @@ export type LiveChecks = {
 /** An account's login check: logged in today, or what it needs. */
 function loginCheck(account: AccountView, today: string): CheckCell {
   if (account.state.state === 'logged_in') return { tone: 'ok', words: account.logged_in_at ? fmtTime(account.logged_in_at) : 'Logged in' }
-  return { tone: 'bad', words: loginBadge(account, today).word }
+  return { tone: 'bad', words: loginBadge(account, today, true).word }
 }
 
 /** An account's algo ID check (brief ALG-9 D1): set, marked not needed, or still to set on Client accounts. */

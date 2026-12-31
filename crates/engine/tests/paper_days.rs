@@ -259,6 +259,46 @@ async fn d7_the_09_16_hedge_sale_due_before_the_days_login_runs_as_soon_as_the_o
 }
 
 #[tokio::test]
+async fn j2_j3_a_monday_with_no_press_trades_on_the_apps_logins_and_goes_on_after_an_ended_session() {
+    // Brief ALG-25: on Friday EMA Band's Long buys its overnight hedge, and the account is set to log in by itself.
+    let paper = Paper::start_on(FRI, ema_band()).await;
+    paper.log_in_by_itself().await;
+    paper.prices_at(ist(FRI, 15, 5, 0)).await;
+    let mut form = paper.form("NIFTY EMA Band #1");
+    form.alert_after_secs = 11 * 60;
+    form.square_off_after_secs = 30 * 60;
+    let run_id = paper.start_run_with(form).await;
+    let decision_id = paper.post_on(FRI, "Long", "Flat", (FRI, "14:45"), "14:55").await;
+    assert_eq!(paper.settle(run_id, decision_id).await.0, "enter_long");
+    paper.market_until(run_id, ist(FRI, 15, 15, 20)).await;
+    let hedged = |card: &engine::runs::RunCard| card.positions.iter().any(|line| line.kind == "hedge");
+    paper.wait_card(run_id, "the hedge held", hedged).await;
+
+    // Monday 08:25: the app logs in. Nobody presses anything, and the hedge is sold at 09:16.
+    paper.morning_without_login(MON).await;
+    paper.app_logged_in_after(ist(MON, 8, 24, 59)).await;
+    paper.market_until(run_id, ist(MON, 9, 16, 30)).await;
+    paper.wait_card(run_id, "the hedge sold at 09:16", |card| !hedged(card)).await;
+    paper.market_until(run_id, ist(MON, 9, 25, 0)).await;
+    let decision_id = paper.post_on(MON, "Long", "Flat", (FRI, "14:45"), "09:15").await;
+    assert_eq!(paper.settle(run_id, decision_id).await, ("no_action".to_owned(), "same_side".to_owned()));
+
+    // The broker ends the session: the app finds out at the next minute's check and is back at once, so the reverse at
+    // 09:35 goes out.
+    paper.fake.end_interactive_sessions();
+    paper.market_until(run_id, ist(MON, 9, 34, 0)).await;
+    paper.wait_card(run_id, "still Long", |card| card.state == "long" && card.waiting.is_none()).await;
+    paper.app_logged_in_after(ist(MON, 9, 25, 0)).await;
+    paper.prices_at(ist(MON, 9, 35, 0)).await;
+    let decision_id = paper.post_on(MON, "Short", "Long", (MON, "09:25"), "09:25").await;
+    assert_eq!(paper.settle(run_id, decision_id).await.0, "reverse_to_short");
+    let card = paper.wait_card(run_id, "Short on paper", |card| card.state == "short").await;
+    assert_eq!((card.status, card.attention), ("following", None));
+    assert_eq!(paper.orders(run_id).await.len(), 2 + 1 + 1 + 4, "entry, hedge, hedge sale, reverse");
+    paper.stop().await;
+}
+
+#[tokio::test]
 async fn f1_last_nights_hedge_sold_at_09_16_after_a_reverse_at_the_open_stays_out_of_the_new_trade() {
     // Brief ALG-8b F1 and PICK 54 (known issue K-38): Friday's Long trade buys its overnight hedge at 15:15. Friday's
     // last candle says Short, but its message comes from 15:32 on: it is kept and matched at Monday's 09:15 (brief

@@ -447,12 +447,18 @@ export type AccountView = {
   api_version: string | null
   /** how its login is made: with the key and secret, or on the broker's page (brief ALG-13 W1) */
   login_method: LoginMethod
+  /** the switch "Log in by itself" (brief ALG-25 J11); shown and used only with the key and secret */
+  log_in_by_itself: boolean
   return_url: string
   client_code: string
   key_kind: KeyKind
   state: AccountState
   /** the current session's login time, while one counts */
   logged_in_at: string | null
+  /** the app made the current session's login by itself (brief ALG-25 J10) */
+  logged_in_by_app: boolean
+  /** the logins the app makes to the account by itself; null when every login is yours (brief ALG-25 J1) */
+  app_login: AppLogin | null
   /** the IST day of the last finished login */
   last_login_day: Day | null
   /** the current session's exchange segments, such as "NSE F&O" */
@@ -469,6 +475,25 @@ export type AccountView = {
 
 /** How an account logs in to the broker (brief ALG-13 W1): the key and secret alone, or the broker's own login page. */
 export type LoginMethod = 'key_and_secret' | 'broker_page'
+
+/** The logins the app makes to an account by itself (brief ALG-25): what it is doing, and its next 08:25 login. */
+export type AppLogin = { next_at: string } & AppLoginState
+
+export type AppLoginState =
+  /** nothing to do before `next_at` */
+  | { state: 'scheduled' }
+  /** a try is under way, or the last one failed for a reason that may pass; `cause` such as "The broker does not answer" */
+  | { state: 'trying'; under_way: boolean; cause: string | null; next_try_at: string | null }
+  /** refused: no try before `next_at` */
+  | { state: 'refused'; at: string; refusal: Refusal }
+  /** the broker ended the session 3 times in 10 minutes: no try before `next_at` */
+  | { state: 'stopped'; at: string }
+  /** you logged out: no try before `next_at` */
+  | { state: 'logged_out'; at: string }
+
+/** Why the app's login was refused, by the broker (its words) or by the app, and what to do, such as "Check the key and
+ * secret"; `in_edit`: that is on the account's form. */
+export type Refusal = { by_broker: boolean; reason: string; advice: string; in_edit: boolean }
 
 /** An account's algo ID for its live orders: not set yet, marked not needed, or the ID and category the broker gave. */
 export type AlgoChoice = { choice: 'not_set' } | { choice: 'not_needed' } | { choice: 'set'; id: string; category: string | null }
@@ -528,6 +553,8 @@ export type AccountsStatus = {
   accounts: AccountView[]
   login: LoginView | null
   last_login: LoginOutcome | null
+  /** the next trading day after today: the next login is due before its open */
+  next_trading_day: Day
   light: Light
   revision: number
 }

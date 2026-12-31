@@ -3,6 +3,7 @@
 // still needs. Pure, unit-tested.
 import type { AccountView, RunCard, RunsPublished, ScheduledAction } from '@/lib/engine/types'
 import { istDay } from '@/lib/format'
+import { isAppLoginAhead } from './accountWords'
 import { rollTo, sumAmounts, whenWords } from './runWords'
 
 /** The runs the runs card shows: every run that is not stopped. */
@@ -59,13 +60,15 @@ export function scheduleRows(published: Pick<RunsPublished, 'schedule' | 'market
   )
 }
 
-/** A client account whose runs wait for today's login (the Dashboard's banner, approved preview "Before the open"). */
+/** A client account whose runs wait for today's login (the Dashboard's banner, approved preview "Before the open"); none
+ *  while the app's own login is still ahead (brief ALG-25). */
 export type LoginNeeded = { accountId: string; name: string; title: string; body: string }
 
 export function loginsNeeded(accounts: AccountView[], runs: RunCard[]): LoginNeeded[] {
   const needed: LoginNeeded[] = []
   for (const account of accounts) {
     if (account.state.state !== 'log_in_needed' && account.state.state !== 'ended') continue
+    if (isAppLoginAhead(account)) continue
     const theirs = liveRuns(runs).filter((r) => r.account_id === account.account_id)
     if (theirs.length === 0) continue
     const hedge = theirs.find((r) => r.positions.some((p) => p.kind === 'hedge'))

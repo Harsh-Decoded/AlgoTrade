@@ -38,7 +38,7 @@ export function signalsOf(health: Health, sources: SignalSources = {}): Signal[]
     database,
     { name: 'Alert receiver', ...receiverSignal(health, alertAddress, today) },
     { name: 'Market Data', ...marketDataSignal(marketData, newestPrice) },
-    { name: 'Interactive API', ...interactiveSignal(accounts) },
+    { name: 'Interactive API', ...interactiveSignal(accounts, today) },
   ]
 }
 

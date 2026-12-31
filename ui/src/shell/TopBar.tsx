@@ -114,13 +114,27 @@ function IconButton({ label, keys, onClick, children }: { label: string; keys?: 
 /** The client account picker (rule A2): disabled until an account exists, then the linked accounts with their state. */
 function AccountPicker() {
   const accounts = useAccounts((s) => s.accounts).data ?? []
+  const marketOpen = useAccounts((s) => s.light.level === 'error').data ?? false
   const [picked, pick] = usePickedAccount()
   const today = useToday()
-  return <AccountPickerView accounts={linkedAccounts(accounts)} picked={picked} today={today} onPick={pick} />
+  return <AccountPickerView accounts={linkedAccounts(accounts)} picked={picked} today={today} marketOpen={marketOpen} onPick={pick} />
 }
 
 /** The picker as drawn, from plain values (tests). */
-export function AccountPickerView({ accounts, picked, today, onPick }: { accounts: AccountView[]; picked: AccountView | null; today: string; onPick: (accountId: string) => void }) {
+export function AccountPickerView({
+  accounts,
+  picked,
+  today,
+  marketOpen,
+  onPick,
+}: {
+  accounts: AccountView[]
+  picked: AccountView | null
+  today: string
+  /** an account without a session shows red (the Broker light's level) */
+  marketOpen: boolean
+  onPick: (accountId: string) => void
+}) {
   if (!picked)
     return (
       <Tooltip>
@@ -154,7 +168,7 @@ export function AccountPickerView({ accounts, picked, today, onPick }: { account
       <DropdownMenuContent align="end" className="w-64">
         <DropdownMenuGroup aria-label="Client accounts">
           {accounts.map((a) => {
-            const badge = loginBadge(a, today)
+            const badge = loginBadge(a, today, marketOpen)
             return (
               <DropdownMenuItem key={a.account_id} onClick={() => onPick(a.account_id)}>
                 {a.account_id === picked.account_id ? <CheckIcon /> : <span className="size-4" aria-hidden="true" />}

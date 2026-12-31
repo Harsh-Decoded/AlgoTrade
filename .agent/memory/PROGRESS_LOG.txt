@@ -1525,3 +1525,32 @@ BLOCKERS / WAITING ON: the owner (the tag, Q-34); his broker (the renewal of Mar
   2026-12-30, the calculator, the fixed IP, BSE F&O, the unit of Place Order).
 DECISIONS MADE: 0050.
 NOTES: "just e2e" was not run.
+
+DATE: 2026-12-31   AGENT/PERSON: Claude (with Smit)   TASKS: ALG-25
+DONE: Smit asked for it on 2026-12-31 ("Add Interactive auto login too"); brief and preview approved with a switch per
+  account (Q-37), the switch on from the start (Q-38). Built: the app logs in to the broker by itself on trading days
+  from 08:25 to 15:45 IST for each account with "Key and secret" and "Log in by itself" on; retries, stops, alerts and
+  records as rules J1 to J11 (rules list section AB, decision 0051, migration 0013). Client accounts, Interactive API,
+  the Dashboard and the header say what the app is doing about each login.
+  Five independent readers reviewed the change and a second reader checked each finding. Fixed, each with a test: the
+  app's second stop within 10 minutes gave no alert; between 08:25 and 08:30 your failed Log in was not noticed; a
+  Log out before 08:25 did not hold for that day; with three accounts the last could wait long; the reason written for
+  a switch turned on before 08:25; "too many requests" shown as a refusal; the Dashboard's next login without its day.
+  Found by it and older (K-82): after an ended session the next live order was left at the broker with nobody
+  following it; fixed, its test seen to fail without the fix.
+  Three readers then read the fixes themselves: no fault in the app; a test with a tight time limit and two wrong
+  sentences in the runbook and the XTS notes corrected; one older gap written down (K-84, before the first live run).
+  Security notices of this week about zbus made cargo deny fail; Cargo.lock has the fixed patch versions (K-83).
+  Checked: fmt, clippy -D warnings, all 934 Rust tests (desktop and own database included), 630 UI tests, UI lint,
+  types, build and licences, cargo deny and gitleaks pass.
+  End to end with the built app: 7 of 10 steps pass, the client accounts step with the new switch among them;
+  Interactive API, the paper run and Records fail on their old words, as before (K-56).
+  On the owner's word (card "Commit, push and make 0.3.10", 06:51 UTC) committed, pushed to main and made version
+  0.3.10.
+IN PROGRESS: nothing.
+NEXT STEP: with GitHub's checks green the owner makes the tag v0.3.10. Then on his PC, on paper: one morning with the app
+  open before 08:25, and one ended session (R3, addendum B.2).
+BLOCKERS / WAITING ON: his broker: does it allow a login that no person confirms (Q-39, question 10 of the drafted
+  email)? Needed before Live is turned on, not for paper.
+DECISIONS MADE: 0051.
+NOTES: an older version does not start on a database that has migration 0013.

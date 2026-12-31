@@ -2,12 +2,14 @@
 //! 0028): the accounts the app trades for, each with its own Interactive API key and its own broker session, the daily
 //! login, the session checks, reminders and alerts, the Broker light (part 6a), and each account's margin, order book
 //! and positions at the broker, read-only (part 6b). Each account logs in its own way (brief ALG-13, decision 0042):
-//! with the key and secret alone, or on the broker's own page in the app's login window.
+//! with the key and secret alone, or on the broker's own page in the app's login window. With the key and secret, the
+//! app logs the account in by itself on trading days (brief ALG-25, decision 0051; `app_login`).
 //!
 //! One service task owns the accounts and their sessions, so every change happens in one place and in order
 //! (standard 5.24). The desktop shell opens the login window for a [`LoginStart`] and tells the service where the
 //! broker sent it ([`Accounts::login_returned`]) or that it was closed. No order call exists here (rule E1).
 
+mod app_login;
 mod login;
 mod reads;
 pub mod records;
@@ -32,8 +34,8 @@ use uuid::Uuid;
 pub use reads::{CheckResult, LastCheck, ReadKind};
 pub use records::{AlgoChoice, HistoryRow, LoginMethod, SessionLogRow};
 pub use status::{
-    AccountState, AccountView, AccountsStatus, CancelReason, CheckFailed, LoginOutcome, LoginResult, LoginStage,
-    LoginView, Purpose,
+    AccountState, AccountView, AccountsStatus, AppLoginState, AppLoginView, CancelReason, CheckFailed, LoginOutcome,
+    LoginResult, LoginStage, LoginView, Purpose, Refusal,
 };
 
 use crate::brokers::xts::interactive::{ApiSession, InteractiveClient};
@@ -67,6 +69,8 @@ pub struct AccountsDeps {
     pub tls: Result<Arc<ClientConfig>, String>,
     pub bus: EventBus,
     pub mode: TradingMode,
+    /// The app's name, for what the alerts and logs say about the logins it makes (decision 0022).
+    pub product: String,
 }
 
 /// "Add account" (rules A3, A6 and B2): the account is kept only if its first login works.
@@ -79,6 +83,8 @@ pub struct AddAccount {
     pub api_version: String,
     /// "Log in with": `key_and_secret` or `broker_page` (brief ALG-13 W1, W2).
     pub login_method: String,
+    /// The switch "Log in by itself" (brief ALG-25 J11); counts only with the key and secret.
+    pub log_in_by_itself: bool,
     pub key: Secret,
     pub secret: Secret,
     /// Read only for the broker's page (W5).
@@ -86,7 +92,7 @@ pub struct AddAccount {
 }
 
 /// "Save" in the Edit dialog (rule A8). A new name, return URL, API version (brief ALG-12 V6), way to log in (brief
-/// ALG-13 W7) or algo ID (brief ALG-9 D1) is saved straight away; a new server, key or secret starts a login, and the
+/// ALG-13 W7), "Log in by itself" (brief ALG-25 J11) or algo ID (brief ALG-9 D1) is saved straight away; a new server, key or secret starts a login, and the
 /// account keeps its old keys and session until that login works. An empty key or secret keeps the saved one.
 #[derive(Debug, Clone)]
 pub struct EditAccount {
@@ -97,6 +103,8 @@ pub struct EditAccount {
     pub api_version: Option<String>,
     /// "Log in with" (ALG-13 W7); `None` keeps what is saved.
     pub login_method: Option<String>,
+    /// The switch "Log in by itself" (ALG-25 J11); `None` keeps what is saved.
+    pub log_in_by_itself: Option<bool>,
     pub key: Option<Secret>,
     pub secret: Option<Secret>,
     /// Read only for the broker's page (ALG-13 W5).
@@ -122,6 +130,8 @@ pub struct LinkAgain {
     pub api_version: String,
     /// "Log in with", kept once the login works (brief ALG-13 W7).
     pub login_method: String,
+    /// The switch "Log in by itself", kept once the login works (brief ALG-25 J11).
+    pub log_in_by_itself: bool,
     pub key: Secret,
     pub secret: Secret,
     /// Read only for the broker's page (ALG-13 W5).
@@ -232,6 +242,8 @@ pub struct Accounts {
     commands: mpsc::Sender<Command>,
     published: watch::Receiver<Published>,
     pool: PgPool,
+    /// The app's name, for the history's words.
+    product: Arc<str>,
 }
 
 /// What the screens and the login window ask the service to do.
@@ -305,13 +317,14 @@ pub(crate) type Reply = oneshot::Sender<Result<(), Problem>>;
 
 impl Accounts {
     /// Starts the service. It reads the accounts, their keys and saved sessions, checks each session with the broker
-    /// (rule B4) and sends the start-up reminders (rule B5).
+    /// (rule B4), sends the start-up reminders (rule B5) and makes the logins that are the app's (brief ALG-25 J2).
     pub fn start(deps: AccountsDeps) -> (Self, JoinHandle<()>) {
         let (commands, receiver) = mpsc::channel(32);
         let pool = deps.pool.clone();
+        let product = Arc::from(deps.product.as_str());
         let (service, published) = service::Service::new(deps, receiver);
         let task = tokio::spawn(service.run());
-        (Self { commands, published, pool }, task)
+        (Self { commands, published, pool, product }, task)
     }
 
     pub fn status(&self) -> AccountsStatus {
@@ -369,7 +382,8 @@ impl Accounts {
         self.ask(|_, reply| Command::PickClient { login_id, client_code, reply }).await
     }
 
-    /// "Log out": ends the API session at the broker and removes it from the key store (rule B4).
+    /// "Log out": ends the API session at the broker and removes it from the key store (rule B4); while the app is trying
+    /// to log the account in, it stops the tries (brief ALG-25 J7).
     pub async fn log_out(&self, account_id: Uuid) -> Result<AccountsStatus, Problem> {
         self.ask(|trace_id, reply| Command::LogOut { account_id, trace_id, reply }).await
     }
@@ -424,7 +438,7 @@ impl Accounts {
 
     /// The account history from the audit log, newest first.
     pub async fn history(&self) -> Result<Vec<HistoryRow>, Problem> {
-        records::read_history(&self.pool, HISTORY_ROWS).await.map_err(|e| {
+        records::read_history(&self.pool, HISTORY_ROWS, &self.product).await.map_err(|e| {
             let trace_id = Uuid::new_v4();
             tracing::warn!(event = "client_account.history_unavailable", trace_id = %trace_id.simple(), error = %e, "Could not read the account history");
             Problem::new(

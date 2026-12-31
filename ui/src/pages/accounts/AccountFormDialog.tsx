@@ -8,7 +8,8 @@
 // (brief ALG-12; preview docs/design/screens/client-accounts v2): a host lookup the broker refuses marks both.
 // Under the key and secret, "Log in with" picks how the account logs in (brief ALG-13 W1-W9; preview client-accounts
 // v3): with the key and secret, the session asked for straight away, or on the broker's page in the login window; the
-// Return URL, with the note that the app cannot read that page's answer yet (K-57), shows only for the page.
+// Return URL, with the note that the app cannot read that page's answer yet (K-57), shows only for the page. With the
+// key and secret, the switch "Log in by itself" sits under it (brief ALG-25 J11; preview client-accounts v4).
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { CheckIcon, CircleXIcon, EyeIcon, EyeOffIcon, GlobeIcon, InfoIcon, KeyRoundIcon, LockIcon, LogInIcon, ServerIcon, ShieldCheckIcon, TagIcon, TriangleAlertIcon } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -20,6 +21,7 @@ import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Spinner } from '@/components/ui/spinner'
+import { Switch } from '@/components/ui/switch'
 import { cancelledWords, sentence } from '@/components/app/accountWords'
 import { CheckboxLabel } from '@/components/app/form'
 import { PlainHttpWarning, TRAVELS, isPlainHttp } from '@/components/app/serverAddress'
@@ -282,6 +284,27 @@ export function LoginMethodField({ value, onChange, disabled }: { value: LoginMe
   )
 }
 
+/** "Log in by itself" (brief ALG-25 J11, PICK 156), under "Log in with": whether the app makes the account's logins; a
+ *  login on the broker's page has no switch. */
+export function LogInByItselfField({ value, loginMethod, onChange, disabled }: { value: boolean; loginMethod: LoginMethod; onChange: (on: boolean) => void; disabled: boolean }) {
+  if (loginMethod === 'broker_page') return <FieldDescription>No switch: this login needs you, with your password and TOTP.</FieldDescription>
+  return (
+    <FieldLabel htmlFor="account-log-in-by-itself">
+      <Field orientation="horizontal">
+        <Switch id="account-log-in-by-itself" checked={value} onCheckedChange={onChange} disabled={disabled} aria-label="Log in by itself" />
+        <FieldContent>
+          <FieldTitle>Log in by itself</FieldTitle>
+          <FieldDescription className="text-xs">
+            {value
+              ? `On trading days at 08:25 IST, when you open ${brand.product} later in the day, and again when the broker ends the session.`
+              : 'You press Log in each trading morning before 09:15 IST, and again when the broker ends the session. Reminders as today.'}
+          </FieldDescription>
+        </FieldContent>
+      </Field>
+    </FieldLabel>
+  )
+}
+
 /** Under the Return URL when the broker's page is picked (brief ALG-13 W9, PICK 149). */
 export function PageNote() {
   return (
@@ -426,6 +449,7 @@ export function AccountFormDialog({ mode, accountName, clientCode, values, algo 
               />
             </div>
             <LoginMethodField value={values.loginMethod} onChange={(loginMethod) => onChange({ ...values, loginMethod })} disabled={busy} />
+            <LogInByItselfField value={values.logInByItself} loginMethod={values.loginMethod} onChange={(logInByItself) => onChange({ ...values, logInByItself })} disabled={busy} />
             {page && (
               <>
                 <TextField

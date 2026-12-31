@@ -28,11 +28,14 @@ function account(state: AccountView['state'], extra: Partial<AccountView> = {}):
     server: 'https://xts.examplebroker.in',
     api_version: 'interactive_1.0.1',
     login_method: 'broker_page',
+    log_in_by_itself: true,
     return_url: 'https://broker-login.invalid/return',
     client_code: 'DEMO412',
     key_kind: 'investor',
     state,
     logged_in_at: null,
+    logged_in_by_app: false,
+    app_login: null,
     last_login_day: '2026-12-14',
     segments: [],
     cannot_trade: [],
@@ -51,48 +54,48 @@ describe('the accounts table (approved preview)', () => {
   it('b5 shows a login made today with its time and the session for today', () => {
     // 08:52:14 IST on Tue 15 Dec
     const a = account({ state: 'logged_in' }, { logged_in_at: '2026-12-15T03:22:14Z' })
-    expect(loginBadge(a, TODAY)).toEqual({ tone: 'success', word: 'Logged in', note: 'today 08:52:14' })
+    expect(loginBadge(a, TODAY, false)).toEqual({ tone: 'success', word: 'Logged in', note: 'today 08:52:14' })
     expect(sessionWords(a, TODAY)).toBe('for today, Tue 15 Dec')
     expect(rowAction(a)).toBe('open')
   })
 
   it('b5 says a session from an earlier day is for that day', () => {
     const a = account({ state: 'logged_in' }, { logged_in_at: '2026-12-11T10:50:03Z' })
-    expect(loginBadge(a, '2026-12-12').note).toBe('Fri 11 Dec 16:20:03')
+    expect(loginBadge(a, '2026-12-12', false).note).toBe('Fri 11 Dec 16:20:03')
     expect(sessionWords(a, '2026-12-12')).toBe('for Fri 11 Dec')
   })
 
   it('b5 asks for today’s login and names the session that ended', () => {
     const a = account({ state: 'log_in_needed' })
-    expect(loginBadge(a, TODAY)).toEqual({ tone: 'warning', word: 'Log in needed', note: 'for Tue 15 Dec' })
+    expect(loginBadge(a, TODAY, false)).toEqual({ tone: 'warning', word: 'Log in needed', note: 'for Tue 15 Dec' })
     expect(sessionWords(a, TODAY)).toBe('Mon 14 Dec’s session has ended')
     expect(rowAction(a)).toBe('log_in')
   })
 
   it('b6 shows a session the broker ended, with the time', () => {
     const a = account({ state: 'ended', at: '2026-12-15T05:32:10Z', reason: 'the broker refused the session token: “Invalid Token” (e-session-0007)' })
-    expect(loginBadge(a, TODAY)).toEqual({ tone: 'destructive', word: 'Session ended', note: 'at 11:02:10' })
+    expect(loginBadge(a, TODAY, false)).toEqual({ tone: 'destructive', word: 'Session ended', note: 'at 11:02:10' })
     expect(sessionWords(a, TODAY)).toBe('The broker ended it at 11:02:10 IST')
     expect(rowAction(a)).toBe('log_in')
   })
 
   it('a9 keeps an unlinked account listed with "Link again"', () => {
     const a = account({ state: 'unlinked' }, { unlinked_at: '2026-12-15T06:00:00Z' })
-    expect(loginBadge(a, TODAY)).toEqual({ tone: 'neutral', word: 'Unlinked', note: 'since Tue 15 Dec' })
+    expect(loginBadge(a, TODAY, false)).toEqual({ tone: 'neutral', word: 'Unlinked', note: 'since Tue 15 Dec' })
     expect(sessionWords(a, TODAY)).toBe('—')
     expect(rowAction(a)).toBe('link_again')
   })
 
   it('needs the keys typed again when the key store holds none', () => {
     const a = account({ state: 'keys_unavailable', problem: 'the key store holds no key for this account' })
-    expect(loginBadge(a, TODAY).word).toBe('Keys unavailable')
+    expect(loginBadge(a, TODAY, false).word).toBe('Keys unavailable')
     expect(sessionWords(a, TODAY)).toBe('The key store holds no key for this account. Type the key and secret again in Edit.')
     expect(rowAction(a)).toBe('edit')
   })
 
   it('needs no login on a day without trading', () => {
     const a = account({ state: 'no_login_needed', next_trading_day: '2026-12-21' })
-    expect(loginBadge(a, '2026-12-19')).toEqual({ tone: 'neutral', word: 'No login needed', note: 'next login Mon 21 Dec' })
+    expect(loginBadge(a, '2026-12-19', false)).toEqual({ tone: 'neutral', word: 'No login needed', note: 'next login Mon 21 Dec' })
     expect(rowAction(a)).toBeNull()
   })
 })
@@ -100,28 +103,28 @@ describe('the accounts table (approved preview)', () => {
 describe('the banners over the list', () => {
   it('b5 asks for the login before the open in amber, and in red once the market is open', () => {
     const a = account({ state: 'log_in_needed' })
-    expect(accountBanner(a, amber)).toMatchObject({ tone: 'warning', title: 'CLIENT-04 needs today’s login: the broker ends every API session before the next trading day.' })
-    expect(accountBanner(a, red)).toMatchObject({ tone: 'destructive', title: 'CLIENT-04 is not logged in and the market is open.' })
+    expect(accountBanner(a, amber, TODAY)).toMatchObject({ tone: 'warning', title: 'CLIENT-04 needs today’s login: the broker ends every API session before the next trading day.' })
+    expect(accountBanner(a, red, TODAY)).toMatchObject({ tone: 'destructive', title: 'CLIENT-04 is not logged in and the market is open.' })
   })
 
   it('b6 says when the broker ended the session and why it can happen', () => {
     const a = account({ state: 'ended', at: '2026-12-15T05:32:10Z', reason: 'the broker refused the session token' })
-    const banner = accountBanner(a, red)
+    const banner = accountBanner(a, red, TODAY)
     expect(banner?.title).toBe('The broker ended CLIENT-04’s session at 11:02:10 IST.')
     expect(banner?.text).toContain('The broker refused the session token. It can happen at the broker’s daily end of sessions')
   })
 
   it('shows nothing for an account that is logged in', () => {
-    expect(accountBanner(account({ state: 'logged_in' }), amber)).toBeNull()
+    expect(accountBanner(account({ state: 'logged_in' }), amber, TODAY)).toBeNull()
   })
 
   it('w1 says how the account logs in: with its key and secret, or on the broker’s page with the password and TOTP', () => {
     const keys = account({ state: 'log_in_needed' }, { login_method: 'key_and_secret' })
-    expect(accountBanner(keys, red)?.text).toBe('Nothing can trade on CLIENT-04 until you log in with its key and secret.')
-    expect(accountBanner(keys, amber)?.text).toBe(
+    expect(accountBanner(keys, red, TODAY)?.text).toBe('Nothing can trade on CLIENT-04 until you log in with its key and secret.')
+    expect(accountBanner(keys, amber, TODAY)?.text).toBe(
       'The market opens at 09:15 IST. Nothing can trade on CLIENT-04 until you log in with its key and secret. Reminders at 08:45 and 09:05; at 09:15 the Broker light turns red.',
     )
-    expect(accountBanner(account({ state: 'log_in_needed' }), red)?.text).toBe('Nothing can trade on CLIENT-04 until you log in on the broker’s page with your password and TOTP.')
+    expect(accountBanner(account({ state: 'log_in_needed' }), red, TODAY)?.text).toBe('Nothing can trade on CLIENT-04 until you log in on the broker’s page with your password and TOTP.')
     expect(loginHow('key_and_secret', false)).toBe('with its key and secret')
     expect(loginHow('broker_page', false)).toBe('with your password and TOTP')
   })
@@ -161,7 +164,7 @@ describe('the login dialogs', () => {
 
   it('b5 tells for which day the session counts and when the next login is due', () => {
     expect(sessionDayWords('2026-12-14', '2026-12-14')).toBe('for today, Mon 14 Dec; the broker ends it before the next trading day')
-    expect(nextLoginWords('2026-12-15')).toBe('Tue 15 Dec before 09:15 IST; reminders at 08:45 and 09:05')
+    expect(nextLoginWords('2026-12-15')).toBe('Tue 15 Dec before 09:15 IST, by you; reminders at 08:45 and 09:05')
   })
 })
 

@@ -1,12 +1,16 @@
 RUNBOOK: GOING LIVE, WATCHING LIVE RUNS AND GOING BACK TO PAPER
 Decision 0037; brief .agent/briefs/ALG-9_LIVE_TRADING.txt (part 9a); rules list section T.
-Written 2026-12-17; the note below and sections 2, 4 and 7 changed 2026-12-28 (ALG-23, decision 0048).
+Written 2026-12-17; the note below and sections 2, 4 and 7 changed 2026-12-28 (ALG-23, decision 0048),
+sections 1 and 4 on 2026-12-31 (ALG-25, decision 0051).
 
-BEFORE YOU TURN LIVE ON (2026-12-28): keep the Live switch off until
-  - version 0.3.7 or later is installed (0.3.6 still sends the last try as a market order, which
-    NSE does not permit from apps; known issue K-71);
+BEFORE YOU TURN LIVE ON (2026-12-31): keep the Live switch off until
+  - version 0.3.10 or later is installed (0.3.6 still sends the last try as a market order, which NSE
+    does not permit from apps, K-71; up to 0.3.9 an order sent after the broker ended a session can stay
+    at the broker with nobody following it, K-82);
   - your broker has said whether your fixed IP address must be registered with them (NSE requires it
     for API orders; you think it is not needed, Q-1);
+  - your broker has said that the app may log in without you (question 10 of the email; else turn "Log in
+    by itself" off on Client accounts > Edit);
   - Client accounts says your algo ID choice (your answer: none needed).
   Whether an order's quantity goes in lots or in units shows with the first live order, 1 lot (section
   7; Q-24). SENSEX (BSE F&O) needs your key enabled for it. Paper runs are not affected.
@@ -19,7 +23,15 @@ C12): trade live only from an installed copy.
 ------------------------------------------------------------------------------------------------
 1. BEFORE THE FIRST LIVE RUN (each day: the login)
 ------------------------------------------------------------------------------------------------
-  - Client accounts: log the account in today (the broker's login page, as for paper).
+  - Client accounts: the account says "Logged in today". With "Log in by itself" on, the app does it at
+    08:25 IST or when you open it later; else press Log in (the broker's login page always needs you).
+  - THE LIVE SWITCH STAYS ON over a restart, and since ALG-25 no press of yours is needed in the
+    morning: with the PC on and the app open, a live run trades on a day when you have not looked at it.
+    When you will not be there: stop the live runs, or change them to Paper, before you leave (both close
+    the run's position at the broker, so do it while the market is open). Logging out is not enough:
+    the app logs in again at 08:25 IST on the next trading day, or when it is opened again, and the run
+    goes on. Nor is turning "Log in by itself" off: today's session stays, so the run trades on until the
+    broker ends it, and after that a position stays open and nobody trades it. Neither closes anything.
   - Client accounts > Edit > Live trading: the algo ID and category your broker gave you, or tick
     that your broker needs none for these orders (rule D1). A run cannot go live without it.
   - Market Data connected, with today's instrument list in use (Dashboard checklist).
@@ -90,8 +102,11 @@ C12): trade live only from an installed copy.
     positions, or close it at the broker's terminal.
   Needs attention, an order's outcome is not known (no answer, or a cancel never confirmed): the
     app never sends it again. Look for the order at the broker by its tag, then Check positions.
-  Needs attention, the session ended (another login with the same key, the day's end): log the
-    account in again on Client accounts, then Check positions.
+  Needs attention, the session ended (another login with the same key, the day's end): the app logs in
+    again by itself within about a minute; when it does not (the alert says why), press Log in on
+    Client accounts. Then Check positions.
+  "The broker ended CLIENT-01's session 3 times in 10 minutes" (the account, not a run): probably another
+    program or PC uses its key. The app has stopped logging in: close the other one, then press Log in.
   Needs attention, left to the exchange's settlement: a leg was still open at 15:30 on its expiry
     day (after a failed roll). The exchange settles it; Check positions afterwards.
   The app was stopped with orders out: at the next start the run needs attention; check the

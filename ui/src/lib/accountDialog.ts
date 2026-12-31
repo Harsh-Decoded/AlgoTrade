@@ -46,13 +46,15 @@ export const SUGGESTED_API_VERSION = 'interactive_1.0.1'
 
 const store = createStore<DialogState>({ kind: 'closed' })
 
-/** A new account's form: "Log in with" starts on the key and secret (brief ALG-13 W2, PICK 147). */
+/** A new account's form: "Log in with" starts on the key and secret (brief ALG-13 W2, PICK 147), with "Log in by itself"
+ *  on (brief ALG-25 J11, PICK 156). */
 const blank = (): AccountForm => ({
   provider: 'xts',
   name: '',
   server: '',
   apiVersion: SUGGESTED_API_VERSION,
   loginMethod: 'key_and_secret',
+  logInByItself: true,
   key: '',
   secret: '',
   returnUrl: SUGGESTED_RETURN_URL,
@@ -65,6 +67,7 @@ const valuesOf = (a: AccountView): AccountForm => ({
   server: a.server,
   apiVersion: a.api_version ?? '',
   loginMethod: a.login_method,
+  logInByItself: a.log_in_by_itself,
   key: '',
   secret: '',
   returnUrl: a.return_url,

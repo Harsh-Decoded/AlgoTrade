@@ -9,7 +9,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem,
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { accountBanner, historyBadge, keyKindWord, loginBadge, providerWord, rowAction, sessionWords } from '@/components/app/accountWords'
+import { accountBanner, canLogOut, historyBadge, keyKindWord, loginBadge, providerWord, rowAction, sessionWords } from '@/components/app/accountWords'
 import { StatusBadge } from '@/components/app/badges'
 import { ServerAddressText } from '@/components/app/serverAddress'
 import { ErrorState, LoadingRows } from '@/components/app/states'
@@ -31,9 +31,9 @@ export type RowActions = {
 }
 
 /** One banner per account that needs its login (rules B5 and B6). */
-export function AccountBanners({ status, onLogIn, loginUnderWay }: { status: AccountsStatus; onLogIn: (a: AccountView) => void; loginUnderWay: boolean }) {
+export function AccountBanners({ status, today, onLogIn, loginUnderWay }: { status: AccountsStatus; today: string; onLogIn: (a: AccountView) => void; loginUnderWay: boolean }) {
   return status.accounts.map((a) => {
-    const banner = accountBanner(a, status.light)
+    const banner = accountBanner(a, status.light, today)
     if (!banner) return null
     const Box = banner.tone === 'destructive' ? DangerAlert : WarningAlert
     const Icon = banner.tone === 'destructive' ? CircleXIcon : TriangleAlertIcon
@@ -83,7 +83,6 @@ export function NoAccountCard({ onAdd, disabled }: { onAdd: () => void; disabled
 
 function RowMenu({ account, actions }: { account: AccountView; actions: RowActions }) {
   const linked = account.state.state !== 'unlinked'
-  const loggedIn = account.state.state === 'logged_in'
   return (
     <DropdownMenu>
       <Tooltip>
@@ -107,7 +106,7 @@ function RowMenu({ account, actions }: { account: AccountView; actions: RowActio
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
-              <DropdownMenuItem disabled={!loggedIn} onClick={() => actions.logOut(account)}>
+              <DropdownMenuItem disabled={!canLogOut(account)} onClick={() => actions.logOut(account)}>
                 <LogOutIcon />
                 Log out
               </DropdownMenuItem>
@@ -223,7 +222,7 @@ export function AccountsCard({ status, today, actions }: { status: AccountsStatu
           </TableHeader>
           <TableBody>
             {status.accounts.map((a) => {
-              const badge = loginBadge(a, today)
+              const badge = loginBadge(a, today, status.light.level === 'error')
               const unlinked = a.state.state === 'unlinked'
               return (
                 <TableRow key={a.account_id} className={unlinked ? 'text-muted-foreground' : undefined}>
@@ -285,7 +284,11 @@ export function HowCard() {
             password and TOTP there. {brand.product} reads nothing you type.
           </li>
           <li>On the page, the broker returns an access token. {brand.product} takes it, closes the window and finishes the login.</li>
-          <li>The broker ends every API session before the next trading day, so you log in each trading morning before 09:15 IST. A restart during the day needs no new login.</li>
+          <li>
+            The broker ends every API session before the next trading day. With “Key and secret”, {brand.product} logs in by itself: at 08:25 IST on trading days, when you open it
+            later in the day, and again when the broker ends the session; “Log in by itself” in Edit turns that off. With “Broker’s login page”, you log in each trading morning
+            before 09:15 IST. A restart during the day needs no new login.
+          </li>
         </ol>
         <p className="text-xs text-muted-foreground">The key and secret stay in this computer’s key store. Your password and TOTP are never kept.</p>
       </CardContent>

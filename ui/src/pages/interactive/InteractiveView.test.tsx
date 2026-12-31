@@ -119,7 +119,7 @@ describe('Interactive API page', () => {
       'Interactive API The broker session, margin, orders and positions of CLIENT-04 , the account picked in the header. Orders come only from strategy runs: live runs place theirs here. Check margin Log in again',
     )
     expect(text).toContain('Status Logged in today at 08:52:14 Provider XTS Server https://xts.examplebroker.in Client code DEMO412 (investor key)')
-    expect(text).toContain('Session for today only; the broker ends it before the next trading day Last check 11:24:14 IST, every minute in market hours')
+    expect(text).toContain('Session for today only; the broker ends it before the next trading day Next login Wed 16 Dec before 09:15 IST, by you; reminders at 08:45 and 09:05 Last check 11:24:14 IST, every minute in market hours')
     expect(text).toContain(
       'Segments NSE F&O, BSE F&O, NSE cash, BSE cash Live trading algo ID 21001 · category 211, sent on every live order Key and secret in this computer’s key store',
     )
@@ -180,7 +180,7 @@ describe('Interactive API page', () => {
     expect(text).toContain('Log in needed for today: the broker ends every API session before the next trading day. The market opens at 09:15 IST.')
     expect(text).not.toContain('Check margin')
     expect(text).toContain('Status Log in needed for Tue 15 Dec')
-    expect(text).toContain('Session Mon 14 Dec’s session has ended Last check 08:45:00 IST: no valid session')
+    expect(text).toContain('Session Mon 14 Dec’s session has ended Next login today, by you Last check 08:45:00 IST: no valid session')
     expect(text).toContain('Log in to read the margin Last read Mon 14 Dec, 15:44:58 IST: ₹6,12,430.25 available. That value is not used for any check.')
     expect(text).toContain('Log in to see today’s orders. Not logged in Orders show here once CLIENT-04 is logged in.')
     expect(text).toContain('Log in to see the positions. Not logged in Positions show here once CLIENT-04 is logged in.')

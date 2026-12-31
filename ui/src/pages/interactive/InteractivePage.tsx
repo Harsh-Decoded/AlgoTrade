@@ -13,6 +13,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem,
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { canLogOut } from '@/components/app/accountWords'
 import { interactiveBanner } from '@/components/app/brokerWords'
 import { PageHeader } from '@/components/app/data'
 import { positionMatchWords } from '@/components/app/matchWords'
@@ -87,7 +88,7 @@ function Actions({ account, loginUnderWay, checking, actions }: { account: Accou
         </Tooltip>
         <DropdownMenuContent align="end" className="w-44">
           <DropdownMenuGroup>
-            <DropdownMenuItem disabled={!loggedIn} onClick={() => actions.logOut(account)}>
+            <DropdownMenuItem disabled={!canLogOut(account)} onClick={() => actions.logOut(account)}>
               <LogOutIcon />
               Log out
             </DropdownMenuItem>
@@ -101,7 +102,7 @@ function Actions({ account, loginUnderWay, checking, actions }: { account: Accou
 /** The page without its data sources, so every state can be drawn from plain values (tests). */
 export function InteractiveView({ status, statusError, account, view, viewError, log, logError, runs, today, checking, tryingNow, actions, onRetryStatus }: InteractiveViewProps) {
   const loginUnderWay = !!status?.login
-  const banner = status && account ? interactiveBanner(account, view, status.light) : null
+  const banner = status && account ? interactiveBanner(account, view, status.light, today) : null
   const match = account && runs ? positionMatchWords(account, runs, view?.positions?.rows ?? null, today) : null
   const accountMatch = account ? runs?.broker_matches.find((m) => m.account_id === account.account_id) : undefined
   const cards = runs?.runs ?? []
@@ -137,7 +138,7 @@ export function InteractiveView({ status, statusError, account, view, viewError,
         <>
           {banner && <PageBanner banner={banner} loginUnderWay={loginUnderWay} tryingNow={tryingNow} onLogIn={() => actions.logIn(account)} onTryNow={() => actions.tryNow(account)} />}
           <div className="grid items-stretch gap-4 lg:grid-cols-3">
-            <SessionCard account={account} view={view} today={today} keyStore={status.key_store.kind} />
+            <SessionCard account={account} view={view} status={status} today={today} />
             <MarginCard account={account} view={view} today={today} />
             <MatchCard account={account} words={match} onOpenRun={actions.openRun} />
           </div>

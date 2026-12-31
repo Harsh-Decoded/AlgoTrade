@@ -50,3 +50,4 @@ NUMBER | DATE | TITLE | STATUS
 0048 | 2026-12-28 | no live order goes out as a market order: the last try of a Limit run, and both tries of a Market run, are limits 2% past the best price (ALG-23; amends 0037) | accepted
 0049 | 2026-12-28 | Market Data logs in again by itself when another login ends it: the app asks the broker for one price when the stream is closed (ALG-22); one running copy of the app, and a failed start-up stops only a database it started (ALG-21) | accepted
 0050 | 2026-12-28 | the app's market day ends at 15:45: positions are guarded until then, and the message of the last candle is traded when it comes by 15:32 (ALG-24; supersedes the plan's p.17 and decision 17 in part) | accepted
+0051 | 2026-12-31 | the app logs client accounts in to the Interactive API by itself, with a switch per account (ALG-25; amends 0028, 0042 and 0049) | accepted

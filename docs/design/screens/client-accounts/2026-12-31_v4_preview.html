@@ -1,0 +1,108 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ALG-25 preview: Interactive logs in by itself</title><style>:root{--text-primary:#1c1c1a;--text-secondary:#66645e;--text-accent:#1f5fbf;--surface-1:#f7f6f3;--border:#dcdad3;--text-muted:#99968e;--text-success:#2e7d4f;--text-warning:#96600a;--text-danger:#b3322b}@media(prefers-color-scheme:dark){:root{--text-primary:#ecebe6;--text-secondary:#a5a39b;--text-accent:#7fb0f5;--surface-1:#262624;--border:#43423e;--text-success:#6fc392;--text-warning:#e0ae55;--text-danger:#f08a82}body{background:#1b1b19}}body{font-family:system-ui,sans-serif;max-width:860px;margin:24px auto;padding:0 16px}</style></head><body><style>
+.w{color:var(--text-primary);font-size:14px;line-height:1.45;display:flex;flex-direction:column;gap:12px}
+.w h3{font-size:14px;font-weight:600;margin:0 0 6px}
+.w .m{color:var(--text-secondary);font-size:12.5px}
+.w .p{border:1px solid var(--border);border-radius:10px;padding:12px;background:var(--surface-1);min-width:0}
+.w .chips{display:flex;gap:6px;flex-wrap:wrap}
+.w button{font:inherit;font-size:13px;color:var(--text-primary);background:transparent;border:1px solid var(--border);border-radius:8px;padding:5px 11px}
+.w .chips button{cursor:pointer}
+.w button[aria-pressed=true]{border-color:var(--text-accent);color:var(--text-accent);font-weight:600}
+.w .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:12px}
+.w .r{display:flex;gap:12px;padding:5px 0;border-bottom:1px solid var(--border)}
+.w .r:last-child{border-bottom:0}
+.w .r>span:first-child{color:var(--text-secondary);flex:0 0 92px}
+.w .r>span:last-child{min-width:0}
+.w .n{font-variant-numeric:tabular-nums}
+.w .new{color:var(--text-accent)}
+.w .b{border:1px solid;border-radius:8px;padding:9px 11px;display:flex;gap:10px;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;margin-bottom:10px}
+.w .b>div{flex:1 1 260px;min-width:0}
+.w .b b{display:block;font-weight:600}
+.w .warn{border-color:var(--text-warning)}.w .warn b{color:var(--text-warning)}
+.w .bad{border-color:var(--text-danger)}.w .bad b{color:var(--text-danger)}
+.w .g{display:inline-block;border:1px solid;border-radius:6px;padding:0 7px;font-size:12.5px;white-space:nowrap}
+.w .gok{color:var(--text-success)}.w .gwarn{color:var(--text-warning)}.w .gbad{color:var(--text-danger)}.w .gno{color:var(--text-secondary)}
+.w .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
+.w .dok{background:var(--text-success)}.w .dwarn{background:var(--text-warning)}.w .dbad{background:var(--text-danger)}
+.w ol{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px}
+</style>
+<div class="w">
+  <div class="m">Made-up account, broker words and times. Fri 1 Jan 2027, times in IST. Blue words are new; the rest is as today.</div>
+  <div class="chips" role="group" aria-label="Which moment">
+    <button data-k="ok" aria-pressed="true">08:25, logged in</button><button data-k="early" aria-pressed="false">Before 08:25</button><button data-k="silent" aria-pressed="false">08:26, no answer</button><button data-k="open" aria-pressed="false">11:21, no answer</button><button data-k="refused" aria-pressed="false">Broker refuses</button><button data-k="back" aria-pressed="false">Session ended, back again</button><button data-k="three" aria-pressed="false">Ended three times</button><button data-k="out" aria-pressed="false">You logged out</button>
+  </div>
+  <div class="p"><h3>Header and alert</h3><div id="h"></div></div>
+  <div class="p"><h3>Dashboard</h3><div id="d"></div></div>
+  <div class="p"><h3>Client accounts (Interactive API shows the same banner)</h3><div id="a"></div></div>
+  <div class="two">
+    <div class="p"><h3>Interactive API: Session</h3><div id="s"></div></div>
+    <div class="p"><h3>Interactive API: Session log</h3><div id="l"></div></div>
+  </div>
+  <div class="p"><h3>Words that change once, whatever the moment</h3>
+    <div class="r"><span>How the daily login works</span><span>The broker ends every API session before the next trading day. <span class="new">With “Key and secret”, AlgoTrade logs in by itself: at 08:25 IST on trading days, when you open it later in the day, and again when the broker ends the session. With “Broker’s login page”, you log in each trading morning before 09:15 IST.</span> A restart during the day needs no new login.</span></div>
+    <div class="r"><span>Log out of CLIENT-01?</span><span>AlgoTrade ends its API session with the broker now and removes it from this computer’s key store. Nothing can trade on CLIENT-01 until <span class="new">the next login: yours, or AlgoTrade’s own when you open it again or at 08:25 IST on the next trading day. To stop trading for longer, stop its runs.</span> Your login in the broker’s own trading terminal stays as it is.</span></div>
+    <div class="r"><span>After a login you made</span><span>Next login: <span class="new">Mon 4 Jan at 08:25 IST, by AlgoTrade</span></span></div>
+  </div>
+</div>
+<script>
+(function(){
+const root=document.currentScript&&document.currentScript.parentNode||document;
+const N=t=>'<span class="new">'+t+'</span>';
+const row=(a,b)=>'<div class="r"><span>'+a+'</span><span class="n">'+b+'</span></div>';
+const dot=(c,t)=>'<span class="dot d'+c+'"></span>'+t;
+const badge=(c,t)=>'<span class="g g'+c+'">'+t+'</span>';
+const ban=(c,t,x,b)=>'<div class="b '+c+'"><div class="n"><b>'+t+'</b>'+x+'</div><button type="button" tabindex="-1">'+(b||'Log in')+'</button></div>';
+const dash=(sig,t)=>(t?ban('warn',t,'Its 2 runs send no order until then.','Log in to CLIENT-01'):'')+row('Interactive API',sig);
+const acc=(login,ses)=>row('Account','CLIENT-01 · XTS · DEMO101 · Dealer')+row('Login',login)+row('Session',ses);
+const next=N('Mon 4 Jan at 08:25 IST, by AlgoTrade');
+const ses=(st,line,nx)=>row('Status',st)+row('Session',line)+row(N('Next login'),nx);
+const today='for today only; the broker ends it before the next trading day';
+const old='Thu 31 Dec’s session has ended';
+const by=r=>badge('no','Login started')+' for CLIENT-01; with the key and secret; '+N('by AlgoTrade, '+r);
+const fin=badge('ok','Logged in')+' client DEMO101, dealer key; session for today';
+const ended=badge('bad','Session ended')+' the broker refused the session token: “Invalid Token”';
+const keeps=N('AlgoTrade keeps trying.');
+const V={
+ok:{h:row('Broker',dot('ok','CLIENT-01 logged in today at 08:25:03 IST'))+row('Alert','none'),d:dash(badge('ok','Logged in · 1 account')),
+ a:acc(badge('ok','Logged in')+' today 08:25:03'+N(', by AlgoTrade'),'for today, Fri 1 Jan'),
+ s:ses(badge('ok','Logged in')+' today at 08:25:03'+N(', by AlgoTrade'),today,next),
+ l:row('08:25:03',fin)+row('08:25:02',by('the 08:25 login'))},
+early:{h:row('Broker',dot('warn',N('CLIENT-01 logs in at 08:25 IST')))+row('Alert',N('none; the reminder when the app opens goes away')),d:dash(badge('warn',N('Logs in at 08:25'))),
+ a:acc(badge('no',N('Logs in at 08:25')),old)+row('Button','Log in, for a login right now'),
+ s:ses(badge('no',N('Logs in at 08:25')),old,N('today at 08:25 IST, by AlgoTrade')),
+ l:row('08:10:21',badge('no','Session check')+' Thu 31 Dec’s session is no longer valid')},
+silent:{h:row('Broker',dot('warn','CLIENT-01 needs today’s login; '+N('next try 08:26:15')))+row('Alert','at 08:45 and 09:05, if it still fails: “Log in to CLIENT-01 before 09:15. '+N('The broker does not answer. AlgoTrade keeps trying.')+'” At 09:15: “CLIENT-01 is not logged in and the market is open. '+N('The broker does not answer. AlgoTrade keeps trying.')+'”'),
+ d:dash(badge('warn',N('Trying to log in')+' · CLIENT-01'),'CLIENT-01 needs today’s login'),
+ a:ban('warn',N('CLIENT-01 is not logged in yet: the broker does not answer.'),N('AlgoTrade tries again at 08:26:15, then every 30 seconds at most. Nothing can trade on CLIENT-01 until a login works.'))+acc(badge('warn',N('Trying to log in'))+' '+N('next try 08:26:15'),old)+row('Menu',N('Log out works too: it stops the tries')),
+ s:ses(badge('warn',N('Trying to log in'))+' '+N('next try 08:26:15'),old,N('as soon as the broker answers')),
+ l:row('08:25:15',badge('bad','Login failed')+' session login: no answer within 15 s; '+keeps)+row('08:25:00',by('the 08:25 login'))},
+open:{h:row('Broker',dot('bad','CLIENT-01 is not logged in and the market is open; '+N('next try 11:21:15')))+row('Alert','“The broker ended CLIENT-01’s session at 11:20:58 IST. '+N('The broker does not answer a new login. Nothing can trade on CLIENT-01. AlgoTrade keeps trying.')+'”'),
+ d:dash(badge('bad','No session · CLIENT-01'),'CLIENT-01 needs today’s login'),
+ a:ban('bad',N('CLIENT-01 is not logged in and the market is open: the broker does not answer.'),N('AlgoTrade tries again at 11:21:15, then every 30 seconds at most. Nothing can trade on CLIENT-01 until a login works.'))+acc(badge('bad',N('Trying to log in'))+' '+N('next try 11:21:15'),'The broker ended it at 11:20:58 IST')+row('Menu',N('Log out works too: it stops the tries')),
+ s:ses(badge('bad',N('Trying to log in'))+' '+N('next try 11:21:15'),'none',N('as soon as the broker answers')),
+ l:row('11:21:14',badge('bad','Login failed')+' session login: no answer within 15 s; '+keeps)+row('11:20:59',by('the broker ended the session'))+row('11:20:58',ended)},
+refused:{h:row('Broker',dot('warn',N('CLIENT-01’s login was refused at 08:25:02 IST')))+row('Alert',N('“The broker refused CLIENT-01’s login: ‘Invalid App Key or Secret Key’. Check the key and secret. AlgoTrade tries again only when you open it again, or on Mon 4 Jan at 08:25 IST.”')),
+ d:dash(badge('warn','Log in needed · CLIENT-01'),'CLIENT-01 needs today’s login'),
+ a:ban('bad',N('The broker refused CLIENT-01’s login at 08:25:02 IST: “Invalid App Key or Secret Key”.'),N('Check the key and secret with Edit, or press Log in. AlgoTrade tries again only when you open it again, or on Mon 4 Jan at 08:25 IST. Nothing can trade on CLIENT-01 until a login works.'))+acc(badge('bad',N('Login refused'))+' '+N('today 08:25:02'),old),
+ s:ses(badge('bad',N('Login refused'))+' '+N('today at 08:25:02'),old,next),
+ l:row('08:25:02',badge('bad','Login refused')+' the broker refused the session login: “Invalid App Key or Secret Key”')+row('08:25:01',by('the 08:25 login'))},
+back:{h:row('Broker',dot('ok','CLIENT-01 logged in today at 11:20:59 IST'))+row('Alert','“The broker ended CLIENT-01’s session at 11:20:58 IST. '+N('AlgoTrade logged in again at 11:20:59.')+'”'),d:dash(badge('ok','Logged in · 1 account')),
+ a:acc(badge('ok','Logged in')+' today 11:20:59'+N(', by AlgoTrade'),'for today, Fri 1 Jan'),
+ s:ses(badge('ok','Logged in')+' today at 11:20:59'+N(', by AlgoTrade'),today,next),
+ l:row('11:20:59',fin)+row('11:20:58',by('the broker ended the session'))+row('11:20:58',ended)},
+three:{h:row('Broker',dot('bad','the broker ended CLIENT-01’s session at 11:29:58 IST'))+row('Alert',N('“The broker ended CLIENT-01’s session 3 times in 10 minutes. Probably another program or PC uses its key. AlgoTrade has stopped logging in.”')),
+ d:dash(badge('bad','No session · CLIENT-01'),'CLIENT-01 needs today’s login'),
+ a:ban('bad',N('The broker ended CLIENT-01’s session 3 times in 10 minutes, last at 11:29:58 IST.'),N('Probably another program or PC uses this key; only one session is allowed per key. AlgoTrade has stopped logging in. Close the other program, then press Log in. AlgoTrade tries again only when you open it again, or on Mon 4 Jan at 08:25 IST.'))+acc(badge('bad','Session ended')+' at 11:29:58','The broker ended it at 11:29:58 IST'),
+ s:ses(badge('bad','Ended by the broker')+' at 11:29:58','none',next),
+ l:row('11:29:58',badge('bad',N('Stopped logging in'))+' '+N('the 3rd ended session in 10 minutes'))+row('11:29:58',ended)},
+out:{h:row('Broker',dot('bad','CLIENT-01 is not logged in and the market is open; '+N('you logged out')))+row('Alert','none'),
+ d:dash(badge('bad','No session · CLIENT-01'),'CLIENT-01 needs today’s login'),
+ a:ban('bad',N('You logged out of CLIENT-01 at 12:05:10 IST and the market is open.'),N('Nothing can trade on CLIENT-01 until the next login: yours, or AlgoTrade’s own when you open it again or on Mon 4 Jan at 08:25 IST.'))+acc(badge('no',N('Logged out'))+' '+N('by you, today 12:05:10'),N('none')),
+ s:ses(badge('no',N('Logged out'))+' '+N('by you, today at 12:05:10'),N('none'),next),
+ l:row('12:05:10',badge('no','Logged out')+' you logged out')}};
+const show=k=>{for(const id of ['h','d','a','s','l'])root.querySelector('#'+id).innerHTML=V[k][id];
+ root.querySelectorAll('button[data-k]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.k===k)));};
+root.querySelectorAll('button[data-k]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.k)));
+show('ok');
+})();
+</script>
+</body></html>

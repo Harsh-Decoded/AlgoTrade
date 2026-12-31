@@ -1,5 +1,6 @@
 //! Sessions after the login (rules A9, B4-B6, C2 and D2): the key store entries, the session read back at start-up,
-//! the checks every minute (each one a margin read), the reminders, "Log out" and "Unlink".
+//! the checks every minute (each one a margin read), the reminders, "Log out" and "Unlink". After a session the broker
+//! ended, the next login may be the app's own (`app_login`).
 
 use std::time::Duration;
 
@@ -42,6 +43,9 @@ struct SavedSession {
     user_id: String,
     api: String,
     logged_in_at: Timestamp,
+    /// Not in a session saved before brief ALG-25.
+    #[serde(default)]
+    by_app: bool,
     segments: Vec<String>,
 }
 
@@ -52,6 +56,7 @@ pub(super) fn saved_session_text(session: &Session) -> Result<Secret, String> {
         user_id: session.user_id.clone(),
         api: session.api.api.to_string(),
         logged_in_at: session.logged_in_at,
+        by_app: session.by_app,
         segments: session.segments.clone(),
     };
     serde_json::to_string(&saved).map(Secret::new).map_err(|e| e.to_string())
@@ -70,6 +75,7 @@ fn read_saved_session(text: &Secret, account: &Account) -> Option<Session> {
         api: ApiSession { api, token: Secret::new(saved.token), dealer_client },
         user_id: saved.user_id,
         logged_in_at: saved.logged_in_at,
+        by_app: saved.by_app,
         segments: saved.segments,
     })
 }
@@ -121,7 +127,7 @@ impl Service {
         }
     }
 
-    /// Rule B6: every minute from 08:30 to 15:45 IST on trading days, each session that still counts is checked with
+    /// Rule B6: every minute from 08:30 to 16:00 IST on trading days, each session that still counts is checked with
     /// the broker; one that no longer counts (rule B5) is removed. A margin read of the screen that runs now counts as
     /// the check (rule C2: the same call).
     pub async fn check_sessions(&mut self, trace_id: Uuid) {
@@ -201,8 +207,8 @@ impl Service {
         tracing::warn!(event = "broker_session.check_failed", trace_id = %trace_id.simple(), account_id = %self.accounts[index].id(), reason = %reason, "A session check failed; the session is kept");
     }
 
-    /// Rule B6: the broker no longer accepts the session. It ends in the app, with no automatic retry: a new session
-    /// needs the person's login. One alert (rule D2).
+    /// Rule B6: the broker no longer accepts the session, and it ends in the app. The next login is the app's own (brief
+    /// ALG-25 J3) or yours; one alert (rule D2), for the app's own after its first try (J9).
     pub async fn end_by_broker(&mut self, index: usize, reason: String, trace_id: Uuid) {
         let now = self.now();
         self.remove_session_entry(index, trace_id).await;
@@ -215,12 +221,14 @@ impl Service {
         let (account_id, name) = (account.id(), account.name().to_owned());
         self.log_account(index, "broker_session.ended", &reason, trace_id).await;
         tracing::warn!(event = "broker_session.ended", trace_id = %trace_id.simple(), account_id = %account_id, "The broker ended the session");
-        let alert = words::ended_alert(&name, now, self.moment().is_market_open());
-        self.alert_once(account_id, "session_ended", alert);
+        if !self.ended_for_app(index, now, trace_id).await {
+            let alert = words::ended_alert(&name, now, self.moment().is_market_open());
+            self.alert_once(account_id, "session_ended", alert);
+        }
     }
 
     /// Rule B5: the session no longer counts (made on an earlier trading day, or past its 24 hours).
-    async fn expire(&mut self, index: usize, trace_id: Uuid) {
+    pub async fn expire(&mut self, index: usize, trace_id: Uuid) {
         let Some(session) = self.accounts[index].session.take() else { return };
         self.accounts[index].check_failed = None;
         self.accounts[index].reads.end_session();
@@ -240,50 +248,67 @@ impl Service {
 
     /// Rule B5, D2: the reminder due now for every linked account without today's session: before the open "log in
     /// before 09:15", from the open "the market is open". None after the close or on a day without trading, and none
-    /// for an account whose login is under way.
+    /// for an account whose login is under way, or that the app is about to log in (brief ALG-25 J9).
     pub async fn remind(&mut self, trace_id: Uuid) {
         let moment = self.moment();
         let Some(reminder) = start_up_reminder(&moment) else { return };
+        for index in 0..self.accounts.len() {
+            let account = &self.accounts[index];
+            let logging_in = self.login.as_ref().is_some_and(|login| login.saved_account_id() == Some(account.id()));
+            if account.needs_login(&moment) && !logging_in && !self.is_first_app_try_ahead(index) {
+                self.send_reminder(index, reminder, trace_id).await;
+            }
+        }
+    }
+
+    /// The reminder's alert and its line in the session log, once per account in 10 minutes (rule D2).
+    pub async fn send_reminder(&mut self, index: usize, reminder: Reminder, trace_id: Uuid) {
+        let moment = self.moment();
         let reason = match reminder {
             Reminder::BeforeOpen => "login_before_open",
             Reminder::MarketOpen => "market_open_no_login",
         };
-        for index in 0..self.accounts.len() {
-            let account = &self.accounts[index];
-            let logging_in = self.login.as_ref().is_some_and(|login| login.saved_account_id() == Some(account.id()));
-            if !account.needs_login(&moment) || logging_in {
-                continue;
-            }
-            let (account_id, name) = (account.id(), account.name().to_owned());
-            if !self.alerts.allow((account_id, reason), moment.at) {
-                continue;
-            }
-            let reminded = words::ReminderFor {
-                name: &name,
-                login_method: account.row.login_method,
-                last_login_day: account.last_login_at.map(words::ist_date),
-                keys_missing: account.keys.is_none(),
-            };
-            let (level, title, text) = words::reminder_alert(&reminded, reminder, moment.date);
-            self.deps.bus.publish(crate::events::EngineEvent::Notice {
-                level: level.as_str(),
-                title,
-                text,
-                at: moment.at,
-                link: None,
-            });
-            self.log_account(index, "broker_login.reminder", &words::reminder_log(&name, reminder), trace_id).await;
-            tracing::info!(event = "broker_login.reminder", trace_id = %trace_id.simple(), account_id = %account_id, reminder = reason, "Login reminder sent");
+        let (account_id, name) = (self.accounts[index].id(), self.accounts[index].name().to_owned());
+        if !self.alerts.allow((account_id, reason), moment.at) {
+            return;
         }
+        let account = &self.accounts[index];
+        let reminded = words::ReminderFor {
+            name: &name,
+            login_method: account.row.login_method,
+            last_login_day: account.last_login_at.map(words::ist_date),
+            keys_missing: account.keys.is_none(),
+            app_tries: self.app_try_failure(index).map(|cause| (cause, self.deps.product.as_str())),
+        };
+        let (level, title, text) = words::reminder_alert(&reminded, reminder, moment.date);
+        self.deps.bus.publish(crate::events::EngineEvent::Notice {
+            level: level.as_str(),
+            title,
+            text,
+            at: moment.at,
+            link: None,
+        });
+        self.log_account(index, "broker_login.reminder", &words::reminder_log(&name, reminder), trace_id).await;
+        tracing::info!(event = "broker_login.reminder", trace_id = %trace_id.simple(), account_id = %account_id, reminder = reason, "Login reminder sent");
     }
 
-    /// "Log out" (rule B4): ends the API session at the broker and removes it from the key store. Logging out an
-    /// account that is not logged in does nothing.
+    /// "Log out" (rule B4): ends the API session at the broker and removes it from the key store. The app then makes no
+    /// login to the account before the next 08:25; without a session, Log out stops its tries (brief ALG-25 J7).
+    /// Logging out an account that is not logged in, with no try to stop, does nothing.
     pub async fn log_out(&mut self, account_id: Uuid, trace_id: Uuid) -> Result<(), Problem> {
         let index = self.index_of(account_id).ok_or_else(|| not_found(trace_id))?;
+        let was_trying = self.is_app_logging_in(index);
         let Some(session) = self.accounts[index].session.take() else {
+            if was_trying {
+                self.stop_app_logins(index);
+                self.accounts[index].ended = None;
+                self.audit_logout(index, "operator", trace_id).await;
+                self.log_account(index, "broker_session.logged_out", "you logged out", trace_id).await;
+                tracing::info!(event = "broker_login.stopped_by_you", trace_id = %trace_id.simple(), account_id = %account_id, "You logged out while the app was trying to log in; it stops");
+            }
             return Ok(());
         };
+        self.stop_app_logins(index);
         self.accounts[index].check_failed = None;
         self.accounts[index].reads.end_session();
         if let Ok(client) = self.client_for(index) {

@@ -1,5 +1,6 @@
-//! The accounts service task: its state, its loop and what it publishes. The daily login is in `login`; sessions,
-//! checks, reminders, log out and unlink are in `session`; the reads of the account at the broker in `reads`.
+//! The accounts service task: its state, its loop and what it publishes. The daily login is in `login`, the logins the
+//! app makes by itself in `app_login`; sessions, checks, reminders, log out and unlink are in `session`; the reads of
+//! the account at the broker in `reads`.
 
 use std::collections::HashMap;
 use std::ops::ControlFlow;
@@ -13,10 +14,11 @@ use uuid::Uuid;
 use domain::accounts::{AlertGate, SESSION_LASTS, next_reminder, next_session_check, session_counts};
 use domain::market_time::{MarketMoment, ist_timestamp};
 
+use super::app_login::{AppLogins, AppTry};
 use super::login::{Begun, Login};
 use super::reads::{CheckResult, LastCheck, ReadTasks, Reads};
 use super::records::{self, AccountRow, LogLine, LoginMethod};
-use super::status::{AccountState, AccountView, AccountsStatus, CheckFailed, LoginOutcome};
+use super::status::{AccountState, AccountView, AccountsStatus, AppReason, CheckFailed, LoginOutcome};
 use super::view::ReadsSnapshot;
 use super::words;
 use super::{AccountsDeps, Command, Published, Started};
@@ -35,6 +37,8 @@ pub(super) struct Session {
     pub api: ApiSession,
     pub user_id: String,
     pub logged_in_at: Timestamp,
+    /// The app made its login by itself (brief ALG-25 J10).
+    pub by_app: bool,
     /// The exchange segments of the login, such as NSEFO (rule C7).
     pub segments: Vec<String>,
 }
@@ -63,6 +67,8 @@ pub(super) struct Account {
     pub client: Option<InteractiveClient>,
     /// The margin, order book and positions read from the broker, and the last session check (rules B6, C2, C3).
     pub reads: Reads,
+    /// The logins the app makes to it by itself (brief ALG-25).
+    pub app_logins: AppLogins,
 }
 
 impl Account {
@@ -77,6 +83,7 @@ impl Account {
             check_failed: None,
             client: None,
             reads: Reads::default(),
+            app_logins: AppLogins::default(),
         }
     }
 
@@ -116,6 +123,8 @@ pub(super) struct Service {
     pub key_store_problem: Option<String>,
     pub load_problem: Option<String>,
     pub login: Option<Login>,
+    /// The app's own login under way, beside this loop (brief ALG-25 J8).
+    pub app_try: Option<AppTry>,
     pub last_login: Option<LoginOutcome>,
     pub next_check_at: Timestamp,
     pub next_reminder_at: Timestamp,
@@ -140,6 +149,7 @@ impl Service {
             accounts: Vec::new(),
             login: None,
             last_login: None,
+            next_trading_day: deps.calendar.trading.next_trading_day(moment.date),
             light: words::light(&words::LightInput { accounts: &[], login: None, moment, load_problem: None }),
             revision: 0,
         };
@@ -157,6 +167,7 @@ impl Service {
             key_store_problem: None,
             load_problem: None,
             login: None,
+            app_try: None,
             last_login: None,
             next_check_at,
             next_reminder_at,
@@ -171,6 +182,7 @@ impl Service {
         self.load(trace_id).await;
         self.publish();
         self.start_up_checks(trace_id).await;
+        self.start_app_login().await;
         self.publish();
         loop {
             let wake_at = self.next_wake();
@@ -185,9 +197,11 @@ impl Service {
                 Some((of, result)) = self.read_tasks.next(), if !self.read_tasks.is_empty() => {
                     self.read_ended(of, result).await;
                 }
+                result = AppTry::ended(&mut self.app_try) => self.app_try_ended(result).await,
                 () = clock.sleep_until(wake_at) => self.on_timer().await,
             }
             self.start_due_reads().await;
+            self.start_app_login().await;
             self.publish();
         }
         tracing::info!(event = "client_account.service_stopped", "Client accounts stopped");
@@ -240,7 +254,8 @@ impl Service {
         );
     }
 
-    /// Checks each restored session with the broker (rule B4), then sends the start-up reminders (rule B5).
+    /// Checks each restored session with the broker (rule B4), then sends the start-up reminders (rule B5) for the accounts
+    /// whose login is yours (brief ALG-25 J9).
     async fn start_up_checks(&mut self, trace_id: Uuid) {
         self.note_no_sessions();
         for index in 0..self.accounts.len() {
@@ -253,6 +268,7 @@ impl Service {
                 tracing::info!(event = "broker_session.restored", trace_id = %trace_id.simple(), account_id = %self.accounts[index].id(), "A saved broker session was restored");
             }
         }
+        self.note_app_opened();
         self.remind(trace_id).await;
     }
 
@@ -260,21 +276,25 @@ impl Service {
         match command {
             // a login with the key and secret makes its calls after the answer (brief ALG-13 W4)
             Command::Add { request, trace_id, reply } => {
+                self.drop_app_try();
                 let result = self.add(request, trace_id).await.map(|begun| self.started(begun));
                 self.answer(reply, result);
                 self.log_in_with_keys().await;
             }
             Command::LogIn { account_id, trace_id, reply } => {
+                self.drop_app_try();
                 let result = self.log_in(account_id, trace_id).await.map(|begun| self.started(begun));
                 self.answer(reply, result);
                 self.log_in_with_keys().await;
             }
             Command::LinkAgain { request, trace_id, reply } => {
+                self.drop_app_try();
                 let result = self.link_again(request, trace_id).await.map(|begun| self.started(begun));
                 self.answer(reply, result);
                 self.log_in_with_keys().await;
             }
             Command::Edit { request, trace_id, reply } => {
+                self.drop_app_try();
                 let result = self.edit(request, trace_id).await.map(|begun| begun.map(|begun| self.started(begun)));
                 self.answer(reply, result);
                 self.log_in_with_keys().await;
@@ -293,10 +313,12 @@ impl Service {
                 self.answer(reply, result);
             }
             Command::LogOut { account_id, trace_id, reply } => {
+                self.drop_app_try();
                 let result = self.log_out(account_id, trace_id).await;
                 self.answer(reply, result);
             }
             Command::Unlink { account_id, trace_id, reply } => {
+                self.drop_app_try();
                 let result = self.unlink(account_id, trace_id).await;
                 self.answer(reply, result);
             }
@@ -349,8 +371,8 @@ impl Service {
         Started { window, status }
     }
 
-    /// The earliest moment something is due: a session check, a reminder, the login's time limit, a session reaching
-    /// its 24 hours, or the next market day.
+    /// The earliest moment something is due: a session check, a reminder, the login's time limit, the app's own login, a
+    /// session reaching its 24 hours, or the next market day.
     fn next_wake(&self) -> Timestamp {
         let next_day = ist_timestamp(self.day.tomorrow().unwrap_or(self.day), jiff::civil::Time::midnight());
         let now = self.now();
@@ -365,6 +387,7 @@ impl Service {
             Some(self.next_check_at),
             Some(self.next_reminder_at),
             self.login.as_ref().map(|login| login.deadline),
+            self.next_app_login_at(),
             session_ends,
             self.next_read_at(),
             Some(next_day),
@@ -395,7 +418,8 @@ impl Service {
         }
     }
 
-    /// A new market day (midnight IST): an ended session was yesterday's news; the day's login is due again (rule B5).
+    /// A new market day (midnight IST): an ended session was yesterday's news; the day's login is due again (rule B5), and
+    /// what stopped the app's own logins held until this day's 08:25 (brief ALG-25 J4, J6, J7).
     fn roll_day(&mut self, now: Timestamp) {
         let today = self.deps.calendar.trading.moment(now).date;
         if today == self.day {
@@ -404,6 +428,7 @@ impl Service {
         self.day = today;
         for account in &mut self.accounts {
             account.ended = None;
+            account.app_logins.start_again(AppReason::Morning);
         }
         tracing::info!(event = "client_account.new_day", day = %today, "A new market day for the client accounts");
     }
@@ -432,8 +457,13 @@ impl Service {
         if !self.alerts.allow((account_id, reason), now) {
             return;
         }
-        let (level, title, text) = alert;
-        self.deps.bus.publish(EngineEvent::Notice { level: level.as_str(), title, text, at: now, link: None });
+        self.alert(alert);
+    }
+
+    /// An in-app alert every time: for what cannot repeat by itself, as the app stops there (brief ALG-25 J4, J6).
+    pub fn alert(&self, (level, title, text): (AlertLevel, String, String)) {
+        let at = self.now();
+        self.deps.bus.publish(EngineEvent::Notice { level: level.as_str(), title, text, at, link: None });
     }
 
     pub fn publish(&mut self) {
@@ -482,7 +512,7 @@ impl Service {
 
     pub fn status(&self) -> AccountsStatus {
         let moment = self.moment();
-        let mut accounts: Vec<AccountView> = self.accounts.iter().map(|account| self.view(account, &moment)).collect();
+        let mut accounts: Vec<AccountView> = (0..self.accounts.len()).map(|index| self.view(index, &moment)).collect();
         // linked first; the sort is stable, so each group stays oldest first
         accounts.sort_by_key(|view| view.unlinked_at.is_some());
         let login = self.login.as_ref().map(Login::view);
@@ -497,12 +527,14 @@ impl Service {
             accounts,
             login,
             last_login: self.last_login.clone(),
+            next_trading_day: self.deps.calendar.trading.next_trading_day(moment.date),
             light,
             revision: self.revision,
         }
     }
 
-    fn view(&self, account: &Account, moment: &MarketMoment) -> AccountView {
+    fn view(&self, index: usize, moment: &MarketMoment) -> AccountView {
+        let account = &self.accounts[index];
         let counting = account.counting_session(moment);
         let state = if !account.is_linked() {
             AccountState::Unlinked
@@ -531,11 +563,14 @@ impl Service {
             server: row.server.to_string(),
             api_version: row.api_version.as_ref().map(ToString::to_string),
             login_method: row.login_method,
+            log_in_by_itself: row.log_in_by_itself,
             return_url: row.return_url.to_string(),
             client_code: row.client_code.clone(),
             key_kind: row.key_kind,
             state,
             logged_in_at: counting.map(|session| session.logged_in_at),
+            logged_in_by_app: counting.is_some_and(|session| session.by_app),
+            app_login: self.app_login_view(index),
             last_login_day: account.last_login_at.map(words::ist_date),
             segments: segments.iter().map(|segment| words::segment_name(segment)).collect(),
             cannot_trade: words::cannot_trade(&segments),
@@ -549,6 +584,7 @@ impl Service {
     /// Stops the service (standard 9.8): a waiting login is dropped (a session opened for a dealer key's choice is
     /// logged out); saved sessions stay at the broker and in the key store (rule B4).
     async fn shut_down(&mut self) {
+        self.app_try = None;
         if let Some(login) = self.login.take() {
             let trace_id = login.trace_id;
             if let Some(api) = login.opened_session() {
@@ -604,7 +640,7 @@ impl Service {
         }
     }
 
-    /// At the day's last session check (15:45 IST): each logged-in account's margin goes to the session log, so the
+    /// At the day's last session check (16:00 IST): each logged-in account's margin goes to the session log, so the
     /// day's last value can be found later (rule C6).
     async fn log_day_end_margins(&mut self, trace_id: Uuid) {
         let today = self.day;

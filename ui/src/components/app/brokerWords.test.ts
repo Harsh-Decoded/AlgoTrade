@@ -83,9 +83,9 @@ describe('orders and positions (rule C3)', () => {
 
 describe('the session and margin cards (rules C1, C2, B6)', () => {
   it('says how the session stands', () => {
-    expect(sessionStatus(accountView(), TODAY)).toEqual({ tone: 'success', word: 'Logged in', note: 'today at 08:52:14' })
-    expect(sessionStatus(needs(), TODAY)).toEqual({ tone: 'warning', word: 'Log in needed', note: 'for Tue 15 Dec' })
-    expect(sessionStatus(ended, TODAY)).toEqual({ tone: 'destructive', word: 'Ended by the broker', note: 'at 11:02:07' })
+    expect(sessionStatus(accountView(), TODAY, false)).toEqual({ tone: 'success', word: 'Logged in', note: 'today at 08:52:14' })
+    expect(sessionStatus(needs(), TODAY, false)).toEqual({ tone: 'warning', word: 'Log in needed', note: 'for Tue 15 Dec' })
+    expect(sessionStatus(ended, TODAY, false)).toEqual({ tone: 'destructive', word: 'Ended by the broker', note: 'at 11:02:07' })
     expect(sessionText(accountView())).toBe('for today only; the broker ends it before the next trading day')
     expect(sessionText(needs())).toBe('Mon 14 Dec’s session has ended')
     expect(sessionText(ended)).toBe('none')
@@ -110,27 +110,27 @@ describe('the session and margin cards (rules C1, C2, B6)', () => {
 
 describe('the banners', () => {
   it('b5 before the open, an account without today’s login: amber, with the reminder times', () => {
-    expect(interactiveBanner(needs(), undefined, warn)).toEqual({
+    expect(interactiveBanner(needs(), undefined, warn, TODAY)).toEqual({
       tone: 'warning',
       title: 'Log in needed for today: the broker ends every API session before the next trading day.',
       text: 'The market opens at 09:15 IST. Nothing can trade on CLIENT-04 until you log in with your password and TOTP. Reminders at 08:45 and 09:05; at 09:15 the Broker light turns red.',
       action: 'log_in',
     })
-    expect(interactiveBanner(needs(), undefined, red)?.tone).toBe('destructive')
+    expect(interactiveBanner(needs(), undefined, red, TODAY)?.tone).toBe('destructive')
   })
 
   it('b6 a session the broker ended: red with the market open, and the likely causes', () => {
-    const banner = interactiveBanner(ended, undefined, red)
+    const banner = interactiveBanner(ended, undefined, red, TODAY)
     expect(banner?.title).toBe('The broker ended CLIENT-04’s session at 11:02:07 IST.')
     expect(banner?.text).toBe(
       'Possible causes: this key logged in somewhere else (one session per key), or a logout elsewhere. The market is open and nothing can trade on CLIENT-04 until you log in again with your password and TOTP.',
     )
-    expect(interactiveBanner(ended, undefined, warn)?.text).toContain('Nothing can trade on CLIENT-04 until you log in again')
+    expect(interactiveBanner(ended, undefined, warn, TODAY)?.text).toContain('Nothing can trade on CLIENT-04 until you log in again')
   })
 
   it('w1 an account that logs in with its key and secret: no password or TOTP in the banner', () => {
-    expect(interactiveBanner(needs({ login_method: 'key_and_secret' }), undefined, red)?.text).toBe('Nothing can trade on CLIENT-04 until you log in with its key and secret.')
-    expect(interactiveBanner({ ...ended, login_method: 'key_and_secret' }, undefined, red)?.text).toBe(
+    expect(interactiveBanner(needs({ login_method: 'key_and_secret' }), undefined, red, TODAY)?.text).toBe('Nothing can trade on CLIENT-04 until you log in with its key and secret.')
+    expect(interactiveBanner({ ...ended, login_method: 'key_and_secret' }, undefined, red, TODAY)?.text).toBe(
       'Possible causes: this key logged in somewhere else (one session per key), or a logout elsewhere. The market is open and nothing can trade on CLIENT-04 until you log in again with its key and secret.',
     )
   })
@@ -139,13 +139,13 @@ describe('the banners', () => {
     const view = brokerView({
       refresh_failed: { at: '2026-12-15T05:54:40Z', reason: 'the broker did not answer within 10 s', next_try_at: '2026-12-15T05:54:55Z', kinds: ['margin', 'orders', 'positions'] },
     })
-    expect(interactiveBanner(accountView(), view, ok)).toEqual({
+    expect(interactiveBanner(accountView(), view, ok, TODAY)).toEqual({
       tone: 'warning',
       title: 'Could not refresh at 11:24:40 IST: the broker did not answer within 10 s.',
       text: 'Showing the margin from 11:24:25 and the orders and positions from 11:24:30. Next try at 11:24:55. The session itself is still valid (last check 11:24:14).',
       action: 'try_now',
     })
-    expect(interactiveBanner(accountView(), brokerView(), ok)).toBeNull()
+    expect(interactiveBanner(accountView(), brokerView(), ok, TODAY)).toBeNull()
   })
 })
 
@@ -169,15 +169,15 @@ describe('the session log (rule C6)', () => {
 
 describe('the Dashboard signal and the status bar line', () => {
   it('words the Interactive API signal from the client accounts', () => {
-    expect(interactiveSignal(undefined).word).toBe('Starting')
-    expect(interactiveSignal(accountsStatus({ accounts: [] }))).toEqual({ tone: 'neutral', word: 'Not set up', detail: 'Add a client account in Connections' })
-    expect(interactiveSignal(accountsStatus())).toEqual({ tone: 'success', word: 'Logged in · 1 account', detail: 'CLIENT-04: logged in at 08:52:14 IST' })
-    expect(interactiveSignal(accountsStatus({ accounts: [needs()], light: warn }))).toEqual({
+    expect(interactiveSignal(undefined, TODAY).word).toBe('Starting')
+    expect(interactiveSignal(accountsStatus({ accounts: [] }), TODAY)).toEqual({ tone: 'neutral', word: 'Not set up', detail: 'Add a client account in Connections' })
+    expect(interactiveSignal(accountsStatus(), TODAY)).toEqual({ tone: 'success', word: 'Logged in · 1 account', detail: 'CLIENT-04: logged in at 08:52:14 IST' })
+    expect(interactiveSignal(accountsStatus({ accounts: [needs()], light: warn }), TODAY)).toEqual({
       tone: 'warning',
       word: 'Log in needed · CLIENT-04',
       detail: 'CLIENT-04: log in before 09:15 IST',
     })
-    expect(interactiveSignal(accountsStatus({ accounts: [needs()], light: red }))).toEqual({
+    expect(interactiveSignal(accountsStatus({ accounts: [needs()], light: red }), TODAY)).toEqual({
       tone: 'destructive',
       word: 'No session · CLIENT-04',
       detail: 'CLIENT-04: nothing can trade until you log in',

@@ -3,7 +3,8 @@
 // Market Data is set up on its screen against the pretend XTS (brief ALG-5 test plan), with the keys in memory only;
 // NIFTY is picked and its strikes subscribe within the broker's limits (brief ALG-15), the live prices show in the Spot
 // prices card and the header, and Check now runs every check (part 5c). A client account is added, logs in with its key
-// and secret with no login window, logs out and logs in again (brief ALG-6 part 6a, ALG-13), then switches to the
+// and secret with no login window, logs out and logs in again (brief ALG-6 part 6a, ALG-13); its "Log in by itself" is
+// on from the start and is turned off in Edit without a new login (brief ALG-25); then the account switches to the
 // broker's login page in Edit and logs in again through the login window on the pretend broker page. The login window
 // is a private window, which WebDriver cannot reach on Linux, so the pretend page logs in by itself (fake-xts
 // --auto-login) as a person would type: the test sees the app catch the broker's return. The
@@ -376,6 +377,13 @@ const accountRow = (name) =>
 
 /** The way to log in picked in the open dialog's "Log in with" (brief ALG-13 W1), or null. */
 const loginMethodPicked = () => browser.script("return document.querySelector('[role=dialog] input[type=radio]:checked')?.value ?? null")
+/** The open dialog's "Log in by itself" (brief ALG-25 J11): 'true', 'false', or null when the dialog has no switch. */
+const logsInByItself = () => browser.script(`return document.querySelector('[role=dialog] [role=switch][aria-label="Log in by itself"]')?.getAttribute('aria-checked') ?? null`)
+/** Turns "Log in by itself" on or off as a click would, and waits until the switch shows it. */
+const pressLogInByItself = async (shows) => {
+  assert.ok(await browser.script(`const s = document.querySelector('[role=dialog] [role=switch][aria-label="Log in by itself"]'); s?.click(); return !!s`), 'the dialog has the switch')
+  await waitFor(`“Log in by itself” ${shows}`, async () => (await logsInByItself()) === shows)
+}
 
 test('Client accounts: CLIENT-04 added against the pretend XTS logs in with the key and secret, logs out and logs in again, then on the broker’s page through the login window; the keys never shown', async (t) => {
   await openPage(4)
@@ -385,6 +393,10 @@ test('Client accounts: CLIENT-04 added against the pretend XTS logs in with the 
   // "Log in with" starts on the key and secret, which needs no return URL (brief ALG-13 W2, W5)
   assert.equal(await loginMethodPicked(), 'key_and_secret', 'a new account starts on Key and secret')
   assert.ok(await browser.script("return !document.querySelector('#account-return-url')"), 'no Return URL with the key and secret')
+  // "Log in by itself" starts on (brief ALG-25 J11, PICK 156)
+  assert.equal(await logsInByItself(), 'true', 'a new account logs in by itself')
+  await pressLogInByItself('false')
+  await pressLogInByItself('true')
   await browser.type('#account-name', 'CLIENT-04')
   await browser.type('#account-server', `http://127.0.0.1:${fakeXtsPort}`)
   const version = await browser.script("return document.querySelector('#account-api-version').value")
@@ -436,6 +448,18 @@ test('Client accounts: CLIENT-04 added against the pretend XTS logs in with the 
   assert.ok(await pressButton('Done'), 'the second finished login has Done')
   await waitFor('CLIENT-04 logged in again', async () => /Logged in/.test((await accountRow('CLIENT-04')) ?? ''))
 
+  // Edit: "Log in by itself" turned off is saved on its own and needs no new login (brief ALG-25 J11)
+  await browser.type('[aria-label^="More for CLIENT-04"]', ENTER)
+  await waitFor('the account menu', async () => (await browser.script(pageText)).includes('Log in again'))
+  assert.ok(await pressMenuItem('Edit'), 'the menu has Edit')
+  await waitFor('the Edit dialog', async () => (await browser.script(dialogText)).includes('Edit CLIENT-04'))
+  assert.equal(await logsInByItself(), 'true', 'Edit shows the account’s switch')
+  await pressLogInByItself('false')
+  assert.ok(await pressDialogButton('Save'), 'Edit has Save')
+  await waitFor('the Edit dialog closed', async () => (await browser.script(dialogText)) === '')
+  await waitFor('the switch in the account history', async () => (await browser.script(pageText)).includes('log in by itself: on to off'))
+  assert.match(await accountRow('CLIENT-04'), /Logged in/, 'today’s session stays')
+
   // Edit: the broker's login page is saved at once (W7), with the Return URL and the note on its answer (W9); Log in
   // again then opens the login window on the pretend broker page, which logs in by itself
   await browser.type('[aria-label^="More for CLIENT-04"]', ENTER)
@@ -449,6 +473,7 @@ test('Client accounts: CLIENT-04 added against the pretend XTS logs in with the 
     return text.includes('Return URL') && text.includes('cannot read this page’s answer yet (K-57)') ? text : null
   })
   assert.equal(await loginMethodPicked(), 'broker_page', edit)
+  assert.equal(await logsInByItself(), null, 'no switch with the broker’s page')
   assert.ok(await pressDialogButton('Save'), 'Edit has Save')
   await waitFor('the Edit dialog closed', async () => (await browser.script(dialogText)) === '')
   await waitFor('the change in the account history', async () => (await browser.script(pageText)).includes('log in with key and secret → the broker’s page'))

@@ -1,6 +1,6 @@
 //! What the accounts service publishes for the Client accounts screen, the header's account picker and the Broker
-//! light (brief ALG-6 rules A2-A9, B4-B7, C7 and D1). Times are UTC; the screens show them in IST. Never a key,
-//! secret, access token or session token.
+//! light (brief ALG-6 rules A2-A9, B4-B7, C7 and D1; brief ALG-25 rules J1-J11). Times are UTC; the screens show them in
+//! IST. Never a key, secret, access token or session token.
 
 use jiff::Timestamp;
 use jiff::civil::Date;
@@ -21,6 +21,8 @@ pub struct AccountsStatus {
     pub login: Option<LoginView>,
     /// How the latest login ended, for the dialog that started it.
     pub last_login: Option<LoginOutcome>,
+    /// The next trading day after today: the next login is due before its open (rule B5).
+    pub next_trading_day: Date,
     pub light: Light,
     /// Grows by one with every change, so a screen never replaces a newer status with an older one.
     pub revision: u64,
@@ -37,12 +39,18 @@ pub struct AccountView {
     pub api_version: Option<String>,
     /// How its login is made: with the key and secret, or on the broker's page (brief ALG-13 W1).
     pub login_method: super::records::LoginMethod,
+    /// The switch "Log in by itself" (brief ALG-25 J11); shown and used only with the key and secret.
+    pub log_in_by_itself: bool,
     pub return_url: String,
     pub client_code: String,
     pub key_kind: KeyKind,
     pub state: AccountState,
     /// The current session's login time, while one counts (rule B5).
     pub logged_in_at: Option<Timestamp>,
+    /// The app made the current session's login by itself (brief ALG-25 J10).
+    pub logged_in_by_app: bool,
+    /// The logins the app makes to the account by itself; `None` when every login is yours (brief ALG-25 J1).
+    pub app_login: Option<AppLoginView>,
     /// The IST day of the last finished login, for "Mon 14 Dec's session has ended".
     pub last_login_day: Option<Date>,
     /// The exchange segments of the current session (rule C7).
@@ -66,7 +74,7 @@ pub enum AccountState {
     LoggedIn,
     /// A trading day without today's session: "Log in needed for today".
     LogInNeeded,
-    /// The broker ended today's session (rule B6): no automatic retry, a new session needs your login.
+    /// The broker ended today's session (rule B6). A new one needs a login: the app's own (`app_login`) or yours.
     Ended { at: Timestamp, reason: String },
     /// A day without trading and no valid session: the next login is due on `next_trading_day`.
     NoLoginNeeded { next_trading_day: Date },
@@ -75,6 +83,89 @@ pub enum AccountState {
     KeysUnavailable { problem: String },
     /// Unlinked (rule A9): kept with its records; "Link again" needs the keys and a new login.
     Unlinked,
+}
+
+/// The logins the app makes to an account by itself (brief ALG-25).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AppLoginView {
+    /// The app's next login if nothing happens before (J2): 08:25 IST on the next trading day whose session it still
+    /// has to make.
+    pub next_at: Timestamp,
+    #[serde(flatten)]
+    pub state: AppLoginState,
+}
+
+/// What the app is doing about an account's login.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum AppLoginState {
+    /// Nothing to do before `next_at`.
+    Scheduled,
+    /// Logging in: a try is under way, or the last one failed for a reason that may pass (J5).
+    Trying {
+        under_way: bool,
+        /// Why the last try failed, such as "The broker does not answer".
+        cause: Option<String>,
+        next_try_at: Option<Timestamp>,
+    },
+    /// J6: refused; no try before `next_at`.
+    Refused { at: Timestamp, refusal: Refusal },
+    /// J4: the broker ended the session 3 times in 10 minutes; no try before `next_at`.
+    Stopped { at: Timestamp },
+    /// J7: you logged out; no try before `next_at`.
+    LoggedOut { at: Timestamp },
+}
+
+/// Why a login was refused, and what to do about it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Refusal {
+    /// The broker refused it, in the words of `reason`; otherwise the app did, such as a key of another client.
+    pub by_broker: bool,
+    pub reason: String,
+    /// What to check, such as "Check the key and secret".
+    pub advice: &'static str,
+    /// What to check is on the account's form (Edit).
+    pub in_edit: bool,
+}
+
+/// Why the app makes a login (brief ALG-25 J10).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AppReason {
+    /// 08:25 IST on a trading day, or later when the PC slept through it (J2).
+    #[default]
+    Morning,
+    /// The app opened after 08:25 (J2).
+    AppOpened,
+    /// The broker ended the session (J3).
+    SessionEnded,
+    /// You turned "Log in by itself" on (J11).
+    SwitchedOn,
+    /// The login you pressed got no answer; the app goes on trying (J5).
+    AfterYours,
+}
+
+impl AppReason {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            AppReason::Morning => "morning",
+            AppReason::AppOpened => "app_opened",
+            AppReason::SessionEnded => "session_ended",
+            AppReason::SwitchedOn => "switched_on",
+            AppReason::AfterYours => "after_yours",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        [
+            AppReason::Morning,
+            AppReason::AppOpened,
+            AppReason::SessionEnded,
+            AppReason::SwitchedOn,
+            AppReason::AfterYours,
+        ]
+        .into_iter()
+        .find(|reason| reason.as_str() == text)
+    }
 }
 
 /// A session check that failed for a reason that may pass.
@@ -109,7 +200,8 @@ impl Purpose {
     }
 }
 
-/// The login under way.
+/// The login under way: one you started. The app's own is in [`AccountView::app_login`], so it opens no dialog and
+/// disables no button (brief ALG-25 J8).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LoginView {
     pub login_id: Uuid,

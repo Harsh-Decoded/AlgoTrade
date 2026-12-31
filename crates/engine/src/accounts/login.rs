@@ -3,20 +3,21 @@
 //! the address the broker returns to gives the access token, and a fresh host lookup and the session login finish it.
 //! With the key and secret: the host lookup and the session login follow at once, with no page. Only then are the
 //! key, secret and day's session kept in the key store and the account in the database, with audit entries that never
-//! hold them. Any failure keeps nothing new.
+//! hold them. Any failure keeps nothing new. The logins the app makes by itself (brief ALG-25) share the calls and the
+//! keeping; when they are made and what a failed one means is in `app_login`.
 
 use jiff::{SignedDuration, Timestamp};
 use serde_json::json;
 use url::Url;
 use uuid::Uuid;
 
-use domain::accounts::AccountName;
+use domain::accounts::{AccountName, app_login_from};
 
 use super::reads::ReadKind;
 use super::records::{self, AccountRow, AlgoChoice, Audit, Change, LoginMethod};
 use super::service::{Account, Service, Session};
 use super::session::{keys_entry, not_found, saved_session_text, session_entry};
-use super::status::{CancelReason, LoginOutcome, LoginResult, LoginStage, LoginView, Purpose};
+use super::status::{AppReason, CancelReason, LoginOutcome, LoginResult, LoginStage, LoginView, Purpose, Refusal};
 use super::words;
 use super::{AddAccount, EditAccount, LinkAgain, LoginStart};
 use crate::audit::Actor;
@@ -30,7 +31,7 @@ use crate::platform::keystore::StoredKeys;
 use crate::problem::Problem;
 
 /// How long a login may wait for the broker's page, and then for a dealer key's client choice.
-const LOGIN_TIME_LIMIT: SignedDuration = SignedDuration::from_mins(10);
+pub(super) const LOGIN_TIME_LIMIT: SignedDuration = SignedDuration::from_mins(10);
 /// The longest key or secret accepted; XTS's are a few dozen characters.
 const MAX_KEY_CHARS: usize = 200;
 /// The longest return URL the database keeps.
@@ -39,6 +40,14 @@ const MAX_RETURN_URL_CHARS: usize = 500;
 /// to the broker's page later: the form's suggestion for a key with none registered, a name that can never exist.
 const SUGGESTED_RETURN_URL: &str = "https://broker-login.invalid/return";
 
+/// Who makes a login.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum By {
+    You,
+    /// The app by itself, and why (brief ALG-25 J10).
+    App(AppReason),
+}
+
 /// The login under way (one at a time, rule B7).
 #[derive(Debug)]
 pub(super) struct Login {
@@ -46,6 +55,7 @@ pub(super) struct Login {
     /// One trace id for the whole login, from its start to its outcome (addendum D.1).
     pub trace_id: Uuid,
     pub purpose: Purpose,
+    pub by: By,
     pub draft: Draft,
     pub keys: StoredKeys,
     /// The key and secret were typed for this login, so they are saved when it works.
@@ -59,12 +69,14 @@ pub(super) struct Login {
     pub page_opened: bool,
 }
 
-/// What the Edit dialog saves straight away (rule A8; brief ALG-9 D1; brief ALG-12 V6; brief ALG-13 W7).
+/// What the Edit dialog saves straight away (rule A8; brief ALG-9 D1; brief ALG-12 V6; brief ALG-13 W7; brief ALG-25
+/// J11).
 struct Details {
     name: AccountName,
     return_url: Url,
     api_version: Option<ApiVersion>,
     login_method: LoginMethod,
+    log_in_by_itself: bool,
     algo: AlgoChoice,
 }
 
@@ -81,11 +93,13 @@ pub(super) struct Draft {
     pub api_version: Option<ApiVersion>,
     /// The way this login goes (brief ALG-13 W1).
     pub login_method: LoginMethod,
+    /// The switch "Log in by itself" the account keeps with this login (brief ALG-25 J11).
+    pub log_in_by_itself: bool,
     pub return_url: Url,
 }
 
 impl Draft {
-    fn of(row: &AccountRow) -> Self {
+    pub fn of(row: &AccountRow) -> Self {
         Self {
             account_id: row.account_id,
             existing: true,
@@ -94,6 +108,7 @@ impl Draft {
             server: row.server.clone(),
             api_version: row.api_version.clone(),
             login_method: row.login_method,
+            log_in_by_itself: row.log_in_by_itself,
             return_url: row.return_url.clone(),
         }
     }
@@ -169,12 +184,59 @@ impl Login {
     }
 }
 
-/// Why a login failed: what the dialog says, and what the session log says.
-struct Failure {
+/// Why a login failed: what the dialog says, what the session log says, and what it means for the app's own logins.
+#[derive(Debug)]
+pub(super) struct Failure {
     status: u16,
-    code: &'static str,
+    pub code: &'static str,
     detail: String,
-    log: String,
+    pub log: String,
+    pub again: Again,
+}
+
+/// Whether the same login may work when it is made again (brief ALG-25 J5 and J6).
+#[derive(Debug)]
+pub(super) enum Again {
+    /// It may: why it failed, as a sentence without its full stop.
+    MayPass(String),
+    Refused(Refusal),
+}
+
+impl Failure {
+    /// The login's calls stopped without an answer: a fault in the app (standard 9.3), which may pass.
+    pub fn no_result() -> Self {
+        Self {
+            status: 500,
+            code: "accounts.login_stopped",
+            detail: "The login stopped without an answer. Nothing was kept.".to_owned(),
+            log: "the login's calls stopped without an answer".to_owned(),
+            again: Again::MayPass("The login stopped without an answer".to_owned()),
+        }
+    }
+}
+
+/// What the two calls of a login need (rule B1).
+pub(super) struct LoginCalls {
+    pub client: InteractiveClient,
+    pub keys: StoredKeys,
+    pub api_version: Option<ApiVersion>,
+    /// From the broker's page; `None` for a login with the key and secret alone (brief ALG-13 W4).
+    pub access_token: Option<Secret>,
+}
+
+/// The calls that finish a login (rule B1): a host lookup with the account's API version, then the session login. Each
+/// has its time limit (15 s) and one try (W6).
+pub(super) async fn login_calls(calls: LoginCalls) -> Result<Opened, Failure> {
+    let LoginCalls { client, keys, api_version, access_token } = calls;
+    let lookup = client
+        .host_lookup(api_version.as_ref())
+        .await
+        .map_err(|error| broker_failure(&error, Step::HostLookup(api_version.as_ref())))?;
+    let login = client
+        .open_session(&lookup, &keys.key, &keys.secret, access_token.as_ref())
+        .await
+        .map_err(|error| broker_failure(&error, Step::Session))?;
+    Ok(Opened { api: lookup.api, login })
 }
 
 /// Which broker call a failure came from.
@@ -203,8 +265,17 @@ impl Service {
         self.key_free(&keys.key, None, trace_id)?;
         let account_id = Uuid::new_v4();
         self.probe_key_store(account_id, trace_id).await?;
-        let draft =
-            Draft { account_id, existing: false, name, provider, server, api_version, login_method, return_url };
+        let draft = Draft {
+            account_id,
+            existing: false,
+            name,
+            provider,
+            server,
+            api_version,
+            login_method,
+            log_in_by_itself: request.log_in_by_itself,
+            return_url,
+        };
         self.begin(draft, keys, true, Purpose::Add, trace_id).await
     }
 
@@ -255,13 +326,14 @@ impl Service {
         draft.server = server;
         draft.api_version = api_version;
         draft.login_method = login_method;
+        draft.log_in_by_itself = request.log_in_by_itself;
         draft.return_url = return_url;
         self.begin(draft, keys, true, Purpose::LinkAgain, trace_id).await
     }
 
-    /// "Save" in the Edit dialog (rule A8, PICK 3): a new name, return URL, API version (brief ALG-12 V6) or way to log
-    /// in (brief ALG-13 W7) is saved straight away; a new server, key or secret starts a login, in the way now saved, and
-    /// the account keeps its old keys and session until it works.
+    /// "Save" in the Edit dialog (rule A8, PICK 3): a new name, return URL, API version (brief ALG-12 V6), way to log in
+    /// (brief ALG-13 W7) or "Log in by itself" (brief ALG-25 J11) is saved straight away; a new server, key or secret
+    /// starts a login, in the way now saved, and the account keeps its old keys and session until it works.
     pub async fn edit(&mut self, request: EditAccount, trace_id: Uuid) -> Result<Option<Begun>, Problem> {
         let account_id = request.account_id;
         let index = self.index_of(account_id).ok_or_else(|| not_found(trace_id))?;
@@ -337,7 +409,8 @@ impl Service {
                 .map_err(|words| bad(trace_id, "accounts.invalid_algo", words))?,
             None => self.accounts[index].row.algo.clone(),
         };
-        let details = Details { name, return_url, api_version, login_method, algo };
+        let log_in_by_itself = request.log_in_by_itself.unwrap_or(self.accounts[index].row.log_in_by_itself);
+        let details = Details { name, return_url, api_version, login_method, log_in_by_itself, algo };
         let saved = self.save_details(index, details, trace_id).await?;
         let Some(keys) = login_keys else { return Ok(None) };
         let mut draft = Draft::of(&self.accounts[index].row);
@@ -353,15 +426,15 @@ impl Service {
         }
     }
 
-    /// Rule A8: a new name, return URL, API version (brief ALG-12 V6) or way to log in (brief ALG-13 W7) is saved at
-    /// once, with its audit entry; so is a new algo ID choice, with its own (brief ALG-9 D1, H2). Today's session stays.
-    /// Whether anything changed.
+    /// Rule A8: a new name, return URL, API version (brief ALG-12 V6), way to log in (brief ALG-13 W7) or "Log in by
+    /// itself" (brief ALG-25 J11) is saved at once, with its audit entry; so is a new algo ID choice, with its own (brief
+    /// ALG-9 D1, H2). Today's session stays. Whether anything changed.
     async fn save_details(&mut self, index: usize, details: Details, trace_id: Uuid) -> Result<bool, Problem> {
         let before = self.accounts[index].row.clone();
-        let Details { name, return_url, api_version, login_method, algo } = details;
+        let Details { name, return_url, api_version, login_method, log_in_by_itself, algo } = details;
         let renamed = before.name != name || before.return_url != return_url;
         let version_changed = before.api_version != api_version;
-        let method_changed = before.login_method != login_method;
+        let method_changed = before.login_method != login_method || before.log_in_by_itself != log_in_by_itself;
         let algo_changed = before.algo != algo;
         if !renamed && !version_changed && !method_changed && !algo_changed {
             return Ok(false);
@@ -371,6 +444,7 @@ impl Service {
         after.return_url = return_url;
         after.api_version = api_version;
         after.login_method = login_method;
+        after.log_in_by_itself = log_in_by_itself;
         after.algo = algo;
         let mut audits = Vec::new();
         if renamed || version_changed || method_changed {
@@ -404,7 +478,15 @@ impl Service {
             },
         )?;
         tracing::info!(event = "client_account.changed", trace_id = %trace_id.simple(), account_id = %after.account_id, renamed, version_changed, method_changed, algo_changed, "Client account changed");
+        let was_the_apps = self.accounts[index].logs_in_by_itself();
         self.accounts[index].row = after;
+        if self.accounts[index].logs_in_by_itself() != was_the_apps {
+            // J11: turned on, a login that is due is made at once; turned off, nothing is left of the app's tries
+            let now = self.now();
+            let is_at_once = !was_the_apps && app_login_from(now, &self.deps.calendar.trading) == now;
+            let reason = if is_at_once { AppReason::SwitchedOn } else { AppReason::Morning };
+            self.accounts[index].app_logins.start_again(reason);
+        }
         Ok(renamed || version_changed || method_changed || algo_changed)
     }
 
@@ -421,15 +503,10 @@ impl Service {
     ) -> Result<Begun, Problem> {
         let account_id = draft.existing.then_some(draft.account_id);
         let name = draft.name.as_str().to_owned();
-        let tls = self.deps.tls.clone().map_err(|e| {
-            let words = crate::market_data::words::sentence(&crate::market_data::words::no_certificates(&e));
-            Problem::new(503, "accounts.no_certificates", format!("{words}. Nothing was kept."), trace_id)
-        })?;
         let step = Step::HostLookup(draft.api_version.as_ref());
-        let client = InteractiveClient::new(draft.server.clone(), &tls).map_err(|e| {
-            let failure = broker_failure(&e, step);
-            Problem::new(failure.status, failure.code, failure.detail, trace_id)
-        })?;
+        let client = self
+            .login_client(&draft)
+            .map_err(|failure| Problem::new(failure.status, failure.code, failure.detail, trace_id))?;
         let login_id = Uuid::new_v4();
         let now = self.now();
         let deadline = now.checked_add(LOGIN_TIME_LIMIT).unwrap_or(now);
@@ -478,6 +555,7 @@ impl Service {
             login_id,
             trace_id,
             purpose,
+            by: By::You,
             draft,
             keys,
             new_keys,
@@ -489,6 +567,22 @@ impl Service {
             page_opened: false,
         });
         Ok(begun)
+    }
+
+    /// The Interactive client for a login: the draft's server, which may not be the account's yet.
+    pub fn login_client(&self, draft: &Draft) -> Result<InteractiveClient, Failure> {
+        let tls = self.deps.tls.clone().map_err(|e| {
+            let words = crate::market_data::words::sentence(&crate::market_data::words::no_certificates(&e));
+            Failure {
+                status: 503,
+                code: "accounts.no_certificates",
+                detail: format!("{words}. Nothing was kept."),
+                log: words.clone(),
+                again: Again::MayPass(words),
+            }
+        })?;
+        InteractiveClient::new(draft.server.clone(), &tls)
+            .map_err(|e| broker_failure(&e, Step::HostLookup(draft.api_version.as_ref())))
     }
 
     /// Brief ALG-13 W4: a login with the key and secret makes its calls right after the answer that started it, so the
@@ -529,6 +623,7 @@ impl Service {
                     code: "accounts.login_refused",
                     detail: format!("Login refused. The broker said: “{said}”. Nothing was kept."),
                     log: format!("the broker returned “{said}” instead of an access token"),
+                    again: refused_by_broker(&said, Step::Session),
                 })
                 .await;
                 return Ok(());
@@ -541,6 +636,7 @@ impl Service {
                     code: "accounts.no_access_token",
                     detail: "The broker sent no access token. Nothing was kept.".to_owned(),
                     log: format!("the return address had no access token (the names of its parts: {names})"),
+                    again: Again::MayPass("The broker sent no access token".to_owned()),
                 })
                 .await;
                 return Ok(());
@@ -550,26 +646,29 @@ impl Service {
         drop(returned);
         login.stage = Stage::Finishing;
         self.publish();
-        self.finish(Some(&token)).await;
+        self.finish(Some(token)).await;
         Ok(())
     }
 
-    /// The calls that finish a login (rule B1): a host lookup with the account's API version, then the session login,
-    /// with the access token from the broker's page or, with `None`, with the key and secret alone (brief ALG-13 W4).
-    /// Each call has its time limit (15 s, one try, W6); then the client choice and the keeping, or the failure.
-    async fn finish(&mut self, access_token: Option<&Secret>) {
+    /// Finishes a login you started: its calls, with the access token from the broker's page or, with `None`, with the key
+    /// and secret alone (brief ALG-13 W4); then the client choice and the keeping, or the failure.
+    async fn finish(&mut self, access_token: Option<Secret>) {
         let Some(login) = self.login.as_ref() else { return };
-        let (client, keys, api_version) = (login.client.clone(), login.keys.clone(), login.draft.api_version.clone());
-        let lookup = match client.host_lookup(api_version.as_ref()).await {
-            Ok(lookup) => lookup,
-            Err(error) => {
-                self.fail(broker_failure(&error, Step::HostLookup(api_version.as_ref()))).await;
-                return;
-            }
+        let calls = LoginCalls {
+            client: login.client.clone(),
+            keys: login.keys.clone(),
+            api_version: login.draft.api_version.clone(),
+            access_token,
         };
-        match client.open_session(&lookup, &keys.key, &keys.secret, access_token).await {
-            Ok(login) => self.choose_client(Opened { api: lookup.api, login }).await,
-            Err(error) => self.fail(broker_failure(&error, Step::Session)).await,
+        let result = login_calls(calls).await;
+        self.calls_ended(result).await;
+    }
+
+    /// The calls of the login under way ended.
+    pub async fn calls_ended(&mut self, result: Result<Opened, Failure>) {
+        match result {
+            Ok(opened) => self.choose_client(opened).await,
+            Err(failure) => self.fail(failure).await,
         }
     }
 
@@ -661,7 +760,7 @@ impl Service {
     /// there before and logs the new session out.
     async fn keep(&mut self, opened: Opened, client_code: String) {
         let Some(login) = self.login.as_ref() else { return };
-        let (trace_id, purpose, new_keys) = (login.trace_id, login.purpose, login.new_keys);
+        let (trace_id, purpose, by, new_keys) = (login.trace_id, login.purpose, login.by, login.new_keys);
         let (draft, keys, client) = (login.draft.clone(), login.keys.clone(), login.client.clone());
         let now = self.now();
         let kind = opened.login.kind;
@@ -672,6 +771,7 @@ impl Service {
             api: opened.session((kind == KeyKind::Dealer).then(|| client_code.clone())),
             user_id: opened.login.user_id.clone(),
             logged_in_at: now,
+            by_app: by != By::You,
             segments: opened.login.segments.clone(),
         };
         let before = index.map(|index| self.accounts[index].row.clone());
@@ -701,6 +801,7 @@ impl Service {
             server: draft.server.clone(),
             api_version: draft.api_version.clone(),
             login_method: draft.login_method,
+            log_in_by_itself: draft.log_in_by_itself,
             return_url: draft.return_url.clone(),
             client_code: client_code.clone(),
             key_kind: kind,
@@ -711,6 +812,7 @@ impl Service {
         let session_day = words::ist_date(now);
         let audits = login_audits(&LoginAudit {
             purpose,
+            by,
             before: before.as_ref(),
             row: &row,
             new_keys,
@@ -719,7 +821,8 @@ impl Service {
             session_day: &session_day.to_string(),
             key_store: self.deps.keys.kind().as_str(),
         });
-        let change = Change { at: now, actor: Actor::Operator, mode: self.deps.mode, trace_id };
+        let actor = if by == By::You { Actor::Operator } else { Actor::System };
+        let change = Change { at: now, actor, mode: self.deps.mode, trace_id };
         let saved = match &before {
             None => records::insert_account(&self.deps.pool, &row, change, &audits).await,
             Some(before) if *before != row => records::update_account(&self.deps.pool, &row, change, &audits).await,
@@ -770,6 +873,10 @@ impl Service {
             tracing::warn!(event = "client_account.cannot_trade_segment", trace_id = %trace_id.simple(), account_id = %id, missing = ?missing, "The account lacks a traded F&O segment");
             self.alert_once(id, "cannot_trade", words::cannot_trade_alert(&name, &missing));
         }
+        self.login_worked(index, by, now);
+        if by != By::You {
+            return; // `last_login` is for the dialog of a login you started
+        }
         let next_login_day = self.deps.calendar.trading.next_trading_day(session_day);
         self.last_login = Some(LoginOutcome {
             login_id: login.login_id,
@@ -788,10 +895,16 @@ impl Service {
         });
     }
 
-    /// The login failed: nothing new is kept; the outcome goes to the dialog that started it.
+    /// The login failed: nothing new is kept; the outcome goes to the dialog that started it. The app's own has no dialog:
+    /// it tries again or stops ([`Service::app_login_failed`]).
     async fn fail(&mut self, failure: Failure) {
         let Some(login) = self.login.take() else { return };
         let trace_id = login.trace_id;
+        let index = login.saved_account_id().and_then(|account_id| self.index_of(account_id));
+        if let (By::App(_), Some(index)) = (login.by, index) {
+            self.app_login_failed(index, failure, trace_id).await;
+            return;
+        }
         let name = login.draft.name.as_str().to_owned();
         self.log(login.saved_account_id(), &name, "broker_login.failed", &failure.log, trace_id).await;
         let sent = words::api_version_words(login.draft.api_version.as_ref());
@@ -804,6 +917,9 @@ impl Service {
             at: self.now(),
             result: LoginResult::Failed { code: failure.code.to_owned(), detail: failure.detail, trace_id },
         });
+        if let (Purpose::LogIn, Some(index)) = (login.purpose, index) {
+            self.your_login_failed(index, failure.again);
+        }
     }
 
     /// Puts the key store's key and secret back as they were before a failed login.
@@ -910,6 +1026,7 @@ impl Service {
 /// What a kept login's audit entries are made from.
 struct LoginAudit<'a> {
     purpose: Purpose,
+    by: By,
     before: Option<&'a AccountRow>,
     row: &'a AccountRow,
     new_keys: bool,
@@ -943,19 +1060,20 @@ fn login_audits(input: &LoginAudit<'_>) -> Vec<Audit> {
             json!({ "account_id": id, "name": name, "key_store": input.key_store }),
         ));
     }
-    audits.push((
-        "broker.logged_in",
-        json!({
-            "account_id": id,
-            "name": name,
-            "purpose": input.purpose.as_str(),
-            "client_code": row.client_code,
-            "key_kind": row.key_kind.as_str(),
-            "api": input.api.describe(),
-            "segments": input.segments,
-            "session_day": input.session_day,
-        }),
-    ));
+    let mut logged_in = json!({
+        "account_id": id,
+        "name": name,
+        "purpose": input.purpose.as_str(),
+        "client_code": row.client_code,
+        "key_kind": row.key_kind.as_str(),
+        "api": input.api.describe(),
+        "segments": input.segments,
+        "session_day": input.session_day,
+    });
+    if let By::App(reason) = input.by {
+        logged_in["by_app"] = json!(reason.as_str());
+    }
+    audits.push(("broker.logged_in", logged_in));
     audits
 }
 
@@ -1051,6 +1169,7 @@ fn not_kept(detail: String) -> Failure {
         code: "accounts.not_saved",
         log: detail.clone(),
         detail: format!("{detail} Nothing was kept."),
+        again: Again::MayPass("The login worked, but it could not be kept on this computer".to_owned()),
     }
 }
 
@@ -1060,6 +1179,7 @@ fn no_client(name: &str) -> Failure {
         code: "accounts.no_client",
         detail: "The broker’s answer named no client code. Nothing was kept.".to_owned(),
         log: format!("the login answer for {name} named no client code"),
+        again: Again::MayPass("The broker’s answer named no client code".to_owned()),
     }
 }
 
@@ -1070,6 +1190,7 @@ fn no_dealer_clients() -> Failure {
         detail: "The dealer key’s login lists no clients, so there is no client to trade for. Nothing was kept."
             .to_owned(),
         log: "a dealer key with no clients in its list".to_owned(),
+        again: refused_by_app("the dealer key’s login lists no clients".to_owned()),
     }
 }
 
@@ -1082,6 +1203,7 @@ fn other_client(name: &str, code: &str, saved: &str) -> Failure {
              {code} as a new account instead."
         ),
         log: format!("the key logs in as client {code}, not {saved}"),
+        again: refused_by_app(format!("the key logs in as client {code}, not {saved}")),
     }
 }
 
@@ -1093,7 +1215,41 @@ fn dealer_without(name: &str, saved: &str) -> Failure {
             "This dealer key’s clients do not include {saved}, the client {name} trades for. Nothing was changed."
         ),
         log: format!("the dealer key's clients do not include {saved}"),
+        again: refused_by_app(format!("the dealer key’s clients do not include {saved}")),
     }
+}
+
+/// J6: the login worked at the broker, but not for the account's client.
+fn refused_by_app(reason: String) -> Again {
+    Again::Refused(Refusal { by_broker: false, reason, advice: CHECK_KEYS, in_edit: true })
+}
+
+/// J6: the broker refused the login, with its words and what to check.
+fn refused_by_broker(description: &str, step: Step<'_>) -> Again {
+    let (advice, in_edit) = match step {
+        Step::HostLookup(_) => (CHECK_SERVER, true),
+        Step::Session if mentions_ip(description) => (CHECK_IP, false),
+        Step::Session => (CHECK_KEYS, true),
+    };
+    Again::Refused(Refusal { by_broker: true, reason: description.to_owned(), advice, in_edit })
+}
+
+/// Brief ALG-25 J5 and J6: whether a failed call may work when it is made again, and why it failed.
+fn call_again(error: &XtsError, step: Step<'_>) -> Again {
+    let cause = match error {
+        XtsError::SessionEnded { description, .. } => return refused_by_broker(description, step),
+        XtsError::Refused { description, .. } if error.is_for_good() => return refused_by_broker(description, step),
+        XtsError::Timeout { .. } => words::NO_ANSWER,
+        XtsError::TooManyRequests => "The broker answers “too many requests”",
+        // the broker's own code for it; a web page with HTTP 404 has none
+        XtsError::Refused { code, .. } if error.is_too_soon() && !code.is_empty() => {
+            "The broker answers “too many requests”"
+        }
+        XtsError::Refused { .. } => "The broker’s server has an error",
+        XtsError::Unreachable(_) => "The broker cannot be reached",
+        XtsError::BadAnswer(_) => "The broker’s answer could not be read",
+    };
+    Again::MayPass(cause.to_owned())
 }
 
 /// A broker call that failed, in the dialog's and the session log's words (edge cases of the brief). A host lookup's
@@ -1103,20 +1259,25 @@ fn broker_failure(error: &XtsError, step: Step<'_>) -> Failure {
         Step::HostLookup(version) => format!("host lookup with {}", words::api_version_words(version)),
         Step::Session => "session login".to_owned(),
     };
+    let again = call_again(error, step);
     match error {
-        XtsError::Refused { status, code, description } if *status < 500 => refused(code, description, step, &what),
-        XtsError::SessionEnded { code, description } => refused(code, description, step, &what),
+        XtsError::Refused { status, code, description } if *status < 500 => {
+            refused(code, description, step, &what, again)
+        }
+        XtsError::SessionEnded { code, description } => refused(code, description, step, &what, again),
         XtsError::TooManyRequests => Failure {
             status: 503,
             code: "accounts.too_many_requests",
             detail: "The broker answered “too many requests”. Try again in a minute. Nothing was kept.".to_owned(),
             log: format!("{what}: the broker answered “too many requests”"),
+            again,
         },
         XtsError::BadAnswer(problem) => Failure {
             status: 503,
             code: "accounts.bad_answer",
             detail: format!("The broker’s answer could not be read: {problem}. Nothing was kept."),
             log: format!("{what}: {problem}"),
+            again,
         },
         other => Failure {
             status: 503,
@@ -1126,27 +1287,38 @@ fn broker_failure(error: &XtsError, step: Step<'_>) -> Failure {
                  was kept."
             ),
             log: format!("{what}: {other}"),
+            again,
         },
     }
 }
 
-fn refused(code: &str, description: &str, step: Step<'_>, what: &str) -> Failure {
-    // brief ALG-12 V7: the host lookup sends the server's address and the API version, never the key or secret
+/// What to check after a refused login, as the alert and the screens say it (brief ALG-25 J6).
+const CHECK_KEYS: &str = "Check the key and secret";
+/// Brief ALG-12 V7: the host lookup sends the server's address and the API version, never the key or secret.
+const CHECK_SERVER: &str = "Check the server address and the API version";
+const CHECK_IP: &str = "Check that this PC’s public IP is the static IP registered with the key";
+
+fn refused(code: &str, description: &str, step: Step<'_>, what: &str, again: Again) -> Failure {
     let (problem_code, hint) = match step {
-        Step::HostLookup(_) => ("accounts.host_lookup_refused", " Check the server address and the API version."),
-        Step::Session if mentions_ip(description) => {
-            ("accounts.login_refused", " Check that this PC’s public IP is the static IP registered with the key.")
-        }
+        Step::HostLookup(_) => ("accounts.host_lookup_refused", CHECK_SERVER),
+        Step::Session if mentions_ip(description) => ("accounts.login_refused", CHECK_IP),
         Step::Session => (
             "accounts.login_refused",
-            " Check that these are the Interactive API key and secret, not the Market Data ones.",
+            "Check that these are the Interactive API key and secret, not the Market Data ones",
         ),
+    };
+    // what may pass is no refusal in the session log (brief ALG-25 J5): "too many requests" comes in this form too
+    let log = match &again {
+        Again::MayPass(_) if code.is_empty() => format!("{what}: “{description}”"),
+        Again::MayPass(_) => format!("{what}: “{description}” ({code})"),
+        Again::Refused(_) => format!("the broker refused the {what}: “{description}” ({code})"),
     };
     Failure {
         status: 401,
         code: problem_code,
-        detail: format!("Login refused. The broker said: “{description}”. Nothing was kept.{hint}"),
-        log: format!("the broker refused the {what}: “{description}” ({code})"),
+        detail: format!("Login refused. The broker said: “{description}”. Nothing was kept. {hint}."),
+        log,
+        again,
     }
 }
 
@@ -1236,6 +1408,45 @@ mod tests {
         );
         let unreachable = broker_failure(&XtsError::TooManyRequests, Step::HostLookup(None));
         assert_eq!(unreachable.log, "host lookup with no API version: the broker answered “too many requests”");
+    }
+
+    #[test]
+    fn j5_j6_what_may_pass_is_tried_again_and_a_refusal_is_not() {
+        let answer = |status: u16, code: &str| XtsError::Refused {
+            status,
+            code: code.to_owned(),
+            description: "words".to_owned(),
+        };
+        let too_many = "The broker answers “too many requests”";
+        let may_pass = [
+            (XtsError::Timeout { secs: 15 }, words::NO_ANSWER),
+            (XtsError::TooManyRequests, too_many),
+            (answer(429, "e-apirl-0004"), too_many),
+            (answer(400, "e-apirl-0004"), too_many),
+            (answer(500, "e-server-0001"), "The broker’s server has an error"),
+            (answer(503, ""), "The broker’s server has an error"),
+            (answer(404, ""), "The broker’s server has an error"),
+            (XtsError::Unreachable("connection refused".to_owned()), "The broker cannot be reached"),
+            (XtsError::BadAnswer("not JSON".to_owned()), "The broker’s answer could not be read"),
+        ];
+        for (error, cause) in may_pass {
+            let Again::MayPass(said) = call_again(&error, Step::Session) else { panic!("{error:?} is refused") };
+            assert_eq!(said, cause, "{error:?}");
+            let log = broker_failure(&error, Step::Session).log;
+            assert!(log.starts_with("session login: ") && !log.contains("refused the"), "no refusal in the log: {log}");
+        }
+        let refused = |error: &XtsError, step: Step<'_>| match call_again(error, step) {
+            Again::Refused(refusal) => (refusal.by_broker, refusal.reason, refusal.advice, refusal.in_edit),
+            Again::MayPass(cause) => panic!("{error:?} is tried again: {cause}"),
+        };
+        let words = "words".to_owned();
+        let keys = answer(400, "e-user-0001");
+        assert_eq!(refused(&keys, Step::Session), (true, words.clone(), CHECK_KEYS, true));
+        assert_eq!(refused(&keys, Step::HostLookup(None)), (true, words.clone(), CHECK_SERVER, true));
+        let ended = XtsError::SessionEnded { code: "e-session-0007".to_owned(), description: words.clone() };
+        assert_eq!(refused(&ended, Step::Session), (true, words, CHECK_KEYS, true));
+        let ip = XtsError::Refused { status: 400, code: "e-ip".to_owned(), description: "unregistered IP".to_owned() };
+        assert_eq!(refused(&ip, Step::Session), (true, "unregistered IP".to_owned(), CHECK_IP, false));
     }
 
     #[test]

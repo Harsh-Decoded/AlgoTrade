@@ -51,14 +51,19 @@ SERVER AND SECURITY
   login page is used once and never kept. Key, secret, tokens, the unique key and the return
   address with its token are never logged or shown (rule E3, log redaction list).
 - Time limits: 15 s for the host lookup, the session login and the logout; 10 s for the session
-  check. No call is retried on its own: a refused or failed login ends the login and says why.
+  check. No call of a login the owner presses is retried on its own: a refused or failed login ends the
+  login and says why. The app's own logins are (rule AB J5).
 
 THE LOGIN (rules B1, B2, B7, B8; the document's "OAuth Login Flow"; ALG-13 rules W1-W12)
 Each account logs in one of two ways, its "Log in with" (W1): "Key and secret" makes step 1, then
 step 4 with the key and secret and no access token, straight away: no login window, no return URL
 (W4, W5); "Broker's login page" makes steps 1 to 5 in the login window. A new account starts on
 the key and secret (PICK 147); accounts saved before ALG-13 keep the page (PICK 148). Each way's
-calls have the same time limits, one try each (W6), and every login is a press of the owner's.
+calls have the same time limits, one try each (W6). Since ALG-25 (decision 0051) the app also makes the
+key-and-secret login by itself: from 08:25 to 15:45 IST on trading days, and again when the session ends
+(rules list AB). It sends the same two calls. A call without an answer, refused as too many requests,
+answered with HTTP 500 or more, with HTTP 404 and no error code, or with something that cannot be read is made
+again after 1, 2, 4, 8 and 16 s, then every 30 s; any other refusal is not. UNVERIFIED: whether the owner's broker allows a login that no person confirms.
 1. "Log in" (or "Add account") makes a host lookup:
      POST <server>/hostlookup {"accesspassword": "2021HostLookUpAccess", "version": <the account's
      API version>} -> result.UniqueKey, result.connectionString (the API address), such as
@@ -136,9 +141,10 @@ calls have the same time limits, one try each (W6), and every login is a press o
 
 THE SESSION CHECK (rule B6)
 - GET <connectionString>/user/balance (with ?clientID=<code> for a dealer key), authorization
-  header = the session token. Every minute on trading days from 08:30 to 15:45 IST, at start-up
-  and before each read. A refusal that names the session or token ends the session in the app
-  ("The broker ended the session"); no automatic retry. Part 6b shows the margin it reads (rule
+  header = the session token. Every minute on trading days from 08:30 to 16:00 IST, at start-up
+  and before each read. An ending seen from 15:45 on brings no new login by the app (AB J3). A refusal that names the session or token ends the session in the app
+  ("The broker ended the session"); the app then logs in again by itself when the account's switch is on
+  (rules list AB J3), else you press Log in. Part 6b shows the margin it reads (rule
   C2: net margin available = cash + collateral - margin used).
 - The broker's limit for balance, order book and positions is one call a second each; the app
   stays far below: one read of a kind at a time per account, two starts of a kind at least 2 s

@@ -1,0 +1,63 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ALG-25 preview: the switch per account</title><style>:root{--text-primary:#1c1c1a;--text-secondary:#66645e;--text-accent:#1f5fbf;--surface-1:#f7f6f3;--border:#dcdad3;--text-muted:#99968e;--text-success:#2e7d4f;--text-warning:#96600a;--text-danger:#b3322b}@media(prefers-color-scheme:dark){:root{--text-primary:#ecebe6;--text-secondary:#a5a39b;--text-accent:#7fb0f5;--surface-1:#262624;--border:#43423e;--text-success:#6fc392;--text-warning:#e0ae55;--text-danger:#f08a82}body{background:#1b1b19}}body{font-family:system-ui,sans-serif;max-width:860px;margin:24px auto;padding:0 16px}</style></head><body><style>
+.f{color:var(--text-primary);font-size:14px;line-height:1.45;display:flex;flex-direction:column;gap:12px}
+.f .m{color:var(--text-secondary);font-size:12.5px}
+.f .chips{display:flex;gap:6px;flex-wrap:wrap}
+.f .chips button{font:inherit;font-size:13px;color:var(--text-primary);background:transparent;border:1px solid var(--border);border-radius:8px;padding:5px 11px;cursor:pointer}
+.f .chips button[aria-pressed=true]{border-color:var(--text-accent);color:var(--text-accent);font-weight:600}
+.f .p{border:1px solid var(--border);border-radius:12px;padding:16px;background:var(--surface-1);display:flex;flex-direction:column;gap:12px;max-width:560px}
+.f h3{font-size:16px;font-weight:600;margin:0}
+.f .l{font-weight:500;margin:0 0 6px}
+.f .t{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px}
+.f .c{border:1px solid var(--border);border-radius:8px;padding:9px 11px;display:flex;gap:9px}
+.f .c.on{border-color:var(--text-primary)}
+.f .o{flex:0 0 14px;height:14px;border:1px solid var(--text-secondary);border-radius:50%;margin-top:3px}
+.f .on .o{border:4px solid var(--text-primary)}
+.f .s{color:var(--text-secondary);font-size:12.5px}
+.f .sw{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--text-accent);border-radius:8px;padding:10px 11px}
+.f .k{flex:0 0 30px;height:17px;border-radius:9px;border:0;padding:0;background:var(--border);position:relative;margin-top:2px;cursor:pointer}
+.f .k::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:var(--text-secondary)}
+.f .k[aria-checked=true]{background:var(--text-accent)}
+.f .k[aria-checked=true]::after{left:15px;background:var(--surface-1)}
+.f .r{display:flex;gap:12px;padding:5px 0;border-bottom:1px solid var(--border)}
+.f .r:last-child{border-bottom:0}
+.f .r>span:first-child{color:var(--text-secondary);flex:0 0 120px}
+</style>
+<div class="f">
+  <div class="m">Client accounts, Edit CLIENT-01 (made-up account). The box with the blue border is new; Add and Link again have it too.</div>
+  <div class="chips" role="group" aria-label="Which choice">
+    <button data-v="on" aria-pressed="true">On</button><button data-v="off" aria-pressed="false">Off</button><button data-v="page" aria-pressed="false">Broker’s login page picked</button>
+  </div>
+  <div class="p">
+    <h3>Edit CLIENT-01</h3>
+    <div class="s">Name, server, API version, key and secret: as today, above this part.</div>
+    <div><p class="l">Log in with</p><div class="t">
+      <div class="c" id="ck"><span class="o"></span><span>Key and secret<br><span class="s">AlgoTrade logs in with the key and secret. No login page.</span></span></div>
+      <div class="c" id="cp"><span class="o"></span><span>Broker’s login page<br><span class="s">You type your user ID, password and TOTP on the broker’s own page.</span></span></div>
+    </div></div>
+    <div class="sw" id="sw"><button class="k" type="button" role="switch" aria-checked="true" aria-label="Log in by itself"></button><span>Log in by itself<br><span class="s" id="st"></span></span></div>
+    <div class="s" id="pn">No switch: this login needs you, with your password and TOTP.</div>
+  </div>
+  <div class="p">
+    <h3>What the pages say then</h3>
+    <div id="w"></div>
+  </div>
+</div>
+<script>
+(function(){
+const q=s=>document.querySelector('.f '+s);
+const row=(a,b)=>'<div class="r"><span>'+a+'</span><span>'+b+'</span></div>';
+const T={on:'On trading days at 08:25 IST, when you open AlgoTrade later in the day, and again when the broker ends the session.',off:'You press Log in each trading morning before 09:15 IST, and again when the broker ends the session. Reminders as today.'};
+const W={on:row('Next login','Mon 4 Jan at 08:25 IST, by AlgoTrade')+row('Account history','“log in by itself: off to on”, when you change it'),
+ off:row('Next login','Mon 4 Jan before 09:15 IST, by you; reminders at 08:45 and 09:05')+row('Banners, alerts','as in the version you have now')+row('Account history','“log in by itself: on to off”, when you change it'),
+ page:row('Next login','Mon 4 Jan before 09:15 IST, by you; reminders at 08:45 and 09:05')+row('Banners, alerts','as in the version you have now')};
+const show=v=>{const page=v==='page';
+ q('#ck').className='c'+(page?'':' on');q('#cp').className='c'+(page?' on':'');
+ q('#sw').style.display=page?'none':'';q('#pn').style.display=page?'':'none';
+ q('.k').setAttribute('aria-checked',String(v==='on'));q('#st').textContent=T[v]||'';q('#w').innerHTML=W[v];
+ document.querySelectorAll('.f button[data-v]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===v)));};
+document.querySelectorAll('.f button[data-v]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.v)));
+q('.k').addEventListener('click',()=>show(q('.k').getAttribute('aria-checked')==='true'?'off':'on'));
+show('on');
+})();
+</script>
+</body></html>

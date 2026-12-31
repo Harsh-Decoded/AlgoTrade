@@ -38,3 +38,8 @@ these differences (known issue K-29):
 Fixed after the comparison: a new login no longer shows the old session's failed check; the
 morning reminder says "Log in from Client accounts or Interactive API" (this preview's words);
 a connection failure reads "Connection refused" without the system's error number.
+
+THE APP LOGS IN BY ITSELF (ALG-25, 2026-12-31)
+The words that changed on this screen (the banner, the Session card with its new row "Next login", the session
+log and the Log out question) are in docs/design/screens/client-accounts/2026-12-31_v4_preview.html, approved
+2026-12-31; see that folder's README, version 4. Decision 0051.

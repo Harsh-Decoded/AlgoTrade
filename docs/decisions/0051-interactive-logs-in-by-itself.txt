@@ -1,0 +1,54 @@
+DECISION 0051: The app logs client accounts in to the Interactive API by itself, with a switch per account (ALG-25)
+DATE: 2026-12-31
+STATUS: accepted
+DECIDED BY: Smit (owner)
+
+DECISION:
+Approved on a card (2026-12-31, 05:29 UTC), option B of the brief: "Build it, with a switch per account"
+(.agent/briefs/ALG-25_INTERACTIVE_LOGS_IN_BY_ITSELF.txt, rules J1-J11, PICK 151-156; rules list section AB).
+  - Each linked account that logs in with "Key and secret" and has "Log in by itself" on is logged in by the app on
+    trading days from 08:25 to 15:45 IST: at 08:25, when the app is opened later, and again when the broker ends the
+    session.
+  - No answer, "too many requests", a server error or an answer that cannot be read: tried again after 1, 2, 4, 8 and
+    16 seconds, then every 30 seconds, until 15:45.
+  - Refused by the broker: one try. Three sessions ended within 10 minutes: no more tries. Log out by the owner: no
+    try. After each of these the app logs in again only when he presses Log in, when the app is opened again, or at
+    08:25 on the next trading day.
+  - "Log in by itself" is on the account's form (Add, Edit, Link again) under "Log in with". It is on from the start,
+    also for the accounts saved before (PICK 156, Q-38: "Yes, on from the start", 2026-12-31). Off means that every login is his press, as in 0.3.9.
+  - An account with "Broker's login page" stays his press: that page asks for his password and TOTP.
+  - Logins the app made are in the session log, the account history and the audit log (actor "system") with their
+    reason.
+
+It changes earlier decisions:
+  0028: "No automatic login"; PICK 6 (the reminder when the app opens) and PICK 7 (no retry after the broker ends the
+        session) hold only for accounts the app does not log in.
+  0042: rules W4, W6 and W8 (a login is always the owner's press, one try each) hold for the logins he presses.
+  0049: the broker login no longer stays his press.
+
+WHY / SOURCE:
+The owner, 2026-12-31: "Add Interactive auto login too". On 2026-12-23 his sessions ended at about 09:21, 09:41 and
+15:25 IST (Q-34). Until he pressed Log in, that account's runs could send no order, not even the 09:16 hedge sale.
+
+OPTIONS NOT PICKED:
+A, the same without a switch (recommended in the brief); C, only at 08:25 and when the app opens; asking the broker
+first.
+
+WHAT IT COSTS:
+  - The morning press was the last thing the owner did by hand before trading. The Live switch stays on over a restart,
+    so with Live on a live run can trade on a day when nobody touched the app. The runbook says how to prevent it.
+  - When the same key is used elsewhere, the app's login can end that session, and that one the app's; after three
+    endings within 10 minutes the app stops.
+  - One column in the database (migration 0013).
+
+NOT KNOWN:
+Whether his broker allows a login that no person confirms. NSE's circular NSE/INVG/67858 (2025-05-05) asks for
+two-factor login to broker APIs and for every session to end before the next trading day; it does not mention
+automatic logins. The question is in the email drafted for the broker. It does not hold up paper trading; the answer
+is needed before Live is turned on.
+
+NOT DECIDED HERE:
+What ends his sessions (Q-34).
+
+REVISIT WHEN:
+The broker says that a person must confirm each login: then the switch is turned off, or the feature comes out.

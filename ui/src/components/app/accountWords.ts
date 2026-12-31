@@ -1,10 +1,12 @@
 // What the client accounts' states mean, in words (brief ALG-6 part 6a, approved preview of Client accounts): each
 // account's login and session columns, the banners of an account that needs its login, the login dialogs, the
 // account history and the session log lines of the status bar. Pure, unit-tested. An account logs in with its key and
-// secret or on the broker's page (brief ALG-13 W1): the words that say how to log in follow its choice.
+// secret or on the broker's page (brief ALG-13 W1): the words that say how to log in follow its choice. An account the
+// app logs in by itself (brief ALG-25) says what the app is doing about a missing session, and when it logs in next.
 import type { Tone } from './badges'
-import { fmtClock, fmtShortDate, fmtTime, istDay } from '@/lib/format'
-import type { AccountView, AlgoChoice, CancelReason, Day, KeyKind, Light, LoginMethod, LoginStage, Provider, SessionLogRow } from '@/lib/engine/types'
+import { brand } from '@/lib/brand'
+import { fmtClock, fmtHm, fmtShortDate, fmtTime, istDay } from '@/lib/format'
+import type { AccountView, AlgoChoice, AppLogin, CancelReason, Day, KeyKind, Light, LoginMethod, LoginStage, Provider, SessionLogRow } from '@/lib/engine/types'
 
 export type Badge = { tone: Tone; word: string }
 
@@ -33,12 +35,59 @@ function whenWords(at: string, today: Day): string {
   return day === today ? `today ${fmtTime(at)}` : `${fmtShortDate(day)} ${fmtTime(at)}`
 }
 
+/** What the app is doing about an account's missing session (brief ALG-25); null when it has one, needs none, or its
+ *  login is yours. */
+export function appLoginOf(account: AccountView): AppLogin | null {
+  const missing = account.state.state === 'log_in_needed' || account.state.state === 'ended'
+  return missing ? account.app_login : null
+}
+
+/** No session, and nothing to say about it yet (brief ALG-25): the app logs in at 08:25, or its first try is under way.
+ *  No banner asks for a login then. */
+export function isAppLoginAhead(account: AccountView): boolean {
+  const app = appLoginOf(account)
+  if (app?.state === 'scheduled') return account.state.state === 'log_in_needed'
+  return app?.state === 'trying' && app.cause === null
+}
+
+/** "Log out" ends a session, or stops the app's tries to get one (brief ALG-25 J7). */
+export const canLogOut = (account: AccountView) => account.state.state === 'logged_in' || appLoginOf(account)?.state === 'trying'
+
+/** ", by AlgoTrade" after the time of a login the app made (brief ALG-25 J10). */
+export const byApp = (account: AccountView) => (account.logged_in_by_app ? `, by ${brand.product}` : '')
+
+/** "today at 08:25 IST" or "Mon 4 Jan at 08:25 IST": the app's next login. */
+const appLoginAt = (at: string, today: Day) => `${istDay(at) === today ? 'today' : fmtShortDate(istDay(at))} at ${fmtHm(at)} IST`
+
+/** A missing session's badge while the app's own logins say more than the account's state (brief ALG-25); `when` writes
+ *  a time the way the page does. Null: the state's own badge fits. */
+export function appLoginBadge(account: AccountView, today: Day, marketOpen: boolean, when: (at: string, today: Day) => string): (Badge & { note?: string }) | null {
+  const app = appLoginOf(account)
+  switch (app?.state) {
+    case 'scheduled': {
+      if (account.state.state !== 'log_in_needed') return null
+      const day = istDay(app.next_at)
+      return { tone: 'neutral', word: `Logs in at ${fmtHm(app.next_at)}`, note: day === today ? undefined : `on ${fmtShortDate(day)}` }
+    }
+    case 'trying':
+      return { tone: marketOpen ? 'destructive' : 'warning', word: 'Trying to log in', note: app.next_try_at ? `next try ${fmtTime(app.next_try_at)}` : undefined }
+    case 'refused':
+      return { tone: 'destructive', word: 'Login refused', note: when(app.at, today) }
+    case 'logged_out':
+      return { tone: 'neutral', word: 'Logged out', note: `by you, ${when(app.at, today)}` }
+    default:
+      return null
+  }
+}
+
 /** The accounts table's Login column: a badge and a note next to it (rules B4-B6, A9). */
-export function loginBadge(account: AccountView, today: Day): Badge & { note?: string } {
+export function loginBadge(account: AccountView, today: Day, marketOpen: boolean): Badge & { note?: string } {
+  const app = appLoginBadge(account, today, marketOpen, whenWords)
+  if (app) return app
   const s = account.state
   switch (s.state) {
     case 'logged_in':
-      return { tone: 'success', word: 'Logged in', note: account.logged_in_at ? whenWords(account.logged_in_at, today) : undefined }
+      return { tone: 'success', word: 'Logged in', note: account.logged_in_at ? `${whenWords(account.logged_in_at, today)}${byApp(account)}` : undefined }
     case 'log_in_needed':
       return { tone: 'warning', word: 'Log in needed', note: `for ${fmtShortDate(today)}` }
     case 'ended':
@@ -55,6 +104,7 @@ export function loginBadge(account: AccountView, today: Day): Badge & { note?: s
 /** The accounts table's Session column. */
 export function sessionWords(account: AccountView, today: Day): string {
   const s = account.state
+  if (appLoginOf(account)?.state === 'logged_out') return 'none'
   const ended = account.last_login_day ? `${fmtShortDate(account.last_login_day)}’s session has ended` : 'No session yet'
   switch (s.state) {
     case 'logged_in': {
@@ -100,10 +150,65 @@ export function loginHow(method: LoginMethod, onPage = true): string {
   return onPage ? 'on the broker’s page with your password and TOTP' : 'with your password and TOTP'
 }
 
+export type LoginBanner = { tone: 'warning' | 'destructive'; title: string; text: string }
+
+/** "12:05:10 IST" today, else "Thu 31 Dec 15:00:02 IST". */
+const clockWords = (at: string, today: Day) => (istDay(at) === today ? fmtClock(at) : `${fmtShortDate(istDay(at))} ${fmtClock(at)}`)
+
+/** The banner of an account the app logs in by itself (brief ALG-25), on Client accounts and Interactive API alike:
+ *  null when there is nothing to do; undefined when the words for a login of yours fit. `editPlace` is where Edit is, on a
+ *  page without it. */
+export function appLoginBanner(account: AccountView, today: Day, marketOpen: boolean, editPlace = ''): LoginBanner | null | undefined {
+  const app = appLoginOf(account)
+  if (!app) return undefined
+  if (isAppLoginAhead(account)) return null
+  const { name } = account
+  const nothing = `Nothing can trade on ${name} until`
+  const next = istDay(app.next_at) === today ? appLoginAt(app.next_at, today) : `on ${appLoginAt(app.next_at, today)}`
+  const onlyThen = `${brand.product} tries again only when you open it again, or ${next}.`
+  const tone = marketOpen ? 'destructive' : 'warning'
+  switch (app.state) {
+    case 'scheduled':
+      return undefined
+    case 'trying': {
+      const cause = (app.cause ?? '').replace(/^./, (first) => first.toLowerCase())
+      const tries = app.next_try_at ? `tries again at ${fmtTime(app.next_try_at)}` : 'is trying again now'
+      return {
+        tone,
+        title: marketOpen ? `${name} is not logged in and the market is open: ${cause}.` : `${name} is not logged in yet: ${cause}.`,
+        text: `${brand.product} ${tries}, then every 30 seconds at most. ${nothing} a login works.`,
+      }
+    }
+    case 'refused': {
+      const { by_broker, reason, advice, in_edit } = app.refusal
+      const at = clockWords(app.at, today)
+      return {
+        tone: 'destructive',
+        title: by_broker ? `The broker refused ${name}’s login at ${at}: “${reason}”.` : `${name}’s login at ${at} cannot be used: ${reason}.`,
+        text: `${advice}${in_edit ? ` with Edit${editPlace}` : ''}, or press Log in. ${onlyThen} ${nothing} a login works.`,
+      }
+    }
+    case 'stopped':
+      return {
+        tone,
+        title: `The broker ended ${name}’s session 3 times in 10 minutes, last at ${clockWords(app.at, today)}.`,
+        text: `Probably another program or PC uses this key; only one session is allowed per key. ${brand.product} has stopped logging in. Close the other program, then press Log in. ${onlyThen}`,
+      }
+    case 'logged_out':
+      return {
+        tone,
+        title: `You logged out of ${name} at ${clockWords(app.at, today)}${marketOpen ? ' and the market is open' : ''}.`,
+        text: `${nothing} the next login: yours, or ${brand.product}’s own when you open it again or ${next}.`,
+      }
+  }
+}
+
 /** A banner over the list for an account that needs its login (rules B5, B6): title, text and its tone. */
-export function accountBanner(account: AccountView, light: Light): { tone: 'warning' | 'destructive'; title: string; text: string } | null {
+export function accountBanner(account: AccountView, light: Light, today: Day): LoginBanner | null {
   const name = account.name
   const s = account.state
+  const app = appLoginBanner(account, today, light.level === 'error')
+  if (app !== undefined) return app
   if (s.state === 'log_in_needed') {
     const how = loginHow(account.login_method)
     if (light.level === 'error')
@@ -181,8 +286,30 @@ export function sessionDayWords(sessionDay: Day, today: Day): string {
   return `${day}; the broker ends it before the next trading day`
 }
 
-/** "Tue 15 Dec before 09:15 IST; reminders at 08:45 and 09:05". */
-export const nextLoginWords = (day: Day) => `${fmtShortDate(day)} before 09:15 IST; reminders at 08:45 and 09:05`
+/** "Tue 15 Dec before 09:15 IST, by you; reminders at 08:45 and 09:05": the next login when it is yours. */
+export const nextLoginWords = (day: Day) => `${fmtShortDate(day)} before 09:15 IST, by you; reminders at 08:45 and 09:05`
+
+/** "Mon 4 Jan at 08:25 IST, by AlgoTrade": the next login when the app makes it (brief ALG-25 J2). */
+export const nextAppLoginWords = (app: AppLogin, today: Day) => `${appLoginAt(app.next_at, today)}, by ${brand.product}`
+
+/** The session card's Next login (brief ALG-25): when, and whether the app or you make it; `nextDay` is the next trading
+ *  day after today. */
+export function nextLogin(account: AccountView, nextDay: Day, today: Day): string {
+  const app = account.app_login
+  if (app) return appLoginOf(account)?.state === 'trying' ? 'as soon as the broker answers' : nextAppLoginWords(app, today)
+  switch (account.state.state) {
+    case 'log_in_needed':
+    case 'ended':
+      return 'today, by you'
+    case 'keys_unavailable':
+      return 'once the key and secret are typed again in Client accounts'
+    case 'unlinked':
+      return 'none: unlinked'
+    case 'logged_in':
+    case 'no_login_needed':
+      return nextLoginWords(nextDay)
+  }
+}
 
 const HISTORY: Record<string, Badge> = {
   'client_account.added': { tone: 'neutral', word: 'Account added' },
@@ -214,6 +341,8 @@ export function sessionLine(row: Pick<SessionLogRow, 'event' | 'detail' | 'accou
       return /^the (broker refused|broker returned|return address had no access token)/.test(row.detail)
         ? { text: `${name} login refused by the broker`, tone: 'bad' }
         : { text: `${name} login failed: ${row.detail}`, tone: 'bad' }
+    case 'broker_login.stopped':
+      return { text: `${name}: ${brand.product} stopped logging in, ${row.detail}`, tone: 'bad' }
     case 'broker_login.cancelled':
       return { text: `${name} login cancelled`, tone: 'warn' }
     case 'broker_login.reminder':

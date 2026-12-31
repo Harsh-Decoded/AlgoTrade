@@ -1,7 +1,7 @@
 //! Client accounts and the daily broker login (brief ALG-6 rules A6, B1, B5, B6, C2, C3, D1 and D2; PICK 1, 6, 7, 9,
 //! 10, 13 and 14): the account's name, which session counts for today, when the login reminders and the session checks
 //! are due, how often the Interactive API screen reads the account, the Broker light and how often an account's alert
-//! may repeat.
+//! may repeat. Brief ALG-25 rules J2 and J4-J7 (decision 0051): when the app logs an account in by itself.
 
 use std::collections::HashMap;
 use std::hash::Hash;
@@ -10,7 +10,8 @@ use jiff::civil::Time;
 use jiff::{SignedDuration, Timestamp};
 use thiserror::Error;
 
-use crate::market_time::{MARKET_OPEN, MarketMoment, TradingCalendar, ist_timestamp};
+use crate::market_data::{MORNING_LOGIN, SessionEndings, next_morning_login, reconnect_wait};
+use crate::market_time::{MARKET_CLOSE, MARKET_OPEN, MarketMoment, TradingCalendar, ist_timestamp};
 
 /// A6, PICK 1: an account's name has at most this many characters.
 pub const MAX_NAME_CHARS: usize = 32;
@@ -156,7 +157,7 @@ pub fn next_reminder(now: Timestamp, calendar: &TradingCalendar) -> (Timestamp, 
 /// B5: the reminder due at `moment` for an account without today's session, as sent at start-up: before the open
 /// "log in before 09:15", in market hours "the market is open", none after the close or on a day without trading.
 pub fn start_up_reminder(moment: &MarketMoment) -> Option<Reminder> {
-    if !moment.is_trading_day || moment.time >= crate::market_time::MARKET_CLOSE {
+    if !moment.is_trading_day || moment.time >= MARKET_CLOSE {
         return None;
     }
     Some(if moment.time < MARKET_OPEN { Reminder::BeforeOpen } else { Reminder::MarketOpen })
@@ -179,6 +180,80 @@ pub fn next_session_check(now: Timestamp, calendar: &TradingCalendar) -> Timesta
         }
     }
     ist_timestamp(calendar.next_trading_day(moment.date), SESSION_CHECKS_FROM)
+}
+
+/// J2, PICK 151: the first moment from `from` on at which the app may log an account in by itself: at once from 08:25
+/// ([`MORNING_LOGIN`], as Market Data's own login) to 15:45 IST on a trading day, otherwise the next 08:25.
+pub fn app_login_from(from: Timestamp, calendar: &TradingCalendar) -> Timestamp {
+    let moment = calendar.moment(from);
+    if moment.is_trading_day && (MORNING_LOGIN..MARKET_CLOSE).contains(&moment.time) {
+        from
+    } else {
+        next_morning_login(from, calendar)
+    }
+}
+
+/// J2 and J4-J7: when the app next logs one account in by itself, which has no session that counts.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AppLogin {
+    /// Tries in a row that failed for a reason that may pass (J5).
+    failures: u32,
+    /// No try before this: the wait after a failed try (J5), or an 08:25 after a stop (J4, J6, J7).
+    not_before: Option<Timestamp>,
+    /// The times the broker ended the account's session (J4).
+    endings: SessionEndings,
+}
+
+impl AppLogin {
+    /// When the next try is due, at the earliest `now`.
+    pub fn due_at(&self, now: Timestamp, calendar: &TradingCalendar) -> Timestamp {
+        app_login_from(self.not_before.map_or(now, |not_before| not_before.max(now)), calendar)
+    }
+
+    /// J5, PICK 153: a try at `now` failed for a reason that may pass. The next one comes after 1, 2, 4, 8 and 16 s,
+    /// then every 30 s, as Market Data's; gives when.
+    pub fn failed(&mut self, now: Timestamp) -> Timestamp {
+        self.failures = self.failures.saturating_add(1);
+        let next_try_at = now.checked_add(reconnect_wait(self.failures)).unwrap_or(now);
+        self.not_before = Some(next_try_at);
+        next_try_at
+    }
+
+    /// The wait of the next try, to take several accounts in turn: the one with the earliest, or none, goes first (J8).
+    pub fn not_before(&self) -> Option<Timestamp> {
+        self.not_before
+    }
+
+    /// J4 and J6, PICK 152 and 153: no try from `now` until the next 08:25 on a trading day.
+    pub fn stop(&mut self, now: Timestamp, calendar: &TradingCalendar) {
+        self.failures = 0;
+        self.not_before = Some(next_morning_login(now, calendar));
+    }
+
+    /// J7, PICK 154: you logged out at `now`: no try until 08:25 on the next trading day, also when it was before 08:25
+    /// today (you ended a session that was good for all of today).
+    pub fn logged_out(&mut self, now: Timestamp, calendar: &TradingCalendar) {
+        self.failures = 0;
+        let next_day = calendar.next_trading_day(calendar.moment(now).date);
+        self.not_before = Some(ist_timestamp(next_day, MORNING_LOGIN));
+    }
+
+    /// J4, PICK 152: the broker ended the account's session at `now`. True when it is the third ending in 10 minutes.
+    pub fn session_ended(&mut self, now: Timestamp) -> bool {
+        self.endings.record(now)
+    }
+
+    /// J3-J5: a login worked. The endings still count: the next one may be the third in 10 minutes.
+    pub fn worked(&mut self) {
+        self.failures = 0;
+        self.not_before = None;
+    }
+
+    /// A new start, with nothing to wait for and no ending counted: your own press of Log in, a change of the
+    /// account's way to log in, a new market day (what stopped the logins holds until 08:25, which is J2's time too).
+    pub fn start_again(&mut self) {
+        *self = Self::default();
+    }
 }
 
 /// D1, PICK 13: the Broker light's level.
@@ -350,6 +425,78 @@ mod tests {
         assert_eq!(next_session_check(ist("2026-12-15T15:59:00"), &calendar), ist("2026-12-15T16:00:00"));
         assert_eq!(next_session_check(ist("2026-12-15T15:59:30"), &calendar), ist("2026-12-17T08:30:00"), "holiday");
         assert_eq!(next_session_check(ist("2026-12-19T10:00:00"), &calendar), ist("2026-12-21T08:30:00"), "Saturday");
+    }
+
+    #[test]
+    fn j2_the_app_logs_in_from_08_25_to_15_45_on_trading_days() {
+        let calendar = calendar();
+        let from = |text: &str| app_login_from(ist(text), &calendar);
+        assert_eq!(from("2026-12-15T08:24:59"), ist("2026-12-15T08:25:00"));
+        assert_eq!(from("2026-12-15T08:25:00"), ist("2026-12-15T08:25:00"));
+        assert_eq!(from("2026-12-15T11:05:07"), ist("2026-12-15T11:05:07"), "the app opened later, or the PC slept");
+        assert_eq!(from("2026-12-15T15:44:59"), ist("2026-12-15T15:44:59"));
+        assert_eq!(from("2026-12-15T15:45:00"), ist("2026-12-17T08:25:00"), "after the close; Wednesday is a holiday");
+        assert_eq!(from("2026-12-16T11:00:00"), ist("2026-12-17T08:25:00"), "the holiday");
+        assert_eq!(from("2026-12-19T09:00:00"), ist("2026-12-21T08:25:00"), "Saturday");
+    }
+
+    #[test]
+    fn j5_a_failed_try_is_repeated_after_1_2_4_8_and_16_seconds_then_every_30_until_15_45() {
+        let calendar = calendar();
+        let mut login = AppLogin::default();
+        let mut at = ist("2026-12-15T08:25:00");
+        assert_eq!(login.due_at(at, &calendar), at);
+        let mut waits = Vec::new();
+        for _ in 0..7 {
+            let next = login.failed(at);
+            assert_eq!(login.due_at(at, &calendar), next);
+            waits.push(next.duration_since(at).as_secs());
+            at = next;
+        }
+        assert_eq!(waits, [1, 2, 4, 8, 16, 30, 30]);
+        login.failed(ist("2026-12-15T15:44:45"));
+        assert_eq!(login.due_at(ist("2026-12-15T15:44:45"), &calendar), ist("2026-12-17T08:25:00"), "past the close");
+        login.worked();
+        assert_eq!(login.failed(at).duration_since(at).as_secs(), 1, "a login that worked starts the waits again");
+    }
+
+    #[test]
+    fn j4_the_third_ended_session_in_10_minutes_stops_the_app_until_the_next_08_25() {
+        let calendar = calendar();
+        let mut login = AppLogin::default();
+        assert!(!login.session_ended(ist("2026-12-15T11:20:58")));
+        login.worked();
+        assert!(!login.session_ended(ist("2026-12-15T11:25:00")), "the login in between does not clear the count");
+        login.worked();
+        let third = ist("2026-12-15T11:29:58");
+        assert!(login.session_ended(third));
+        login.stop(third, &calendar);
+        assert_eq!(login.due_at(third, &calendar), ist("2026-12-17T08:25:00"));
+        login.start_again();
+        assert_eq!(login.due_at(third, &calendar), third, "Log in, or the app opened again");
+        assert!(!login.session_ended(ist("2026-12-15T11:30:30")), "and the count starts again");
+    }
+
+    #[test]
+    fn j7_your_log_out_holds_until_08_25_on_the_next_trading_day() {
+        let calendar = calendar();
+        for at in ["2026-12-15T08:10:00", "2026-12-15T11:05:10", "2026-12-15T18:00:00"] {
+            let mut login = AppLogin::default();
+            login.logged_out(ist(at), &calendar);
+            assert_eq!(login.due_at(ist(at), &calendar), ist("2026-12-17T08:25:00"), "{at}; Wednesday is a holiday");
+        }
+    }
+
+    #[test]
+    fn j6_a_refusal_holds_until_the_next_08_25() {
+        let calendar = calendar();
+        let mut login = AppLogin::default();
+        login.stop(ist("2026-12-15T08:25:02"), &calendar);
+        assert_eq!(login.due_at(ist("2026-12-15T11:00:00"), &calendar), ist("2026-12-17T08:25:00"));
+        let mut early = AppLogin::default();
+        early.stop(ist("2026-12-15T07:50:00"), &calendar);
+        assert_eq!(early.due_at(ist("2026-12-15T07:50:01"), &calendar), ist("2026-12-15T08:25:00"), "the next 08:25");
+        assert_eq!(early.due_at(ist("2026-12-15T08:25:00"), &calendar), ist("2026-12-15T08:25:00"));
     }
 
     fn linked(standing: Standing) -> LightAccount {

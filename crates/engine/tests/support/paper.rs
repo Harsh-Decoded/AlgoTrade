@@ -102,6 +102,7 @@ impl Paper {
             server: fake.server_address(),
             api_version: API_VERSION.to_owned(),
             login_method: "broker_page".to_owned(),
+            log_in_by_itself: true,
             key: Secret::new(INVESTOR.key),
             secret: Secret::new(INVESTOR.secret),
             return_url: RETURN_URL.to_owned(),
@@ -375,6 +376,33 @@ impl Paper {
         subscriptions_sent(&self.app).await;
     }
 
+    /// Edit on Client accounts: the account logs in with its key and secret, and the app does it by itself (brief ALG-25).
+    pub async fn log_in_by_itself(&self) {
+        let edit = EditAccount {
+            account_id: self.account_id,
+            name: "CLIENT-04".to_owned(),
+            server: self.fake.server_address(),
+            api_version: None,
+            login_method: Some("key_and_secret".to_owned()),
+            log_in_by_itself: Some(true),
+            key: None,
+            secret: None,
+            return_url: RETURN_URL.to_owned(),
+            algo: None,
+        };
+        let started = self.app.engine.accounts().edit(edit).await.unwrap();
+        assert!(started.is_none(), "today's session stays");
+    }
+
+    /// Waits until the account is logged in by a login the app made after `since`.
+    pub async fn app_logged_in_after(&self, since: Timestamp) {
+        let accounts = self.app.engine.accounts();
+        wait_until("the app logged the account in", || {
+            accounts.status().accounts.iter().any(|a| a.logged_in_by_app && a.logged_in_at > Some(since))
+        })
+        .await;
+    }
+
     /// The day's broker login again, on the pretend broker page.
     pub async fn log_in_again(&self) {
         let accounts = self.app.engine.accounts();
@@ -417,6 +445,7 @@ impl Paper {
             server: self.fake.server_address(),
             api_version: None,
             login_method: None,
+            log_in_by_itself: None,
             key: Some(Secret::new(INVESTOR.key)),
             secret: Some(Secret::new(INVESTOR.secret)),
             return_url: RETURN_URL.to_owned(),

@@ -494,6 +494,7 @@ async fn open(
         tls: tls.clone(),
         bus: bus.clone(),
         mode: settings.mode,
+        product: options.product.clone(),
     });
     let (market_data, market_data_task) = MarketData::start(MarketDataDeps {
         pool: pool.clone(),

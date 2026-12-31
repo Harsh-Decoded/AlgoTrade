@@ -30,6 +30,8 @@ pub struct AccountRow {
     pub api_version: Option<ApiVersion>,
     /// How its login is made (brief ALG-13 W1).
     pub login_method: LoginMethod,
+    /// The switch "Log in by itself" (brief ALG-25 J11): the app makes its login; counts only with the key and secret.
+    pub log_in_by_itself: bool,
     /// The broker's page returns here; kept for the page, unused by the key-and-secret login (W5).
     pub return_url: Url,
     pub client_code: String,
@@ -49,6 +51,7 @@ impl AccountRow {
             "server": self.server.to_string(),
             "api_version": self.api_version.as_ref().map(ApiVersion::as_str),
             "login_method": self.login_method.as_str(),
+            "log_in_by_itself": self.log_in_by_itself,
             "return_url": self.return_url.as_str(),
             "client_code": self.client_code,
             "key_kind": self.key_kind.as_str(),
@@ -162,7 +165,7 @@ impl AlgoChoice {
 pub async fn load_accounts(pool: &PgPool) -> Result<Vec<(AccountRow, Option<Timestamp>)>, sqlx::Error> {
     let rows = sqlx::query(
         "SELECT a.account_id, a.name, a.provider::text AS provider, a.server_url, a.api_version, a.login_method, \
-                a.return_url, \
+                a.log_in_by_itself, a.return_url, \
                 a.client_code, a.key_kind::text AS key_kind, a.algo_id, a.algo_category, a.algo_not_needed, \
                 a.unlinked_at, a.created_at, \
                 (SELECT max(e.at) FROM broker_session_event e \
@@ -185,6 +188,7 @@ pub async fn load_accounts(pool: &PgPool) -> Result<Vec<(AccountRow, Option<Time
                     None => None,
                 },
                 login_method: LoginMethod::parse(&row.try_get::<String, _>("login_method").ok()?)?,
+                log_in_by_itself: row.try_get("log_in_by_itself").ok()?,
                 return_url: Url::parse(&row.try_get::<String, _>("return_url").ok()?).ok()?,
                 client_code: row.try_get("client_code").ok()?,
                 key_kind: KeyKind::parse(&row.try_get::<String, _>("key_kind").ok()?)?,
@@ -225,8 +229,8 @@ pub async fn insert_account(
     let mut tx = pool.begin().await?;
     sqlx::query(
         "INSERT INTO client_account (account_id, name, provider, server_url, return_url, client_code, key_kind, \
-         created_at, updated_at, api_version, login_method) \
-         VALUES ($1, $2, $3::broker_provider, $4, $5, $6, $7::broker_key_kind, $8, $8, $9, $10)",
+         created_at, updated_at, api_version, login_method, log_in_by_itself) \
+         VALUES ($1, $2, $3::broker_provider, $4, $5, $6, $7::broker_key_kind, $8, $8, $9, $10, $11)",
     )
     .bind(account.account_id)
     .bind(account.name.as_str())
@@ -238,14 +242,15 @@ pub async fn insert_account(
     .bind(jiff_sqlx::Timestamp::from(change.at))
     .bind(account.api_version.as_ref().map(ApiVersion::as_str))
     .bind(account.login_method.as_str())
+    .bind(account.log_in_by_itself)
     .execute(&mut *tx)
     .await?;
     audit::record_all(&mut tx, change, audits).await?;
     tx.commit().await
 }
 
-/// Saves an account's new state (name, return URL, server, API version, way to log in, client code, linked or not),
-/// with its audit entries.
+/// Saves an account's new state (name, return URL, server, API version, way to log in, its switch, client code, linked
+/// or not), with its audit entries.
 pub async fn update_account(
     pool: &PgPool,
     account: &AccountRow,
@@ -256,7 +261,7 @@ pub async fn update_account(
     let updated = sqlx::query(
         "UPDATE client_account SET name = $2, server_url = $3, return_url = $4, client_code = $5, \
          key_kind = $6::broker_key_kind, unlinked_at = $7, updated_at = $8, algo_id = $9, algo_category = $10, \
-         algo_not_needed = $11, api_version = $12, login_method = $13 WHERE account_id = $1",
+         algo_not_needed = $11, api_version = $12, login_method = $13, log_in_by_itself = $14 WHERE account_id = $1",
     )
     .bind(account.account_id)
     .bind(account.name.as_str())
@@ -271,6 +276,7 @@ pub async fn update_account(
     .bind(account.algo.columns().2)
     .bind(account.api_version.as_ref().map(ApiVersion::as_str))
     .bind(account.login_method.as_str())
+    .bind(account.log_in_by_itself)
     .execute(&mut *tx)
     .await?;
     if updated.rows_affected() != 1 {
@@ -443,8 +449,8 @@ pub struct HistoryRow {
     pub detail: String,
 }
 
-/// The account history, newest first, at most `limit` lines.
-pub async fn read_history(pool: &PgPool, limit: i64) -> Result<Vec<HistoryRow>, sqlx::Error> {
+/// The account history, newest first, at most `limit` lines. `product` is the app's name, for the logins it made.
+pub async fn read_history(pool: &PgPool, limit: i64, product: &str) -> Result<Vec<HistoryRow>, sqlx::Error> {
     let rows = sqlx::query(
         "SELECT audit_id, at, event, details FROM audit_event \
           WHERE event LIKE 'client_account.%' OR event LIKE 'broker.%' ORDER BY at DESC, audit_id DESC LIMIT $1",
@@ -460,7 +466,7 @@ pub async fn read_history(pool: &PgPool, limit: i64) -> Result<Vec<HistoryRow>, 
             Ok(HistoryRow {
                 audit_id: row.try_get("audit_id")?,
                 at: row.try_get::<jiff_sqlx::Timestamp, _>("at")?.to_jiff(),
-                detail: super::words::history_detail(&event, &details),
+                detail: super::words::history_detail(&event, &details, product),
                 account_id: text("account_id").parse().ok(),
                 account_name: text("name"),
                 event,

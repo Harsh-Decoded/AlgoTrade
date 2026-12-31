@@ -1,5 +1,5 @@
 PROJECT CONTEXT: ALGOTRADE APP
-Updated: 2026-12-28
+Updated: 2026-12-31
 
 WHAT IT IS
 A desktop app that receives each strategy's current side (Long/Short/Flat) from
@@ -174,15 +174,22 @@ reopens the window from the tray icon, not the shortcut.
 ALG-23 (brief and preview approved 2026-12-28, decision 0048) takes market orders out of live trading, as
 NSE does not permit them from apps: the last try of every live order is a limit 2% past the best price
 (rules list section Z). Built 2026-12-28, committed and made version 0.3.7 for a release on the owner's word
-the same day (no database change since 0.3.6). Neither 0.3.7 nor 0.3.8 is tagged: he releases later, and
-the one tag v0.3.9 holds the changes of all three.
-LIVE TRADING STAYS OFF until version 0.3.9 is on his PC and his broker has said whether a fixed IP
+the same day (no database change since 0.3.6). Neither 0.3.7 nor 0.3.8 is tagged:
+the one tag v0.3.9 (made 2026-12-28 on cc673ca; the Installers run made the draft release) holds the changes of all
+three.
+LIVE TRADING STAYS OFF until version 0.3.10 is on his PC (K-82) and his broker has said whether a fixed IP
 address must be registered (Q-1). His word (2026-12-28), not yet proven: Place Order takes lots (Q-24) and no
 algo ID is needed. The first live order, 1 lot, shows the first (K-52).
 OPTIONS TRADE UNTIL 15:45 since 2026-12-07 (contracts expiring that day until 15:30); versions up to 0.3.8 close
 the day at 15:30 (K-77). ALG-24, approved 2026-12-28 (Q-36, option B; decision 0050; rules list section AA): the
 app guards positions until 15:45 and also trades the last candle's message when it comes by 15:32. Built
 2026-12-28, committed and made version 0.3.9 on his word the same day (no database change since 0.3.6).
+ALG-25 (brief and preview approved 2026-12-31, decision 0051; rules list section AB): the app logs in to the broker
+(Interactive API) by itself on trading days from 08:25 to 15:45 IST, for each client account that logs in with its key
+and secret and has "Log in by itself" on (on from the start, Q-38). Built 2026-12-31, committed and made version 0.3.10
+for a release on his word the same day (migration 0013 changes the database); the owner makes its tag v0.3.10 on
+GitHub. It also holds an older live-order fault's fix (K-82). Before Live is turned on his broker has to say that a
+login without a person is allowed (Q-39).
 
 STACK (decisions 0005-0008, 0019)
 Rust engine (stable 1.100.x, edition 2024) in a Tauri 2 desktop shell; UI Vite + React 19

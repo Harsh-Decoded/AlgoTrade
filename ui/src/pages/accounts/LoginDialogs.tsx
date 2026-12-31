@@ -13,10 +13,10 @@ import { FieldLabel } from '@/components/ui/field'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Spinner } from '@/components/ui/spinner'
 import { KeyValues } from '@/components/app/data'
-import { cancelledWords, keyKindWord, nextLoginWords, pageServer, pickClientWords, segmentsText, sessionDayWords, stageWords } from '@/components/app/accountWords'
+import { cancelledWords, keyKindWord, nextAppLoginWords, nextLoginWords, pageServer, pickClientWords, segmentsText, sessionDayWords, stageWords } from '@/components/app/accountWords'
 import { DangerAlert, WarningAlert } from '@/components/app/surfaces'
 import { brand } from '@/lib/brand'
-import type { AccountsStatus, LoginMethod, LoginOutcome, LoginView } from '@/lib/engine/types'
+import type { AccountView, AccountsStatus, LoginMethod, LoginOutcome, LoginView } from '@/lib/engine/types'
 
 /** Dialogs that wait for the person elsewhere do not close on Escape or a click outside. */
 const keepOpen = () => undefined
@@ -141,12 +141,14 @@ function DealerDialog({ login, codes, busy, onCancel, onPick }: { login: LoginVi
 /** The login worked (rule B2): what the account now has, and when the next login is due. */
 export function DoneDialog({
   outcome,
+  account,
   today,
   keyStore,
   onOpen,
   onDone,
 }: {
   outcome: LoginOutcome
+  account: AccountView | undefined
   today: string
   keyStore: AccountsStatus['key_store']['kind']
   /** "Open Interactive API", once that page is built */
@@ -163,7 +165,7 @@ export function DoneDialog({
             {outcome.account_name} is logged in
           </DialogTitle>
         </DialogHeader>
-        <DoneBody outcome={outcome} today={today} keyStore={keyStore} />
+        <DoneBody outcome={outcome} account={account} today={today} keyStore={keyStore} />
         <DialogFooter>
           {onOpen && (
             <Button variant="outline" onClick={onOpen}>
@@ -178,8 +180,9 @@ export function DoneDialog({
   )
 }
 
-/** What a finished login gave the account (approved preview, state Login finished). */
-export function DoneBody({ outcome, today, keyStore }: { outcome: LoginOutcome; today: string; keyStore: AccountsStatus['key_store']['kind'] }) {
+/** What a finished login gave the account (approved preview, state Login finished), and who makes the next one: the app
+ *  (brief ALG-25) or you. */
+export function DoneBody({ outcome, account, today, keyStore }: { outcome: LoginOutcome; account?: AccountView; today: string; keyStore: AccountsStatus['key_store']['kind'] }) {
   if (outcome.result.result !== 'logged_in') return null
   const r = outcome.result
   return (
@@ -218,7 +221,7 @@ export function DoneBody({ outcome, today, keyStore }: { outcome: LoginOutcome; 
                 </>
               ),
             },
-            { name: 'Next login', value: nextLoginWords(r.next_login_day) },
+            { name: 'Next login', value: account?.app_login ? nextAppLoginWords(account.app_login, today) : nextLoginWords(r.next_login_day) },
           ]}
         />
   )
@@ -267,10 +270,42 @@ export function OutcomeDialog({ outcome, onTryAgain, onClose }: { outcome: Login
   )
 }
 
-/** Unlink asks first (rule A9, PICK 4): what goes and what stays. */
-/** "Log out" asks first and names what stops (rule B4; Interactive API preview, state Log out); the next login is the
- *  account's way to log in (brief ALG-13 W1). */
-export function LogOutDialog({ name, loginMethod, onLogOut, onCancel }: { name: string; loginMethod: LoginMethod; onLogOut: () => Promise<void>; onCancel: () => void }) {
+/** Until when nothing can trade after a log out: the next login is the account's way to log in (brief ALG-13 W1), or the
+ *  app's own (brief ALG-25 J7). */
+function untilNextLogin(loginMethod: LoginMethod, byItself: boolean): string {
+  if (byItself)
+    return `the next login: yours, or ${brand.product}’s own when you open it again or at 08:25 IST on the next trading day. To stop trading for longer, stop its runs.`
+  return `you log in again${loginMethod === 'key_and_secret' ? ' with its key and secret' : ', which needs your password and TOTP'}.`
+}
+
+/** What "Log out" says it does: end the session, or stop the app's tries to get one (brief ALG-25 J7). */
+export function LogOutText({ name, loginMethod, byItself, trying }: { name: string; loginMethod: LoginMethod; byItself: boolean; trying: boolean }) {
+  return (
+    <>
+      {trying ? `${brand.product} stops logging in now.` : `${brand.product} ends its API session with the broker now and removes it from this computer’s key store.`} Nothing can trade on {name} until{' '}
+      {untilNextLogin(loginMethod, byItself)} Your login in the broker’s own trading terminal stays as it is.
+    </>
+  )
+}
+
+/** "Log out" asks first and names what stops (rule B4; Interactive API preview, state Log out). */
+export function LogOutDialog({
+  name,
+  loginMethod,
+  byItself,
+  trying,
+  onLogOut,
+  onCancel,
+}: {
+  name: string
+  loginMethod: LoginMethod
+  /** the app logs the account in by itself (brief ALG-25) */
+  byItself: boolean
+  /** there is no session yet: the app is trying to log in */
+  trying: boolean
+  onLogOut: () => Promise<void>
+  onCancel: () => void
+}) {
   const [busy, setBusy] = useState(false)
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onCancel()}>
@@ -278,9 +313,7 @@ export function LogOutDialog({ name, loginMethod, onLogOut, onCancel }: { name: 
         <DialogHeader>
           <DialogTitle>Log out of {name}?</DialogTitle>
           <DialogDescription>
-            {brand.product} ends its API session with the broker now and removes it from this computer’s key store. Nothing can trade on {name} until you log in again
-            {loginMethod === 'key_and_secret' ? ' with its key and secret' : ', which needs your password and TOTP'}. Your login in the broker’s own trading terminal stays as it
-            is.
+            <LogOutText name={name} loginMethod={loginMethod} byItself={byItself} trying={trying} />
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
@@ -304,6 +337,7 @@ export function LogOutDialog({ name, loginMethod, onLogOut, onCancel }: { name: 
   )
 }
 
+/** Unlink asks first (rule A9, PICK 4): what goes and what stays. */
 export function UnlinkDialog({ name, onUnlink, onCancel }: { name: string; onUnlink: () => Promise<void>; onCancel: () => void }) {
   const [busy, setBusy] = useState(false)
   return (

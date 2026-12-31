@@ -92,9 +92,13 @@ access token: what the broker's login page gives back; used once, with the host 
   unique key, to open the API session. Never kept.
 API session (broker session): the Interactive API login of one account, good for the trading
   day it was made on; the broker ends it before the next trading day, so each trading morning
-  starts with a login. Kept in the key store for the day so a restart needs no new login.
+  starts with a login (the app's own, or the owner's). Kept in the key store for the day so a restart
+  needs no new login.
 Log in needed: an account without a session good for today on a trading day; reminders at
   08:45 and 09:05 IST and at the open.
+Log in by itself: the switch on a client account that logs in with its key and secret. On: the app logs it
+  in at 08:25 IST on trading days, when it is opened later, and again when the broker ends the session
+  (until 15:45). Off: every login is the owner's press (ALG-25, decision 0051).
 Unlink / Link again: Unlink logs out and removes the key, secret and session; the account and
   its records stay, marked unlinked. Link again asks for the key and secret and a new login.
 Broker light: the header light for the client accounts' sessions (off, green, amber, red).

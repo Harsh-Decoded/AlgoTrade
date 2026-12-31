@@ -14,7 +14,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { algoWords, providerWord, segmentsText } from '@/components/app/accountWords'
+import { algoWords, nextLogin, providerWord, segmentsText } from '@/components/app/accountWords'
 import { ModeBadge, StatusBadge } from '@/components/app/badges'
 import {
   instrumentWords,
@@ -40,7 +40,7 @@ import { ServerAddressText } from '@/components/app/serverAddress'
 import { ErrorState, LoadingRows } from '@/components/app/states'
 import { DangerAlert, WarningAlert } from '@/components/app/surfaces'
 import { brand } from '@/lib/brand'
-import type { AccountView, BrokerMatchView, BrokerView, OrderRow, PositionRow, RunCard, SessionLogRow } from '@/lib/engine/types'
+import type { AccountView, AccountsStatus, BrokerMatchView, BrokerView, OrderRow, PositionRow, RunCard, SessionLogRow } from '@/lib/engine/types'
 import { fmtClock, fmtPrice, fmtTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
@@ -142,9 +142,10 @@ export function PageBanner({ banner, onLogIn, onTryNow, loginUnderWay, tryingNow
   )
 }
 
-/** Rule C1: login status, provider, server, client, session, last check, segments and where the keys are. */
-export function SessionCard({ account, view, today, keyStore }: { account: AccountView; view?: BrokerView; today: string; keyStore: 'system' | 'memory' }) {
-  const status = sessionStatus(account, today)
+/** Rule C1: login status, provider, server, client, session, the next login and who makes it (brief ALG-25), last check,
+ *  segments and where the keys are. */
+export function SessionCard({ account, view, status, today }: { account: AccountView; view?: BrokerView; status: AccountsStatus; today: string }) {
+  const login = sessionStatus(account, today, status.light.level === 'error')
   const check = lastCheckWords(view?.last_check ?? null)
   const loggedIn = account.state.state === 'logged_in'
   const algo = algoWords(account.algo)
@@ -160,8 +161,8 @@ export function SessionCard({ account, view, today, keyStore }: { account: Accou
             name: 'Status',
             value: (
               <>
-                <StatusBadge tone={status.tone}>{status.word}</StatusBadge>
-                {status.note && <span className="text-muted-foreground">{status.note}</span>}
+                <StatusBadge tone={login.tone}>{login.word}</StatusBadge>
+                {login.note && <span className="text-muted-foreground">{login.note}</span>}
               </>
             ),
           },
@@ -177,6 +178,7 @@ export function SessionCard({ account, view, today, keyStore }: { account: Accou
             ),
           },
           { name: 'Session', value: <span className={loggedIn ? undefined : 'text-muted-foreground'}>{sessionText(account)}</span> },
+          { name: 'Next login', value: nextLogin(account, status.next_trading_day, today) },
           {
             name: 'Last check',
             value: (
@@ -195,7 +197,7 @@ export function SessionCard({ account, view, today, keyStore }: { account: Accou
             value: (
               <>
                 <LockIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
-                {keyStore === 'memory' ? 'only in memory (development setting)' : 'in this computer’s key store'}
+                {status.key_store.kind === 'memory' ? 'only in memory (development setting)' : 'in this computer’s key store'}
               </>
             ),
           },

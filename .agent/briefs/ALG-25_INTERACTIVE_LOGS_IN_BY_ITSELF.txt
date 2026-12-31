@@ -1,0 +1,200 @@
+FEATURE BRIEF (Standard 2.7) WITH ITS VERDICT RECORD (Standard 2.4)
+FEATURE: ALG-25  The broker login (Interactive API) is made by the app itself
+STATUS: v1, APPROVED 2026-12-31 10:59 IST by Smit: option B ("Build it, with a switch per account"), PICK 151 to 155
+  as written; decision 0051. Rule J11 and PICK 156 below describe the switch, shown to him in a second preview;
+  PICK 156 approved 2026-12-31 11:38 IST ("Yes, on from the start").
+SOURCE: Smit, 2026-12-31 10:39 IST: "Add Interactive auto login too, Start by reading Software engineering
+  standard doc to be followed and Refer AlgoTrade doc plan when needed."
+READING: "too" = as Market Data already does: at 08:25 IST on trading days, when the app opens, and again when
+  the login ends (rule K4, ALG-22).
+PREVIEW: /mnt/project-files/design/ALG-25/2026-12-31_v1_interactive_auto_login_preview.html
+
+------------------------------------------------------------------------------------------------
+WHY
+------------------------------------------------------------------------------------------------
+Today you press Log in for each client account every trading morning, and again each time the broker ends the
+session. Until you do, that account's runs send no order, not even the 09:16 hedge sale. On 2026-12-23 the
+session ended at about 09:21, 09:41 and 15:25 IST. Prices now come back by themselves (ALG-22); the broker
+login does not.
+The plan says nothing on who makes the login or when. It only lists "login status" and "Connect, reconnect"
+for XTS Interactive (page list) and the check of open positions after a restart (safety rule 15).
+
+THIS CHANGES YOUR EARLIER DECISIONS, so it gets a new one (0051):
+  0028: "No automatic login"; PICK 7: no retry after the broker ends the session; PICK 6: the reminder when
+    the app opens (rule B5).
+  0042 (rules W4, W6, W8): a login is always your press, with one try each. A login you press stays one try.
+  0049 (ALG-22): the Interactive login stays your press.
+
+------------------------------------------------------------------------------------------------
+VERDICT RECORD
+------------------------------------------------------------------------------------------------
+VERDICT: ASK
+RISK LEVEL: R3 (credentials and session handling, addendum B.1). No order, strike, hedge, roll, margin or
+  matching code changes.
+OPTIONS:
+  A (recommended)  As in this brief: 08:25, when the app opens, and again when the broker ends the session.
+                   For every account that logs in with its key and secret. No new setting.
+  B                The same, with a switch on each account to turn it off. One more field on the form and in
+                   the database.
+  C                Only at 08:25 and when the app opens. When the broker ends the session, you press Log in.
+QUESTION: A, B or C, with PICK 151 to 155 as written?
+  A means: we build it now and you use it on paper. Get your broker's answer (point 2) before you turn Live on.
+  If they say no, it comes out again.
+
+READ THIS FIRST: TWO THINGS TO KNOW BEFORE YOU CHOOSE
+  1. Your morning press goes away, and with it the last thing you do by hand before trading. The Live switch
+     stays on over a restart. So with Live on, a live run trades on a day when nobody touched the app, as long
+     as the PC is on and the app is open. To prevent that, stop the live runs, or change them to Paper, before
+     you leave. Both close the run's position at the broker first, so do it while the market is open. (Live can
+     be turned off only when no run is Live. Stop new orders stops new positions; closing orders and the 09:16
+     hedge sale still go out.)
+  2. I could not confirm that your broker allows a login without a person. The exchange's circular
+     (NSE/INVG/67858, 5 May 2025) asks for two-factor login to broker APIs and for every session to end before
+     the next trading day. It does not mention automatic logins. Another broker, FYERS, wants the second factor
+     once every trading day. Your broker already lets your key and secret in without a second factor, and this
+     feature sends that same login without your press. The question for them is written below.
+
+PICKS (the first answer is recommended and is what this brief describes)
+  151  Hours: 08:25 to 15:45 IST on trading days, 08:25 as for Market Data / another time.
+  152  Three endings in 10 minutes: stop until Log in, the next opening of the app or the next 08:25 / leave the
+       next 08:25 out, as Market Data does.
+  153  No answer: try again, at most every 30 seconds. Refused: one try / a refused login is tried again too.
+  154  Log out by you: holds until Log in, the next opening of the app or the next 08:25 / holds until Log in.
+  155  Alerts: only when something went wrong / also one every morning when the login worked.
+  156  The switch "Log in by itself" (option B): on from the start, also for the accounts you have / off from the
+       start.
+
+------------------------------------------------------------------------------------------------
+WHAT CHANGES
+------------------------------------------------------------------------------------------------
+WHO USES IT: you. Nothing to press on a normal day.
+
+USER FLOW
+  1. 08:25 IST on a trading day: the app logs each account in with its saved key and secret.
+  2. The Broker light turns green. Client accounts and Interactive API say "Logged in 08:25:03, by AlgoTrade".
+  3. The broker ends the session during the day: the app sees it at its next check (every minute), logs in
+     again and tells you in one alert.
+  4. When a login does not work, the screens and an alert say why, and Log in is there as today.
+
+BUSINESS RULES
+J1  Which accounts: every linked account whose "Log in with" is "Key and secret". An account with "Broker's
+    login page" needs your password and TOTP there, so it stays your press, with all of today's reminders.
+J2  When: on trading days from 08:25 to 15:45 IST, an account without today's session is logged in by the app.
+    That covers 08:25 itself, the app being opened later in the day, and a PC that slept through 08:25. When
+    the app opens, a session saved earlier that day is checked and used first, as today. [PICK 151]
+J3  The broker ends the session (seen by the minute check or by a read of the Interactive API page): the app
+    logs in again at once, until 15:45. An end seen later is shown as today, without a new login.
+J4  Three endings within 10 minutes: probably another program or PC uses the same key. The app stops logging in
+    and alerts. [PICK 152]
+J5  No answer, "too many requests", a server error or an answer that cannot be read: the app tries again after
+    1, 2, 4, 8 and 16 seconds, then every 30 seconds, until 15:45. [PICK 153]
+J6  The broker refuses the login (wrong key, access ended, client not on the key): one try. An alert gives the
+    broker's words. [PICK 153]
+J7  Log out by you: the app stays logged out. While the app is trying to log in, Log out stops the tries.
+    [PICK 154]
+    After J4, J6 and J7 the app logs in again only when you press Log in, when you open the app again, or at
+    08:25 on the next trading day.
+J8  One login at a time (rule B7): accounts go one after another. The app waits for a login you have started. If
+    you press Log in, Add, Edit, Link again or Unlink while the app is trying, the app drops its own try.
+J9  Alerts [PICK 155]:
+    - None for a login that worked at 08:25 or when the app opens. The reminder when the app opens goes away for
+      these accounts.
+    - The broker ended the session: one alert after the app's first try. It says "AlgoTrade logged in again at
+      11:20:59." or "The broker does not answer a new login. Nothing can trade on CLIENT-01. AlgoTrade keeps
+      trying."
+    - You open the app after 09:15 and its first try gets no answer: one alert at once, "CLIENT-01 is not logged
+      in and the market is open. The broker does not answer. AlgoTrade keeps trying."
+    - Refused (J6) or stopped (J4): one alert at once.
+    - The reminders at 08:45, 09:05 and 09:15 stay, for every account without a session, whatever the reason.
+J10 Records: the session log, the account history and the audit log say that the app made the login, and why
+    (08:25, app opened, session ended). Never the key, the secret or the token.
+J11 The switch (option B): "Log in by itself" sits under "Log in with" on Add, Edit and Link again, only when "Key
+    and secret" is picked. On: J1 to J10. Off: every login is your press, as in 0.3.9, with all of today's
+    reminders. Changing it alone needs no new login and is in the account history. Turned on between 08:25 and
+    15:45 on a trading day without a session, the app logs in at once; turned off while the app is trying, the
+    tries end. [PICK 156]
+
+STAYS AS IT IS
+  - The Live switch, Stop new orders, and every rule on when a run may trade. A login itself sends no order.
+  - Runs that wait for the login go on by themselves once it is there, as they do today after your press. A live
+    run still waits for its match with the broker's positions after the app opens (safety rule 15).
+  - Up to a minute can pass before the app sees that a session has ended. A run that wants to open something in
+    that minute pauses until you press Resume; a live run with orders out, or closing, needs your Check
+    positions. No order is sent twice. This is so today and stays.
+  - The Broker light's colours: amber without a login before 09:15, red while the market is open.
+
+EDGE CASES
+  - The same key logged in elsewhere: the app's login may end that one, and that one may end the app's. After
+    three endings the app stops (J4). What ended your sessions on 23 December is still open (Q-34).
+  - A day without trading: no login. The account says when the next one is.
+  - The key store cannot be read, or holds no key: no try. The account says so, as today.
+  - The app is closed or the PC is off at 08:25: nothing happens until the app is open.
+  - You edit the server, key or secret: that login is made as today.
+
+SCREENS: no new screen and no new button. Log out in the two menus, grey today without a session, also works
+  while the app is trying to log in. Changed words, all in the preview: the header's Broker light, the
+  Dashboard (banner and Interactive API line), Client accounts (login column, banner, "How the daily login
+  works"), Interactive API (the same banner, Session card, session log), and two dialogs: Log out, and the
+  result of a login you made.
+
+IN SCOPE: J1 to J11, option B.
+OUT OF SCOPE: typing a password or TOTP for you; starting the app with the PC; finding out what ends your
+  sessions (Q-34); any change to trading or to Market Data's login.
+
+------------------------------------------------------------------------------------------------
+TECHNICAL IMPACT
+------------------------------------------------------------------------------------------------
+  - Domain: accounts.rs gets the pure rule "is an automatic login due" (J2, J7). The waits and the count of
+    endings are the ones Market Data uses (reconnect_wait, SessionEndings), and so is the reading of "too many
+    requests" (is_too_soon: your broker has more than one way to say it).
+  - Engine: accounts/ (service, login, session, words, status): the timer, the reasons (morning, start, retry,
+    session ended), the audit actor "system" for these logins, and the call made beside the service loop so no
+    screen waits for it.
+  - UI: accountWords, brokerWords, dashboardWords, the two pages' cards and the login dialogs. The app's own try
+    does not disable the login buttons, and Log out works while it runs.
+  - Docs: decision 0051, the rules list (new section AB; B5, B6, W4, W6 and W8 changed), the live trading runbook,
+    the glossary, the XTS notes, the changelog.
+  - Pretend XTS: refuses, stays silent and ends sessions on request, for the tests.
+  - No new dependency, no settings change. Option B's switch is one new column, migration 0013.
+
+ACCEPTANCE CRITERIA
+  - Given a key-and-secret account and the app open, when it is 08:25 on a trading day, then the account is
+    logged in without a press, and the history says the app did it.
+  - Given the app opens at 11:05 on a trading day with a session saved that morning, then that session is used
+    and no new login is made; without one, the app logs in.
+  - Given the broker ends the session at 11:20, then the app is logged in again within about a minute and one
+    alert says so.
+  - Given the broker does not answer, then the app tries again with growing waits and logs in once it answers;
+    from 09:15 an alert says at once that the account is not logged in.
+  - Given three endings within 10 minutes, or a refused login (after exactly one try, with the broker's words in
+    the alert), or a Log out by you, then the app logs in again only when you press Log in, when the app is
+    opened again, or at 08:25 on the next trading day.
+  - Given the app is trying, when you press Log in, then yours is the login that is made.
+  - Given a holiday, or an account with "Broker's login page", then the app never logs in by itself.
+  - Given the switch is off, then every login is a press; given it is turned on at 11:00 without a session, then the
+    app logs in at once.
+
+TEST PLAN
+  - Unit: J2 at 08:24:59, 08:25, 15:45, on a holiday and after a sleep; J4 to J7.
+  - Service tests against the pretend XTS for each criterion, with the injected market clock.
+  - A scenario day: login at 08:25, a paper run trades, the session ends, the app is back, the run goes on.
+  - UI tests for the words; the end-to-end run with its client account, which also turns the switch off and on.
+  - On your PC, on paper: one morning with the app open before 08:25, and one ended session.
+
+SIZE: medium. Main uncertainty: how your broker's server answers when a session has ended (K-24); the minute
+  check already reads the answers the XTS document gives.
+RELEASE: 0.3.10, on your word. Version 0.3.9 is tagged and stays as it is.
+ROLLBACK: turn "Log in by itself" off on each account; you press Log in each morning as before. An older version
+  does not start on a database that has migration 0013 (decision 0038).
+
+------------------------------------------------------------------------------------------------
+QUESTION FOR YOUR BROKER (question 10 in your email draft since today). It does not hold up the build or paper.
+------------------------------------------------------------------------------------------------
+  "Our software logs in to the Interactive API once each trading morning with the API key and secret (session
+  login, source WEBAPI), and again when the session ends. May it do this by itself, or must a person confirm the
+  login with a second factor every day?"
+
+SOURCES
+  NSE circular NSE/INVG/67858 of 2025-05-05: https://nsearchives.nseindia.com/content/circulars/INVG67858.pdf
+    (section I, points c and d; section A, point 8; some lines of the PDF could not be read).
+  XTS Interactive notes: docs/xts/XTS_INTERACTIVE_NOTES.txt. Rules list: K4, B4 to B7, D1, D2, W1 to W8.
