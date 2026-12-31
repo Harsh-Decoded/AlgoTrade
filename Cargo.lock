@@ -973,7 +973,7 @@ dependencies = [
 
 [[package]]
 name = "desktop"
-version = "0.3.9"
+version = "0.3.10"
 dependencies = [
  "dbus",
  "domain",
@@ -994,7 +994,7 @@ dependencies = [
 
 [[package]]
 name = "devtool"
-version = "0.3.9"
+version = "0.3.10"
 dependencies = [
  "domain",
  "engine",
@@ -1110,7 +1110,7 @@ dependencies = [
 
 [[package]]
 name = "domain"
-version = "0.3.9"
+version = "0.3.10"
 dependencies = [
  "jiff",
  "proptest",
@@ -1205,7 +1205,7 @@ checksum = "66b7e2430c6dff6a955451e2cfc438f09cea1965a9d6f87f7e3b90decc014099"
 
 [[package]]
 name = "engine"
-version = "0.3.9"
+version = "0.3.10"
 dependencies = [
  "axum",
  "domain",
@@ -1332,7 +1332,7 @@ dependencies = [
 
 [[package]]
 name = "fake-acme"
-version = "0.3.9"
+version = "0.3.10"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -1350,7 +1350,7 @@ dependencies = [
 
 [[package]]
 name = "fake-xts"
-version = "0.3.9"
+version = "0.3.10"
 dependencies = [
  "axum",
  "futures-util",
@@ -3946,7 +3946,7 @@ dependencies = [
 
 [[package]]
 name = "scenarios"
-version = "0.3.9"
+version = "0.3.10"
 dependencies = [
  "domain",
  "jiff",

@@ -1,6 +1,7 @@
 CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Security)
 
-## Unreleased
+## 0.3.10 - 2026-12-31
+The database changes (migration 0013): once 0.3.10 has started, an older version does not open on it.
 
 ### Added
 - The app logs in to the broker (Interactive API) by itself (ALG-25, decision 0051): at 08:25 IST on trading
