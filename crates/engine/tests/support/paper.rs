@@ -574,6 +574,15 @@ impl Paper {
                 .await;
                 story.push("The run's events:".to_owned());
                 story.extend(events.unwrap_or_else(|e| vec![format!("  not read: {e}")]));
+                let intents: Result<Vec<String>, _> = sqlx::query_scalar(
+                    "SELECT format('  %s %s %s: %s (decision %s)', created_at, operation, step, outcome, decision_id) \
+                       FROM order_intent WHERE run_id = $1 ORDER BY created_at, decision_id",
+                )
+                .bind(run_id)
+                .fetch_all(&mut db)
+                .await;
+                story.push("The run's order intents:".to_owned());
+                story.extend(intents.unwrap_or_else(|e| vec![format!("  not read: {e}")]));
                 let orders: Result<Vec<String>, _> = sqlx::query_scalar(
                     "SELECT format('  %s %s %s %s (attempt %s): filled at %s, cancelled: %s', o.sent_at, o.side, \
                             o.units, o.symbol, o.attempt, coalesce(f.price::text, 'no'), coalesce(c.reason, 'no')) \

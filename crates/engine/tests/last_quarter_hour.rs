@@ -217,12 +217,8 @@ async fn n9_the_last_message_that_cannot_be_traded_is_kept_and_matched_at_09_15(
     })
     .await;
     // N2: a login that ends in the last quarter of an hour is as serious as before 15:30.
-    wait_for_notice(&mut events, "The broker ended CLIENT-04’s session").await;
-    let level: String = sqlx::query_scalar("SELECT level::text FROM notice WHERE title LIKE 'The broker ended%'")
-        .fetch_one(&mut paper.app.db().await)
-        .await
-        .unwrap();
-    assert_eq!(level, "error");
+    let notice = wait_for_notice(&mut events, "The broker ended CLIENT-04’s session").await;
+    assert_eq!(notice.level, "error");
     let decision_id = paper.post_on(FRI, "Short", "Long", (FRI, "15:25"), "15:25").await;
     // Listed like every message kept for the open.
     assert_eq!(paper.run_decision(decision_id).await, ("no_action".to_owned(), "market_closed".to_owned()));

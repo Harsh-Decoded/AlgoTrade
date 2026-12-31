@@ -1547,9 +1547,14 @@ DONE: Smit asked for it on 2026-12-31 ("Add Interactive auto login too"); brief 
   Interactive API, the paper run and Records fail on their old words, as before (K-56).
   On the owner's word (card "Commit, push and make 0.3.10", 06:51 UTC) committed, pushed to main and made version
   0.3.10.
+  GitHub's checks (run 52920566863) could not start while the repository was private (K-86); the owner made it public for
+  a while (09:46 UTC). Green on Windows and Ubuntu at 10:35 UTC; on Ubuntu two tests failed by chance before that, one
+  each time: K-85 (the test read an alert before it was stored; corrected) and K-88 (most likely one database write that
+  failed once; the test now shows the cause if it comes back). The corrected tests change no code of the app.
 IN PROGRESS: nothing.
-NEXT STEP: with GitHub's checks green the owner makes the tag v0.3.10. Then on his PC, on paper: one morning with the app
-  open before 08:25, and one ended session (R3, addendum B.2).
+NEXT STEP: the owner makes the tag v0.3.10 and keeps the repository public until the installers are built. Then on his PC,
+  on paper: one morning with the app open before 08:25, and one ended session (R3, addendum B.2). Before the first live
+  run: K-84.
 BLOCKERS / WAITING ON: his broker: does it allow a login that no person confirms (Q-39, question 10 of the drafted
   email)? Needed before Live is turned on, not for paper.
 DECISIONS MADE: 0051.

@@ -156,7 +156,11 @@ impl TestApp {
         self.engine.shutdown().await;
         let mut admin = admin_connection("trading").await;
         drop_database(&mut admin, &self.database).await;
-        let _ = std::fs::remove_dir_all(&self.data_dir);
+        // The tests of one process share the first one's app log, and a later test that fails prints it: that one stays.
+        let shares_its_log = engine::platform::logging::folder().is_some_and(|logs| logs.starts_with(&self.data_dir));
+        if !shares_its_log {
+            let _ = std::fs::remove_dir_all(&self.data_dir);
+        }
     }
 
     /// Moves the test clock.
@@ -366,6 +370,8 @@ pub async fn wait_for_decision(events: &mut broadcast::Receiver<EngineEvent>, de
 /// A notice as the window gets it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SeenNotice {
+    /// `warning` or `error`.
+    pub level: &'static str,
     pub title: String,
     pub text: String,
     pub link: Option<(String, String)>,
@@ -375,10 +381,10 @@ pub struct SeenNotice {
 pub async fn wait_for_notice(events: &mut broadcast::Receiver<EngineEvent>, title: &str) -> SeenNotice {
     let waiting = async {
         loop {
-            if let Ok(EngineEvent::Notice { title: seen, text, link, .. }) = events.recv().await
+            if let Ok(EngineEvent::Notice { level, title: seen, text, link, .. }) = events.recv().await
                 && seen.contains(title)
             {
-                return SeenNotice { title: seen, text, link: link.map(|link| (link.label, link.href)) };
+                return SeenNotice { level, title: seen, text, link: link.map(|link| (link.label, link.href)) };
             }
         }
     };
@@ -390,10 +396,10 @@ pub async fn notices_so_far(events: &mut broadcast::Receiver<EngineEvent>, title
     tokio::time::sleep(Duration::from_millis(300)).await;
     let mut seen = Vec::new();
     while let Ok(event) = events.try_recv() {
-        if let EngineEvent::Notice { title: text_title, text, link, .. } = event
+        if let EngineEvent::Notice { level, title: text_title, text, link, .. } = event
             && text_title.contains(title)
         {
-            seen.push(SeenNotice { title: text_title, text, link: link.map(|link| (link.label, link.href)) });
+            seen.push(SeenNotice { level, title: text_title, text, link: link.map(|link| (link.label, link.href)) });
         }
     }
     seen
