@@ -111,10 +111,12 @@ impl Desk {
     }
 
     /// The books read after the read numbered `seen`: the account's order book and trade book are read again (each at
-    /// most once a second, the client's pacing) unless another run's wait already brought a newer read.
+    /// most once a second, the client's pacing) unless another run's wait already brought a newer read. That a session
+    /// had ended is never passed on from such a read: the account may have been logged in again since (brief ALG-25 J3),
+    /// and an order sent on the new session must be followed.
     async fn books_after(&self, access: &BrokerAccess, seen: u64) -> Arc<Books> {
         let mut books = self.books.lock().await;
-        if books.read > seen {
+        if books.read > seen && !matches!(books.problem, Some(ReadProblem::SessionEnded(_))) {
             return Arc::clone(&books);
         }
         let orders = access.client.order_book(&access.api).await;

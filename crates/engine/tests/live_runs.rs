@@ -507,6 +507,37 @@ async fn c13_a_session_the_broker_ends_as_an_order_goes_out_makes_the_run_need_a
     paper.stop().await;
 }
 
+/// Brief ALG-25 J3: the account is logged in again without a press, so a live run can go on after an ended session.
+#[tokio::test]
+async fn c13_after_the_next_login_an_order_is_followed_again_though_the_last_read_found_the_session_ended() {
+    let paper = live_paper().await;
+    let run_id = paper.start_live_run(paper.live_form("NIFTY ADC TF live")).await;
+    paper.fake.set_fills(Fills::Nothing);
+    paper.post_side("Long", "11:23").await;
+    paper.wait_live_open(run_id, 1).await;
+    paper.fake.end_interactive_sessions();
+    let card = paper.wait_card_settled(run_id, "needs attention", |card| card.attention.is_some()).await;
+    assert_eq!(card.attention.as_ref().map(|a| a.code), Some("session_ended"), "{card:#?}");
+
+    paper.log_in_again().await;
+    paper.fake.set_fills(Fills::Full);
+    paper.app.engine.runs().take_position(run_id).await.unwrap();
+    paper.prices_at(monday_at(11, 27, 5)).await;
+    let since = |card: &RunCard| card.broker_match.as_ref().and_then(|line| line.at) >= Some(monday_at(11, 27, 0));
+    paper.wait_card_ticking(run_id, "matched on the new session", |card| is_matched(card) && since(card)).await;
+    paper.app.engine.runs().resume(run_id).await.unwrap();
+    paper.post_side("Long", "11:26").await;
+    let card = paper.wait_card(run_id, "Long", |card| card.state == "long" || card.attention.is_some()).await;
+    assert!(card.attention.is_none() && card.state == "long", "{card:#?}");
+    let filled: Vec<u32> = paper.live_orders(run_id).await.iter().map(|order| order.filled_units as u32).collect();
+    assert_eq!(
+        filled,
+        [0, 65, 65],
+        "the first order's session ended; both legs of the next are followed to their fills"
+    );
+    paper.stop().await;
+}
+
 #[tokio::test]
 async fn repeated_and_out_of_order_rows_count_each_execution_once_and_a_fill_before_the_cancel_makes_the_leg_whole() {
     let paper = live_paper().await;
