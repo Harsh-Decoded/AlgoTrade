@@ -1,6 +1,8 @@
 CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Security)
 
-## Unreleased
+## 0.3.11 - 2027-01-01
+No database change since 0.3.10, whose changes it holds too.
+
 ### Fixed
 - Live runs: the app kept the broker's order numbers of the day before while it stayed open overnight. If the broker
   gave a number again, a new live order would have counted as filled before it was, and its Sell leg would have gone
