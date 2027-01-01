@@ -315,7 +315,13 @@ impl FakeXts {
         }
     }
 
-    /// Interactive: every order the pretend broker took, oldest first.
+    /// Interactive: a new trading day at a broker whose order and trade numbers start again each day: both books are
+    /// empty, the next order gets the number the day before's first one had, and positions are carried over.
+    pub fn new_trading_day(&self) {
+        orders::new_trading_day(&mut lock(&self.shared));
+    }
+
+    /// Interactive: every order the pretend broker took (since the last new trading day), oldest first.
     pub fn placed_orders(&self) -> Vec<PlacedOrder> {
         lock(&self.shared).exchange.orders()
     }

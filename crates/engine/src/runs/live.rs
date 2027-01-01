@@ -36,7 +36,7 @@ use crate::brokers::xts::Segment;
 use crate::brokers::xts::book::BrokerOrder;
 use crate::brokers::xts::orders::{BrokerTrade, CancelOutcome, OrderRequest, PlaceOutcome, order_body};
 use crate::brokers::xts::rest::XtsError;
-use crate::clock::Clock;
+use crate::clock::{Clock, start_of_market_day};
 use crate::events::{EngineEvent, EventBus};
 use crate::market_data::prices::PriceBook;
 use crate::platform::db;
@@ -79,13 +79,14 @@ impl Live {
     /// The account's desk: its order-call throttle and the books its runs follow their orders in (C5, C10).
     fn desk(&self, account_id: Uuid) -> Arc<Desk> {
         let mut desks = self.desks.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        Arc::clone(desks.entry(account_id).or_default())
+        Arc::clone(desks.entry(account_id).or_insert_with(|| Arc::new(Desk::new(Arc::clone(&self.clock)))))
     }
 }
 
 /// One client account's order calls and books, shared by all its live runs.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Desk {
+    clock: Arc<dyn Clock>,
     /// When each of the last order calls went out, oldest first (C10).
     calls: Mutex<VecDeque<Instant>>,
     /// The books as last read; one read serves every run waiting for it (C5).
@@ -93,6 +94,10 @@ struct Desk {
 }
 
 impl Desk {
+    fn new(clock: Arc<dyn Clock>) -> Self {
+        Self { clock, calls: Mutex::default(), books: Mutex::default() }
+    }
+
     /// Waits until an order call may go out (C10): at most 10 in any second, in arrival order.
     async fn order_call_turn(&self) {
         let mut calls = self.calls.lock().await;
@@ -113,10 +118,14 @@ impl Desk {
     /// The books read after the read numbered `seen`: the account's order book and trade book are read again (each at
     /// most once a second, the client's pacing) unless another run's wait already brought a newer read. That a session
     /// had ended is never passed on from such a read: the account may have been logged in again since (brief ALG-25 J3),
-    /// and an order sent on the new session must be followed.
+    /// and an order sent on the new session must be followed. Nothing read on an earlier market day is used: the broker
+    /// may give that day's order numbers again (K-84).
     async fn books_after(&self, access: &BrokerAccess, seen: u64) -> Arc<Books> {
+        let today = start_of_market_day(self.clock.now());
         let mut books = self.books.lock().await;
-        if books.read > seen && !matches!(books.problem, Some(ReadProblem::SessionEnded(_))) {
+        if books.day != Some(today) {
+            *books = Arc::new(Books { read: books.read, day: Some(today), ..Books::default() });
+        } else if books.read > seen && !matches!(books.problem, Some(ReadProblem::SessionEnded(_))) {
             return Arc::clone(&books);
         }
         let orders = access.client.order_book(&access.api).await;
@@ -140,8 +149,10 @@ impl Desk {
 /// The account's books as the app has read them today.
 #[derive(Debug, Clone, Default)]
 struct Books {
-    /// Grows with each read.
+    /// Grows with each read, over the days too: a wait knows by it which read is new.
     read: u64,
+    /// The market day they were read on; each day starts with empty books.
+    day: Option<Timestamp>,
     /// By the broker's order number.
     orders: HashMap<String, BrokerOrder>,
     /// Each order's executions by the broker's trade number: an execution counts once.
@@ -995,6 +1006,7 @@ mod tests {
     use rust_decimal_macros::dec;
 
     use super::*;
+    use crate::clock::SystemClock;
 
     fn order(id: &str, status: &str, filled: i64) -> BrokerOrder {
         BrokerOrder {
@@ -1073,7 +1085,7 @@ mod tests {
 
     #[tokio::test]
     async fn c10_an_eleventh_order_call_in_one_second_waits_its_turn() {
-        let desk = Desk::default();
+        let desk = Desk::new(Arc::new(SystemClock));
         let started = Instant::now();
         for _ in 0..10 {
             desk.order_call_turn().await;

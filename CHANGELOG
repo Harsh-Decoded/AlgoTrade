@@ -1,5 +1,16 @@
 CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Security)
 
+## Unreleased
+### Fixed
+- Live runs: the app kept the broker's order numbers of the day before while it stayed open overnight. If the broker
+  gave a number again, a new live order would have counted as filled before it was, and its Sell leg would have gone
+  out. The app now starts each market day with none (known issue K-84). No live order has been sent yet, so it never
+  happened.
+
+### Security
+- Linux: zbus, which the app uses for the desktop's key store and notifications, updated to the versions that fix
+  RUSTSEC-2026-0752 (known issue K-89). The Windows app does not contain it.
+
 ## 0.3.10 - 2026-12-31
 The database changes (migration 0013): once 0.3.10 has started, an older version does not open on it.
 

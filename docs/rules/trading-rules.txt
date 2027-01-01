@@ -44,7 +44,7 @@ last candle's message); rules A9, C2, F5, H1, H3, J C2, K P3, M B6, N C6, O D4, 
 and E2 changed with it. Brief: .agent/briefs/ALG-24_MARKET_UNTIL_15_45.txt. Decision 0050.
 Section AB: feature ALG-25 (the app logs client accounts in to the broker by itself); rules M B5, M B6, N D1a, W4,
 W6 and W8 changed with it. Brief: .agent/briefs/ALG-25_INTERACTIVE_LOGS_IN_BY_ITSELF.txt. Decision 0051.
-Updated: 2026-12-31
+Updated: 2027-01-01
 
 How to read this file
   Each rule has its brief id, its source and where it is proven. Tests are named after the rule:
@@ -1701,12 +1701,14 @@ T. LIVE TRADING (ALG-9 part 9a; rules A-H of the brief .agent/briefs/ALG-9_LIVE_
       c1_c5_... (each limit within the room, on the tick)
   C5  Following an order: the order book once a second while orders are out, each execution from
       the trade book by its trade number, written once, both books in units (Y8); one reader per
-      account [PICK 101].
+      account [PICK 101]. Each market day starts with empty books: the broker may give an earlier
+      day's order numbers again (K-84; the owner's word 2027-01-01).
       runs::live::tests::c5_an_execution_counts_once_and_a_finished_order_never_goes_back_to_open,
       c5_the_documents_statuses_are_followed_and_any_other_counts_as_open;
       brokers::xts::orders::tests::c5_reads_the_documents_place_order_answer_and_trade_book,
       c5_an_execution_without_its_numbers_is_left_out_and_counted_and_an_empty_book_is_nothing;
-      engine live_runs: c1_c5_..., repeated_and_out_of_order_rows_count_each_execution_once_...
+      engine live_runs: c1_c5_..., repeated_and_out_of_order_rows_count_each_execution_once_...,
+      c5_an_order_number_the_broker_gives_again_on_a_new_day_is_followed_as_the_new_order
   C6  Fill check and tries: after Retry after, the rest is cancelled; once the cancel shows, it
       goes again at the new best price (Limit, Retries at the best price times), then once with the
       last try's room (Z L1, L2); not filled then: the leg has failed and the rules act (rule 5)

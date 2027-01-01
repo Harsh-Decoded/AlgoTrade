@@ -30,7 +30,7 @@ use support::days::{
 };
 use support::live::{LiveOrderRow, is_matched};
 use support::paper::Paper;
-use support::{ist, monday, monday_at, wait_for_notice};
+use support::{ist, monday, monday_at, one_minute_form, wait_for_notice};
 
 /// NSE's F&O segment in the pretend XTS's numbering.
 const NSEFO: u16 = 2;
@@ -535,6 +535,46 @@ async fn c13_after_the_next_login_an_order_is_followed_again_though_the_last_rea
         [0, 65, 65],
         "the first order's session ended; both legs of the next are followed to their fills"
     );
+    paper.stop().await;
+}
+
+/// K-84: the app stays open overnight and the broker's order and trade numbers start again. Friday's filled order 1 is
+/// not taken for Monday's order 1: the Sell leg waits until Monday's Buy leg has filled (C5, C9; safety rule 2).
+#[tokio::test]
+async fn c5_an_order_number_the_broker_gives_again_on_a_new_day_is_followed_as_the_new_order() {
+    let paper = Paper::start_on(FRI, one_minute_form("ADC TF")).await;
+    paper.go_live().await;
+    paper.prices_at(ist(FRI, 15, 0, 5)).await;
+    let run_id = paper.start_live_run(paper.live_form("NIFTY ADC TF live")).await;
+    for (at, side, previous, since) in [(1, "Long", "Flat", "15:00"), (2, "Flat", "Long", "15:01")] {
+        paper.prices_at(ist(FRI, 15, at, 5)).await;
+        let decision_id = paper.post_on(FRI, side, previous, (FRI, since), since).await;
+        paper.settle(run_id, decision_id).await;
+    }
+    let friday = paper.live_orders(run_id).await;
+    assert_eq!(friday.iter().map(|order| order.filled_units).collect::<Vec<_>>(), [65; 4], "Long, then flat");
+
+    paper.fake.new_trading_day();
+    paper.morning(MON).await;
+    paper.prices_at(ist(MON, 9, 16, 5)).await;
+    let since = |card: &RunCard| card.broker_match.as_ref().and_then(|line| line.at) >= Some(ist(MON, 9, 15, 0));
+    paper.wait_card_ticking(run_id, "matched on Monday", |card| is_matched(card) && since(card)).await;
+    paper.fake.set_fills(Fills::Nothing);
+    paper.post_on(MON, "Long", "Flat", (MON, "09:15"), "09:15").await;
+    // Seen open at the broker, as it is: nothing of it has filled.
+    paper.wait_live_open(run_id, 5).await;
+    let orders = paper.live_orders(run_id).await;
+    assert_eq!(orders[4].broker_order_id, friday[0].broker_order_id, "the broker gave Friday's first number again");
+    assert_eq!((orders.len(), orders[4].leg(), orders[4].filled_units), (5, ("buy", "call", 1), 0), "{orders:#?}");
+
+    // Not filled by its check, it goes again at the new best price and fills; only then the put is sold.
+    paper.fake.set_fills(Fills::Full);
+    past_the_check(&paper).await;
+    let card = paper.wait_card(run_id, "Long", |card| card.state == "long" || card.attention.is_some()).await;
+    assert!(card.attention.is_none() && card.state == "long", "{card:#?}");
+    let orders = paper.live_orders(run_id).await;
+    let monday: Vec<_> = orders[4..].iter().map(|order| (order.leg(), order.filled_units)).collect();
+    assert_eq!(monday, [(("buy", "call", 1), 0), (("buy", "call", 1), 65), (("sell", "put", 1), 65)]);
     paper.stop().await;
 }
 

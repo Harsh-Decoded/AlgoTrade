@@ -8,6 +8,7 @@
 //! order book, the trade book and the positions count in units, as the owner's broker does (his read-only test of
 //! 2026-12-23, rule Y8).
 
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use axum::body::Bytes;
@@ -127,6 +128,10 @@ struct Execution {
     at: Timestamp,
 }
 
+/// The numbers before a day's first order and trade.
+const FIRST_ORDER: u64 = 1_210_500_000;
+const FIRST_TRADE: u64 = 3_308_900;
+
 /// The pretend exchange's state.
 #[derive(Debug, Default)]
 pub(crate) struct Exchanges {
@@ -147,7 +152,15 @@ pub(crate) struct Exchanges {
 
 impl Exchanges {
     pub(crate) fn new() -> Self {
-        Self { cancels_confirm: true, issued_orders: 1_210_500_000, issued_trades: 3_308_900, ..Self::default() }
+        Self { cancels_confirm: true, issued_orders: FIRST_ORDER, issued_trades: FIRST_TRADE, ..Self::default() }
+    }
+
+    /// A new trading day: both books are empty and the numbers start again. What the orders left held is carried over.
+    fn start_day(&mut self, carried: Vec<(String, Contract, i64)>) {
+        self.orders.clear();
+        self.executions.clear();
+        self.elsewhere = carried;
+        (self.issued_orders, self.issued_trades) = (FIRST_ORDER, FIRST_TRADE);
     }
 
     pub(crate) fn orders(&self) -> Vec<PlacedOrder> {
@@ -509,6 +522,23 @@ pub(crate) fn own_positions(world: &World, client: &str) -> Vec<(Contract, i64, 
         }
     }
     lines
+}
+
+/// A new trading day at the broker (see [`Exchanges::start_day`]): each client's net positions are carried over.
+pub(crate) fn new_trading_day(world: &mut World) {
+    let traded = world.exchange.orders.iter().map(|order| &order.client);
+    let clients: BTreeSet<String> =
+        traded.chain(world.exchange.elsewhere.iter().map(|(client, ..)| client)).cloned().collect();
+    let carried = clients
+        .iter()
+        .flat_map(|client| {
+            own_positions(world, client)
+                .into_iter()
+                .filter(|(_, bought, sold, _)| bought != sold)
+                .map(|(contract, bought, sold, _)| (client.clone(), contract, bought - sold))
+        })
+        .collect();
+    world.exchange.start_day(carried);
 }
 
 /// What `client` holds of `contract`, in units; negative when sold.

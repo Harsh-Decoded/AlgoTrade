@@ -1559,3 +1559,24 @@ BLOCKERS / WAITING ON: his broker: does it allow a login that no person confirms
   email)? Needed before Live is turned on, not for paper.
 DECISIONS MADE: 0051.
 NOTES: an older version does not start on a database that has migration 0013.
+
+DATE: 2027-01-01   AGENT/PERSON: Claude (with Smit)   TASKS: K-84 (found with ALG-25)
+DONE: the tag v0.3.10 was made by the owner on d3612dc (2026-12-31 10:44 UTC); the Installers run 52950319519 is green
+  and made the draft release; he was told that the repository can be private again (K-86).
+  K-84 fixed on his word (card "Yes, fix it now", 05:28 UTC; R3): the live order route starts each market day with empty
+  order and trade books (crates/engine/src/runs/live.rs; rule T C5). The pretend XTS can start a new trading day with
+  its numbers from the start again; the new live_runs test failed without the fix (the run said Long although nothing
+  had filled) and passes with it.
+  Two independent readers looked at the fix and for the same fault elsewhere: none found.
+  A new notice about zbus (RUSTSEC-2026-0752) made cargo deny fail; Cargo.lock has the fixed versions (K-89).
+  Checked: fmt, clippy -D warnings, all 935 Rust tests (desktop and own database included), cargo deny and gitleaks
+  pass. The UI's checks were not run again: nothing of the UI changed since d3612dc, where GitHub's checks passed.
+  On his word (card "Commit, push and make 0.3.11", 05:48 UTC) committed, pushed to main and made version 0.3.11.
+IN PROGRESS: nothing.
+NEXT STEP: the owner makes the tag v0.3.11 once GitHub's checks are green and keeps the repository public until the
+  installers are built; 0.3.10 was not downloaded, so he installs 0.3.11. On his PC, on paper: one morning with the app open before 08:25, and
+  one ended session (ALG-25; R3, addendum B.2).
+BLOCKERS / WAITING ON: his broker: the fixed IP (Q-1), logins that no person confirms (Q-39).
+DECISIONS MADE: none (a fix; no rule or number of the plan changes).
+NOTES: a paper run cannot exercise this path, as it sends no order to the broker; the live tests against the pretend XTS
+  do (rule C12).

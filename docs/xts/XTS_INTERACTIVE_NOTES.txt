@@ -318,5 +318,6 @@ THE PRETEND XTS (tests/fake-xts, "just fake-xts")
 - Its pretend exchange fills the orders it takes (ALG-9): in full, in part, not at all (a limit
   the price runs past stays open; every market order is rejected, as NSE rejects those of apps), or rejects them, or only the sells that open a sold position, with given words; it can
   answer late, end the session, leave a cancel unconfirmed, fill an order just before its cancel,
-  repeat book rows, and show a trade placed elsewhere. Its positions are worked out from its own
+  repeat book rows, start a new trading day with empty books and its numbers from the start again
+  (K-84), and show a trade placed elsewhere. Its positions are worked out from its own
   fills. It counts every order call, so the paper tests prove a paper run makes none (ALG-8 rule H1).

@@ -1,12 +1,13 @@
 RUNBOOK: GOING LIVE, WATCHING LIVE RUNS AND GOING BACK TO PAPER
 Decision 0037; brief .agent/briefs/ALG-9_LIVE_TRADING.txt (part 9a); rules list section T.
 Written 2026-12-17; the note below and sections 2, 4 and 7 changed 2026-12-28 (ALG-23, decision 0048),
-sections 1 and 4 on 2026-12-31 (ALG-25, decision 0051).
+sections 1 and 4 on 2026-12-31 (ALG-25, decision 0051), the note below on 2027-01-01 (K-84).
 
-BEFORE YOU TURN LIVE ON (2026-12-31): keep the Live switch off until
-  - version 0.3.10 or later is installed (0.3.6 still sends the last try as a market order, which NSE
+BEFORE YOU TURN LIVE ON (2027-01-01): keep the Live switch off until
+  - version 0.3.11 or later is installed (0.3.6 still sends the last try as a market order, which NSE
     does not permit from apps, K-71; up to 0.3.9 an order sent after the broker ended a session can stay
-    at the broker with nobody following it, K-82);
+    at the broker with nobody following it, K-82; up to 0.3.10 a live order can count as filled before it
+    is, when the broker gives an earlier day's order number again and the app stayed open overnight, K-84);
   - your broker has said whether your fixed IP address must be registered with them (NSE requires it
     for API orders; you think it is not needed, Q-1);
   - your broker has said that the app may log in without you (question 10 of the email; else turn "Log in
