@@ -1572,6 +1572,9 @@ DONE: the tag v0.3.10 was made by the owner on d3612dc (2026-12-31 10:44 UTC); t
   Checked: fmt, clippy -D warnings, all 935 Rust tests (desktop and own database included), cargo deny and gitleaks
   pass. The UI's checks were not run again: nothing of the UI changed since d3612dc, where GitHub's checks passed.
   On his word (card "Commit, push and make 0.3.11", 05:48 UTC) committed, pushed to main and made version 0.3.11.
+  He made the tag v0.3.11 (23cda80, 06:05 UTC). GitHub's checks on main: Ubuntu green, Windows red once by chance in a
+  test of ALG-25 (K-90; corrected, no code of the app changed); the checks in the Installers run are green on both.
+  The Installers run finished green and made the draft release of 0.3.11; he was told at 06:44 UTC.
 IN PROGRESS: nothing.
 NEXT STEP: the owner makes the tag v0.3.11 once GitHub's checks are green and keeps the repository public until the
   installers are built; 0.3.10 was not downloaded, so he installs 0.3.11. On his PC, on paper: one morning with the app open before 08:25, and

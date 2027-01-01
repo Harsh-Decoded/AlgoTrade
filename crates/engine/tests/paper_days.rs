@@ -287,8 +287,9 @@ async fn j2_j3_a_monday_with_no_press_trades_on_the_apps_logins_and_goes_on_afte
     // 09:35 goes out.
     paper.fake.end_interactive_sessions();
     paper.market_until(run_id, ist(MON, 9, 34, 0)).await;
-    paper.wait_card(run_id, "still Long", |card| card.state == "long" && card.waiting.is_none()).await;
     paper.app_logged_in_after(ist(MON, 9, 25, 0)).await;
+    // The card shows the login at the run's next second.
+    paper.wait_card_ticking(run_id, "still Long", |card| card.state == "long" && card.waiting.is_none()).await;
     paper.prices_at(ist(MON, 9, 35, 0)).await;
     let decision_id = paper.post_on(MON, "Short", "Long", (MON, "09:25"), "09:25").await;
     assert_eq!(paper.settle(run_id, decision_id).await.0, "reverse_to_short");
